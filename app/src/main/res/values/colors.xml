@@ -7,4 +7,11 @@
     <color name="banner_bg">#FFF3CD</color>
     <color name="banner_text">#6B4E00</color>
     <color name="icon_bg">#1E5FD0</color>
+
+    <color name="syntax_keyword">#8E24AA</color>
+    <color name="syntax_string">#2E7D32</color>
+    <color name="syntax_comment">#7A7F87</color>
+    <color name="syntax_number">#B45309</color>
+    <color name="syntax_function">#1565C0</color>
+    <color name="syntax_annotation">#C2185B</color>
 </resources>

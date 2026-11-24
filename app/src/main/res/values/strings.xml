@@ -15,6 +15,7 @@
     <string name="action_clear_recents">Clear recents</string>
 
     <string name="menu_wrap">Word wrap</string>
+    <string name="menu_syntax">Syntax highlighting</string>
     <string name="menu_font_increase">Larger text</string>
     <string name="menu_font_decrease">Smaller text</string>
     <string name="menu_reload">Reload</string>

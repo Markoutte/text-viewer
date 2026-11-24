@@ -27,6 +27,7 @@ public class ViewerActivity extends Activity {
     private static final String PREFS = "viewer_settings";
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_WRAP = "wrap";
+    private static final String KEY_SYNTAX = "syntax_highlighting";
     private static final int DEFAULT_FONT_SIZE = 14;
     private static final int MIN_FONT_SIZE = 9;
     private static final int MAX_FONT_SIZE = 32;
@@ -47,6 +48,10 @@ public class ViewerActivity extends Activity {
     private TextLoader.Result loaded;
     private int fontSize;
     private boolean wrap;
+    private boolean syntaxEnabled;
+    private SyntaxHighlighter.Language language = SyntaxHighlighter.Language.PLAIN;
+    private CharSequence highlightedText;
+    private SyntaxHighlighter.Palette palette;
     private volatile boolean destroyed;
     private int loadToken;
 
@@ -76,6 +81,14 @@ public class ViewerActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         fontSize = prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE);
         wrap = prefs.getBoolean(KEY_WRAP, true);
+        syntaxEnabled = prefs.getBoolean(KEY_SYNTAX, true);
+        palette = new SyntaxHighlighter.Palette(
+                color(R.color.syntax_keyword),
+                color(R.color.syntax_string),
+                color(R.color.syntax_comment),
+                color(R.color.syntax_number),
+                color(R.color.syntax_function),
+                color(R.color.syntax_annotation));
         applyFontSize();
         applyWrap();
 
@@ -99,7 +112,7 @@ public class ViewerActivity extends Activity {
                 displayName = subject != null && !subject.trim().isEmpty()
                         ? subject.trim() : getString(R.string.shared_text);
                 TextLoader.Result result = TextLoader.fromSharedText(text);
-                bind(result);
+                bindWithHighlighting(result);
                 try {
                     RecentStore.add(this, null, displayName, result, null);
                 } catch (Exception ignored) {
@@ -127,7 +140,7 @@ public class ViewerActivity extends Activity {
                 TextLoader.Result result =
                         TextLoader.fromSharedText(intent.getStringExtra(Intent.EXTRA_TEXT));
                 displayName = getString(R.string.shared_text);
-                bind(result);
+                bindWithHighlighting(result);
                 return;
             }
             showError(getString(R.string.error_no_file));
@@ -198,18 +211,36 @@ public class ViewerActivity extends Activity {
                 }
             }
             final TextLoader.Result finalResult = result;
+            final SyntaxHighlighter.Language finalLanguage = result != null
+                    ? SyntaxHighlighter.detect(displayName) : SyntaxHighlighter.Language.PLAIN;
+            final CharSequence finalHighlighted = result != null
+                    ? makeHighlightedText(finalLanguage, result.text) : null;
             final Exception finalFailure = failure;
             runOnUiThread(() -> {
                 if (destroyed || isFinishing() || token != loadToken) {
                     return;
                 }
                 if (finalResult != null) {
-                    bind(finalResult);
+                    bind(finalResult, finalLanguage, finalHighlighted);
                 } else {
                     showError(describeFailure(finalFailure));
                 }
             });
         }, "text-loader").start();
+    }
+
+    private void bindWithHighlighting(TextLoader.Result result) {
+        SyntaxHighlighter.Language detected = SyntaxHighlighter.detect(displayName);
+        bind(result, detected, makeHighlightedText(detected, result.text));
+    }
+
+    private CharSequence makeHighlightedText(SyntaxHighlighter.Language target,
+                                             String text) {
+        if (target == SyntaxHighlighter.Language.PLAIN || palette == null
+                || text == null || text.length() > SyntaxHighlighter.MAX_HIGHLIGHT_CHARS) {
+            return null;
+        }
+        return SyntaxHighlighter.highlight(text, target, palette);
     }
 
     private String describeFailure(Exception failure) {
@@ -221,19 +252,18 @@ public class ViewerActivity extends Activity {
         return message;
     }
 
-    private void bind(TextLoader.Result result) {
+    private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
+                      CharSequence highlighted) {
         loaded = result;
+        language = detected;
+        highlightedText = highlighted;
         progress.setVisibility(View.GONE);
         errorBox.setVisibility(View.GONE);
         verticalScroll.setVisibility(View.VISIBLE);
-        contentView.setText(result.text);
-        verticalScroll.scrollTo(0, 0);
-        horizontalScroll.scrollTo(0, 0);
 
         ActionBar actionBar = getActionBar();
         if (actionBar != null) {
             actionBar.setTitle(displayName != null ? displayName : getString(R.string.app_name));
-            actionBar.setSubtitle(buildSubtitle(result));
         }
         if (result.truncated) {
             banner.setText(getString(R.string.large_file_notice,
@@ -242,7 +272,27 @@ public class ViewerActivity extends Activity {
         } else {
             banner.setVisibility(View.GONE);
         }
+        renderContent(true);
         invalidateOptionsMenu();
+    }
+
+    private void renderContent(boolean resetScroll) {
+        if (loaded == null) {
+            return;
+        }
+        if (syntaxEnabled && highlightedText != null) {
+            contentView.setText(highlightedText);
+        } else {
+            contentView.setText(loaded.text);
+        }
+        if (resetScroll) {
+            verticalScroll.scrollTo(0, 0);
+            horizontalScroll.scrollTo(0, 0);
+        }
+        ActionBar actionBar = getActionBar();
+        if (actionBar != null) {
+            actionBar.setSubtitle(buildSubtitle(loaded));
+        }
     }
 
     private String buildSubtitle(TextLoader.Result result) {
@@ -254,6 +304,10 @@ public class ViewerActivity extends Activity {
         }
         if (result.charset != null) {
             subtitle.append("  ·  ").append(result.charset);
+        }
+        if (syntaxEnabled && highlightedText != null
+                && language != SyntaxHighlighter.Language.PLAIN) {
+            subtitle.append("  ·  ").append(language.label);
         }
         if (result.note != null) {
             subtitle.append("  ·  ").append(result.note);
@@ -268,6 +322,10 @@ public class ViewerActivity extends Activity {
         errorBox.setVisibility(View.VISIBLE);
         errorText.setText(message);
         retryButton.setVisibility(uri != null || cacheFileName != null ? View.VISIBLE : View.GONE);
+        loaded = null;
+        highlightedText = null;
+        language = SyntaxHighlighter.Language.PLAIN;
+        invalidateOptionsMenu();
     }
 
     private void applyFontSize() {
@@ -304,6 +362,11 @@ public class ViewerActivity extends Activity {
         if (shareItem != null) {
             shareItem.setVisible(loaded != null);
         }
+        MenuItem syntaxItem = menu.findItem(R.id.action_syntax);
+        if (syntaxItem != null) {
+            syntaxItem.setVisible(highlightedText != null);
+            syntaxItem.setChecked(syntaxEnabled);
+        }
         return super.onPrepareOptionsMenu(menu);
     }
 
@@ -337,6 +400,14 @@ public class ViewerActivity extends Activity {
             loadFile();
             return true;
         }
+        if (id == R.id.action_syntax) {
+            syntaxEnabled = !syntaxEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(KEY_SYNTAX, syntaxEnabled).apply();
+            renderContent(false);
+            invalidateOptionsMenu();
+            return true;
+        }
         if (id == R.id.action_share) {
             shareText();
             return true;
@@ -367,5 +438,10 @@ public class ViewerActivity extends Activity {
     protected void onDestroy() {
         destroyed = true;
         super.onDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    private int color(int resourceId) {
+        return getResources().getColor(resourceId);
     }
 }

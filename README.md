@@ -17,6 +17,10 @@ contains no ads or network code.
   and Windows-1252 fallback. CRLF line endings are normalized.
 - **Viewer controls**: word wrap on/off, larger/smaller text (remembered), reload,
   share the text, selectable text, monospace font, light/dark theme following the system.
+- **Syntax highlighting** for Java, Kotlin, Groovy, Python, JavaScript/TypeScript, C/C++,
+  C#, Go, Rust, Swift, shell, PHP, Ruby, Lua, SQL, JSON, XML/HTML, CSS, YAML, INI/TOML,
+  Makefiles and Markdown. Colours follow the light/dark theme and can be toggled from
+  the viewer menu. Highlighting is applied to files up to 250 KB.
 - **Works offline and survives permission loss.** A copy of each recent file (up to 2 MB)
   is cached in the app's private storage, so an entry still opens if the original
   content permission has expired.
@@ -29,14 +33,14 @@ Files larger than 2 MB are shown up to the first 2 MB, with a notice, so the UI 
 The signed APK is here:
 
 ```
-dist/TextViewer-1.0.apk
+dist/TextViewer-1.1.apk
 ```
 
 Either copy it to the phone and tap it (allow "install unknown apps" for your file
 manager if asked), or use adb:
 
 ```bash
-adb install -r dist/TextViewer-1.0.apk
+adb install -r dist/TextViewer-1.1.apk
 ```
 
 To make it the default handler for text files: open any `.txt` file, choose
@@ -54,6 +58,7 @@ app/src/main/
     MainActivity.java            recent files screen + file picker
     ViewerActivity.java          reader, open/share intents
     TextLoader.java              file reading, charset + binary detection
+    SyntaxHighlighter.java       language detection and colour spans
     RecentStore.java             recent list + cached copies
     RecentEntry.java             recent list model
     RecentAdapter.java           list adapter
@@ -61,7 +66,7 @@ app/src/main/
     Util.java                    display names, MIME types, formatting
   res/                           layouts, menus, themes, icons
 build.sh                         standalone command line build
-dist/TextViewer-1.0.apk          built APK
+dist/TextViewer-1.1.apk          built APK
 keystore/debug.keystore          signing key used by both build paths
 ```
 
@@ -90,7 +95,7 @@ not need Gradle:
 
 The script expects the toolchain under `~/toolchain` (as set up here) and can be
 pointed elsewhere with `JAVA_HOME`, `ANDROID_JAR`, `AAPT2`, `ZIPALIGN`, `D8_JAR` and
-`APKSIGNER_JAR`. It creates `dist/TextViewer-1.0.apk` and verifies the signature.
+`APKSIGNER_JAR`. It creates `dist/TextViewer-1.1.apk` and verifies the signature.
 
 ## Notes
 

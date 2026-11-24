@@ -6,4 +6,11 @@
     <color name="background">#121418</color>
     <color name="banner_bg">#3A2F12</color>
     <color name="banner_text">#FFD98A</color>
+
+    <color name="syntax_keyword">#C792EA</color>
+    <color name="syntax_string">#C3E88D</color>
+    <color name="syntax_comment">#7F848E</color>
+    <color name="syntax_number">#F78C6C</color>
+    <color name="syntax_function">#82AAFF</color>
+    <color name="syntax_annotation">#FFCB6B</color>
 </resources>
