@@ -2,6 +2,25 @@ plugins {
     id 'com.android.application'
 }
 
+// Release signing is configured outside version control. Create keystore.properties
+// (gitignored) with storeFile/storePassword/keyAlias/keyPassword, or set
+// RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and
+// RELEASE_KEY_PASSWORD in the environment. Without it, release builds are unsigned.
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
+def releaseStoreFile = keystoreProperties.getProperty('storeFile')
+        ?: System.getenv('RELEASE_STORE_FILE')
+def releaseStorePassword = keystoreProperties.getProperty('storePassword')
+        ?: System.getenv('RELEASE_STORE_PASSWORD')
+def releaseKeyAlias = keystoreProperties.getProperty('keyAlias')
+        ?: System.getenv('RELEASE_KEY_ALIAS')
+def releaseKeyPassword = keystoreProperties.getProperty('keyPassword')
+        ?: System.getenv('RELEASE_KEY_PASSWORD')
+
 android {
     namespace 'com.markoutte.textviewer'
     compileSdk 34
@@ -16,10 +35,12 @@ android {
 
     signingConfigs {
         release {
-            storeFile file('../keystore/debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
+            if (releaseStoreFile) {
+                storeFile rootProject.file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
         }
     }
 
@@ -27,7 +48,9 @@ android {
         release {
             minifyEnabled false
             shrinkResources false
-            signingConfig signingConfigs.release
+            if (releaseStoreFile) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

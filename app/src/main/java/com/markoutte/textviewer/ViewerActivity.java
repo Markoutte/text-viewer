@@ -63,6 +63,9 @@ public class ViewerActivity extends Activity {
     private boolean wrap;
     private boolean syntaxEnabled;
     private boolean markdownPreview;
+    // Set to false for content pushed by another app via ACTION_SEND. The
+    // JavaScript preview is only auto-loaded for files the user opened.
+    private boolean allowMarkdownPreview = true;
     private boolean darkTheme;
     private boolean previewLoaded;
     private SyntaxHighlighter.Language language = SyntaxHighlighter.Language.PLAIN;
@@ -204,6 +207,7 @@ public class ViewerActivity extends Activity {
         if (Intent.ACTION_SEND.equals(action)
                 && intent.getType() != null
                 && intent.getType().startsWith("text/")) {
+            allowMarkdownPreview = false;
             String text = intent.getStringExtra(Intent.EXTRA_TEXT);
             Uri stream = getStreamExtra(intent);
             if (text != null) {
@@ -211,7 +215,7 @@ public class ViewerActivity extends Activity {
                 displayName = subject != null && !subject.trim().isEmpty()
                         ? subject.trim() : getString(R.string.shared_text);
                 TextLoader.Result result = TextLoader.fromSharedText(text);
-                bindWithHighlighting(result);
+                bindSharedText(result);
                 return;
             }
             if (stream != null) {
@@ -228,10 +232,19 @@ public class ViewerActivity extends Activity {
                 TextLoader.Result result =
                         TextLoader.fromSharedText(intent.getStringExtra(Intent.EXTRA_TEXT));
                 displayName = getString(R.string.shared_text);
-                bindWithHighlighting(result);
+                bindSharedText(result);
                 return;
             }
             showError(getString(R.string.error_no_file));
+            return;
+        }
+
+        if ("file".equalsIgnoreCase(uri.getScheme())) {
+            // A file:// URI from another app can point into this app's sandbox or
+            // at any file the app can read. Only provider-backed content://
+            // documents are accepted from external intents.
+            uri = null;
+            showError(getString(R.string.error_unsupported_location));
             return;
         }
 
@@ -261,7 +274,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void loadFile() {
-        if (uri == null) {
+        if (uri == null || "file".equalsIgnoreCase(uri.getScheme())) {
             return;
         }
         final int token = ++loadToken;
@@ -295,7 +308,7 @@ public class ViewerActivity extends Activity {
                     ? SyntaxHighlighter.detect(displayName) : SyntaxHighlighter.Language.PLAIN;
             final CharSequence finalHighlighted = result != null
                     ? makeHighlightedText(finalLanguage, result.text) : null;
-            final String finalMarkdown = result != null
+            final String finalMarkdown = result != null && allowMarkdownPreview
                     ? makeMarkdownHtml(finalLanguage, result.text) : null;
             final Exception finalFailure = failure;
             runOnUiThread(() -> {
@@ -311,10 +324,18 @@ public class ViewerActivity extends Activity {
         }, "text-loader").start();
     }
 
-    private void bindWithHighlighting(TextLoader.Result result) {
+    /**
+     * Shared text comes from another app and is not a file the user picked.
+     * Never auto-load the JavaScript Markdown preview for it: the sender
+     * controls both the content and the display name used to detect the
+     * language.
+     */
+    private void bindSharedText(TextLoader.Result result) {
         SyntaxHighlighter.Language detected = SyntaxHighlighter.detect(displayName);
-        bind(result, detected, makeHighlightedText(detected, result.text),
-                makeMarkdownHtml(detected, result.text));
+        if (detected == SyntaxHighlighter.Language.MARKDOWN) {
+            detected = SyntaxHighlighter.Language.PLAIN;
+        }
+        bind(result, detected, makeHighlightedText(detected, result.text), null);
     }
 
     private CharSequence makeHighlightedText(SyntaxHighlighter.Language target,
@@ -642,8 +663,9 @@ public class ViewerActivity extends Activity {
         settings.setAllowFileAccess(true);
         settings.setAllowContentAccess(false);
         // The preview page is local and its scripts come from assets. Raw Markdown
-        // HTML is escaped and sanitized before it reaches the page.
-        settings.setAllowFileAccessFromFileURLs(true);
+        // HTML is escaped and sanitized before it reaches the page. Do not let
+        // JavaScript on the file:// page read other file:// URLs.
+        settings.setAllowFileAccessFromFileURLs(false);
         settings.setAllowUniversalAccessFromFileURLs(false);
         settings.setBlockNetworkLoads(true);
         settings.setBlockNetworkImage(true);

@@ -35,7 +35,8 @@ contains no ads or network code.
 - **Works offline.** Preview assets are bundled; the app has no network permission.
 - **Text-only file association.** MIME registration is limited to text formats and a
   whitelist of source-code extensions.
-- Handles text shared from other apps via `ACTION_SEND` (`text/plain`).
+- Handles text shared from other apps via `ACTION_SEND` (`text/plain`); shared text
+  is shown as plain text and is never auto-rendered as HTML.
 
 Files larger than 2 MB are shown up to the first 2 MB, with a notice, so the UI stays responsive.
 
@@ -57,8 +58,9 @@ adb install -r dist/TextViewer-1.7.apk
 To make it the default handler for text files: open any `.txt` file, choose
 **Text Viewer**, then **Always**.
 
-The APK is signed with a local debug key (`keystore/debug.keystore`, password `android`),
-which is fine for personal use. Replace the key in `app/build.gradle` if you publish it.
+Release builds are unsigned by default. To sign one, configure a dedicated release
+key outside version control; see "Signing a release" below. Do not publish an APK
+signed with a debug keystore.
 
 ## Project layout
 
@@ -78,8 +80,9 @@ app/src/main/
   res/                           layouts, menus, themes, icons
   assets/                        bundled preview CSS/JS, Marked, DOMPurify, Mermaid
 build.sh                         standalone command line build
-dist/TextViewer-1.7.apk          built APK
-keystore/debug.keystore          signing key used by both build paths
+ASSETS.md                        bundled JS versions and SHA-256 hashes
+dist/TextViewer-1.7.apk          locally built APK (not committed)
+keystore.properties              optional local release signing config (gitignored)
 ```
 
 ## Rebuild
@@ -90,11 +93,28 @@ Open the project folder in Android Studio (Gradle wrapper included), or run:
 
 ```bash
 ./gradlew assembleDebug
-# or a signed release using the bundled debug key
+# or assembleRelease; see "Signing a release" to provide a release key
 ./gradlew assembleRelease
 ```
 
 Requirements: JDK 17+, Android SDK Platform 34, Build Tools 34.0.0.
+
+### Signing a release
+
+Release builds are unsigned unless a signing config is supplied. Create a
+`keystore.properties` file in the project root (it is gitignored):
+
+```properties
+storeFile=keystore/release.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+Alternatively, set `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`,
+`RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD` in the environment. Keep the
+release keystore outside version control and never use a debug keystore as the
+release identity.
 
 ### Standalone build (this machine)
 
@@ -116,3 +136,6 @@ pointed elsewhere with `JAVA_HOME`, `ANDROID_JAR`, `AAPT2`, `ZIPALIGN`, `D8_JAR`
 - No AndroidX, no Kotlin and no build-time third-party dependencies.
 - Preview assets: Marked, DOMPurify and Mermaid are bundled locally.
 - `allowBackup` is disabled.
+- For security, external `file://` locations are rejected; the viewer only opens
+  provider-backed `content://` documents from other apps.
+- Release builds are unsigned by default; see "Signing a release".

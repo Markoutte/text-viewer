@@ -4,8 +4,6 @@ import android.content.Context;
 import android.net.Uri;
 
 import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -48,14 +46,12 @@ final class TextLoader {
             throw new IOException("No file was supplied.");
         }
         String scheme = uri.getScheme();
-        InputStream in;
-        if ("content".equals(scheme)) {
-            in = context.getContentResolver().openInputStream(uri);
-        } else if ("file".equals(scheme)) {
-            in = new FileInputStream(new File(uri.getPath()));
-        } else {
+        if (!"content".equals(scheme)) {
+            // Only provider-backed documents are supported. ViewerActivity rejects
+            // external file:// URIs before they reach this method.
             throw new IOException("Unsupported file location: " + uri);
         }
+        InputStream in = context.getContentResolver().openInputStream(uri);
         if (in == null) {
             throw new IOException("The file could not be opened.");
         }

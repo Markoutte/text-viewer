@@ -24,6 +24,7 @@
 
     <string name="error_no_file">No file was supplied.</string>
     <string name="error_read_failed">The file could not be read.</string>
+    <string name="error_unsupported_location">This file location is not supported. Open the file through the file picker.</string>
     <string name="error_permission">The permission to read this file has expired. Open it again from your file manager.</string>
     <string name="no_file_picker">No file picker is available on this device.</string>
 </resources>
