@@ -6,6 +6,7 @@
     android:orientation="vertical">
 
     <LinearLayout
+        android:id="@+id/viewer_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
@@ -87,6 +88,7 @@
         android:visibility="gone" />
 
     <FrameLayout
+        android:id="@+id/viewer_content_area"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
@@ -98,7 +100,7 @@
             android:fillViewport="true"
             android:scrollbars="none">
 
-            <HorizontalScrollView
+            <com.markoutte.textviewer.WrapHorizontalScrollView
                 android:id="@+id/viewer_hscroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -120,7 +122,7 @@
                     android:textColor="@color/text_primary"
                     android:textIsSelectable="true"
                     android:textSize="15sp" />
-            </HorizontalScrollView>
+            </com.markoutte.textviewer.WrapHorizontalScrollView>
         </ScrollView>
 
         <ProgressBar
