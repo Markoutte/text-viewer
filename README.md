@@ -28,6 +28,9 @@ contains no ads or network code.
   position instead of jumping.
 - **Viewer controls**: pinch to zoom (remembered), word wrap for raw text, reload,
   share the text, selectable text, monospace font, light/dark theme following the system.
+- **Show whitespace.** An optional viewer mode draws spaces as centred dots, tabs as
+  arrows and hard line endings as pilcrows, without changing the underlying text or its
+  selection. Handy for spotting mixed indentation and trailing spaces.
 - **Syntax highlighting** for Java, Kotlin, Groovy, Python, JavaScript/TypeScript, C/C++,
   C#, Go, Rust, Swift, shell, PHP, Ruby, Lua, SQL, JSON, XML/HTML, CSS, YAML, INI/TOML,
   Makefiles and Markdown. Colours follow the light/dark theme and can be toggled from
@@ -74,6 +77,7 @@ app/src/main/
     SyntaxHighlighter.java       language detection and colour spans
     MarkdownPreviewHtml.java     offline HTML wrapper for the Markdown preview
     WrapHorizontalScrollView.java viewport-aware wrap measurement
+    WhitespaceLayout.java        optional space/tab/line-end markers
     ObservableWebView.java       scroll-aware WebView for the preview
     ThemeUtil.java               light/dark theme selection
     Util.java                    display names, MIME types, formatting

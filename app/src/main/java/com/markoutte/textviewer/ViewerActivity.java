@@ -35,6 +35,7 @@ public class ViewerActivity extends Activity {
     private static final String PREFS = "viewer_settings";
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_WRAP = "wrap";
+    private static final String KEY_WHITESPACE = "show_whitespace";
     private static final String KEY_SYNTAX = "syntax_highlighting";
     private static final String KEY_MARKDOWN_PREVIEW = "markdown_preview";
     private static final int DEFAULT_FONT_SIZE = 15;
@@ -42,6 +43,7 @@ public class ViewerActivity extends Activity {
     private static final int MAX_FONT_SIZE = 32;
 
     private TextView contentView;
+    private WhitespaceLayout whitespaceLayout;
     private TextView banner;
     private TextView errorText;
     private TextView titleView;
@@ -61,6 +63,7 @@ public class ViewerActivity extends Activity {
     private TextLoader.Result loaded;
     private float fontSize;
     private boolean wrap;
+    private boolean showWhitespace;
     private boolean syntaxEnabled;
     private boolean markdownPreview;
     // Set to false for content pushed by another app via ACTION_SEND. The
@@ -97,6 +100,7 @@ public class ViewerActivity extends Activity {
         subtitleView = findViewById(R.id.viewer_subtitle);
         headerView = findViewById(R.id.viewer_header);
         contentView = findViewById(R.id.viewer_text);
+        whitespaceLayout = findViewById(R.id.viewer_text_layout);
         contentView.setSaveEnabled(false);
         banner = findViewById(R.id.viewer_banner);
         errorText = findViewById(R.id.viewer_error_text);
@@ -114,6 +118,7 @@ public class ViewerActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         fontSize = prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE);
         wrap = prefs.getBoolean(KEY_WRAP, true);
+        showWhitespace = prefs.getBoolean(KEY_WHITESPACE, false);
         syntaxEnabled = prefs.getBoolean(KEY_SYNTAX, true);
         markdownPreview = prefs.getBoolean(KEY_MARKDOWN_PREVIEW, true);
         darkTheme = ThemeUtil.isNight(this);
@@ -180,6 +185,7 @@ public class ViewerActivity extends Activity {
                 });
         applyFontSize();
         applyWrap();
+        applyWhitespace();
 
         headerView.post(() -> headerFullHeight = headerView.getHeight());
         contentView.addOnLayoutChangeListener((view, left, top, right, bottom,
@@ -573,12 +579,18 @@ public class ViewerActivity extends Activity {
         horizontalScroll.setHorizontalScrollBarEnabled(!wrap);
     }
 
+    private void applyWhitespace() {
+        whitespaceLayout.setShowWhitespace(showWhitespace);
+    }
+
     private void showViewerMenu(View anchor) {
         boolean previewActive = isMarkdownPreviewActive();
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.getMenuInflater().inflate(R.menu.menu_viewer, popup.getMenu());
         popup.getMenu().findItem(R.id.action_wrap).setChecked(wrap);
         popup.getMenu().findItem(R.id.action_wrap).setVisible(!previewActive);
+        popup.getMenu().findItem(R.id.action_whitespace).setChecked(showWhitespace);
+        popup.getMenu().findItem(R.id.action_whitespace).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_markdown).setChecked(markdownPreview);
         popup.getMenu().findItem(R.id.action_markdown)
                 .setVisible(markdownHtml != null);
@@ -598,6 +610,13 @@ public class ViewerActivity extends Activity {
             getSharedPreferences(PREFS, MODE_PRIVATE)
                     .edit().putBoolean(KEY_WRAP, wrap).apply();
             applyWrap();
+            return true;
+        }
+        if (id == R.id.action_whitespace) {
+            showWhitespace = !showWhitespace;
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(KEY_WHITESPACE, showWhitespace).apply();
+            applyWhitespace();
             return true;
         }
         if (id == R.id.action_markdown) {

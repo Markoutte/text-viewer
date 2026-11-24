@@ -9,6 +9,7 @@
     <string name="loading">Loading…</string>
 
     <string name="menu_wrap">Word wrap</string>
+    <string name="menu_whitespace">Show whitespace</string>
     <string name="menu_markdown_preview">Markdown preview</string>
     <string name="menu_syntax">Syntax highlighting</string>
     <string name="menu_reload">Reload</string>

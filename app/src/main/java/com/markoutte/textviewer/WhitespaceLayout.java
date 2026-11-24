@@ -1,0 +1,371 @@
+package com.markoutte.textviewer;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.text.Editable;
+import android.text.Layout;
+import android.text.TextPaint;
+import android.text.TextWatcher;
+import android.util.AttributeSet;
+import android.view.View;
+import android.view.ViewTreeObserver;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+/**
+ * A container for the reader's {@link TextView} that can make whitespace visible.
+ *
+ * <p>When enabled, spaces and other Unicode space characters are drawn as small
+ * centred dots, tabs as arrows and hard line endings as pilcrows. The markers are
+ * painted in {@link #dispatchDraw(Canvas)} over the child text view, so the
+ * document text, its spans, selection and copied text are untouched. Keeping the
+ * markers in this parent also means scrolling only repaints this small overlay
+ * instead of the whole text display list.</p>
+ */
+public class WhitespaceLayout extends FrameLayout {
+
+    /**
+     * Keeping markers off pathologically long lines bounds the work done while
+     * painting. Wrapped lines are short, so this only affects very long lines in
+     * the non-wrapping mode.
+     */
+    private static final int MAX_MARKED_LINE_LENGTH = 10_000;
+
+    /** Marker alpha over the current text colour. Chosen to stay unobtrusive. */
+    private static final int MARKER_ALPHA = 0x55;
+
+    /** Arrow width used when the layout cannot provide the real tab advance. */
+    private static final float FALLBACK_TAB_SPACES = 4f;
+
+    private final Paint markerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Rect visibleRect = new Rect();
+
+    /** Reused buffer of character advances for the current line. */
+    private float[] lineWidths = new float[256];
+
+    private TextView textView;
+    private boolean showWhitespace;
+
+    /**
+     * A ScrollView only translates a child's cached display list, so markers
+     * painted for the previously visible region would otherwise stay stale.
+     */
+    private final ViewTreeObserver.OnScrollChangedListener scrollInvalidator = () -> {
+        if (showWhitespace) {
+            invalidate();
+        }
+    };
+
+    private final TextWatcher textInvalidator = new TextWatcher() {
+        @Override
+        public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+        }
+
+        @Override
+        public void onTextChanged(CharSequence s, int start, int before, int count) {
+        }
+
+        @Override
+        public void afterTextChanged(Editable s) {
+            if (showWhitespace) {
+                invalidate();
+            }
+        }
+    };
+
+    public WhitespaceLayout(Context context) {
+        super(context);
+    }
+
+    public WhitespaceLayout(Context context, AttributeSet attrs) {
+        super(context, attrs);
+    }
+
+    public WhitespaceLayout(Context context, AttributeSet attrs, int defStyleAttr) {
+        super(context, attrs, defStyleAttr);
+    }
+
+    @Override
+    protected void onFinishInflate() {
+        super.onFinishInflate();
+        textView = findTextView();
+        if (textView != null) {
+            textView.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                                oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (showWhitespace) {
+                    invalidate();
+                }
+            });
+            textView.addTextChangedListener(textInvalidator);
+        }
+    }
+
+    private TextView findTextView() {
+        View child = findViewById(R.id.viewer_text);
+        if (child instanceof TextView) {
+            return (TextView) child;
+        }
+        for (int i = 0; i < getChildCount(); i++) {
+            View candidate = getChildAt(i);
+            if (candidate instanceof TextView) {
+                return (TextView) candidate;
+            }
+        }
+        return null;
+    }
+
+    public void setShowWhitespace(boolean show) {
+        if (showWhitespace != show) {
+            showWhitespace = show;
+            invalidate();
+        }
+    }
+
+    public boolean isShowingWhitespace() {
+        return showWhitespace;
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        getViewTreeObserver().addOnScrollChangedListener(scrollInvalidator);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        ViewTreeObserver observer = getViewTreeObserver();
+        if (observer.isAlive()) {
+            observer.removeOnScrollChangedListener(scrollInvalidator);
+        }
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+
+        if (!showWhitespace || textView == null) {
+            return;
+        }
+        Layout layout = textView.getLayout();
+        CharSequence text = textView.getText();
+        if (layout == null || text == null || text.length() == 0) {
+            return;
+        }
+        if (!getLocalVisibleRect(visibleRect) || visibleRect.isEmpty()) {
+            return;
+        }
+
+        int layoutHeight = layout.getHeight();
+        if (layoutHeight <= 0) {
+            return;
+        }
+        int textTop = textView.getTop() + textView.getExtendedPaddingTop();
+        int textLeft = textView.getLeft() + textView.getCompoundPaddingLeft();
+        int firstLine = layout.getLineForVertical(
+                clamp(visibleRect.top - textTop, 0, layoutHeight - 1));
+        int lastLine = layout.getLineForVertical(
+                clamp(visibleRect.bottom - textTop, 0, layoutHeight - 1));
+        if (lastLine < firstLine) {
+            return;
+        }
+
+        TextPaint textPaint = textView.getPaint();
+        float textSize = textPaint.getTextSize();
+        float density = getResources().getDisplayMetrics().density;
+        float dotRadius = Math.max(density * 0.6f, textSize * 0.045f);
+        float markerYOffset = textSize * 0.30f;
+        float spaceWidth = textPaint.measureText(" ");
+        float fallbackTabWidth = Math.max(textSize * 0.5f,
+                spaceWidth * FALLBACK_TAB_SPACES);
+        float visibleLeft = visibleRect.left - textLeft;
+        float visibleRight = visibleRect.right - textLeft;
+
+        markerPaint.setColor((textView.getCurrentTextColor() & 0x00FFFFFF)
+                | (MARKER_ALPHA << 24));
+        markerPaint.setTextSize(textSize * 0.8f);
+        markerPaint.setTypeface(textPaint.getTypeface());
+        markerPaint.setStrokeWidth(Math.max(1f, density * 0.9f));
+        markerPaint.setStrokeCap(Paint.Cap.ROUND);
+        markerPaint.setStrokeJoin(Paint.Join.ROUND);
+        markerPaint.setStyle(Paint.Style.FILL);
+        markerPaint.setTextAlign(Paint.Align.LEFT);
+
+        canvas.save();
+        canvas.translate(textLeft, textTop);
+        for (int line = firstLine; line <= lastLine; line++) {
+            drawLineMarkers(canvas, layout, text, line, markerYOffset, dotRadius,
+                    fallbackTabWidth, density, visibleLeft, visibleRight);
+        }
+        canvas.restore();
+    }
+
+    private void drawLineMarkers(Canvas canvas, Layout layout, CharSequence text,
+                                 int line, float markerYOffset, float dotRadius,
+                                 float fallbackTabWidth, float density,
+                                 float visibleLeft, float visibleRight) {
+        int lineStart = layout.getLineStart(line);
+        int lineEnd = layout.getLineEnd(line);
+        int lineLength = lineEnd - lineStart;
+        if (lineLength <= 0 || lineLength > MAX_MARKED_LINE_LENGTH) {
+            return;
+        }
+        boolean hardEnd = lineEnd > 0 && lineEnd <= text.length()
+                && text.charAt(lineEnd - 1) == '\n';
+        float baseline = layout.getLineBaseline(line);
+        float markerY = baseline - markerYOffset;
+
+        if (layout.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT) {
+            drawRightToLeftLine(canvas, layout, text, lineStart, lineEnd, hardEnd,
+                    baseline, markerY, dotRadius, density, visibleLeft, visibleRight);
+            return;
+        }
+
+        if (lineWidths.length < lineLength) {
+            lineWidths = new float[lineLength];
+        }
+        TextPaint textPaint = textView.getPaint();
+        textPaint.getTextWidths(text, lineStart, lineEnd, lineWidths);
+
+        float x = layout.getPrimaryHorizontal(lineStart);
+        for (int i = 0; i < lineLength; i++) {
+            char c = text.charAt(lineStart + i);
+            if (c == '\n') {
+                break;
+            }
+            float width = lineWidths[i];
+
+            if (c == '\t') {
+                float tabEnd = tabEnd(layout, lineStart + i, lineEnd, x, fallbackTabWidth);
+                drawTab(canvas, x, tabEnd, markerY, density, false,
+                        visibleLeft, visibleRight);
+                x = tabEnd;
+                continue;
+            }
+            if (isVisibleSpace(c)) {
+                drawDot(canvas, x + width / 2f, markerY, dotRadius,
+                        visibleLeft, visibleRight);
+            } else if (Character.isHighSurrogate(c) && i + 1 < lineLength) {
+                // Measure fallback glyphs together, then resynchronise so an
+                // emoji cannot shift every marker after it.
+                x += width + lineWidths[i + 1];
+                i++;
+                int next = lineStart + i + 1;
+                if (next <= lineEnd) {
+                    x = layout.getPrimaryHorizontal(next);
+                }
+                continue;
+            }
+            x += width;
+        }
+
+        if (hardEnd) {
+            drawPilcrow(canvas, x, baseline, false, visibleLeft, visibleRight);
+        }
+    }
+
+    /**
+     * Right-to-left lines need positions from the layout itself because the
+     * paint measures characters in logical order while they are drawn backwards.
+     */
+    private void drawRightToLeftLine(Canvas canvas, Layout layout, CharSequence text,
+                                     int lineStart, int lineEnd, boolean hardEnd,
+                                     float baseline, float markerY, float dotRadius,
+                                     float density, float visibleLeft, float visibleRight) {
+        int contentEnd = hardEnd ? lineEnd - 1 : lineEnd;
+        TextPaint textPaint = textView.getPaint();
+        float previous = layout.getPrimaryHorizontal(lineStart);
+        for (int index = lineStart; index < contentEnd; index++) {
+            char c = text.charAt(index);
+            float next;
+            if (index + 1 < lineEnd) {
+                next = layout.getPrimaryHorizontal(index + 1);
+            } else {
+                next = previous + Math.max(0f,
+                        textPaint.measureText(text, index, index + 1));
+            }
+            float left = Math.min(previous, next);
+            float width = Math.abs(next - previous);
+            if (c == '\t') {
+                drawTab(canvas, left, left + width, markerY, density, true,
+                        visibleLeft, visibleRight);
+            } else if (isVisibleSpace(c)) {
+                drawDot(canvas, left + width / 2f, markerY, dotRadius,
+                        visibleLeft, visibleRight);
+            }
+            previous = next;
+        }
+        if (hardEnd) {
+            float endX = layout.getPrimaryHorizontal(lineEnd - 1);
+            drawPilcrow(canvas, endX, baseline, true, visibleLeft, visibleRight);
+        }
+    }
+
+    private float tabEnd(Layout layout, int index, int lineEnd, float x,
+                         float fallbackTabWidth) {
+        if (index + 1 < lineEnd) {
+            float end = layout.getPrimaryHorizontal(index + 1);
+            if (end > x) {
+                return end;
+            }
+        }
+        return x + fallbackTabWidth;
+    }
+
+    private static boolean isVisibleSpace(char c) {
+        return c == ' ' || Character.isSpaceChar(c);
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private void drawDot(Canvas canvas, float x, float y, float radius,
+                         float visibleLeft, float visibleRight) {
+        if (x + radius < visibleLeft || x - radius > visibleRight) {
+            return;
+        }
+        markerPaint.setStyle(Paint.Style.FILL);
+        canvas.drawCircle(x, y, radius, markerPaint);
+    }
+
+    private void drawTab(Canvas canvas, float start, float end, float y, float density,
+                         boolean rightToLeft, float visibleLeft, float visibleRight) {
+        if (end < visibleLeft || start > visibleRight) {
+            return;
+        }
+        float drawStart = start + density * 0.8f;
+        float drawEnd = end - density * 1.2f;
+        if (drawEnd - drawStart < density * 1.5f) {
+            drawEnd = drawStart + density * 1.5f;
+        }
+        float head = Math.min(density * 3.5f, (drawEnd - drawStart) * 0.45f);
+        head = Math.max(head, density);
+        markerPaint.setStyle(Paint.Style.STROKE);
+        if (rightToLeft) {
+            canvas.drawLine(drawEnd, y, drawStart, y, markerPaint);
+            canvas.drawLine(drawStart, y, drawStart + head, y - head, markerPaint);
+            canvas.drawLine(drawStart, y, drawStart + head, y + head, markerPaint);
+        } else {
+            canvas.drawLine(drawStart, y, drawEnd, y, markerPaint);
+            canvas.drawLine(drawEnd, y, drawEnd - head, y - head, markerPaint);
+            canvas.drawLine(drawEnd, y, drawEnd - head, y + head, markerPaint);
+        }
+        markerPaint.setStyle(Paint.Style.FILL);
+    }
+
+    private void drawPilcrow(Canvas canvas, float x, float baseline, boolean rightToLeft,
+                             float visibleLeft, float visibleRight) {
+        float width = markerPaint.measureText("\u00B6");
+        float left = rightToLeft ? x - width : x;
+        if (left + width < visibleLeft || left > visibleRight) {
+            return;
+        }
+        markerPaint.setStyle(Paint.Style.FILL);
+        markerPaint.setTextAlign(rightToLeft ? Paint.Align.RIGHT : Paint.Align.LEFT);
+        canvas.drawText("\u00B6", x, baseline, markerPaint);
+        markerPaint.setTextAlign(Paint.Align.LEFT);
+    }
+}

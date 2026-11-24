@@ -107,21 +107,27 @@
                 android:fillViewport="true"
                 android:scrollbars="horizontal">
 
-                <TextView
-                    android:id="@+id/viewer_text"
+                <com.markoutte.textviewer.WhitespaceLayout
+                    android:id="@+id/viewer_text_layout"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@color/background"
-                    android:fontFamily="monospace"
-                    android:lineSpacingExtra="5dp"
-                    android:paddingStart="24dp"
-                    android:paddingTop="10dp"
-                    android:paddingEnd="24dp"
-                    android:paddingBottom="48dp"
-                    android:saveEnabled="false"
-                    android:textColor="@color/text_primary"
-                    android:textIsSelectable="true"
-                    android:textSize="15sp" />
+                    android:layout_height="wrap_content">
+
+                    <TextView
+                        android:id="@+id/viewer_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@color/background"
+                        android:fontFamily="monospace"
+                        android:lineSpacingExtra="5dp"
+                        android:paddingStart="24dp"
+                        android:paddingTop="10dp"
+                        android:paddingEnd="24dp"
+                        android:paddingBottom="48dp"
+                        android:saveEnabled="false"
+                        android:textColor="@color/text_primary"
+                        android:textIsSelectable="true"
+                        android:textSize="15sp" />
+                </com.markoutte.textviewer.WhitespaceLayout>
             </com.markoutte.textviewer.WrapHorizontalScrollView>
         </ScrollView>
 
