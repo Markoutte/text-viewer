@@ -32,8 +32,21 @@ public class MainActivity extends Activity {
                 "application/xml",
                 "application/javascript",
                 "application/x-sh",
+                "application/x-shellscript",
                 "application/x-yaml",
                 "application/x-markdown",
+                "application/x-java-source",
+                "application/x-httpd-php",
+                "application/x-php",
+                "application/x-python",
+                "application/x-ruby",
+                "application/x-perl",
+                "application/x-lua",
+                "application/sql",
+                "application/toml",
+                "application/graphql",
+                "application/x-properties",
+                "application/x-tex",
                 "application/octet-stream"
         });
         try {

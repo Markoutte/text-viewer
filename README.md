@@ -6,10 +6,11 @@ contains no ads or network code.
 
 ## What it does
 
-- **Opens text files from any file manager.** The app registers for `ACTION_VIEW`
-  on `text/*`, JSON, XML, Markdown and `application/octet-stream` (which is what many
-  file managers report for source files), plus a name-extension fallback. Pick
-  **Text Viewer** in the "Open with" chooser, or set it as the default for text files.
+- **Opens known text files from any file manager.** Only text/source MIME types and
+  known text extensions (`.txt`, Markdown, JSON/XML/YAML, common code formats, etc.) are
+  registered. `application/octet-stream` is deliberately not claimed, so the app is no
+  longer offered for unknown binary files. Pick **Text Viewer** in the "Open with"
+  chooser, or set it as the default for text files.
 - **Simple home screen.** Launching the app shows a single **Open a file** action.
   The recent-files list has been removed.
 - **Reads with a sensible character set.** UTF-8 (with or without BOM), UTF-16 with BOM,
@@ -32,6 +33,8 @@ contains no ads or network code.
   Makefiles and Markdown. Colours follow the light/dark theme and can be toggled from
   the viewer menu. Highlighting is applied to files up to 250 KB.
 - **Works offline.** Preview assets are bundled; the app has no network permission.
+- **Text-only file association.** MIME registration is limited to text formats and a
+  whitelist of source-code extensions.
 - Handles text shared from other apps via `ACTION_SEND` (`text/plain`).
 
 Files larger than 2 MB are shown up to the first 2 MB, with a notice, so the UI stays responsive.
@@ -41,14 +44,14 @@ Files larger than 2 MB are shown up to the first 2 MB, with a notice, so the UI 
 The signed APK is here:
 
 ```
-dist/TextViewer-1.6.apk
+dist/TextViewer-1.7.apk
 ```
 
 Either copy it to the phone and tap it (allow "install unknown apps" for your file
 manager if asked), or use adb:
 
 ```bash
-adb install -r dist/TextViewer-1.6.apk
+adb install -r dist/TextViewer-1.7.apk
 ```
 
 To make it the default handler for text files: open any `.txt` file, choose
@@ -75,7 +78,7 @@ app/src/main/
   res/                           layouts, menus, themes, icons
   assets/                        bundled preview CSS/JS, Marked, DOMPurify, Mermaid
 build.sh                         standalone command line build
-dist/TextViewer-1.6.apk          built APK
+dist/TextViewer-1.7.apk          built APK
 keystore/debug.keystore          signing key used by both build paths
 ```
 
@@ -104,7 +107,7 @@ not need Gradle:
 
 The script expects the toolchain under `~/toolchain` (as set up here) and can be
 pointed elsewhere with `JAVA_HOME`, `ANDROID_JAR`, `AAPT2`, `ZIPALIGN`, `D8_JAR` and
-`APKSIGNER_JAR`. It creates `dist/TextViewer-1.6.apk` and verifies the signature.
+`APKSIGNER_JAR`. It creates `dist/TextViewer-1.7.apk` and verifies the signature.
 
 ## Notes
 
