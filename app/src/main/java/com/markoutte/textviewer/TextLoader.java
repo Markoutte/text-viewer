@@ -70,28 +70,6 @@ final class TextLoader {
         }
     }
 
-    static Result loadCached(Context context, String cacheFileName) throws IOException {
-        if (cacheFileName == null || cacheFileName.isEmpty()) {
-            return null;
-        }
-        File file = new File(cacheDir(context), cacheFileName);
-        if (!file.isFile()) {
-            return null;
-        }
-        InputStream in = new FileInputStream(file);
-        try {
-            Result result = readStream(in);
-            return new Result(result.text, result.charset, result.lines, result.bytesRead,
-                    result.truncated, "saved copy");
-        } finally {
-            try {
-                in.close();
-            } catch (IOException ignored) {
-                // nothing useful to do
-            }
-        }
-    }
-
     static Result fromSharedText(String text) {
         if (text == null) {
             text = "";
@@ -99,10 +77,6 @@ final class TextLoader {
         String normalized = normalizeNewlines(text);
         return new Result(normalized, "UTF-8", countLines(normalized),
                 normalized.getBytes(StandardCharsets.UTF_8).length, false, "shared text");
-    }
-
-    static File cacheDir(Context context) {
-        return new File(context.getFilesDir(), "recents");
     }
 
     private static Result readStream(InputStream in) throws IOException {

@@ -10,6 +10,7 @@ import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Layout;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
@@ -30,8 +31,6 @@ import android.widget.Toast;
 public class ViewerActivity extends Activity {
 
     public static final String EXTRA_NAME = "com.markoutte.textviewer.extra.NAME";
-    public static final String EXTRA_CACHE = "com.markoutte.textviewer.extra.CACHE";
-    public static final String EXTRA_ID = "com.markoutte.textviewer.extra.ID";
 
     private static final String PREFS = "viewer_settings";
     private static final String KEY_FONT_SIZE = "font_size";
@@ -58,8 +57,6 @@ public class ViewerActivity extends Activity {
     private View overflowButton;
 
     private String displayName;
-    private String cacheFileName;
-    private String entryId;
     private Uri uri;
     private TextLoader.Result loaded;
     private float fontSize;
@@ -73,6 +70,11 @@ public class ViewerActivity extends Activity {
     private String markdownHtml;
     private SyntaxHighlighter.Palette palette;
     private ScaleGestureDetector scaleDetector;
+    private boolean pinching;
+    private boolean zoomAnchorValid;
+    private int zoomAnchorOffset;
+    private int zoomAnchorDelta;
+    private float previewScrollRatio;
     private int headerFullHeight;
     private boolean headerHidden;
     private ValueAnimator headerAnimator;
@@ -123,7 +125,21 @@ public class ViewerActivity extends Activity {
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     @Override
                     public boolean onScaleBegin(ScaleGestureDetector detector) {
-                        return loaded != null;
+                        if (loaded == null) {
+                            return false;
+                        }
+                        pinching = true;
+                        if (isMarkdownPreviewActive() && webView != null) {
+                            int range = webView.contentScrollRange();
+                            int extent = webView.contentScrollExtent();
+                            int max = Math.max(1, range - extent);
+                            previewScrollRatio =
+                                    (float) webView.contentScrollOffset() / max;
+                            zoomAnchorValid = false;
+                        } else {
+                            captureTextAnchor();
+                        }
+                        return true;
                     }
 
                     @Override
@@ -142,16 +158,33 @@ public class ViewerActivity extends Activity {
 
                     @Override
                     public void onScaleEnd(ScaleGestureDetector detector) {
+                        pinching = false;
                         getSharedPreferences(PREFS, MODE_PRIVATE)
                                 .edit()
                                 .putInt(KEY_FONT_SIZE, Math.round(fontSize))
                                 .apply();
+                        // Let the final layout pass finish and restore the anchor once
+                        // more before forgetting it.
+                        contentView.postDelayed(() -> {
+                            if (!pinching) {
+                                zoomAnchorValid = false;
+                            }
+                        }, 200L);
+                        lastScrollY = -1;
+                        scrollDownAmount = 0;
+                        scrollUpAmount = 0;
                     }
                 });
         applyFontSize();
         applyWrap();
 
         headerView.post(() -> headerFullHeight = headerView.getHeight());
+        contentView.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                               oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (zoomAnchorValid) {
+                restoreTextAnchor();
+            }
+        });
         verticalScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
             if (!isMarkdownPreviewActive()) {
                 handleDocumentScroll(verticalScroll.getScrollY());
@@ -179,11 +212,6 @@ public class ViewerActivity extends Activity {
                         ? subject.trim() : getString(R.string.shared_text);
                 TextLoader.Result result = TextLoader.fromSharedText(text);
                 bindWithHighlighting(result);
-                try {
-                    RecentStore.add(this, null, displayName, result, null);
-                } catch (Exception ignored) {
-                    // recents are best effort
-                }
                 return;
             }
             if (stream != null) {
@@ -192,16 +220,10 @@ public class ViewerActivity extends Activity {
         }
 
         displayName = intent.getStringExtra(EXTRA_NAME);
-        cacheFileName = intent.getStringExtra(EXTRA_CACHE);
-        entryId = intent.getStringExtra(EXTRA_ID);
         if (uri == null) {
             uri = intent.getData();
         }
         if (uri == null) {
-            if (cacheFileName != null) {
-                loadFile();
-                return;
-            }
             if (intent.hasExtra(Intent.EXTRA_TEXT)) {
                 TextLoader.Result result =
                         TextLoader.fromSharedText(intent.getStringExtra(Intent.EXTRA_TEXT));
@@ -239,7 +261,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void loadFile() {
-        if (uri == null && cacheFileName == null) {
+        if (uri == null) {
             return;
         }
         final int token = ++loadToken;
@@ -257,8 +279,6 @@ public class ViewerActivity extends Activity {
         resetHeader();
 
         final Uri target = uri;
-        final String fallbackCache = cacheFileName;
-        final String preferredId = entryId;
         final android.content.Context appContext = getApplicationContext();
         new Thread(() -> {
             TextLoader.Result result = null;
@@ -268,20 +288,6 @@ public class ViewerActivity extends Activity {
                     result = TextLoader.load(appContext, target);
                 } catch (Exception e) {
                     failure = e;
-                }
-            }
-            if (result == null && fallbackCache != null) {
-                try {
-                    result = TextLoader.loadCached(appContext, fallbackCache);
-                } catch (Exception ignored) {
-                    // keep the original failure
-                }
-            }
-            if (result != null) {
-                try {
-                    RecentStore.add(appContext, target, displayName, result, preferredId);
-                } catch (Exception ignored) {
-                    // recents are best effort
                 }
             }
             final TextLoader.Result finalResult = result;
@@ -368,6 +374,7 @@ public class ViewerActivity extends Activity {
         if (loaded == null) {
             return;
         }
+        zoomAnchorValid = false;
         boolean preview = isMarkdownPreviewActive();
         if (preview) {
             ensureWebView();
@@ -448,11 +455,12 @@ public class ViewerActivity extends Activity {
         banner.setVisibility(View.GONE);
         errorBox.setVisibility(View.VISIBLE);
         errorText.setText(message);
-        retryButton.setVisibility(uri != null || cacheFileName != null ? View.VISIBLE : View.GONE);
+        retryButton.setVisibility(uri != null ? View.VISIBLE : View.GONE);
         loaded = null;
         highlightedText = null;
         markdownHtml = null;
         previewLoaded = false;
+        zoomAnchorValid = false;
         if (webView != null) {
             webView.setVisibility(View.GONE);
         }
@@ -464,6 +472,9 @@ public class ViewerActivity extends Activity {
     private void applyFontSize() {
         contentView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
         applyWebTextZoom();
+        if (pinching && loaded != null && isMarkdownPreviewActive()) {
+            schedulePreviewScrollRestore();
+        }
     }
 
     private void applyWebTextZoom() {
@@ -473,7 +484,64 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private void captureTextAnchor() {
+        zoomAnchorValid = false;
+        Layout layout = contentView.getLayout();
+        CharSequence text = contentView.getText();
+        if (layout == null || text == null || text.length() == 0) {
+            return;
+        }
+        int scrollY = verticalScroll.getScrollY();
+        int textTop = contentView.getTop() + horizontalScroll.getTop();
+        int paddingTop = contentView.getTotalPaddingTop();
+        int y = Math.max(0, Math.min(layout.getHeight(), scrollY - textTop - paddingTop));
+        int line = layout.getLineForVertical(y);
+        int lineTop = textTop + paddingTop + layout.getLineTop(line);
+        zoomAnchorOffset = layout.getLineStart(line);
+        zoomAnchorDelta = scrollY - lineTop;
+        zoomAnchorValid = true;
+    }
+
+    private void restoreTextAnchor() {
+        if (!zoomAnchorValid || isMarkdownPreviewActive()) {
+            return;
+        }
+        Layout layout = contentView.getLayout();
+        CharSequence text = contentView.getText();
+        if (layout == null || text == null || text.length() == 0) {
+            return;
+        }
+        int offset = Math.min(zoomAnchorOffset, text.length() - 1);
+        int line = layout.getLineForOffset(offset);
+        int textTop = contentView.getTop() + horizontalScroll.getTop();
+        int lineTop = textTop + contentView.getTotalPaddingTop() + layout.getLineTop(line);
+        int target = lineTop + zoomAnchorDelta;
+        verticalScroll.scrollTo(0, Math.max(0, target));
+    }
+
+    private void schedulePreviewScrollRestore() {
+        if (webView == null) {
+            return;
+        }
+        webView.removeCallbacks(previewScrollRestore);
+        webView.postDelayed(previewScrollRestore, 60L);
+    }
+
+    private final Runnable previewScrollRestore = new Runnable() {
+        @Override
+        public void run() {
+            if (webView == null || !isMarkdownPreviewActive()) {
+                return;
+            }
+            int range = webView.contentScrollRange();
+            int extent = webView.contentScrollExtent();
+            int max = Math.max(0, range - extent);
+            webView.scrollTo(0, Math.round(previewScrollRatio * max));
+        }
+    };
+
     private void applyWrap() {
+        zoomAnchorValid = false;
         horizontalScroll.setWrapContent(wrap);
         ViewGroup.LayoutParams params = contentView.getLayoutParams();
         params.width = wrap
@@ -497,7 +565,7 @@ public class ViewerActivity extends Activity {
         popup.getMenu().findItem(R.id.action_syntax)
                 .setVisible(highlightedText != null && !previewActive);
         popup.getMenu().findItem(R.id.action_reload)
-                .setVisible(uri != null || cacheFileName != null);
+                .setVisible(uri != null);
         popup.getMenu().findItem(R.id.action_share).setVisible(loaded != null);
         popup.setOnMenuItemClickListener(item -> handleMenuAction(item.getItemId()));
         popup.show();
@@ -647,7 +715,13 @@ public class ViewerActivity extends Activity {
     }
 
     private void handleDocumentScroll(int scrollY) {
-        if (destroyed || loaded == null) {
+        if (destroyed || loaded == null || pinching) {
+            return;
+        }
+        if (headerAnimator != null) {
+            lastScrollY = scrollY;
+            scrollDownAmount = 0;
+            scrollUpAmount = 0;
             return;
         }
         if (lastScrollY < 0) {
@@ -746,6 +820,9 @@ public class ViewerActivity extends Activity {
                     return;
                 }
                 headerAnimator = null;
+                lastScrollY = -1;
+                scrollDownAmount = 0;
+                scrollUpAmount = 0;
                 if (targetHeight == 0) {
                     headerView.setVisibility(View.GONE);
                 } else {

@@ -20,6 +20,18 @@ public class ObservableWebView extends WebView {
         this.scrollListener = listener;
     }
 
+    int contentScrollRange() {
+        return computeVerticalScrollRange();
+    }
+
+    int contentScrollExtent() {
+        return computeVerticalScrollExtent();
+    }
+
+    int contentScrollOffset() {
+        return computeVerticalScrollOffset();
+    }
+
     @Override
     protected void onScrollChanged(int left, int top, int oldLeft, int oldTop) {
         super.onScrollChanged(left, top, oldLeft, oldTop);
