@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#0F1115</color>
+    <color name="primary_dark">#000000</color>
+    <color name="accent">#6FA8FF</color>
+    <color name="background">#121418</color>
+    <color name="banner_bg">#3A2F12</color>
+    <color name="banner_text">#FFD98A</color>
+</resources>

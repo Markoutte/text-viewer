@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Text Viewer</string>
+    <string name="recent_files">Recent files</string>
+
+    <string name="no_recents">No recent files</string>
+    <string name="no_recents_hint">Open a .txt, .md or source file from your file manager and it will show up here.</string>
+    <string name="open_file">Open a file</string>
+    <string name="open">Open</string>
+    <string name="remove_from_list">Remove from recents</string>
+    <string name="clear">Clear</string>
+    <string name="clear_recents_confirm">Clear the list of recently opened files?</string>
+
+    <string name="action_open">Open file</string>
+    <string name="action_clear_recents">Clear recents</string>
+
+    <string name="menu_wrap">Word wrap</string>
+    <string name="menu_font_increase">Larger text</string>
+    <string name="menu_font_decrease">Smaller text</string>
+    <string name="menu_reload">Reload</string>
+    <string name="menu_share">Share</string>
+    <string name="share">Share text</string>
+    <string name="share_failed">No app is available to share the text.</string>
+
+    <string name="line">line</string>
+    <string name="lines">lines</string>
+    <string name="shared_text">Shared text</string>
+    <string name="large_file_notice">Large file — showing the first %1$s.</string>
+
+    <string name="error_no_file">No file was supplied.</string>
+    <string name="error_read_failed">The file could not be read.</string>
+    <string name="error_permission">The permission to read this file has expired. Open it again from your file manager.</string>
+    <string name="no_file_picker">No file picker is available on this device.</string>
+    <string name="app_icon_desc">Text Viewer</string>
+</resources>

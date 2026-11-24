@@ -1,0 +1,237 @@
+package com.markoutte.textviewer;
+
+import android.content.Context;
+import android.net.Uri;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Reads a text file into a String.
+ *
+ * <p>Only the first {@link #MAX_BYTES} are read so that a huge log file cannot freeze the UI.
+ * UTF-8 (with or without BOM) is detected first, then UTF-16 BOMs, and finally Windows-1252,
+ * which is a safe fallback for legacy single-byte encodings.</p>
+ */
+final class TextLoader {
+
+    static final int MAX_BYTES = 2 * 1024 * 1024;
+
+    private TextLoader() {
+    }
+
+    static final class Result {
+        final String text;
+        final String charset;
+        final int lines;
+        final long bytesRead;
+        final boolean truncated;
+        final String note;
+
+        Result(String text, String charset, int lines, long bytesRead, boolean truncated, String note) {
+            this.text = text;
+            this.charset = charset;
+            this.lines = lines;
+            this.bytesRead = bytesRead;
+            this.truncated = truncated;
+            this.note = note;
+        }
+    }
+
+    static Result load(Context context, Uri uri) throws IOException {
+        if (uri == null) {
+            throw new IOException("No file was supplied.");
+        }
+        String scheme = uri.getScheme();
+        InputStream in;
+        if ("content".equals(scheme)) {
+            in = context.getContentResolver().openInputStream(uri);
+        } else if ("file".equals(scheme)) {
+            in = new FileInputStream(new File(uri.getPath()));
+        } else {
+            throw new IOException("Unsupported file location: " + uri);
+        }
+        if (in == null) {
+            throw new IOException("The file could not be opened.");
+        }
+        try {
+            return readStream(in);
+        } finally {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+                // nothing useful to do
+            }
+        }
+    }
+
+    static Result loadCached(Context context, String cacheFileName) throws IOException {
+        if (cacheFileName == null || cacheFileName.isEmpty()) {
+            return null;
+        }
+        File file = new File(cacheDir(context), cacheFileName);
+        if (!file.isFile()) {
+            return null;
+        }
+        InputStream in = new FileInputStream(file);
+        try {
+            Result result = readStream(in);
+            return new Result(result.text, result.charset, result.lines, result.bytesRead,
+                    result.truncated, "saved copy");
+        } finally {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+                // nothing useful to do
+            }
+        }
+    }
+
+    static Result fromSharedText(String text) {
+        if (text == null) {
+            text = "";
+        }
+        String normalized = normalizeNewlines(text);
+        return new Result(normalized, "UTF-8", countLines(normalized),
+                normalized.getBytes(StandardCharsets.UTF_8).length, false, "shared text");
+    }
+
+    static File cacheDir(Context context) {
+        return new File(context.getFilesDir(), "recents");
+    }
+
+    private static Result readStream(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(16 * 1024);
+        byte[] buffer = new byte[32 * 1024];
+        boolean truncated = false;
+        int total = 0;
+        while (true) {
+            int read = in.read(buffer);
+            if (read == -1) {
+                break;
+            }
+            if (total + read > MAX_BYTES) {
+                out.write(buffer, 0, MAX_BYTES - total);
+                total = MAX_BYTES;
+                truncated = true;
+                break;
+            }
+            out.write(buffer, 0, read);
+            total += read;
+        }
+        byte[] data = out.toByteArray();
+        if (truncated && data.length > 3) {
+            // Do not end on a partial multi-byte sequence.
+            data = java.util.Arrays.copyOf(data, data.length - 3);
+        }
+        return decode(data, truncated, null);
+    }
+
+    private static Result decode(byte[] data, boolean truncated, String note) throws IOException {
+        if (data.length == 0) {
+            return new Result("", "UTF-8", 0, 0, truncated, note);
+        }
+
+        int offset = 0;
+        String charsetName = null;
+
+        if (data.length >= 3 && (data[0] & 0xFF) == 0xEF
+                && (data[1] & 0xFF) == 0xBB && (data[2] & 0xFF) == 0xBF) {
+            charsetName = "UTF-8";
+            offset = 3;
+        } else if (data.length >= 2 && (data[0] & 0xFF) == 0xFE && (data[1] & 0xFF) == 0xFF) {
+            charsetName = "UTF-16BE";
+            offset = 2;
+        } else if (data.length >= 2 && (data[0] & 0xFF) == 0xFF && (data[1] & 0xFF) == 0xFE) {
+            charsetName = "UTF-16LE";
+            offset = 2;
+        }
+
+        if (charsetName == null) {
+            if (looksBinary(data)) {
+                throw new IOException("This file looks like binary data, not text.");
+            }
+            charsetName = isValidUtf8(data) ? "UTF-8" : "Windows-1252";
+        }
+
+        Charset charset = Charset.forName(charsetName);
+        String text = new String(data, offset, data.length - offset, charset);
+        text = normalizeNewlines(text);
+        return new Result(text, charsetName, countLines(text), data.length, truncated, note);
+    }
+
+    private static boolean looksBinary(byte[] data) {
+        int sample = Math.min(data.length, 8192);
+        int suspicious = 0;
+        for (int i = 0; i < sample; i++) {
+            int b = data[i] & 0xFF;
+            if (b == 0) {
+                return true;
+            }
+            if (b < 0x09 || (b > 0x0D && b < 0x20)) {
+                suspicious++;
+            }
+        }
+        return suspicious > 0 && suspicious > sample / 20;
+    }
+
+    private static boolean isValidUtf8(byte[] data) {
+        int i = 0;
+        int length = data.length;
+        while (i < length) {
+            int b = data[i] & 0xFF;
+            if (b < 0x80) {
+                i++;
+            } else if ((b & 0xE0) == 0xC0) {
+                if (i + 1 >= length || (data[i + 1] & 0xC0) != 0x80) {
+                    return false;
+                }
+                i += 2;
+            } else if ((b & 0xF0) == 0xE0) {
+                if (i + 2 >= length || (data[i + 1] & 0xC0) != 0x80
+                        || (data[i + 2] & 0xC0) != 0x80) {
+                    return false;
+                }
+                i += 3;
+            } else if ((b & 0xF8) == 0xF0) {
+                if (i + 3 >= length || (data[i + 1] & 0xC0) != 0x80
+                        || (data[i + 2] & 0xC0) != 0x80
+                        || (data[i + 3] & 0xC0) != 0x80) {
+                    return false;
+                }
+                i += 4;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String normalizeNewlines(String text) {
+        if (text.indexOf('\r') < 0) {
+            return text;
+        }
+        return text.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    private static int countLines(String text) {
+        if (text.isEmpty()) {
+            return 0;
+        }
+        int lines = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == '\n') {
+                lines++;
+            }
+        }
+        if (text.charAt(text.length() - 1) != '\n') {
+            lines++;
+        }
+        return lines;
+    }
+}
