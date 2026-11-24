@@ -1,16 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#0F1115</color>
-    <color name="primary_dark">#000000</color>
-    <color name="accent">#6FA8FF</color>
-    <color name="background">#121418</color>
-    <color name="banner_bg">#3A2F12</color>
-    <color name="banner_text">#FFD98A</color>
+    <!-- Near-black surfaces with soft, low-contrast type. -->
+    <color name="background">#FF121212</color>
+    <color name="surface">#FF1A1A1A</color>
+    <color name="text_primary">#FFE8E8EA</color>
+    <color name="text_secondary">#FF8E8E93</color>
+    <color name="divider">#FF262628</color>
+    <color name="accent">#FF7AA7FF</color>
+    <color name="primary">#FF121212</color>
+    <color name="primary_dark">#FF121212</color>
+    <color name="status_bar">#FF121212</color>
+    <color name="control_highlight">#267AA7FF</color>
 
-    <color name="syntax_keyword">#C792EA</color>
-    <color name="syntax_string">#C3E88D</color>
-    <color name="syntax_comment">#7F848E</color>
-    <color name="syntax_number">#F78C6C</color>
-    <color name="syntax_function">#82AAFF</color>
-    <color name="syntax_annotation">#FFCB6B</color>
+    <color name="banner_bg">#FF2A2414</color>
+    <color name="banner_text">#FFE6C97A</color>
+
+    <color name="syntax_keyword">#FFC3A6E0</color>
+    <color name="syntax_string">#FF9FCFA8</color>
+    <color name="syntax_comment">#FF7D848C</color>
+    <color name="syntax_number">#FFE0AE7E</color>
+    <color name="syntax_function">#FF8CB8F0</color>
+    <color name="syntax_annotation">#FFE0A6C8</color>
 </resources>

@@ -15,6 +15,9 @@ contains no ads or network code.
   remove it, or use the menu to clear the whole list.
 - **Reads with a sensible character set.** UTF-8 (with or without BOM), UTF-16 with BOM,
   and Windows-1252 fallback. CRLF line endings are normalized.
+- **Minimal, typography-first design** in light and dark themes: paper-white or near-black
+  backgrounds, neutral chrome, no coloured action bar, generous margins and a slim
+  two-line document header inspired by writing apps such as iA Writer.
 - **Viewer controls**: word wrap on/off, larger/smaller text (remembered), reload,
   share the text, selectable text, monospace font, light/dark theme following the system.
 - **Syntax highlighting** for Java, Kotlin, Groovy, Python, JavaScript/TypeScript, C/C++,
@@ -33,14 +36,14 @@ Files larger than 2 MB are shown up to the first 2 MB, with a notice, so the UI 
 The signed APK is here:
 
 ```
-dist/TextViewer-1.1.apk
+dist/TextViewer-1.2.apk
 ```
 
 Either copy it to the phone and tap it (allow "install unknown apps" for your file
 manager if asked), or use adb:
 
 ```bash
-adb install -r dist/TextViewer-1.1.apk
+adb install -r dist/TextViewer-1.2.apk
 ```
 
 To make it the default handler for text files: open any `.txt` file, choose
@@ -66,7 +69,7 @@ app/src/main/
     Util.java                    display names, MIME types, formatting
   res/                           layouts, menus, themes, icons
 build.sh                         standalone command line build
-dist/TextViewer-1.1.apk          built APK
+dist/TextViewer-1.2.apk          built APK
 keystore/debug.keystore          signing key used by both build paths
 ```
 
@@ -95,7 +98,7 @@ not need Gradle:
 
 The script expects the toolchain under `~/toolchain` (as set up here) and can be
 pointed elsewhere with `JAVA_HOME`, `ANDROID_JAR`, `AAPT2`, `ZIPALIGN`, `D8_JAR` and
-`APKSIGNER_JAR`. It creates `dist/TextViewer-1.1.apk` and verifies the signature.
+`APKSIGNER_JAR`. It creates `dist/TextViewer-1.2.apk` and verifies the signature.
 
 ## Notes
 

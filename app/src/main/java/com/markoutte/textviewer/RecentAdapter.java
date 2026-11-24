@@ -51,13 +51,18 @@ final class RecentAdapter extends BaseAdapter {
         holder.name.setText(entry.name);
 
         StringBuilder meta = new StringBuilder();
-        meta.append(DateUtils.getRelativeTimeSpanString(entry.time, System.currentTimeMillis(),
-                DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE));
+        long elapsed = System.currentTimeMillis() - entry.time;
+        if (elapsed < 60_000L) {
+            meta.append(view.getContext().getString(R.string.just_now));
+        } else {
+            meta.append(DateUtils.getRelativeTimeSpanString(entry.time, System.currentTimeMillis(),
+                    DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE));
+        }
         if (entry.size > 0) {
-            meta.append("  ·  ").append(Util.formatBytes(entry.size));
+            meta.append(" · ").append(Util.formatBytes(entry.size));
         }
         if (entry.uri == null) {
-            meta.append("  ·  shared text");
+            meta.append(" · shared text");
         }
         holder.meta.setText(meta);
         return view;

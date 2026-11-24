@@ -1,17 +1,14 @@
 package com.markoutte.textviewer;
 
-import android.app.ActionBar;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.Menu;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.HorizontalScrollView;
+import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,18 +25,21 @@ public class ViewerActivity extends Activity {
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_WRAP = "wrap";
     private static final String KEY_SYNTAX = "syntax_highlighting";
-    private static final int DEFAULT_FONT_SIZE = 14;
+    private static final int DEFAULT_FONT_SIZE = 15;
     private static final int MIN_FONT_SIZE = 9;
     private static final int MAX_FONT_SIZE = 32;
 
     private TextView contentView;
     private TextView banner;
     private TextView errorText;
+    private TextView titleView;
+    private TextView subtitleView;
     private ScrollView verticalScroll;
     private HorizontalScrollView horizontalScroll;
     private ProgressBar progress;
     private View errorBox;
-    private Button retryButton;
+    private View retryButton;
+    private View overflowButton;
 
     private String displayName;
     private String cacheFileName;
@@ -61,12 +61,8 @@ public class ViewerActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_viewer);
 
-        ActionBar actionBar = getActionBar();
-        if (actionBar != null) {
-            actionBar.setDisplayHomeAsUpEnabled(true);
-            actionBar.setTitle(R.string.app_name);
-        }
-
+        titleView = findViewById(R.id.viewer_title);
+        subtitleView = findViewById(R.id.viewer_subtitle);
         contentView = findViewById(R.id.viewer_text);
         contentView.setSaveEnabled(false);
         banner = findViewById(R.id.viewer_banner);
@@ -77,6 +73,9 @@ public class ViewerActivity extends Activity {
         errorBox = findViewById(R.id.viewer_error_box);
         retryButton = findViewById(R.id.viewer_retry);
         retryButton.setOnClickListener(v -> loadFile());
+        overflowButton = findViewById(R.id.viewer_more);
+        overflowButton.setOnClickListener(this::showViewerMenu);
+        findViewById(R.id.viewer_back).setOnClickListener(v -> finish());
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         fontSize = prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE);
@@ -181,6 +180,9 @@ public class ViewerActivity extends Activity {
         errorBox.setVisibility(View.GONE);
         verticalScroll.setVisibility(View.INVISIBLE);
         banner.setVisibility(View.GONE);
+        titleView.setText(displayName != null ? displayName : getString(R.string.app_name));
+        subtitleView.setText(R.string.loading);
+        subtitleView.setVisibility(View.VISIBLE);
 
         final Uri target = uri;
         final String fallbackCache = cacheFileName;
@@ -261,10 +263,6 @@ public class ViewerActivity extends Activity {
         errorBox.setVisibility(View.GONE);
         verticalScroll.setVisibility(View.VISIBLE);
 
-        ActionBar actionBar = getActionBar();
-        if (actionBar != null) {
-            actionBar.setTitle(displayName != null ? displayName : getString(R.string.app_name));
-        }
         if (result.truncated) {
             banner.setText(getString(R.string.large_file_notice,
                     Util.formatBytes(TextLoader.MAX_BYTES)));
@@ -273,7 +271,6 @@ public class ViewerActivity extends Activity {
             banner.setVisibility(View.GONE);
         }
         renderContent(true);
-        invalidateOptionsMenu();
     }
 
     private void renderContent(boolean resetScroll) {
@@ -289,9 +286,16 @@ public class ViewerActivity extends Activity {
             verticalScroll.scrollTo(0, 0);
             horizontalScroll.scrollTo(0, 0);
         }
-        ActionBar actionBar = getActionBar();
-        if (actionBar != null) {
-            actionBar.setSubtitle(buildSubtitle(loaded));
+        updateHeader();
+    }
+
+    private void updateHeader() {
+        titleView.setText(displayName != null ? displayName : getString(R.string.app_name));
+        if (loaded != null) {
+            subtitleView.setText(buildSubtitle(loaded));
+            subtitleView.setVisibility(View.VISIBLE);
+        } else {
+            subtitleView.setVisibility(View.GONE);
         }
     }
 
@@ -300,17 +304,17 @@ public class ViewerActivity extends Activity {
         subtitle.append(result.lines).append(' ')
                 .append(getString(result.lines == 1 ? R.string.line : R.string.lines));
         if (result.bytesRead > 0) {
-            subtitle.append("  ·  ").append(Util.formatBytes(result.bytesRead));
+            subtitle.append(" · ").append(Util.formatBytes(result.bytesRead));
         }
         if (result.charset != null) {
-            subtitle.append("  ·  ").append(result.charset);
+            subtitle.append(" · ").append(result.charset);
         }
         if (syntaxEnabled && highlightedText != null
                 && language != SyntaxHighlighter.Language.PLAIN) {
-            subtitle.append("  ·  ").append(language.label);
+            subtitle.append(" · ").append(language.label);
         }
         if (result.note != null) {
-            subtitle.append("  ·  ").append(result.note);
+            subtitle.append(" · ").append(result.note);
         }
         return subtitle.toString();
     }
@@ -325,7 +329,7 @@ public class ViewerActivity extends Activity {
         loaded = null;
         highlightedText = null;
         language = SyntaxHighlighter.Language.PLAIN;
-        invalidateOptionsMenu();
+        updateHeader();
     }
 
     private void applyFontSize() {
@@ -342,47 +346,25 @@ public class ViewerActivity extends Activity {
         horizontalScroll.setHorizontalScrollBarEnabled(!wrap);
     }
 
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.menu_viewer, menu);
-        return true;
+    private void showViewerMenu(View anchor) {
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenuInflater().inflate(R.menu.menu_viewer, popup.getMenu());
+        popup.getMenu().findItem(R.id.action_wrap).setChecked(wrap);
+        popup.getMenu().findItem(R.id.action_syntax).setChecked(syntaxEnabled);
+        popup.getMenu().findItem(R.id.action_syntax).setVisible(highlightedText != null);
+        popup.getMenu().findItem(R.id.action_reload)
+                .setVisible(uri != null || cacheFileName != null);
+        popup.getMenu().findItem(R.id.action_share).setVisible(loaded != null);
+        popup.setOnMenuItemClickListener(item -> handleMenuAction(item.getItemId()));
+        popup.show();
     }
 
-    @Override
-    public boolean onPrepareOptionsMenu(Menu menu) {
-        MenuItem wrapItem = menu.findItem(R.id.action_wrap);
-        if (wrapItem != null) {
-            wrapItem.setChecked(wrap);
-        }
-        MenuItem reloadItem = menu.findItem(R.id.action_reload);
-        if (reloadItem != null) {
-            reloadItem.setVisible(uri != null);
-        }
-        MenuItem shareItem = menu.findItem(R.id.action_share);
-        if (shareItem != null) {
-            shareItem.setVisible(loaded != null);
-        }
-        MenuItem syntaxItem = menu.findItem(R.id.action_syntax);
-        if (syntaxItem != null) {
-            syntaxItem.setVisible(highlightedText != null);
-            syntaxItem.setChecked(syntaxEnabled);
-        }
-        return super.onPrepareOptionsMenu(menu);
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        int id = item.getItemId();
-        if (id == android.R.id.home) {
-            finish();
-            return true;
-        }
+    private boolean handleMenuAction(int id) {
         if (id == R.id.action_wrap) {
             wrap = !wrap;
             getSharedPreferences(PREFS, MODE_PRIVATE)
                     .edit().putBoolean(KEY_WRAP, wrap).apply();
             applyWrap();
-            invalidateOptionsMenu();
             return true;
         }
         if (id == R.id.action_font_increase || id == R.id.action_font_decrease) {
@@ -401,18 +383,20 @@ public class ViewerActivity extends Activity {
             return true;
         }
         if (id == R.id.action_syntax) {
+            if (highlightedText == null) {
+                return true;
+            }
             syntaxEnabled = !syntaxEnabled;
             getSharedPreferences(PREFS, MODE_PRIVATE)
                     .edit().putBoolean(KEY_SYNTAX, syntaxEnabled).apply();
             renderContent(false);
-            invalidateOptionsMenu();
             return true;
         }
         if (id == R.id.action_share) {
             shareText();
             return true;
         }
-        return super.onOptionsItemSelected(item);
+        return false;
     }
 
     private void shareText() {

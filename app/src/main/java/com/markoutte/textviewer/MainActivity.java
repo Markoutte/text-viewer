@@ -5,12 +5,10 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.Menu;
-import android.view.MenuItem;
 import android.view.View;
 import android.widget.AdapterView;
-import android.widget.Button;
 import android.widget.ListView;
+import android.widget.PopupMenu;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +21,7 @@ public class MainActivity extends Activity {
     private final List<RecentEntry> entries = new ArrayList<>();
     private ListView list;
     private RecentAdapter adapter;
+    private View moreButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -30,18 +29,12 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        if (getActionBar() != null) {
-            getActionBar().setSubtitle(R.string.recent_files);
-        }
-
         View empty = findViewById(R.id.empty_view);
-        Button openButton = empty.findViewById(R.id.empty_open_button);
-        openButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                pickFile();
-            }
-        });
+        View emptyOpen = empty.findViewById(R.id.empty_open_button);
+        emptyOpen.setOnClickListener(v -> pickFile());
+        findViewById(R.id.header_open).setOnClickListener(v -> pickFile());
+        moreButton = findViewById(R.id.header_more);
+        moreButton.setOnClickListener(this::showOverflowMenu);
 
         list = findViewById(R.id.recent_list);
         list.setEmptyView(empty);
@@ -69,6 +62,7 @@ public class MainActivity extends Activity {
     private void refresh() {
         entries.clear();
         entries.addAll(RecentStore.list(this));
+        moreButton.setVisibility(entries.isEmpty() ? View.GONE : View.VISIBLE);
         if (adapter == null) {
             adapter = new RecentAdapter(this, entries);
             list.setAdapter(adapter);
@@ -160,32 +154,31 @@ public class MainActivity extends Activity {
         startActivity(intent);
     }
 
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.menu_main, menu);
-        return true;
+    private void showOverflowMenu(View anchor) {
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenuInflater().inflate(R.menu.menu_main, popup.getMenu());
+        popup.getMenu().findItem(R.id.action_clear_recents).setEnabled(!entries.isEmpty());
+        popup.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_clear_recents) {
+                confirmClearRecents();
+                return true;
+            }
+            return false;
+        });
+        popup.show();
     }
 
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        int id = item.getItemId();
-        if (id == R.id.action_open) {
-            pickFile();
-            return true;
+    private void confirmClearRecents() {
+        if (entries.isEmpty()) {
+            return;
         }
-        if (id == R.id.action_clear_recents) {
-            if (!entries.isEmpty()) {
-                new AlertDialog.Builder(this)
-                        .setMessage(R.string.clear_recents_confirm)
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.clear, (dialog, which) -> {
-                            RecentStore.clear(MainActivity.this);
-                            refresh();
-                        })
-                        .show();
-            }
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
+        new AlertDialog.Builder(this)
+                .setMessage(R.string.clear_recents_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.clear, (dialog, which) -> {
+                    RecentStore.clear(MainActivity.this);
+                    refresh();
+                })
+                .show();
     }
 }
