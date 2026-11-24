@@ -24,8 +24,9 @@ contains no ads or network code.
   preview runs in an offline WebView with bundled Marked, DOMPurify and Mermaid assets;
   images are shown as alt text and network loading is disabled.
 - **Immersive reading.** The document header hides when you scroll down and returns
-  when you scroll up, anywhere in the document. Pinch zoom preserves your reading
-  position instead of jumping.
+  when you scroll up, anywhere in the document. Pinch zoom scales around the gesture's
+  focal point, so the text under your fingers stays in place instead of the viewport
+  staying pinned to the top edge.
 - **Viewer controls**: pinch to zoom (remembered), word wrap for raw text, reload,
   share the text, selectable text, monospace font, light/dark theme following the system.
 - **Show whitespace.** An optional viewer mode draws spaces as centred dots, tabs as

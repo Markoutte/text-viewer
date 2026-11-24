@@ -79,8 +79,18 @@ public class ViewerActivity extends Activity {
     private boolean pinching;
     private boolean zoomAnchorValid;
     private int zoomAnchorOffset;
-    private int zoomAnchorDelta;
-    private float previewScrollRatio;
+    private float zoomAnchorBaselineDelta;
+    private float zoomAnchorCharDeltaX;
+    private float zoomAnchorFontSize;
+    private float zoomFocusScreenX;
+    private float zoomFocusScreenY;
+    private boolean previewAnchorValid;
+    private float previewAnchorContentY;
+    private float previewAnchorFocusScreenY;
+    private float previewAnchorRange;
+    private float windowOffsetX;
+    private float windowOffsetY;
+    private boolean suppressChildTouches;
     private int headerFullHeight;
     private boolean headerHidden;
     private ValueAnimator headerAnimator;
@@ -137,15 +147,12 @@ public class ViewerActivity extends Activity {
                             return false;
                         }
                         pinching = true;
+                        float focusScreenX = detector.getFocusX() + windowOffsetX;
+                        float focusScreenY = detector.getFocusY() + windowOffsetY;
                         if (isMarkdownPreviewActive() && webView != null) {
-                            int range = webView.contentScrollRange();
-                            int extent = webView.contentScrollExtent();
-                            int max = Math.max(1, range - extent);
-                            previewScrollRatio =
-                                    (float) webView.contentScrollOffset() / max;
-                            zoomAnchorValid = false;
+                            capturePreviewAnchor(focusScreenX, focusScreenY);
                         } else {
-                            captureTextAnchor();
+                            captureTextZoomAnchor(focusScreenX, focusScreenY);
                         }
                         return true;
                     }
@@ -402,6 +409,7 @@ public class ViewerActivity extends Activity {
             return;
         }
         zoomAnchorValid = false;
+        previewAnchorValid = false;
         boolean preview = isMarkdownPreviewActive();
         if (preview) {
             ensureWebView();
@@ -488,6 +496,7 @@ public class ViewerActivity extends Activity {
         markdownHtml = null;
         previewLoaded = false;
         zoomAnchorValid = false;
+        previewAnchorValid = false;
         if (webView != null) {
             webView.setVisibility(View.GONE);
         }
@@ -511,21 +520,54 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void captureTextAnchor() {
+    /**
+     * Remembers the character under the pinch focus together with the offset
+     * from that character's baseline. Layout changes during the gesture then
+     * keep that point under the fingers instead of pinning the top of the page.
+     */
+    private void captureTextZoomAnchor(float focusScreenX, float focusScreenY) {
         zoomAnchorValid = false;
+        previewAnchorValid = false;
         Layout layout = contentView.getLayout();
         CharSequence text = contentView.getText();
         if (layout == null || text == null || text.length() == 0) {
             return;
         }
-        int scrollY = verticalScroll.getScrollY();
-        int textTop = contentView.getTop() + horizontalScroll.getTop();
-        int paddingTop = contentView.getTotalPaddingTop();
-        int y = Math.max(0, Math.min(layout.getHeight(), scrollY - textTop - paddingTop));
-        int line = layout.getLineForVertical(y);
-        int lineTop = textTop + paddingTop + layout.getLineTop(line);
-        zoomAnchorOffset = layout.getLineStart(line);
-        zoomAnchorDelta = scrollY - lineTop;
+        int layoutHeight = layout.getHeight();
+        if (layoutHeight <= 0 || verticalScroll.getHeight() <= 0) {
+            return;
+        }
+
+        int[] scrollLocation = new int[2];
+        verticalScroll.getLocationOnScreen(scrollLocation);
+        int[] horizontalLocation = new int[2];
+        horizontalScroll.getLocationOnScreen(horizontalLocation);
+
+        float focusViewportY = clamp(focusScreenY - scrollLocation[1],
+                0f, verticalScroll.getHeight());
+        float focusViewportX = clamp(focusScreenX - horizontalLocation[0],
+                0f, Math.max(0, horizontalScroll.getWidth()));
+        int textTop = horizontalScroll.getTop() + contentView.getTop()
+                + contentView.getTotalPaddingTop();
+        int textLeft = horizontalScroll.getLeft() + contentView.getLeft()
+                + contentView.getTotalPaddingLeft();
+
+        float layoutY = verticalScroll.getScrollY() + focusViewportY - textTop;
+        int line = layout.getLineForVertical((int) clamp(layoutY, 0f, layoutHeight - 1f));
+        float layoutX = horizontalScroll.getScrollX() + focusViewportX - textLeft;
+        // Clamp to the visual line so a pinch in the empty area to the right of
+        // a line anchors to that line rather than causing a large jump.
+        float anchorX = clamp(layoutX, layout.getLineLeft(line), layout.getLineRight(line));
+        int offset = layout.getOffsetForHorizontal(line, anchorX);
+        offset = Math.max(0, Math.min(offset, text.length() - 1));
+        int anchorLine = layout.getLineForOffset(offset);
+
+        zoomAnchorOffset = offset;
+        zoomAnchorBaselineDelta = layoutY - layout.getLineBaseline(anchorLine);
+        zoomAnchorCharDeltaX = anchorX - layout.getPrimaryHorizontal(offset);
+        zoomAnchorFontSize = fontSize;
+        zoomFocusScreenX = horizontalLocation[0] + focusViewportX;
+        zoomFocusScreenY = scrollLocation[1] + focusViewportY;
         zoomAnchorValid = true;
     }
 
@@ -538,12 +580,80 @@ public class ViewerActivity extends Activity {
         if (layout == null || text == null || text.length() == 0) {
             return;
         }
-        int offset = Math.min(zoomAnchorOffset, text.length() - 1);
+        int offset = Math.max(0, Math.min(zoomAnchorOffset, text.length() - 1));
         int line = layout.getLineForOffset(offset);
-        int textTop = contentView.getTop() + horizontalScroll.getTop();
-        int lineTop = textTop + contentView.getTotalPaddingTop() + layout.getLineTop(line);
-        int target = lineTop + zoomAnchorDelta;
-        verticalScroll.scrollTo(0, Math.max(0, target));
+        float scale = zoomAnchorFontSize > 0f ? fontSize / zoomAnchorFontSize : 1f;
+        int textTop = horizontalScroll.getTop() + contentView.getTop()
+                + contentView.getTotalPaddingTop();
+        int textLeft = horizontalScroll.getLeft() + contentView.getLeft()
+                + contentView.getTotalPaddingLeft();
+
+        float baseline = layout.getLineBaseline(line);
+        int[] vLoc = new int[2];
+        verticalScroll.getLocationOnScreen(vLoc);
+        int[] hLoc = new int[2];
+        horizontalScroll.getLocationOnScreen(hLoc);
+        float viewportY = zoomFocusScreenY - vLoc[1];
+        float viewportX = zoomFocusScreenX - hLoc[0];
+        int targetY = Math.round(textTop + baseline - viewportY
+                + zoomAnchorBaselineDelta * scale);
+        int maxY = Math.max(0, horizontalScroll.getHeight() - verticalScroll.getHeight());
+        verticalScroll.scrollTo(0, Math.max(0, Math.min(maxY, targetY)));
+
+        float charX = layout.getPrimaryHorizontal(offset);
+        int targetX = Math.round(textLeft + charX + zoomAnchorCharDeltaX * scale
+                - viewportX);
+        int maxX = 0;
+        if (horizontalScroll.getChildCount() > 0) {
+            maxX = Math.max(0, horizontalScroll.getChildAt(0).getWidth()
+                    - horizontalScroll.getWidth());
+        }
+        horizontalScroll.scrollTo(Math.max(0, Math.min(maxX, targetX)), 0);
+    }
+
+    /**
+     * The preview is HTML, so the closest equivalent of a character anchor is
+     * the fractional position of the content under the pinch focus. Scaling that
+     * position by the change in content height keeps the focus in place.
+     */
+    private void capturePreviewAnchor(float focusScreenX, float focusScreenY) {
+        zoomAnchorValid = false;
+        previewAnchorValid = false;
+        if (webView == null || webView.getHeight() <= 0) {
+            return;
+        }
+        int[] location = new int[2];
+        webView.getLocationOnScreen(location);
+        float focusViewportY = clamp(focusScreenY - location[1], 0f, webView.getHeight());
+        int range = webView.contentScrollRange();
+        int extent = webView.contentScrollExtent();
+        if (range <= extent) {
+            return;
+        }
+        previewAnchorFocusScreenY = location[1] + focusViewportY;
+        previewAnchorContentY = webView.contentScrollOffset() + focusViewportY;
+        previewAnchorRange = Math.max(1f, range);
+        previewAnchorValid = true;
+    }
+
+    private void restorePreviewAnchor() {
+        if (webView == null || !isMarkdownPreviewActive() || !previewAnchorValid) {
+            return;
+        }
+        int range = webView.contentScrollRange();
+        int extent = webView.contentScrollExtent();
+        int max = Math.max(0, range - extent);
+        if (max == 0) {
+            webView.scrollTo(0, 0);
+            return;
+        }
+        int[] location = new int[2];
+        webView.getLocationOnScreen(location);
+        float focusViewportY = clamp(previewAnchorFocusScreenY - location[1],
+                0f, webView.getHeight());
+        float scale = range / Math.max(1f, previewAnchorRange);
+        int target = Math.round(previewAnchorContentY * scale - focusViewportY);
+        webView.scrollTo(0, Math.max(0, Math.min(max, target)));
     }
 
     private void schedulePreviewScrollRestore() {
@@ -557,18 +667,17 @@ public class ViewerActivity extends Activity {
     private final Runnable previewScrollRestore = new Runnable() {
         @Override
         public void run() {
-            if (webView == null || !isMarkdownPreviewActive()) {
-                return;
-            }
-            int range = webView.contentScrollRange();
-            int extent = webView.contentScrollExtent();
-            int max = Math.max(0, range - extent);
-            webView.scrollTo(0, Math.round(previewScrollRatio * max));
+            restorePreviewAnchor();
         }
     };
 
+    private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
     private void applyWrap() {
         zoomAnchorValid = false;
+        previewAnchorValid = false;
         horizontalScroll.setWrapContent(wrap);
         ViewGroup.LayoutParams params = contentView.getLayoutParams();
         params.width = wrap
@@ -906,8 +1015,42 @@ public class ViewerActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getPointerCount() > 0) {
+            // Detector coordinates are window-local; remember the window offset
+            // so the focal point can be mapped to screen and viewport space.
+            windowOffsetX = event.getRawX() - event.getX();
+            windowOffsetY = event.getRawY() - event.getY();
+        }
         if (scaleDetector != null) {
             scaleDetector.onTouchEvent(event);
+        }
+
+        // Two-finger gestures belong to the zoom handler. If the ScrollView or
+        // the preview WebView also processed them, they would scroll the content
+        // (and auto-hide the header) while the zoom is anchoring the focal point.
+        // Cancel the child gesture when the second finger arrives and swallow the
+        // rest until every finger is up.
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            suppressChildTouches = false;
+        }
+        if (event.getPointerCount() >= 2) {
+            if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                suppressChildTouches = false;
+            } else if (!suppressChildTouches) {
+                suppressChildTouches = true;
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            return true;
+        }
+        if (suppressChildTouches) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                suppressChildTouches = false;
+            }
+            return true;
         }
         return super.dispatchTouchEvent(event);
     }
