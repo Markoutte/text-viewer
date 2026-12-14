@@ -10,4 +10,12 @@ and hashes are recorded here. Update this file whenever an asset is replaced.
 | `purify.min.js` | 3.4.8 | https://www.npmjs.com/package/dompurify/v/3.4.8 | `b656113abe5f9b5f2c30c8b10462b7b4e947e10a49f561058822bc48e9601b4a` |
 | `mermaid.min.js` | 10.9.6 | https://www.npmjs.com/package/mermaid/v/10.9.6 | `eda3a0ad572bbe69a318c1be0163e8233dd824f3f12939e5168feba207767151` |
 
-`preview.js` and `preview.css` are first-party and are not listed here.
+| `katex/katex.min.js`, `katex/katex.min.css`, `katex/fonts/*.woff2` | 0.16.11 | https://www.npmjs.com/package/katex/v/0.16.11 | `e6bfe5deebd4c7ccd272055bab63bd3ab2c73b907b6e6a22d352740a81381fd4` (js), `717bc9ae7853b61f0f76455dddf0ecd4f527a783f42de2ac24684899c1c46258` (css) |
+| `hljs/highlight.min.js` | 11.10.0 | https://www.npmjs.com/package/highlight.js/v/11.10.0 | `471ef9ae90c407af440fcdc48edfeeb562106b3267bd12d99071c162fb52ed32` |
+| `hljs/github.min.css` | 11.10.0 | same | `3a9a5def8b9c311e5ae43abde85c63133185eed4f0d9f67fea4b00a8308cf066` |
+| `hljs/github-dark.min.css` | 11.10.0 | same | `9f208d022102b1d0c7aebfecd8e42ca7997d5de636649d2b31ea63093d809019` |
+
+The KaTeX and highlight.js files are copied from the markoutte/edit-split-preview
+project; only the WOFF2 KaTeX fonts are bundled. Their licenses are in `licenses/`.
+
+`preview.js`, `todo.js`, `hex.js` and `preview.css` are first-party and are not listed here.

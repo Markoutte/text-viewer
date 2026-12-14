@@ -8,8 +8,9 @@ contains no ads or network code.
 
 - **Opens known text files from any file manager.** Only text/source MIME types and
   known text extensions (`.txt`, Markdown, JSON/XML/YAML, common code formats, etc.) are
-  registered. `application/octet-stream` is deliberately not claimed, so the app is no
-  longer offered for unknown binary files. Pick **Text Viewer** in the "Open with"
+  registered, plus image types and a few binary extensions (`.bin`, `.dat`) for the image
+  preview and hex view. `application/octet-stream` is deliberately not claimed, so the
+  app is not offered for arbitrary unknown files. Pick **Text Viewer** in the "Open with"
   chooser, or set it as the default for text files.
 - **Simple home screen.** Launching the app shows a single **Open a file** action.
   The recent-files list has been removed.
@@ -19,10 +20,24 @@ contains no ads or network code.
   backgrounds, neutral chrome, no coloured action bar, generous margins and a slim
   two-line document header inspired by writing apps such as iA Writer.
 - **Markdown preview.** `.md` files open in a rendered preview with headings, emphasis,
-  inline and fenced code, lists, task lists, quotes, rules, links, **tables** and
+  inline and fenced code (highlighted with highlight.js), lists, task lists, quotes,
+  rules, links, **tables**, **KaTeX math** (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`),
+  front matter stripping, sanitized inline HTML such as `<details>` and `<kbd>`, and
   **Mermaid diagrams**. Switch back to the raw Markdown from the overflow menu. The
-  preview runs in an offline WebView with bundled Marked, DOMPurify and Mermaid assets;
-  images are shown as alt text and network loading is disabled.
+  preview runs in an offline WebView with bundled assets; only images embedded as
+  `data:` URIs are shown (other images fall back to their alt text) and network
+  loading is disabled.
+- **todo.txt view.** `todo.txt`, `done.txt`, `*.todo.txt`, `*.todotxt` and `*.todo`
+  open as a task list: completion state, priorities, creation/completion dates,
+  `+project`, `@context` and `key:value` chips, overdue and due-today highlighting,
+  filter (open/all/due today/done), sorting and search. The view is read-only.
+- **Image preview.** PNG, JPEG, GIF, WebP, BMP, ICO and SVG files open as an image with
+  pinch zoom and panning; SVG can be switched to its source from the overflow menu.
+  Images up to 6 MB are shown.
+- **Binary hex view.** Files that are not text open in a read-only hex view with an
+  offset column, hex bytes, an ASCII panel, colours for null, whitespace, printable,
+  control and non-ASCII bytes, **go to offset** (`4096`, `0x1f0`, `2KiB`) and
+  text/hex search. The first 1 MB is shown.
 - **Immersive reading.** The document header hides when you scroll down and returns
   when you scroll up, anywhere in the document. Pinch zoom scales around the gesture's
   focal point, so the text under your fingers stays in place instead of the viewport
@@ -76,14 +91,15 @@ app/src/main/
     ViewerActivity.java          reader, open/share intents
     TextLoader.java              file reading, charset + binary detection
     SyntaxHighlighter.java       language detection and colour spans
-    MarkdownPreviewHtml.java     offline HTML wrapper for the Markdown preview
+    PreviewHtml.java             offline HTML wrappers for the Markdown, todo, image and hex previews
+    DocumentKind.java            picks the preview from file name and file signature
     WrapHorizontalScrollView.java viewport-aware wrap measurement
     WhitespaceLayout.java        optional space/tab/line-end markers
     ObservableWebView.java       scroll-aware WebView for the preview
     ThemeUtil.java               light/dark theme selection
     Util.java                    display names, MIME types, formatting
   res/                           layouts, menus, themes, icons
-  assets/                        bundled preview CSS/JS, Marked, DOMPurify, Mermaid
+  assets/                        bundled preview CSS/JS (Markdown, todo.txt, hex), Marked, DOMPurify, Mermaid, KaTeX, highlight.js
 build.sh                         standalone command line build
 ASSETS.md                        bundled JS versions and SHA-256 hashes
 dist/TextViewer-1.7.apk          locally built APK (not committed)
@@ -137,9 +153,9 @@ pointed elsewhere with `JAVA_HOME`, `ANDROID_JAR`, `AAPT2`, `ZIPALIGN`, `D8_JAR`
 ## Notes
 
 - minSdk 21 (Android 5.0), targetSdk 34 (Android 14).
-- The APK is about 1.1 MB because the Mermaid rendering engine is bundled for offline use.
+- The APK is a few MB because the Mermaid and KaTeX engines are bundled for offline use.
 - No AndroidX, no Kotlin and no build-time third-party dependencies.
-- Preview assets: Marked, DOMPurify and Mermaid are bundled locally.
+- Preview assets: Marked, DOMPurify, Mermaid, KaTeX and highlight.js are bundled locally.
 - `allowBackup` is disabled.
 - For security, external `file://` locations are rejected; the viewer only opens
   provider-backed `content://` documents from other apps.

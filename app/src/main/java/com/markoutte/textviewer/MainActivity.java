@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
         intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                 "text/*",
+                "image/*",
                 "application/json",
                 "application/xml",
                 "application/javascript",

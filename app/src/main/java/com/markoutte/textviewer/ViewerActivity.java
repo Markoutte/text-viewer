@@ -41,6 +41,24 @@ public class ViewerActivity extends Activity {
     private static final int DEFAULT_FONT_SIZE = 15;
     private static final int MIN_FONT_SIZE = 9;
     private static final int MAX_FONT_SIZE = 32;
+    // Images and hex dumps are embedded in the page as base64, so they are capped.
+    private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
+    private static final int HEX_MAX_BYTES = 1024 * 1024;
+
+    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX }
+
+    /** The outcome of classifying a loaded file. */
+    private static final class Prepared {
+        final TextLoader.Result result;
+        final Kind kind;
+        final String html;
+
+        Prepared(TextLoader.Result result, Kind kind, String html) {
+            this.result = result;
+            this.kind = kind;
+            this.html = html;
+        }
+    }
 
     private TextView contentView;
     private WhitespaceLayout whitespaceLayout;
@@ -72,8 +90,9 @@ public class ViewerActivity extends Activity {
     private boolean darkTheme;
     private boolean previewLoaded;
     private SyntaxHighlighter.Language language = SyntaxHighlighter.Language.PLAIN;
+    private Kind kind = Kind.TEXT;
     private CharSequence highlightedText;
-    private String markdownHtml;
+    private String previewHtml;
     private SyntaxHighlighter.Palette palette;
     private ScaleGestureDetector scaleDetector;
     private boolean pinching;
@@ -149,7 +168,7 @@ public class ViewerActivity extends Activity {
                         pinching = true;
                         float focusScreenX = detector.getFocusX() + windowOffsetX;
                         float focusScreenY = detector.getFocusY() + windowOffsetY;
-                        if (isMarkdownPreviewActive() && webView != null) {
+                        if (isPreviewActive() && webView != null) {
                             capturePreviewAnchor(focusScreenX, focusScreenY);
                         } else {
                             captureTextZoomAnchor(focusScreenX, focusScreenY);
@@ -202,7 +221,7 @@ public class ViewerActivity extends Activity {
             }
         });
         verticalScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
-            if (!isMarkdownPreviewActive()) {
+            if (!isPreviewActive()) {
                 handleDocumentScroll(verticalScroll.getScrollY());
             }
         });
@@ -306,30 +325,35 @@ public class ViewerActivity extends Activity {
 
         final Uri target = uri;
         final android.content.Context appContext = getApplicationContext();
+        final String name = displayName;
         new Thread(() -> {
-            TextLoader.Result result = null;
+            Prepared prepared = null;
             Exception failure = null;
             if (target != null) {
                 try {
-                    result = TextLoader.load(appContext, target);
+                    boolean raster = DocumentKind.isRasterImageName(name);
+                    TextLoader.Result result = TextLoader.load(appContext, target,
+                            raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
+                    prepared = prepare(name, result, allowMarkdownPreview);
                 } catch (Exception e) {
                     failure = e;
                 }
             }
-            final TextLoader.Result finalResult = result;
-            final SyntaxHighlighter.Language finalLanguage = result != null
-                    ? SyntaxHighlighter.detect(displayName) : SyntaxHighlighter.Language.PLAIN;
-            final CharSequence finalHighlighted = result != null
-                    ? makeHighlightedText(finalLanguage, result.text) : null;
-            final String finalMarkdown = result != null && allowMarkdownPreview
-                    ? makeMarkdownHtml(finalLanguage, result.text) : null;
+            final Prepared finalPrepared = prepared;
+            final SyntaxHighlighter.Language finalLanguage = prepared != null
+                    && !prepared.result.isBinary()
+                    ? SyntaxHighlighter.detect(name) : SyntaxHighlighter.Language.PLAIN;
+            final CharSequence finalHighlighted = prepared != null
+                    && !prepared.result.isBinary()
+                    ? makeHighlightedText(finalLanguage, prepared.result.text) : null;
             final Exception finalFailure = failure;
             runOnUiThread(() -> {
                 if (destroyed || isFinishing() || token != loadToken) {
                     return;
                 }
-                if (finalResult != null) {
-                    bind(finalResult, finalLanguage, finalHighlighted, finalMarkdown);
+                if (finalPrepared != null) {
+                    bind(finalPrepared.result, finalLanguage, finalHighlighted,
+                            finalPrepared.kind, finalPrepared.html);
                 } else {
                     showError(describeFailure(finalFailure));
                 }
@@ -348,7 +372,7 @@ public class ViewerActivity extends Activity {
         if (detected == SyntaxHighlighter.Language.MARKDOWN) {
             detected = SyntaxHighlighter.Language.PLAIN;
         }
-        bind(result, detected, makeHighlightedText(detected, result.text), null);
+        bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT, null);
     }
 
     private CharSequence makeHighlightedText(SyntaxHighlighter.Language target,
@@ -364,16 +388,51 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private String makeMarkdownHtml(SyntaxHighlighter.Language target, String text) {
-        if (target != SyntaxHighlighter.Language.MARKDOWN || text == null
-                || text.length() > SyntaxHighlighter.MAX_HIGHLIGHT_CHARS) {
-            return null;
-        }
+    /** Picks the preview for a loaded file. Runs on the loader thread. */
+    private Prepared prepare(String name, TextLoader.Result result, boolean allowPreview) {
         try {
-            return MarkdownPreviewHtml.build(text, darkTheme);
+            if (result.isBinary()) {
+                return prepareBinary(name, result);
+            }
+            if (!allowPreview || result.text.length() > SyntaxHighlighter.MAX_HIGHLIGHT_CHARS) {
+                return new Prepared(result, Kind.TEXT, null);
+            }
+            if (DocumentKind.isSvgName(name) && !result.truncated) {
+                byte[] svg = result.text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                return new Prepared(result, Kind.IMAGE,
+                        PreviewHtml.image(svg, "image/svg+xml", darkTheme));
+            }
+            if (DocumentKind.isTodoName(name)) {
+                return new Prepared(result, Kind.TODO, PreviewHtml.todo(result.text, darkTheme));
+            }
+            if (SyntaxHighlighter.detect(name) == SyntaxHighlighter.Language.MARKDOWN) {
+                return new Prepared(result, Kind.MARKDOWN,
+                        PreviewHtml.markdown(result.text, darkTheme));
+            }
         } catch (Exception ignored) {
-            return null;
+            // Fall back to the plain text view below.
         }
+        return new Prepared(result, Kind.TEXT, null);
+    }
+
+    private Prepared prepareBinary(String name, TextLoader.Result result) {
+        byte[] data = result.data;
+        if (!result.truncated) {
+            String mime = DocumentKind.sniffImageMime(data);
+            if (mime == null && name != null && name.toLowerCase(java.util.Locale.US)
+                    .endsWith(".ico")) {
+                mime = "image/x-icon";
+            }
+            if (mime != null) {
+                return new Prepared(result, Kind.IMAGE, PreviewHtml.image(data, mime, darkTheme));
+            }
+        }
+        boolean truncated = result.truncated || data.length > HEX_MAX_BYTES;
+        if (data.length > HEX_MAX_BYTES) {
+            data = java.util.Arrays.copyOf(data, HEX_MAX_BYTES);
+        }
+        TextLoader.Result capped = TextLoader.binaryResult(data, truncated);
+        return new Prepared(capped, Kind.HEX, PreviewHtml.hex(data, data.length, darkTheme));
     }
 
     private String describeFailure(Exception failure) {
@@ -386,17 +445,18 @@ public class ViewerActivity extends Activity {
     }
 
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
-                      CharSequence highlighted, String markdown) {
+                      CharSequence highlighted, Kind newKind, String html) {
         loaded = result;
         language = detected;
         highlightedText = highlighted;
-        markdownHtml = markdown;
+        kind = newKind;
+        previewHtml = html;
         previewLoaded = false;
         progress.setVisibility(View.GONE);
         errorBox.setVisibility(View.GONE);
         if (result.truncated) {
             banner.setText(getString(R.string.large_file_notice,
-                    Util.formatBytes(TextLoader.MAX_BYTES)));
+                    Util.formatBytes(result.bytesRead)));
             banner.setVisibility(View.VISIBLE);
         } else {
             banner.setVisibility(View.GONE);
@@ -410,16 +470,21 @@ public class ViewerActivity extends Activity {
         }
         zoomAnchorValid = false;
         previewAnchorValid = false;
-        boolean preview = isMarkdownPreviewActive();
+        boolean preview = isPreviewActive();
         if (preview) {
             ensureWebView();
+            WebSettings webSettings = webView.getSettings();
+            boolean zoomable = kind == Kind.IMAGE;
+            webSettings.setSupportZoom(zoomable);
+            webSettings.setBuiltInZoomControls(zoomable);
+            webSettings.setDisplayZoomControls(false);
             verticalScroll.setVisibility(View.GONE);
             webView.setVisibility(View.VISIBLE);
             applyWebTextZoom();
             if (!previewLoaded) {
                 previewLoaded = true;
                 webView.loadDataWithBaseURL("file:///android_asset/",
-                        markdownHtml, "text/html", "UTF-8", null);
+                        previewHtml, "text/html", "UTF-8", null);
             }
             if (resetScroll) {
                 webView.scrollTo(0, 0);
@@ -446,9 +511,16 @@ public class ViewerActivity extends Activity {
         updateHeader();
     }
 
-    private boolean isMarkdownPreviewActive() {
-        return markdownPreview && language == SyntaxHighlighter.Language.MARKDOWN
-                && markdownHtml != null;
+    private boolean isPreviewActive() {
+        if (previewHtml == null || loaded == null) {
+            return false;
+        }
+        // Binary files have no text view, so their preview is always shown.
+        return loaded.isBinary() || markdownPreview;
+    }
+
+    private boolean isImagePreview() {
+        return kind == Kind.IMAGE && isPreviewActive();
     }
 
     private void updateHeader() {
@@ -463,6 +535,11 @@ public class ViewerActivity extends Activity {
 
     private String buildSubtitle(TextLoader.Result result) {
         StringBuilder subtitle = new StringBuilder();
+        if (result.isBinary()) {
+            subtitle.append(Util.formatBytes(result.bytesRead)).append(" · ")
+                    .append(getString(kind == Kind.IMAGE ? R.string.image : R.string.binary));
+            return subtitle.toString();
+        }
         subtitle.append(result.lines).append(' ')
                 .append(getString(result.lines == 1 ? R.string.line : R.string.lines));
         if (result.bytesRead > 0) {
@@ -475,7 +552,7 @@ public class ViewerActivity extends Activity {
                 && language != SyntaxHighlighter.Language.PLAIN) {
             subtitle.append(" · ").append(language.label);
         }
-        if (isMarkdownPreviewActive()) {
+        if (isPreviewActive()) {
             subtitle.append(" · ").append(getString(R.string.preview));
         }
         if (result.note != null) {
@@ -493,7 +570,8 @@ public class ViewerActivity extends Activity {
         retryButton.setVisibility(uri != null ? View.VISIBLE : View.GONE);
         loaded = null;
         highlightedText = null;
-        markdownHtml = null;
+        previewHtml = null;
+        kind = Kind.TEXT;
         previewLoaded = false;
         zoomAnchorValid = false;
         previewAnchorValid = false;
@@ -508,7 +586,7 @@ public class ViewerActivity extends Activity {
     private void applyFontSize() {
         contentView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
         applyWebTextZoom();
-        if (pinching && loaded != null && isMarkdownPreviewActive()) {
+        if (pinching && loaded != null && isPreviewActive()) {
             schedulePreviewScrollRestore();
         }
     }
@@ -572,7 +650,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void restoreTextAnchor() {
-        if (!zoomAnchorValid || isMarkdownPreviewActive()) {
+        if (!zoomAnchorValid || isPreviewActive()) {
             return;
         }
         Layout layout = contentView.getLayout();
@@ -637,7 +715,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void restorePreviewAnchor() {
-        if (webView == null || !isMarkdownPreviewActive() || !previewAnchorValid) {
+        if (webView == null || !isPreviewActive() || !previewAnchorValid) {
             return;
         }
         int range = webView.contentScrollRange();
@@ -693,7 +771,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void showViewerMenu(View anchor) {
-        boolean previewActive = isMarkdownPreviewActive();
+        boolean previewActive = isPreviewActive();
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.getMenuInflater().inflate(R.menu.menu_viewer, popup.getMenu());
         popup.getMenu().findItem(R.id.action_wrap).setChecked(wrap);
@@ -702,13 +780,14 @@ public class ViewerActivity extends Activity {
         popup.getMenu().findItem(R.id.action_whitespace).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_markdown).setChecked(markdownPreview);
         popup.getMenu().findItem(R.id.action_markdown)
-                .setVisible(markdownHtml != null);
+                .setVisible(previewHtml != null && loaded != null && !loaded.isBinary());
         popup.getMenu().findItem(R.id.action_syntax).setChecked(syntaxEnabled);
         popup.getMenu().findItem(R.id.action_syntax)
                 .setVisible(highlightedText != null && !previewActive);
         popup.getMenu().findItem(R.id.action_reload)
                 .setVisible(uri != null);
-        popup.getMenu().findItem(R.id.action_share).setVisible(loaded != null);
+        popup.getMenu().findItem(R.id.action_share)
+                .setVisible(loaded != null && !loaded.isBinary());
         popup.setOnMenuItemClickListener(item -> handleMenuAction(item.getItemId()));
         popup.show();
     }
@@ -729,7 +808,7 @@ public class ViewerActivity extends Activity {
             return true;
         }
         if (id == R.id.action_markdown) {
-            if (markdownHtml == null) {
+            if (previewHtml == null) {
                 return true;
             }
             markdownPreview = !markdownPreview;
@@ -797,7 +876,8 @@ public class ViewerActivity extends Activity {
         settings.setAllowUniversalAccessFromFileURLs(false);
         settings.setBlockNetworkLoads(true);
         settings.setBlockNetworkImage(true);
-        settings.setLoadsImagesAutomatically(false);
+        // Network loads are blocked above; only embedded data: images can render.
+        settings.setLoadsImagesAutomatically(true);
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
@@ -816,7 +896,7 @@ public class ViewerActivity extends Activity {
         view.setOverScrollMode(View.OVER_SCROLL_NEVER);
         view.setVisibility(View.GONE);
         view.setOnScrollListener(scrollY -> {
-            if (isMarkdownPreviewActive()) {
+            if (isPreviewActive()) {
                 handleDocumentScroll(scrollY);
             }
         });
@@ -1020,6 +1100,10 @@ public class ViewerActivity extends Activity {
             // so the focal point can be mapped to screen and viewport space.
             windowOffsetX = event.getRawX() - event.getX();
             windowOffsetY = event.getRawY() - event.getY();
+        }
+        if (isImagePreview()) {
+            // The WebView handles pinch zoom and panning of images itself.
+            return super.dispatchTouchEvent(event);
         }
         if (scaleDetector != null) {
             scaleDetector.onTouchEvent(event);

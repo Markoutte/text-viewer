@@ -30,18 +30,35 @@ final class TextLoader {
         final long bytesRead;
         final boolean truncated;
         final String note;
+        /** Raw bytes; only set for binary files. */
+        final byte[] data;
 
         Result(String text, String charset, int lines, long bytesRead, boolean truncated, String note) {
+            this(text, charset, lines, bytesRead, truncated, note, null);
+        }
+
+        private Result(String text, String charset, int lines, long bytesRead,
+                       boolean truncated, String note, byte[] data) {
             this.text = text;
             this.charset = charset;
             this.lines = lines;
             this.bytesRead = bytesRead;
             this.truncated = truncated;
             this.note = note;
+            this.data = data;
+        }
+
+        boolean isBinary() {
+            return data != null;
         }
     }
 
-    static Result load(Context context, Uri uri) throws IOException {
+    /**
+     * Loads a document. Files that do not look like text (or that are forced to be
+     * binary, such as known image formats) are returned as raw bytes instead of failing.
+     */
+    static Result load(Context context, Uri uri, int maxBytes, boolean forceBinary)
+            throws IOException {
         if (uri == null) {
             throw new IOException("No file was supplied.");
         }
@@ -56,7 +73,7 @@ final class TextLoader {
             throw new IOException("The file could not be opened.");
         }
         try {
-            return readStream(in);
+            return readStream(in, maxBytes, forceBinary);
         } finally {
             try {
                 in.close();
@@ -75,7 +92,8 @@ final class TextLoader {
                 normalized.getBytes(StandardCharsets.UTF_8).length, false, "shared text");
     }
 
-    private static Result readStream(InputStream in) throws IOException {
+    private static Result readStream(InputStream in, int maxBytes, boolean forceBinary)
+            throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream(16 * 1024);
         byte[] buffer = new byte[32 * 1024];
         boolean truncated = false;
@@ -85,9 +103,9 @@ final class TextLoader {
             if (read == -1) {
                 break;
             }
-            if (total + read > MAX_BYTES) {
-                out.write(buffer, 0, MAX_BYTES - total);
-                total = MAX_BYTES;
+            if (total + read > maxBytes) {
+                out.write(buffer, 0, maxBytes - total);
+                total = maxBytes;
                 truncated = true;
                 break;
             }
@@ -95,6 +113,9 @@ final class TextLoader {
             total += read;
         }
         byte[] data = out.toByteArray();
+        if (forceBinary) {
+            return binary(data, truncated);
+        }
         if (truncated && data.length > 3) {
             // Do not end on a partial multi-byte sequence.
             data = java.util.Arrays.copyOf(data, data.length - 3);
@@ -102,7 +123,15 @@ final class TextLoader {
         return decode(data, truncated, null);
     }
 
-    private static Result decode(byte[] data, boolean truncated, String note) throws IOException {
+    static Result binaryResult(byte[] data, boolean truncated) {
+        return binary(data, truncated);
+    }
+
+    private static Result binary(byte[] data, boolean truncated) {
+        return new Result("", null, 0, data.length, truncated, null, data);
+    }
+
+    private static Result decode(byte[] data, boolean truncated, String note) {
         if (data.length == 0) {
             return new Result("", "UTF-8", 0, 0, truncated, note);
         }
@@ -124,7 +153,7 @@ final class TextLoader {
 
         if (charsetName == null) {
             if (looksBinary(data)) {
-                throw new IOException("This file looks like binary data, not text.");
+                return binary(data, truncated);
             }
             charsetName = isValidUtf8(data) ? "UTF-8" : "Windows-1252";
         }
