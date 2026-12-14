@@ -25,7 +25,8 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true"
             android:label="@string/app_name"
-            android:taskAffinity="">
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize">
 
             <!-- Text-based MIME types only. application/octet-stream is deliberately
                  absent so the app is not offered for unknown binary files. -->
@@ -76,6 +77,17 @@
                 <data android:pathPattern=".*\\.txt" />
                 <data android:pathPattern=".*\\.text" />
                 <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\.todo" />
+                <data android:pathPattern=".*\\.todotxt" />
+                <data android:pathPattern=".*\\.png" />
+                <data android:pathPattern=".*\\.jpg" />
+                <data android:pathPattern=".*\\.jpeg" />
+                <data android:pathPattern=".*\\.gif" />
+                <data android:pathPattern=".*\\.webp" />
+                <data android:pathPattern=".*\\.bmp" />
+                <data android:pathPattern=".*\\.ico" />
+                <data android:pathPattern=".*\\.bin" />
+                <data android:pathPattern=".*\\.dat" />
                 <data android:pathPattern=".*\\.markdown" />
                 <data android:pathPattern=".*\\.mdown" />
                 <data android:pathPattern=".*\\.log" />
@@ -282,6 +294,21 @@
                 <data android:pathPattern=".*\\.editorconfig" />
                 <data android:pathPattern=".*\\.env" />
                 <data android:pathPattern=".*\\.env\\..*" />
+            </intent-filter>
+
+            <!-- Images and binary files open in the image preview and hex view. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="image/bmp" />
+                <data android:mimeType="image/x-icon" />
+                <data android:mimeType="image/vnd.microsoft.icon" />
+                <data android:mimeType="image/svg+xml" />
             </intent-filter>
 
             <!-- Text shared from other apps -->

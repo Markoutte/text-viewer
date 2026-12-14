@@ -1,0 +1,330 @@
+(function () {
+    'use strict';
+
+    var root = document.getElementById('hex');
+    var encoded = document.getElementById('hex-data').textContent.replace(/\s+/g, '');
+    var totalSize = Number(root.getAttribute('data-size')) || 0;
+
+    var binary = atob(encoded);
+    var data = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) {
+        data[i] = binary.charCodeAt(i);
+    }
+    binary = null;
+    if (!totalSize || totalSize < data.length) {
+        totalSize = data.length;
+    }
+
+    var HEX = '0123456789abcdef';
+    var BUFFER_ROWS = 40;
+    var bpr = 16;
+    var rowHeight = 18;
+    var charWidth = 7;
+    var selStart = -1;
+    var selEnd = -1;
+    var matchStart = -1;
+
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text != null) node.textContent = text;
+        return node;
+    }
+
+    function hex2(value) {
+        return HEX[value >> 4] + HEX[value & 15];
+    }
+
+    function hexOffset(value) {
+        var text = value.toString(16);
+        while (text.length < 8) text = '0' + text;
+        return text;
+    }
+
+    function byteClass(value) {
+        if (value === 0) return 'b0';
+        if (value === 0x09 || value === 0x0a || value === 0x0d || value === 0x20) return 'bw';
+        if (value > 0x20 && value < 0x7f) return 'bp';
+        if (value < 0x20 || value === 0x7f) return 'bo';
+        return 'bx';
+    }
+
+    function asciiChar(value) {
+        if (value === 0x26) return '&amp;';
+        if (value === 0x3c) return '&lt;';
+        if (value === 0x3e) return '&gt;';
+        if (value === 0) return '⋄';
+        if (value === 0x20) return ' ';
+        if (value > 0x20 && value < 0x7f) return String.fromCharCode(value);
+        if (value === 0x09 || value === 0x0a || value === 0x0d) return '_';
+        return value < 0x80 ? '•' : '×';
+    }
+
+    function rowHtml(row) {
+        var start = row * bpr;
+        var html = '<span class="ho">' + hexOffset(start) + '</span>  ';
+        var ascii = '';
+        for (var i = 0; i < bpr; i++) {
+            var index = start + i;
+            if (i === 8 && bpr === 16) html += ' ';
+            if (index >= data.length) {
+                html += '   ';
+                ascii += ' ';
+                continue;
+            }
+            var value = data[index];
+            var cls = byteClass(value);
+            if (index >= selStart && index < selEnd) cls += ' sel';
+            html += '<span class="' + cls + '">' + hex2(value) + '</span> ';
+            ascii += '<span class="' + cls + '">' + asciiChar(value) + '</span>';
+        }
+        return html + '|' + ascii + '|';
+    }
+
+    var toolbar = el('div', 'hex-toolbar');
+    var gotoInput = el('input', 'hex-input');
+    gotoInput.type = 'text';
+    gotoInput.placeholder = 'Go to: 4096, 0x1f0, 2KiB';
+    gotoInput.setAttribute('autocapitalize', 'off');
+    gotoInput.setAttribute('autocorrect', 'off');
+    var searchInput = el('input', 'hex-input');
+    searchInput.type = 'text';
+    searchInput.placeholder = 'Find text or 0x de ad be ef';
+    searchInput.setAttribute('autocapitalize', 'off');
+    searchInput.setAttribute('autocorrect', 'off');
+    var prevButton = el('button', 'hex-button', '▲');
+    var nextButton = el('button', 'hex-button', '▼');
+    var status = el('div', 'hex-status');
+    var searchRow = el('div', 'hex-row-controls');
+    searchRow.appendChild(searchInput);
+    searchRow.appendChild(prevButton);
+    searchRow.appendChild(nextButton);
+    toolbar.appendChild(gotoInput);
+    toolbar.appendChild(searchRow);
+    toolbar.appendChild(status);
+
+    var view = el('div', 'hex-view');
+    var rows = el('div', 'hex-rows');
+    var probe = el('div', 'hex-rows hex-probe');
+    probe.textContent = '0123456789';
+    view.appendChild(rows);
+    root.appendChild(toolbar);
+    root.appendChild(view);
+    root.appendChild(probe);
+
+    function describeSize() {
+        var text = data.length + ' bytes';
+        if (totalSize > data.length) {
+            text = 'First ' + data.length + ' of ' + totalSize + ' bytes';
+        }
+        return text;
+    }
+
+    function setStatus(text) {
+        status.textContent = text || describeSize();
+    }
+
+    function measure() {
+        var box = probe.getBoundingClientRect();
+        var changed = false;
+        if (box.height > 0 && Math.abs(box.height - rowHeight) > 0.01) {
+            rowHeight = box.height;
+            changed = true;
+        }
+        if (box.width > 0) {
+            var width = box.width / 10;
+            if (Math.abs(width - charWidth) > 0.01) {
+                charWidth = width;
+                changed = true;
+            }
+        }
+        var available = document.documentElement.clientWidth - 24;
+        var wanted = 77 * charWidth <= available ? 16 : 8;
+        if (wanted !== bpr) {
+            var top = firstVisibleByte();
+            bpr = wanted;
+            changed = true;
+            lastRange = '';
+            view.style.height = rowCount() * rowHeight + 'px';
+            scrollToByte(top, false);
+        }
+        return changed;
+    }
+
+    function rowCount() {
+        return Math.max(1, Math.ceil(data.length / bpr));
+    }
+
+    function viewTop() {
+        return view.getBoundingClientRect().top + window.pageYOffset;
+    }
+
+    function firstVisibleByte() {
+        var row = Math.max(0, Math.floor((window.pageYOffset - viewTop()) / rowHeight));
+        return row * bpr;
+    }
+
+    var lastRange = '';
+    var pending = false;
+
+    function render() {
+        pending = false;
+        var changed = measure();
+        view.style.height = rowCount() * rowHeight + 'px';
+        var top = window.pageYOffset - viewTop();
+        var first = Math.max(0, Math.floor(top / rowHeight) - BUFFER_ROWS);
+        var visibleRows = Math.ceil(window.innerHeight / rowHeight) + 2 * BUFFER_ROWS;
+        var last = Math.min(rowCount(), first + visibleRows);
+        var key = first + ':' + last + ':' + bpr + ':' + selStart + ':' + selEnd;
+        if (key === lastRange && !changed) {
+            return;
+        }
+        lastRange = key;
+        var html = '';
+        for (var row = first; row < last; row++) {
+            html += '<div class="hex-line">' + rowHtml(row) + '</div>';
+        }
+        rows.style.top = first * rowHeight + 'px';
+        rows.innerHTML = data.length ? html : '<div class="hex-line">(empty file)</div>';
+    }
+
+    function schedule() {
+        if (!pending) {
+            pending = true;
+            window.requestAnimationFrame(render);
+        }
+    }
+
+    function scrollToByte(offset, highlight) {
+        offset = Math.max(0, Math.min(offset, Math.max(0, data.length - 1)));
+        var row = Math.floor(offset / bpr);
+        var toolbarHeight = toolbar.getBoundingClientRect().height;
+        var target = viewTop() + row * rowHeight - toolbarHeight - rowHeight * 2;
+        window.scrollTo(0, Math.max(0, target));
+        if (highlight) schedule();
+    }
+
+    function select(start, length) {
+        selStart = start;
+        selEnd = start + length;
+        matchStart = start;
+        lastRange = '';
+        scrollToByte(start, true);
+    }
+
+    function parseOffset(text) {
+        text = text.trim();
+        var match;
+        if ((match = text.match(/^0x([0-9a-f]+)$/i))) {
+            return parseInt(match[1], 16);
+        }
+        if ((match = text.match(/^(\d+(?:\.\d+)?)\s*(kib|kb|k|mib|mb|m)?$/i))) {
+            var unit = (match[2] || '').toLowerCase();
+            var scale = unit[0] === 'k' ? 1024 : unit[0] === 'm' ? 1024 * 1024 : 1;
+            return Math.floor(parseFloat(match[1]) * scale);
+        }
+        return null;
+    }
+
+    function goTo() {
+        var offset = parseOffset(gotoInput.value);
+        if (offset == null || !isFinite(offset)) {
+            setStatus('Unknown offset');
+            return;
+        }
+        if (offset >= data.length) {
+            setStatus(offset < totalSize
+                ? 'Offset is beyond the loaded part of the file'
+                : 'Offset is past the end of the file');
+            return;
+        }
+        select(offset, 1);
+        setStatus('Offset 0x' + offset.toString(16) + ' (' + offset + ')');
+    }
+
+    function parsePattern(text) {
+        var trimmed = text.trim();
+        if (!trimmed) return null;
+        var hexMatch = trimmed.match(/^0x\s*((?:[0-9a-f]{2}\s*)+)$/i)
+            || trimmed.match(/^((?:[0-9a-f]{2}\s+)+[0-9a-f]{2})$/i);
+        if (hexMatch) {
+            var digits = hexMatch[1].replace(/\s+/g, '');
+            var bytes = new Uint8Array(digits.length / 2);
+            for (var i = 0; i < bytes.length; i++) {
+                bytes[i] = parseInt(digits.substr(i * 2, 2), 16);
+            }
+            return bytes;
+        }
+        return new TextEncoder().encode(text);
+    }
+
+    function indexOfPattern(pattern, from, step) {
+        var n = data.length;
+        var m = pattern.length;
+        if (!m || m > n) return -1;
+        var last = n - m;
+        for (var count = 0; count <= last; count++) {
+            var start = ((from + step * count) % (last + 1) + (last + 1)) % (last + 1);
+            var ok = true;
+            for (var j = 0; j < m; j++) {
+                if (data[start + j] !== pattern[j]) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) return start;
+        }
+        return -1;
+    }
+
+    function find(step) {
+        var pattern = parsePattern(searchInput.value);
+        if (!pattern) {
+            setStatus();
+            return;
+        }
+        var from = matchStart < 0 ? (step > 0 ? 0 : data.length) : matchStart + step;
+        var found = indexOfPattern(pattern, from, step);
+        if (found < 0) {
+            setStatus('Not found');
+            return;
+        }
+        select(found, pattern.length);
+        setStatus('Match at 0x' + found.toString(16) + ' (' + found + ')');
+    }
+
+    gotoInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+            goTo();
+            gotoInput.blur();
+        }
+    });
+    searchInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+            matchStart = -1;
+            find(1);
+            searchInput.blur();
+        }
+    });
+    searchInput.addEventListener('input', function () {
+        matchStart = -1;
+        selStart = selEnd = -1;
+        lastRange = '';
+        schedule();
+    });
+    nextButton.addEventListener('click', function () {
+        find(1);
+    });
+    prevButton.addEventListener('click', function () {
+        find(-1);
+    });
+
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', function () {
+        lastRange = '';
+        schedule();
+    });
+
+    setStatus();
+    render();
+})();

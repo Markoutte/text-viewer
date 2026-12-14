@@ -2,10 +2,10 @@
     'use strict';
 
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    var content = document.getElementById('content');
 
     if (!window.marked || !window.DOMPurify) {
-        document.getElementById('content').innerHTML =
-            '<p class="error">Preview assets could not be loaded.</p>';
+        content.innerHTML = '<p class="error">Preview assets could not be loaded.</p>';
         return;
     }
 
@@ -18,12 +18,186 @@
             .replace(/'/g, '&#39;');
     }
 
-    var renderer = new marked.Renderer();
+    /* ---------------------------------------------------------------- *
+     * Math extraction (before Markdown parsing)
+     * ---------------------------------------------------------------- */
+    function placeholder(tex, display, chunks) {
+        var idx = chunks.push({ tex: tex, display: !!display }) - 1;
+        var cls = 'math-tex' + (display ? ' math-display' : '');
+        return '<span class="' + cls + '" data-math-index="' + idx + '">'
+            + escapeHtml(tex) + '</span>';
+    }
 
-    // Markdown files are untrusted input: never inject raw HTML.
-    renderer.html = function (html) {
-        return escapeHtml(html);
-    };
+    function findUnescaped(text, needle, start) {
+        var idx = text.indexOf(needle, start);
+        while (idx !== -1) {
+            var slashes = 0;
+            var j = idx - 1;
+            while (j >= 0 && text[j] === '\\') { slashes++; j--; }
+            if (slashes % 2 === 0) return idx;
+            idx = text.indexOf(needle, idx + needle.length);
+        }
+        return -1;
+    }
+
+    function findInlineDollarClose(text, start) {
+        for (var i = start; i < text.length; i++) {
+            var ch = text[i];
+            if (ch === '\\') { i++; continue; }
+            if (ch === '`') {
+                var len = 1;
+                while (text[i + len] === '`') len++;
+                var close = text.indexOf(new Array(len + 1).join('`'), i + len);
+                if (close !== -1) { i = close + len - 1; continue; }
+            }
+            if (ch === '\n') return -1;
+            if (ch === '$') {
+                if (/\s/.test(text[i - 1] || '')) return -1;
+                if (/\d/.test(text[i + 1] || '')) return -1;
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    function scanMath(text, chunks) {
+        var out = '';
+        var i = 0;
+        var n = text.length;
+        while (i < n) {
+            var c = text[i];
+            var close;
+
+            if (c === '\\') {
+                var next = text[i + 1];
+                if (next === '[') {
+                    close = findUnescaped(text, '\\]', i + 2);
+                    if (close !== -1) {
+                        out += placeholder(text.slice(i + 2, close), true, chunks);
+                        i = close + 2;
+                        continue;
+                    }
+                } else if (next === '(') {
+                    close = findUnescaped(text, '\\)', i + 2);
+                    if (close !== -1) {
+                        out += placeholder(text.slice(i + 2, close), false, chunks);
+                        i = close + 2;
+                        continue;
+                    }
+                }
+                out += c + (next === undefined ? '' : next);
+                i += 2;
+                continue;
+            }
+
+            if (c === '`') {
+                var len = 1;
+                while (text[i + len] === '`') len++;
+                var ticks = new Array(len + 1).join('`');
+                close = text.indexOf(ticks, i + len);
+                if (close !== -1) {
+                    out += text.slice(i, close + len);
+                    i = close + len;
+                    continue;
+                }
+                out += ticks;
+                i += len;
+                continue;
+            }
+
+            if (c === '$') {
+                if (text[i + 1] === '$') {
+                    close = findUnescaped(text, '$$', i + 2);
+                    if (close !== -1) {
+                        out += placeholder(text.slice(i + 2, close), true, chunks);
+                        i = close + 2;
+                        continue;
+                    }
+                    out += '$$';
+                    i += 2;
+                    continue;
+                }
+                var after = text[i + 1];
+                if (after && !/\s/.test(after) && after !== '$') {
+                    close = findInlineDollarClose(text, i + 1);
+                    if (close !== -1) {
+                        var tex = text.slice(i + 1, close);
+                        if (tex.trim()) {
+                            out += placeholder(tex, false, chunks);
+                            i = close + 1;
+                            continue;
+                        }
+                    }
+                }
+                out += '$';
+                i++;
+                continue;
+            }
+
+            out += c;
+            i++;
+        }
+        return out;
+    }
+
+    // Replaces math with placeholders and leaves fenced code blocks untouched.
+    function extractMath(source) {
+        var chunks = [];
+        var lines = source.split('\n');
+        var out = '';
+        var normal = '';
+        var fence = null;
+        var fenceBuf = '';
+
+        function flushNormal() {
+            if (normal) {
+                out += scanMath(normal, chunks);
+                normal = '';
+            }
+        }
+
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            var eol = i < lines.length - 1 ? '\n' : '';
+
+            if (fence) {
+                fenceBuf += line + eol;
+                var closing = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+                if (closing && closing[1][0] === fence.ch && closing[1].length >= fence.len) {
+                    out += fenceBuf;
+                    fenceBuf = '';
+                    fence = null;
+                }
+                continue;
+            }
+
+            var open = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+            if (open) {
+                flushNormal();
+                fence = { ch: open[1][0], len: open[1].length };
+                fenceBuf = line + eol;
+                continue;
+            }
+
+            normal += line + eol;
+        }
+
+        if (fenceBuf) out += fenceBuf;
+        flushNormal();
+        return { text: out, chunks: chunks };
+    }
+
+    function stripFrontmatter(source) {
+        var m = source.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/);
+        if (!m) return source;
+        if (!/^\s*[\w-]+\s*:/m.test(m[1])) return source;
+        return source.slice(m[0].length);
+    }
+
+    /* ---------------------------------------------------------------- *
+     * Markdown renderer
+     * ---------------------------------------------------------------- */
+    var renderer = new marked.Renderer();
 
     renderer.link = function (href, title, text) {
         if (!/^(https?:\/\/|mailto:)/i.test(href)) {
@@ -33,8 +207,16 @@
         return '<a href="' + escapeHtml(href) + '"' + titleAttribute + '>' + text + '</a>';
     };
 
-    // Images stay offline: show the alt text instead of fetching the source.
+    // The page has no network access and cannot resolve relative paths of a
+    // document opened through the storage framework. Only images embedded as
+    // data: URIs are shown; everything else falls back to its alt text.
+    var EMBEDDED_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml);base64,[a-z0-9+\/=\s]+$/i;
     renderer.image = function (href, title, text) {
+        if (href && EMBEDDED_IMAGE.test(href)) {
+            var titleAttribute = title ? ' title="' + escapeHtml(title) + '"' : '';
+            return '<img src="' + escapeHtml(href) + '" alt="' + escapeHtml(text) + '"'
+                + titleAttribute + '>';
+        }
         return '<span class="image-alt">' + escapeHtml(text || href) + '</span>';
     };
 
@@ -43,7 +225,9 @@
         if (language === 'mermaid') {
             return '<div class="mermaid">' + escapeHtml(code) + '</div>';
         }
-        return '<pre><code>' + escapeHtml(code) + '</code></pre>';
+        var cls = language && /^[a-z0-9_+#.-]+$/.test(language)
+            ? ' class="language-' + language + '"' : '';
+        return '<pre><code' + cls + '>' + escapeHtml(code) + '</code></pre>';
     };
 
     marked.setOptions({
@@ -54,21 +238,81 @@
         renderer: renderer
     });
 
-    var raw = document.getElementById('markdown-source').textContent;
+    var raw = stripFrontmatter(document.getElementById('markdown-source').value);
+    var extracted = extractMath(raw);
     var html;
     try {
-        html = marked.parse(raw);
+        html = marked.parse(extracted.text);
     } catch (error) {
         html = '<p class="error">Markdown error: '
             + escapeHtml(error && error.message ? error.message : error) + '</p>';
     }
 
-    // DOMPurify is a second line of defence after escaping raw HTML above.
+    // Raw HTML in the document is allowed only after DOMPurify has removed
+    // scripts, event handlers, forms, styles and unsafe URLs.
     var clean = DOMPurify.sanitize(html, {
         USE_PROFILES: { html: true },
-        FORBID_TAGS: ['img', 'style']
+        FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'iframe',
+            'object', 'embed', 'link', 'meta', 'base', 'svg', 'math'],
+        FORBID_ATTR: ['style']
     });
-    document.getElementById('content').innerHTML = clean;
+    content.innerHTML = clean;
+
+    // Anything that is not an embedded image cannot load; keep the alt text.
+    Array.prototype.slice.call(content.querySelectorAll('img')).forEach(function (img) {
+        var src = img.getAttribute('src') || '';
+        if (!EMBEDDED_IMAGE.test(src)) {
+            var span = document.createElement('span');
+            span.className = 'image-alt';
+            span.textContent = img.getAttribute('alt') || src;
+            img.parentNode.replaceChild(span, img);
+        }
+    });
+
+    /* ---------------------------------------------------------------- *
+     * Math, code highlighting, diagrams
+     * ---------------------------------------------------------------- */
+    Array.prototype.forEach.call(content.querySelectorAll('.math-tex'), function (el) {
+        var math = extracted.chunks[Number(el.getAttribute('data-math-index'))];
+        if (!math) {
+            return;
+        }
+        if (!window.katex) {
+            el.classList.add('math-error');
+            return;
+        }
+        try {
+            window.katex.render(math.tex, el, {
+                displayMode: math.display,
+                throwOnError: false,
+                strict: 'ignore',
+                trust: false,
+                output: 'htmlAndMathml'
+            });
+        } catch (error) {
+            el.textContent = math.tex;
+            el.classList.add('math-error');
+        }
+    });
+
+    if (window.hljs) {
+        Array.prototype.forEach.call(content.querySelectorAll('pre code'), function (code) {
+            try {
+                window.hljs.highlightElement(code);
+            } catch (error) {
+                // Unknown language: leave the block as plain text.
+            }
+        });
+    }
+
+    function failMermaid(blocks, error) {
+        blocks.forEach(function (block) {
+            block.classList.remove('mermaid-pending');
+            block.classList.add('mermaid-error');
+            block.textContent = 'Mermaid error: '
+                + (error && error.message ? error.message : error);
+        });
+    }
 
     var blocks = Array.prototype.slice.call(document.querySelectorAll('.mermaid'));
     if (blocks.length && window.mermaid) {
@@ -87,20 +331,10 @@
                     block.classList.remove('mermaid-pending');
                 });
             }).catch(function (error) {
-                blocks.forEach(function (block) {
-                    block.classList.remove('mermaid-pending');
-                    block.classList.add('mermaid-error');
-                    block.textContent = 'Mermaid error: '
-                        + (error && error.message ? error.message : error);
-                });
+                failMermaid(blocks, error);
             });
         } catch (error) {
-            blocks.forEach(function (block) {
-                block.classList.remove('mermaid-pending');
-                block.classList.add('mermaid-error');
-                block.textContent = 'Mermaid error: '
-                    + (error && error.message ? error.message : error);
-            });
+            failMermaid(blocks, error);
         }
     }
 })();

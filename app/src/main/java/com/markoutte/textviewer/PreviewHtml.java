@@ -1,0 +1,99 @@
+package com.markoutte.textviewer;
+
+import android.util.Base64;
+
+/** Wraps documents in the local HTML templates used by the WebView preview. */
+final class PreviewHtml {
+
+    private PreviewHtml() {
+    }
+
+    static String markdown(String markdown, boolean dark) {
+        StringBuilder html = new StringBuilder(markdown.length() + 2048);
+        head(html, dark, "mode-markdown", "katex/katex.min.css",
+                dark ? "hljs/github-dark.min.css" : "hljs/github.min.css");
+        html.append("<main id=\"content\"><p class=\"loading\">Rendering preview…</p></main>")
+                .append("<textarea hidden id=\"markdown-source\">\n");
+        escapeHtml(html, markdown);
+        html.append("</textarea>")
+                .append("<script src=\"marked.min.js\"></script>")
+                .append("<script src=\"purify.min.js\"></script>")
+                .append("<script src=\"katex/katex.min.js\"></script>")
+                .append("<script src=\"hljs/highlight.min.js\"></script>")
+                .append("<script src=\"mermaid.min.js\"></script>")
+                .append("<script src=\"preview.js\"></script>")
+                .append("</body></html>");
+        return html.toString();
+    }
+
+    static String todo(String text, boolean dark) {
+        StringBuilder html = new StringBuilder(text.length() + 1024);
+        head(html, dark, "mode-todo");
+        html.append("<main id=\"todo\"></main>")
+                .append("<textarea hidden id=\"todo-source\">\n");
+        escapeHtml(html, text);
+        html.append("</textarea><script src=\"todo.js\"></script></body></html>");
+        return html.toString();
+    }
+
+    static String image(byte[] data, String mime, boolean dark) {
+        StringBuilder html = new StringBuilder(data.length * 4 / 3 + 1024);
+        html.append("<!doctype html><html data-theme=\"")
+                .append(dark ? "dark" : "light")
+                .append("\"><head><meta charset=\"utf-8\">")
+                .append("<meta name=\"viewport\" content=\"width=device-width, ")
+                .append("initial-scale=1, minimum-scale=0.25, maximum-scale=10, ")
+                .append("user-scalable=yes\">")
+                .append("<link rel=\"stylesheet\" href=\"preview.css\"></head>")
+                .append("<body class=\"mode-image\"><div class=\"image-stage\"><img src=\"data:")
+                .append(mime).append(";base64,")
+                .append(Base64.encodeToString(data, Base64.NO_WRAP))
+                .append("\" alt=\"\"></div></body></html>");
+        return html.toString();
+    }
+
+    static String hex(byte[] data, long totalSize, boolean dark) {
+        StringBuilder html = new StringBuilder(data.length * 4 / 3 + 1024);
+        head(html, dark, "mode-hex");
+        html.append("<div id=\"hex\" data-size=\"").append(totalSize).append("\"></div>")
+                .append("<script type=\"text/plain\" id=\"hex-data\">")
+                .append(Base64.encodeToString(data, Base64.NO_WRAP))
+                .append("</script><script src=\"hex.js\"></script></body></html>");
+        return html.toString();
+    }
+
+    private static void head(StringBuilder html, boolean dark, String bodyClass,
+                             String... stylesheets) {
+        html.append("<!doctype html><html data-theme=\"")
+                .append(dark ? "dark" : "light")
+                .append("\"><head><meta charset=\"utf-8\">")
+                .append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+        for (String stylesheet : stylesheets) {
+            html.append("<link rel=\"stylesheet\" href=\"").append(stylesheet).append("\">");
+        }
+        html.append("<link rel=\"stylesheet\" href=\"preview.css\"></head><body class=\"")
+                .append(bodyClass).append("\">");
+    }
+
+    // Source text goes into a hidden <textarea>: its content is decoded as text,
+    // so the document can contain anything, including "</script>".
+    private static void escapeHtml(StringBuilder out, String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '&':
+                    out.append("&amp;");
+                    break;
+                case '<':
+                    out.append("&lt;");
+                    break;
+                case '>':
+                    out.append("&gt;");
+                    break;
+                default:
+                    out.append(c);
+                    break;
+            }
+        }
+    }
+}
