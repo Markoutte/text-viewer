@@ -354,6 +354,22 @@
             setStatus('Offset 0x' + index.toString(16) + ' (' + index + ')');
             window.HexEditor.request(index, target.getAttribute('data-ascii') === 'true', false);
         });
+        var savedData = data.slice();
+        var savedTotalSize = totalSize;
+        window.hexCommitData = function () {
+            savedData = data.slice();
+            savedTotalSize = totalSize;
+        };
+        window.hexResetData = function () {
+            data = savedData.slice();
+            totalSize = savedTotalSize;
+            selStart = -1;
+            selEnd = -1;
+            matchStart = -1;
+            lastRange = '';
+            setStatus();
+            schedule();
+        };
         window.hexReplaceByte = function (offset, removeCount, value) {
             if (offset < 0 || offset > data.length || removeCount < 0
                     || offset + removeCount > data.length) return;

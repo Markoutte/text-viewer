@@ -441,4 +441,18 @@
     root.appendChild(list);
     root.appendChild(empty);
     render();
+
+    window.todoApplySource = function (nextSource) {
+        if (typeof nextSource !== 'string') return false;
+        source = nextSource;
+        var sourceNode = document.getElementById('todo-source');
+        if (sourceNode) sourceNode.value = source;
+        lines = source.split('\n');
+        rebuildEntries();
+        state.editingLine = null;
+        state.editingRaw = '';
+        root.classList.remove('todo-busy');
+        render();
+        return true;
+    };
 })();

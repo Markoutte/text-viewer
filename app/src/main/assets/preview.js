@@ -359,6 +359,7 @@
     }
     var taskLines = findTaskLines(raw, frontLineOffset);
     var taskIndex = 0;
+    var taskItems = [];
     Array.prototype.slice.call(content.querySelectorAll('input[type="checkbox"]'))
         .forEach(function (box) {
             var parent = box.parentNode;
@@ -379,7 +380,24 @@
                     box.checked = !box.checked;
                 }
             });
+            taskItems.push({ line: line, box: box });
         });
+
+    window.markdownSyncTasks = function (nextSource) {
+        if (!tasksEditable || typeof nextSource !== 'string') return false;
+        var sourceNode = document.getElementById('markdown-source');
+        if (sourceNode) sourceNode.value = nextSource;
+        var lines = nextSource.split('\n');
+        taskItems.forEach(function (item) {
+            var lineText = lines[item.line];
+            if (lineText == null) return;
+            var match = lineText.match(
+                /^\s*(?:>\s*)*(?:[-+*]|\d+[.)])\s+\[([ xX])\]/);
+            if (!match) return;
+            item.box.checked = match[1] === 'x' || match[1] === 'X';
+        });
+        return true;
+    };
 
     var ASSET_BASE = 'file:///android_asset/';
     var scriptPromises = {};

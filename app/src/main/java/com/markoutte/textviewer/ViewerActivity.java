@@ -824,10 +824,17 @@ public class ViewerActivity extends Activity {
         return message;
     }
 
+    private boolean canKeepRenderedPreview() {
+        return previewLoaded && webView != null
+                && webView.getVisibility() == View.VISIBLE
+                && (isPreviewActive() || isHexEditing());
+    }
+
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
                       CharSequence highlighted, Kind newKind, String html, boolean editable,
                       boolean preserveState) {
         boolean preserve = preserveState && loaded != null;
+        boolean keepPreview = preserve && canKeepRenderedPreview();
         loading = false;
         loaded = result;
         loadedEditable = editable;
@@ -835,7 +842,7 @@ public class ViewerActivity extends Activity {
         highlightedText = highlighted;
         kind = newKind;
         previewHtml = html;
-        previewLoaded = false;
+        previewLoaded = keepPreview;
         previewText = result.text;
         hasExternalReferences = containsExternalReferences(result.text);
         if (!preserve) {
@@ -906,6 +913,10 @@ public class ViewerActivity extends Activity {
             banner.setVisibility(View.GONE);
         }
         renderContent(!preserve);
+        if (keepPreview && result.isBinary() && isHexEditing() && webView != null) {
+            webView.evaluateJavascript(
+                    "window.hexCommitData && window.hexCommitData()", null);
+        }
         schedulePendingScrollRestore();
     }
 
@@ -1023,11 +1034,13 @@ public class ViewerActivity extends Activity {
         }
         (undo ? textRedoStack : textUndoStack).add(edit);
         if (textUndoStack.size() > MAX_HISTORY) textUndoStack.remove(0);
-        syncTextHistoryToPreview();
+        boolean previewReloaded = syncTextHistoryToPreview();
         applyEditorHighlight(null);
         scheduleEditorHighlight();
         updateEditorControls();
-        restoreScrollState(scrollState);
+        if (scrollState.mode != 1 || previewReloaded) {
+            restoreScrollState(scrollState);
+        }
     }
 
     private void applyHexHistory(boolean undo) {
@@ -1035,53 +1048,70 @@ public class ViewerActivity extends Activity {
         if (from.isEmpty()) return;
         HexEdit edit = from.remove(from.size() - 1);
         final ScrollState scrollState = captureScrollState();
-        try {
-            if (undo) {
-                if (edit.newValue >= 0) {
-                    if (edit.oldValue >= 0) {
-                        draftBytes = DocumentEncoding.editByte(draftBytes, edit.offset, 1,
-                                edit.oldValue);
-                    } else {
-                        draftBytes = DocumentEncoding.editByte(draftBytes, edit.offset, 1, -1);
-                    }
-                } else if (edit.oldValue >= 0) {
-                    draftBytes = DocumentEncoding.editByte(draftBytes, edit.offset, 0,
-                            edit.oldValue);
-                }
+        final int removeCount;
+        final int value;
+        if (undo) {
+            if (edit.newValue >= 0) {
+                removeCount = 1;
+                value = edit.oldValue >= 0 ? edit.oldValue : -1;
             } else {
-                if (edit.newValue >= 0) {
-                    draftBytes = DocumentEncoding.editByte(draftBytes, edit.offset,
-                            edit.oldValue >= 0 ? 1 : 0, edit.newValue);
-                } else {
-                    draftBytes = DocumentEncoding.editByte(draftBytes, edit.offset, 1, -1);
-                }
+                removeCount = 0;
+                value = edit.oldValue;
             }
+        } else if (edit.newValue >= 0) {
+            removeCount = edit.oldValue >= 0 ? 1 : 0;
+            value = edit.newValue;
+        } else {
+            removeCount = 1;
+            value = -1;
+        }
+        try {
+            draftBytes = DocumentEncoding.editByte(draftBytes, edit.offset,
+                    removeCount, value);
         } catch (IllegalArgumentException ignored) {
             return;
         }
         (undo ? hexRedoStack : hexUndoStack).add(edit);
         if (hexUndoStack.size() > MAX_HISTORY) hexUndoStack.remove(0);
-        previewLoaded = false;
-        renderContent(false);
+        boolean inPlace = isHexEditing() && previewLoaded && webView != null;
+        if (inPlace) {
+            webView.evaluateJavascript("window.hexReplaceByte && window.hexReplaceByte("
+                    + edit.offset + "," + removeCount + "," + value + ")", null);
+        } else {
+            previewLoaded = false;
+            renderContent(false);
+        }
         updateEditorControls();
-        restoreScrollState(scrollState);
+        if (!inPlace) restoreScrollState(scrollState);
     }
 
-    private void syncTextHistoryToPreview() {
-        if (loaded == null) return;
+    private boolean syncTextHistoryToPreview() {
+        if (loaded == null) return false;
+        String previous = previewText;
         String text = editor.getText().toString();
         previewText = text;
         hasExternalReferences = containsExternalReferences(text);
-        if (!editing) {
-            if (previewHtml != null) {
-                refreshDraftPreview();
-                previewLoaded = false;
-                renderContent(false);
-            } else {
-                highlightedText = makeHighlightedText(language, text);
-                renderContent(false);
+        if (editing) return false;
+        if (previewHtml != null) {
+            boolean keepPreview = canKeepRenderedPreview();
+            refreshDraftPreview();
+            if (keepPreview && isPreviewActive()) {
+                if (kind == Kind.MARKDOWN && previous != null
+                        && onlyTaskStatesDiffer(previous, previewText)
+                        && applyMarkdownTaskStates(previewText)) {
+                    return false;
+                }
+                if (kind == Kind.TODO && applyTodoSource(previewText)) {
+                    return false;
+                }
             }
+            previewLoaded = false;
+            renderContent(false);
+            return true;
         }
+        highlightedText = makeHighlightedText(language, text);
+        renderContent(false);
+        return false;
     }
 
     private void showFileChangedDialog() {
@@ -1096,6 +1126,7 @@ public class ViewerActivity extends Activity {
     private void revertChanges() {
         if (loaded == null || saving || loading) return;
         final ScrollState scrollState = captureScrollState();
+        final boolean keepPreview = canKeepRenderedPreview();
         clearHistory();
         if (loaded.isBinary()) {
             draftBytes = loaded.data.clone();
@@ -1104,15 +1135,31 @@ public class ViewerActivity extends Activity {
             kind = prepared.kind;
             previewHtml = prepared.html;
             previewText = "";
-            previewLoaded = false;
             if (loadedEditable && kind == Kind.HEX) {
                 editing = true;
             }
+            if (keepPreview && isHexEditing() && webView != null) {
+                webView.evaluateJavascript(
+                        "(function(){if(window.hexResetData){window.hexResetData();return true}"
+                                + "return false;})()",
+                        result -> {
+                            if (webView != null && loaded != null && isHexEditing()
+                                    && !"true".equals(result)) {
+                                previewLoaded = false;
+                                renderContent(false);
+                                restoreScrollState(scrollState);
+                            }
+                        });
+                updateEditorControls();
+                return;
+            }
+            previewLoaded = false;
             renderContent(false);
             updateEditorControls();
             restoreScrollState(scrollState);
             return;
         }
+        final String previousPreview = previewText;
         ensureEditorInitialized();
         historyEnabled = false;
         settingEditor = true;
@@ -1122,6 +1169,18 @@ public class ViewerActivity extends Activity {
         previewText = loaded.text;
         hasExternalReferences = containsExternalReferences(previewText);
         refreshDraftPreview();
+        if (keepPreview && isPreviewActive()) {
+            if (kind == Kind.MARKDOWN && previousPreview != null
+                    && onlyTaskStatesDiffer(previousPreview, previewText)
+                    && applyMarkdownTaskStates(previewText)) {
+                updateEditorControls();
+                return;
+            }
+            if (kind == Kind.TODO && applyTodoSource(previewText)) {
+                updateEditorControls();
+                return;
+            }
+        }
         previewLoaded = false;
         renderContent(false);
         updateEditorControls();
@@ -1779,7 +1838,41 @@ public class ViewerActivity extends Activity {
                     : makeHighlightedText(language, previewText);
         }
         hasExternalReferences = containsExternalReferences(previewText);
-        previewLoaded = false;
+        return true;
+    }
+
+    private static boolean onlyTaskStatesDiffer(String before, String after) {
+        if (before == null || after == null || before.length() != after.length()) {
+            return false;
+        }
+        for (int i = 0; i < before.length(); i++) {
+            char oldChar = before.charAt(i);
+            char newChar = after.charAt(i);
+            if (oldChar == newChar) continue;
+            if (!isTaskStateChar(oldChar) || !isTaskStateChar(newChar)) return false;
+            if (!MarkdownTasks.isTaskStateOffset(before, i)
+                    || !MarkdownTasks.isTaskStateOffset(after, i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isTaskStateChar(char value) {
+        return value == ' ' || value == 'x' || value == 'X';
+    }
+
+    private boolean applyMarkdownTaskStates(String text) {
+        if (webView == null) return false;
+        webView.evaluateJavascript("window.markdownSyncTasks && window.markdownSyncTasks("
+                + JSONObject.quote(text) + ")", null);
+        return true;
+    }
+
+    private boolean applyTodoSource(String text) {
+        if (webView == null) return false;
+        webView.evaluateJavascript("window.todoApplySource && window.todoApplySource("
+                + JSONObject.quote(text) + ")", null);
         return true;
     }
 
@@ -2311,7 +2404,8 @@ public class ViewerActivity extends Activity {
                             configureRelatedImages(webView);
                         }
                     }
-                    final ScrollState scrollState = captureScrollState();
+                    final boolean keepPreview = canKeepRenderedPreview();
+                    final ScrollState scrollState = keepPreview ? null : captureScrollState();
                     TextLoader.Result saved = TextLoader.fromBytes(finalBytes, original.isBinary());
                     Prepared prepared = prepare(displayName, saved, allowMarkdownPreview,
                             editableSaved, allowExternalResources);
@@ -2324,7 +2418,9 @@ public class ViewerActivity extends Activity {
                         editor.setSelection(Math.min(selectionStart, editor.length()),
                                 Math.min(selectionEnd, editor.length()));
                     }
-                    restoreScrollState(scrollState);
+                    if (!keepPreview) {
+                        restoreScrollState(scrollState);
+                    }
                     Toast.makeText(this, R.string.save_success, Toast.LENGTH_SHORT).show();
                 }
                 updateEditorControls();

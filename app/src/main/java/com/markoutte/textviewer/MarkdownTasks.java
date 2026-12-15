@@ -35,6 +35,17 @@ final class MarkdownTasks {
         return start + matcher.start(2);
     }
 
+    /** True when the offset points at the space/x marker of a task item. */
+    static boolean isTaskStateOffset(String text, int offset) {
+        if (text == null || offset < 0 || offset >= text.length()) return false;
+        int lineStart = text.lastIndexOf('\n', offset - 1) + 1;
+        int lineEnd = text.indexOf('\n', offset);
+        if (lineEnd < 0) lineEnd = text.length();
+        if (lineStart >= lineEnd) return false;
+        Matcher matcher = TASK.matcher(text.substring(lineStart, lineEnd));
+        return matcher.find() && lineStart + matcher.start(2) == offset;
+    }
+
     static boolean isChecked(CharSequence text, int offset) {
         if (text == null || offset < 0 || offset >= text.length()) return false;
         char c = text.charAt(offset);
