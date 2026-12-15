@@ -34,6 +34,23 @@ final class StorageAccess {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** True when the app can also write shared-storage files directly. */
+    static boolean hasWriteAccess(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+        return context.getPackageManager().checkPermission(
+                Manifest.permission.WRITE_EXTERNAL_STORAGE, context.getPackageName())
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
     static void rememberAccess(Context context) {
         if (hasAccess(context)) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -62,8 +79,14 @@ final class StorageAccess {
                 }
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            activity.requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},
-                    REQUEST_STORAGE);
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                activity.requestPermissions(new String[]{
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_STORAGE);
+            } else {
+                activity.requestPermissions(new String[]{
+                        Manifest.permission.READ_EXTERNAL_STORAGE}, REQUEST_STORAGE);
+            }
         }
     }
 }

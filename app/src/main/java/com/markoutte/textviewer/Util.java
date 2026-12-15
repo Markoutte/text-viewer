@@ -141,7 +141,7 @@ final class Util {
                 || lower.equals("com.sec.android.app.myfiles");
     }
 
-    private static boolean isAllowedStorageFile(File file) {
+    static boolean isAllowedStorageFile(File file) {
         if (file == null) return false;
         String canonical = canonicalPath(file);
         if (canonical == null) return false;
@@ -247,7 +247,7 @@ final class Util {
         return null;
     }
 
-    private static boolean fileContentEquals(File file, byte[] expected) {
+    static boolean fileContentEquals(File file, byte[] expected) {
         if (file.length() != expected.length) return false;
         try (InputStream input = new FileInputStream(file)) {
             byte[] buffer = new byte[8192];

@@ -1751,8 +1751,17 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean canWriteDocument(Uri target) {
-        return target != null && checkUriPermission(target, Process.myPid(), Process.myUid(),
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED;
+        if (target == null) return false;
+        if (checkUriPermission(target, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+            return true;
+        }
+        if (target.equals(uri) && StorageAccess.hasWriteAccess(this)) {
+            File file = currentDocumentFile();
+            return file != null && file.isFile() && file.canWrite()
+                    && Util.isAllowedStorageFile(file);
+        }
+        return false;
     }
 
     private boolean hasWritePermission() {
@@ -2134,6 +2143,14 @@ public class ViewerActivity extends Activity {
         final int previewScrollY = hadWebPreview ? webView.getScrollY() : 0;
         final TextLoader.Result original = loaded;
         final Uri source = uri;
+        final File directTarget;
+        if (target.equals(source) && StorageAccess.hasWriteAccess(this)) {
+            File candidate = currentDocumentFile();
+            directTarget = candidate != null && candidate.isFile() && candidate.canWrite()
+                    && Util.isAllowedStorageFile(candidate) ? candidate : null;
+        } else {
+            directTarget = null;
+        }
         saving = true;
         updateEditorControls();
         new Thread(() -> {
@@ -2154,15 +2171,41 @@ public class ViewerActivity extends Activity {
                         if (input == null || !matches(input, original.originalBytes)) {
                             conflict = true;
                         }
+                    } catch (Exception readError) {
+                        if (directTarget == null) throw readError;
+                    }
+                    if (!conflict && directTarget != null
+                            && !Util.fileContentEquals(directTarget, original.originalBytes)) {
+                        conflict = true;
                     }
                 }
                 if (!conflict) {
-                    try (OutputStream output = getContentResolver()
-                            .openOutputStream(target, "rwt")) {
-                        if (output == null) {
+                    boolean wrote = false;
+                    if (checkUriPermission(target, Process.myPid(), Process.myUid(),
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                            == PackageManager.PERMISSION_GRANTED) {
+                        try (OutputStream output = getContentResolver()
+                                .openOutputStream(target, "rwt")) {
+                            if (output == null) {
+                                throw new IOException("Provider did not open the file");
+                            }
+                            output.write(bytes);
+                            wrote = true;
+                        } catch (Exception writeError) {
+                            if (directTarget == null) throw writeError;
+                        }
+                    }
+                    if (!wrote) {
+                        if (directTarget == null) {
                             throw new IOException("Provider did not open the file");
                         }
-                        output.write(bytes);
+                        if (!Util.fileContentEquals(directTarget, original.originalBytes)) {
+                            conflict = true;
+                        } else {
+                            try (OutputStream output = new FileOutputStream(directTarget)) {
+                                output.write(bytes);
+                            }
+                        }
                     }
                 }
             } catch (Exception e) {
@@ -2288,8 +2331,9 @@ public class ViewerActivity extends Activity {
         popup.getMenu().findItem(R.id.action_reload)
                 .setVisible(uri != null);
         popup.getMenu().findItem(R.id.action_storage_access)
-                .setVisible(!StorageAccess.hasAccess(this)
-                        && (kind == Kind.MARKDOWN || kind == Kind.HTML));
+                .setVisible(loaded != null && (!StorageAccess.hasAccess(this)
+                        || (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                        && !StorageAccess.hasWriteAccess(this))));
         boolean canSave = (savedEditorText != null || draftBytes != null) && !saving;
         popup.getMenu().findItem(R.id.action_save)
                 .setVisible(canSave)
