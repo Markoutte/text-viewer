@@ -2,7 +2,6 @@
     'use strict';
 
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
-    var interactive = document.documentElement.getAttribute('data-interactive') === 'true';
     var tasksEditable = document.documentElement.getAttribute('data-tasks-editable') === 'true';
     var content = document.getElementById('content');
 
@@ -227,9 +226,6 @@
             return '<img src="' + escapeHtml(href) + '" alt="' + escapeHtml(text) + '"'
                 + titleAttribute + '>';
         }
-        if (!interactive) {
-            return '<span class="image-alt">' + escapeHtml(text || href) + '</span>';
-        }
         return '<img data-local-image="' + escapeHtml(href || '') + '" alt="'
             + escapeHtml(text || href) + '">';
     };
@@ -290,9 +286,6 @@
             return;
         }
         event.preventDefault();
-        if (!interactive) {
-            return;
-        }
         if (window.PreviewLinks && window.PreviewLinks.open) {
             window.PreviewLinks.open(href);
         } else if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {
@@ -361,7 +354,7 @@
         var src = img.getAttribute('src') || '';
         var local = img.getAttribute('data-local-image') || '';
         img.removeAttribute('data-local-image');
-        if (!EMBEDDED_IMAGE.test(src) && local && interactive && window.RelatedImages) {
+        if (!EMBEDDED_IMAGE.test(src) && local && window.RelatedImages) {
             src = window.RelatedImages.image(local);
             if (EMBEDDED_IMAGE.test(src)) img.setAttribute('src', src);
         }

@@ -20,6 +20,13 @@ public class MainActivity extends Activity {
 
         View openButton = findViewById(R.id.open_file_button);
         openButton.setOnClickListener(v -> pickFile());
+        StorageAccess.requestOnFirstStart(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        StorageAccess.rememberAccess(this);
     }
 
     private void pickFile() {

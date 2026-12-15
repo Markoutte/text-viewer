@@ -8,10 +8,9 @@ final class PreviewHtml {
     private PreviewHtml() {
     }
 
-    static String markdown(String markdown, boolean dark, boolean interactive,
-                           boolean tasksEditable) {
+    static String markdown(String markdown, boolean dark, boolean tasksEditable) {
         StringBuilder html = new StringBuilder(markdown.length() + 2048);
-        head(html, dark, "mode-markdown", interactive, tasksEditable,
+        head(html, dark, "mode-markdown", tasksEditable,
                 "katex/katex.min.css",
                 dark ? "hljs/github-dark.min.css" : "hljs/github.min.css");
         html.append("<main id=\"content\"><p class=\"loading\">Rendering preview…</p></main>")
@@ -71,16 +70,13 @@ final class PreviewHtml {
 
     private static void head(StringBuilder html, boolean dark, String bodyClass,
                              String... stylesheets) {
-        head(html, dark, bodyClass, false, false, stylesheets);
+        head(html, dark, bodyClass, false, stylesheets);
     }
 
     private static void head(StringBuilder html, boolean dark, String bodyClass,
-                             boolean interactive, boolean tasksEditable,
-                             String... stylesheets) {
+                             boolean tasksEditable, String... stylesheets) {
         html.append("<!doctype html><html data-theme=\"")
                 .append(dark ? "dark" : "light")
-                .append("\" data-interactive=\"")
-                .append(interactive)
                 .append("\" data-tasks-editable=\"")
                 .append(tasksEditable)
                 .append("\"><head><meta charset=\"utf-8\">")

@@ -1,9 +1,9 @@
 # Text Viewer
 
 A small Android viewer and editor for `.txt`, `.md`, logs, JSON/XML, images and
-binary files. It contains no ads or network code. File and folder access is granted
-through Android's document picker; an optional direct-folder fallback can use all-files
-access on devices where the document tree picker is unavailable or unreliable.
+binary files. It contains no ads or network code. On the first launch the app requests
+full storage access once and remembers the result; files can otherwise be opened through
+Android's document picker.
 
 ## What it does
 
@@ -21,24 +21,17 @@ access on devices where the document tree picker is unavailable or unreliable.
   backgrounds, neutral chrome, no coloured action bar, generous margins and a slim
   two-line document header inspired by writing apps such as iA Writer.
 - **HTML preview.** `.html`, `.htm` and `.xhtml` files open in a WebView preview with
-  JavaScript disabled until Interactive mode is enabled; use the edit button to view
-  or edit the source.
+  JavaScript enabled; use the edit button to view or edit the source.
 - **Markdown preview.** `.md` files open in a rendered preview with headings, emphasis,
   inline and fenced code (highlighted with highlight.js), lists, task lists, quotes,
   rules, links, **tables**, **KaTeX math** (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`),
   front matter stripping, sanitized inline HTML such as `<details>` and `<kbd>`, and
   **Mermaid diagrams**. GFM task-list checkboxes can be toggled directly in editable
   Markdown files and are saved with the document when you use Save. Use the edit
-  button to switch to the raw Markdown. The
-  preview runs in an offline WebView with bundled assets. Embedded `data:` images
-  work by default; local images require the per-document folder access described
-  below. Network loading is disabled.
-- **Interactive mode.** In a Markdown or HTML document's menu, enable **Interactive**
-  to open links, load relative images next to a Markdown document, and allow
-  JavaScript to run in HTML page previews. The first time it is enabled the app
-  requests full storage access. Interactive mode is off by default for newly opened
-  files and is inherited when following a local link from Markdown; access is limited
-  to the document's folder and each image is limited to 6 MB.
+  button to switch to the raw Markdown. The preview runs in an offline WebView with
+  bundled assets. Links are clickable and relative images next to a Markdown document
+  load when storage access is available (each image is limited to 6 MB). Network
+  loading is disabled.
 - **Editing.** Ordinary text and source files open directly in an editable view
   with syntax highlighting. Files with a rich preview open in preview mode; use
   the button beside settings to switch to their editor. The binary editor keeps
