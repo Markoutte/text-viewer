@@ -207,17 +207,15 @@
         return '<a href="' + escapeHtml(href) + '"' + titleAttribute + '>' + text + '</a>';
     };
 
-    // The page has no network access and cannot resolve relative paths of a
-    // document opened through the storage framework. Only images embedded as
-    // data: URIs are shown; everything else falls back to its alt text.
-    var EMBEDDED_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml);base64,[a-z0-9+\/=\s]+$/i;
+    var EMBEDDED_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml|x-icon);base64,[a-z0-9+\/=\s]+$/i;
     renderer.image = function (href, title, text) {
         if (href && EMBEDDED_IMAGE.test(href)) {
             var titleAttribute = title ? ' title="' + escapeHtml(title) + '"' : '';
             return '<img src="' + escapeHtml(href) + '" alt="' + escapeHtml(text) + '"'
                 + titleAttribute + '>';
         }
-        return '<span class="image-alt">' + escapeHtml(text || href) + '</span>';
+        return '<img data-local-image="' + escapeHtml(href || '') + '" alt="'
+            + escapeHtml(text || href) + '">';
     };
 
     renderer.code = function (code, infostring) {
@@ -250,6 +248,13 @@
 
     // Raw HTML in the document is allowed only after DOMPurify has removed
     // scripts, event handlers, forms, styles and unsafe URLs.
+    DOMPurify.addHook('uponSanitizeAttribute', function (node, data) {
+        if (node.nodeName === 'IMG' && data.attrName === 'src'
+                && !EMBEDDED_IMAGE.test(data.attrValue)) {
+            node.setAttribute('data-local-image', data.attrValue);
+            data.keepAttr = false;
+        }
+    });
     var clean = DOMPurify.sanitize(html, {
         USE_PROFILES: { html: true },
         FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'iframe',
@@ -258,13 +263,18 @@
     });
     content.innerHTML = clean;
 
-    // Anything that is not an embedded image cannot load; keep the alt text.
     Array.prototype.slice.call(content.querySelectorAll('img')).forEach(function (img) {
         var src = img.getAttribute('src') || '';
+        var local = img.getAttribute('data-local-image') || '';
+        img.removeAttribute('data-local-image');
+        if (!EMBEDDED_IMAGE.test(src) && local && window.RelatedImages) {
+            src = window.RelatedImages.image(local);
+            if (EMBEDDED_IMAGE.test(src)) img.setAttribute('src', src);
+        }
         if (!EMBEDDED_IMAGE.test(src)) {
             var span = document.createElement('span');
             span.className = 'image-alt';
-            span.textContent = img.getAttribute('alt') || src;
+            span.textContent = img.getAttribute('alt') || local || src;
             img.parentNode.replaceChild(span, img);
         }
     });

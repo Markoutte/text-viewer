@@ -4,13 +4,20 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.content.UriPermission;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
+import android.content.pm.PackageManager;
+import android.text.Editable;
 import android.text.Layout;
+import android.text.TextWatcher;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
@@ -21,11 +28,25 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 
 /** Full screen text reader. Also the entry point for ACTION_VIEW / ACTION_SEND intents. */
 public class ViewerActivity extends Activity {
@@ -44,6 +65,9 @@ public class ViewerActivity extends Activity {
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
     private static final int HEX_MAX_BYTES = 1024 * 1024;
+    private static final int REQUEST_RELATED_FOLDER = 2001;
+    private static final int REQUEST_SAVE_AS = 2002;
+    private static final String RELATED_PREFS = "related_folders";
 
     private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX }
 
@@ -58,6 +82,7 @@ public class ViewerActivity extends Activity {
             this.kind = kind;
             this.html = html;
         }
+
     }
 
     private TextView contentView;
@@ -75,6 +100,21 @@ public class ViewerActivity extends Activity {
     private View errorBox;
     private View retryButton;
     private View overflowButton;
+    private ImageButton editButton;
+    private ImageButton saveButton;
+    private EditText editor;
+    private RelatedImages relatedImages;
+    private boolean editing;
+    private boolean saving;
+    private boolean loading;
+    private boolean settingEditor;
+    private String savedEditorText;
+    private String restoredDraft;
+    private boolean restoredEditing;
+    private File draftFile;
+    private String previewText;
+    private byte[] restoredSourceHash;
+    private boolean restoredConflict;
 
     private String displayName;
     private Uri uri;
@@ -142,7 +182,35 @@ public class ViewerActivity extends Activity {
         retryButton.setOnClickListener(v -> loadFile());
         overflowButton = findViewById(R.id.viewer_more);
         overflowButton.setOnClickListener(this::showViewerMenu);
-        findViewById(R.id.viewer_back).setOnClickListener(v -> finish());
+        editButton = findViewById(R.id.viewer_edit);
+        saveButton = findViewById(R.id.viewer_save);
+        editor = findViewById(R.id.viewer_editor);
+        editButton.setOnClickListener(v -> toggleEditor());
+        saveButton.setOnClickListener(v -> save(false));
+        editor.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (!settingEditor) updateEditorControls();
+            }
+            public void afterTextChanged(Editable s) {}
+        });
+        if (savedInstanceState != null) {
+            String path = savedInstanceState.getString("draft_file");
+            if (path != null) {
+                draftFile = new File(path);
+                try (InputStream input = new FileInputStream(draftFile)) {
+                    restoredDraft = new String(readAll(input, 16 * 1024 * 1024),
+                            StandardCharsets.UTF_8);
+                    restoredEditing = savedInstanceState.getBoolean("draft_editing");
+                    restoredSourceHash = savedInstanceState.getByteArray("draft_source_hash");
+                    restoredConflict = savedInstanceState.getBoolean("draft_conflict");
+                } catch (IOException e) {
+                    Toast.makeText(this, getString(R.string.save_failed, e.getMessage()),
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        }
+        findViewById(R.id.viewer_back).setOnClickListener(v -> onBackPressed());
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         fontSize = prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE);
@@ -221,7 +289,7 @@ public class ViewerActivity extends Activity {
             }
         });
         verticalScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
-            if (!isPreviewActive()) {
+            if (!editing && !isPreviewActive()) {
                 handleDocumentScroll(verticalScroll.getScrollY());
             }
         });
@@ -298,8 +366,9 @@ public class ViewerActivity extends Activity {
             return;
         }
         try {
-            getContentResolver().takePersistableUriPermission(
-                    target, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            int flags = getIntent().getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if (flags != 0) getContentResolver().takePersistableUriPermission(target, flags);
         } catch (Exception ignored) {
             // The provider may only offer a one-shot grant; the cached copy is the fallback.
         }
@@ -310,12 +379,15 @@ public class ViewerActivity extends Activity {
             return;
         }
         final int token = ++loadToken;
+        loading = true;
+        updateEditorControls();
         progress.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
         verticalScroll.setVisibility(View.INVISIBLE);
         if (webView != null) {
             webView.setVisibility(View.GONE);
         }
+        editor.setVisibility(View.GONE);
         previewLoaded = false;
         banner.setVisibility(View.GONE);
         titleView.setText(displayName != null ? displayName : getString(R.string.app_name));
@@ -446,12 +518,35 @@ public class ViewerActivity extends Activity {
 
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
                       CharSequence highlighted, Kind newKind, String html) {
+        loading = false;
         loaded = result;
         language = detected;
         highlightedText = highlighted;
         kind = newKind;
         previewHtml = html;
         previewLoaded = false;
+        previewText = result.text;
+        if (canEdit(result) && (!result.isBinary() || restoredDraft != null || editing)) {
+            if (restoredDraft != null && restoredSourceHash != null
+                    && !Arrays.equals(restoredSourceHash, sha256(result.originalBytes))) {
+                restoredConflict = true;
+                Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+            }
+            savedEditorText = result.isBinary() ? DocumentEncoding.hex(result.data) : result.text;
+            settingEditor = true;
+            editor.setText(restoredDraft != null ? restoredDraft : savedEditorText);
+            settingEditor = false;
+            if (restoredDraft != null) {
+                editing = restoredEditing;
+                restoredDraft = null;
+            }
+            if (restoredDraft == null && isDirty() && !editing && !refreshDraftPreview()) {
+                editing = true;
+            }
+        } else {
+            savedEditorText = null;
+            editing = false;
+        }
         progress.setVisibility(View.GONE);
         errorBox.setVisibility(View.GONE);
         if (result.truncated) {
@@ -470,6 +565,15 @@ public class ViewerActivity extends Activity {
         }
         zoomAnchorValid = false;
         previewAnchorValid = false;
+        updateEditorControls();
+        if (editing) {
+            verticalScroll.setVisibility(View.GONE);
+            if (webView != null) webView.setVisibility(View.GONE);
+            editor.setVisibility(View.VISIBLE);
+            updateHeader();
+            return;
+        }
+        editor.setVisibility(View.GONE);
         boolean preview = isPreviewActive();
         if (preview) {
             ensureWebView();
@@ -497,7 +601,7 @@ public class ViewerActivity extends Activity {
             if (syntaxEnabled && highlightedText != null) {
                 contentView.setText(highlightedText);
             } else {
-                contentView.setText(loaded.text);
+                contentView.setText(previewText != null ? previewText : loaded.text);
             }
             contentView.setTextIsSelectable(true);
             if (resetScroll) {
@@ -512,7 +616,7 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean isPreviewActive() {
-        if (previewHtml == null || loaded == null) {
+        if (editing || previewHtml == null || loaded == null) {
             return false;
         }
         // Binary files have no text view, so their preview is always shown.
@@ -538,6 +642,7 @@ public class ViewerActivity extends Activity {
         if (result.isBinary()) {
             subtitle.append(Util.formatBytes(result.bytesRead)).append(" · ")
                     .append(getString(kind == Kind.IMAGE ? R.string.image : R.string.binary));
+            if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
             return subtitle.toString();
         }
         subtitle.append(result.lines).append(' ')
@@ -558,10 +663,12 @@ public class ViewerActivity extends Activity {
         if (result.note != null) {
             subtitle.append(" · ").append(result.note);
         }
+        if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
         return subtitle.toString();
     }
 
     private void showError(String message) {
+        loading = false;
         progress.setVisibility(View.GONE);
         verticalScroll.setVisibility(View.INVISIBLE);
         banner.setVisibility(View.GONE);
@@ -569,6 +676,8 @@ public class ViewerActivity extends Activity {
         errorText.setText(message);
         retryButton.setVisibility(uri != null ? View.VISIBLE : View.GONE);
         loaded = null;
+        savedEditorText = null;
+        editing = false;
         highlightedText = null;
         previewHtml = null;
         kind = Kind.TEXT;
@@ -578,6 +687,8 @@ public class ViewerActivity extends Activity {
         if (webView != null) {
             webView.setVisibility(View.GONE);
         }
+        editor.setVisibility(View.GONE);
+        updateEditorControls();
         language = SyntaxHighlighter.Language.PLAIN;
         resetHeader();
         updateHeader();
@@ -585,6 +696,7 @@ public class ViewerActivity extends Activity {
 
     private void applyFontSize() {
         contentView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
+        editor.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
         applyWebTextZoom();
         if (pinching && loaded != null && isPreviewActive()) {
             schedulePreviewScrollRestore();
@@ -770,6 +882,323 @@ public class ViewerActivity extends Activity {
         whitespaceLayout.setShowWhitespace(showWhitespace);
     }
 
+    private boolean isDirty() {
+        return savedEditorText != null && !savedEditorText.contentEquals(editor.getText());
+    }
+
+    private boolean canEdit(TextLoader.Result result) {
+        if (uri == null || result == null || result.truncated || result.originalBytes == null) {
+            return false;
+        }
+        if (result.isBinary()) return result.data.length <= HEX_MAX_BYTES;
+        try {
+            return Arrays.equals(result.originalBytes,
+                    DocumentEncoding.encode(result.text, result.charset, result.originalBytes));
+        } catch (java.nio.charset.CharacterCodingException e) {
+            return false;
+        }
+    }
+
+    private void updateEditorControls() {
+        if (editButton == null) return;
+        editButton.setVisibility(loaded != null && uri != null ? View.VISIBLE : View.GONE);
+        editButton.setEnabled(!saving && !loading);
+        editButton.setImageResource(editing ? R.drawable.ic_preview : R.drawable.ic_edit);
+        editButton.setContentDescription(getString(editing ? R.string.preview_mode : R.string.edit));
+        saveButton.setVisibility(isDirty() ? View.VISIBLE : View.GONE);
+        saveButton.setEnabled(!saving && !loading);
+        editor.setEnabled(!saving && !loading);
+        overflowButton.setEnabled(!loading);
+        if (loaded != null) updateHeader();
+    }
+
+    private boolean refreshDraftPreview() {
+        if (!isDirty()) {
+            Prepared prepared = prepare(displayName, loaded, allowMarkdownPreview);
+            kind = prepared.kind;
+            previewHtml = prepared.html;
+            previewText = loaded.text;
+            highlightedText = loaded.isBinary() ? null : makeHighlightedText(language, loaded.text);
+        } else if (loaded.isBinary()) {
+            byte[] data;
+            try {
+                data = DocumentEncoding.parseHex(editor.getText().toString());
+            } catch (IllegalArgumentException e) {
+                Toast.makeText(this, R.string.invalid_hex, Toast.LENGTH_LONG).show();
+                return false;
+            }
+            if (data.length > HEX_MAX_BYTES) {
+                Toast.makeText(this, R.string.edit_unavailable, Toast.LENGTH_LONG).show();
+                return false;
+            }
+            Prepared prepared = prepareBinary(displayName, TextLoader.fromBytes(data, true));
+            kind = prepared.kind;
+            previewHtml = prepared.html;
+            previewText = "";
+        } else {
+            previewText = editor.getText().toString();
+            TextLoader.Result draft = TextLoader.fromSharedText(previewText);
+            Prepared prepared = prepare(displayName, draft, allowMarkdownPreview);
+            kind = prepared.kind;
+            previewHtml = prepared.html;
+            highlightedText = makeHighlightedText(language, previewText);
+        }
+        previewLoaded = false;
+        return true;
+    }
+
+    private void toggleEditor() {
+        if (loaded == null || saving) return;
+        if (!editing && !canEdit(loaded)) {
+            Toast.makeText(this, R.string.edit_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!editing && savedEditorText == null) {
+            savedEditorText = DocumentEncoding.hex(loaded.data);
+            settingEditor = true;
+            editor.setText(savedEditorText);
+            settingEditor = false;
+        }
+        if (editing && !refreshDraftPreview()) return;
+        if (editing && previewHtml != null) markdownPreview = true;
+        editing = !editing;
+        if (!editing) {
+            ((android.view.inputmethod.InputMethodManager)
+                    getSystemService(Context.INPUT_METHOD_SERVICE))
+                    .hideSoftInputFromWindow(editor.getWindowToken(), 0);
+        }
+        resetHeader();
+        renderContent(true);
+    }
+
+    private void confirmDiscard(Runnable action) {
+        if (saving || loading) return;
+        if (!isDirty()) {
+            action.run();
+            return;
+        }
+        new AlertDialog.Builder(this).setMessage(R.string.discard_changes)
+                .setPositiveButton(R.string.discard, (dialog, which) -> action.run())
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    @Override
+    public void onBackPressed() {
+        confirmDiscard(super::onBackPressed);
+    }
+
+    private void save(boolean saveAs) {
+        if (saving || savedEditorText == null) return;
+        if (restoredConflict && !saveAs) {
+            Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (saveAs || checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            create.addCategory(Intent.CATEGORY_OPENABLE);
+            create.setType("application/octet-stream");
+            create.putExtra(Intent.EXTRA_TITLE, displayName);
+            try {
+                startActivityForResult(create, REQUEST_SAVE_AS);
+            } catch (android.content.ActivityNotFoundException e) {
+                Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        writeDocument(uri, false);
+    }
+
+    private static byte[] readAll(InputStream input, int limit) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int n;
+        while ((n = input.read(buffer)) != -1) {
+            if (out.size() + n > limit) throw new IOException("File exceeds the size limit");
+            out.write(buffer, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    private static boolean matches(InputStream input, byte[] expected) throws IOException {
+        byte[] buffer = new byte[8192];
+        int offset = 0;
+        int n;
+        while ((n = input.read(buffer)) != -1) {
+            if (n > expected.length - offset) return false;
+            for (int i = 0; i < n; i++) {
+                if (buffer[i] != expected[offset + i]) return false;
+            }
+            offset += n;
+        }
+        return offset == expected.length;
+    }
+
+    private static byte[] sha256(byte[] input) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(input);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void writeDocument(Uri target, boolean saveAs) {
+        if (saving || loaded == null || loaded.originalBytes == null) return;
+        if (restoredConflict && target.equals(uri)) {
+            Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String draft = editor.getText().toString();
+        final TextLoader.Result original = loaded;
+        final Uri source = uri;
+        saving = true;
+        updateEditorControls();
+        new Thread(() -> {
+            byte[] bytes = null;
+            Exception failure = null;
+            boolean conflict = false;
+            try {
+                bytes = original.isBinary() ? DocumentEncoding.parseHex(draft)
+                        : DocumentEncoding.encode(draft, original.charset, original.originalBytes);
+                if (original.isBinary() && bytes.length > HEX_MAX_BYTES) {
+                    throw new IOException("Binary file exceeds the editing limit");
+                }
+                if (!original.isBinary() && bytes.length > TextLoader.MAX_BYTES) {
+                    throw new IOException("Text file exceeds the editing limit");
+                }
+                if (target.equals(source)) {
+                    try (InputStream input = getContentResolver().openInputStream(source)) {
+                        if (input == null || !matches(input, original.originalBytes)) {
+                            conflict = true;
+                        }
+                    }
+                }
+                if (!conflict) {
+                    try (OutputStream output = getContentResolver().openOutputStream(target, "rwt")) {
+                        if (output == null) throw new IOException("Provider did not open the file");
+                        output.write(bytes);
+                    }
+                }
+            } catch (Exception e) {
+                failure = e;
+            }
+            final byte[] finalBytes = bytes;
+            final Exception finalFailure = failure;
+            final boolean finalConflict = conflict;
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                saving = false;
+                if (finalConflict) {
+                    Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+                } else if (finalFailure != null) {
+                    Toast.makeText(this, getString(R.string.save_failed, finalFailure.getMessage()),
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    if (saveAs) {
+                        uri = target;
+                        displayName = Util.queryDisplayName(this, target);
+                        restoredConflict = false;
+                        if (webView != null) configureRelatedImages(webView);
+                    }
+                    TextLoader.Result saved = TextLoader.fromBytes(finalBytes, original.isBinary());
+                    Prepared prepared = prepare(displayName, saved, allowMarkdownPreview);
+                    SyntaxHighlighter.Language detected = saved.isBinary()
+                            ? SyntaxHighlighter.Language.PLAIN : SyntaxHighlighter.detect(displayName);
+                    bind(saved, detected, saved.isBinary() ? null
+                                    : makeHighlightedText(detected, saved.text),
+                            prepared.kind, prepared.html);
+                    Toast.makeText(this, R.string.save_success, Toast.LENGTH_SHORT).show();
+                }
+                updateEditorControls();
+            });
+        }, "document-save").start();
+    }
+
+    private Uri relatedFolder() {
+        if (uri == null) return null;
+        String value = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE).getString(uri.toString(), null);
+        if (value == null) return null;
+        Uri folder = Uri.parse(value);
+        for (UriPermission grant : getContentResolver().getPersistedUriPermissions()) {
+            if (grant.getUri().equals(folder) && grant.isReadPermission()) return folder;
+        }
+        getSharedPreferences(RELATED_PREFS, MODE_PRIVATE).edit().remove(uri.toString()).apply();
+        return null;
+    }
+
+    private void toggleRelatedFiles() {
+        Uri folder = relatedFolder();
+        if (folder != null) {
+            SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
+            prefs.edit().remove(uri.toString()).apply();
+            if (!prefs.getAll().containsValue(folder.toString())) {
+                try {
+                    getContentResolver().releasePersistableUriPermission(
+                            folder, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (SecurityException e) {
+                    android.util.Log.w("ViewerActivity", "Unable to release folder access", e);
+                }
+            }
+            if (webView != null) configureRelatedImages(webView);
+            previewLoaded = false;
+            renderContent(false);
+            return;
+        }
+        new AlertDialog.Builder(this).setMessage(R.string.select_related_folder)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    try {
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),
+                                REQUEST_RELATED_FOLDER);
+                    } catch (android.content.ActivityNotFoundException e) {
+                        Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void configureRelatedImages(WebView view) {
+        if (relatedImages != null) relatedImages.disable();
+        view.removeJavascriptInterface("RelatedImages");
+        Uri folder = relatedFolder();
+        relatedImages = folder == null ? null : new RelatedImages(getContentResolver(), folder);
+        if (relatedImages != null) view.addJavascriptInterface(relatedImages, "RelatedImages");
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri selected = data.getData();
+        if (requestCode == REQUEST_RELATED_FOLDER) {
+            if (!RelatedImages.containsDocument(getContentResolver(), selected, uri)) {
+                Toast.makeText(this, R.string.wrong_related_folder, Toast.LENGTH_LONG).show();
+                return;
+            }
+            try {
+                getContentResolver().takePersistableUriPermission(
+                        selected, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getSharedPreferences(RELATED_PREFS, MODE_PRIVATE).edit()
+                        .putString(uri.toString(), selected.toString()).apply();
+                if (webView != null) configureRelatedImages(webView);
+                previewLoaded = false;
+                renderContent(false);
+            } catch (SecurityException e) {
+                Toast.makeText(this, R.string.related_access_failed, Toast.LENGTH_LONG).show();
+            }
+        } else if (requestCode == REQUEST_SAVE_AS) {
+            int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            try {
+                getContentResolver().takePersistableUriPermission(selected, flags);
+            } catch (SecurityException e) {
+                android.util.Log.w("ViewerActivity", "Save-as grant is temporary", e);
+            }
+            writeDocument(selected, true);
+        }
+    }
+
     private void showViewerMenu(View anchor) {
         boolean previewActive = isPreviewActive();
         PopupMenu popup = new PopupMenu(this, anchor);
@@ -786,6 +1215,11 @@ public class ViewerActivity extends Activity {
                 .setVisible(highlightedText != null && !previewActive);
         popup.getMenu().findItem(R.id.action_reload)
                 .setVisible(uri != null);
+        popup.getMenu().findItem(R.id.action_related_files)
+                .setVisible(uri != null && kind == Kind.MARKDOWN)
+                .setChecked(relatedFolder() != null);
+        popup.getMenu().findItem(R.id.action_save_as)
+                .setVisible(savedEditorText != null && !saving);
         popup.getMenu().findItem(R.id.action_share)
                 .setVisible(loaded != null && !loaded.isBinary());
         popup.setOnMenuItemClickListener(item -> handleMenuAction(item.getItemId()));
@@ -819,7 +1253,18 @@ public class ViewerActivity extends Activity {
             return true;
         }
         if (id == R.id.action_reload) {
-            loadFile();
+            confirmDiscard(() -> {
+                restoredConflict = false;
+                loadFile();
+            });
+            return true;
+        }
+        if (id == R.id.action_related_files) {
+            toggleRelatedFiles();
+            return true;
+        }
+        if (id == R.id.action_save_as) {
+            save(true);
             return true;
         }
         if (id == R.id.action_syntax) {
@@ -843,7 +1288,7 @@ public class ViewerActivity extends Activity {
         if (loaded == null) {
             return;
         }
-        String text = loaded.text;
+        String text = savedEditorText != null ? editor.getText().toString() : loaded.text;
         if (text.length() > 100_000) {
             text = text.substring(0, 100_000) + "\n\n[...]";
         }
@@ -900,6 +1345,7 @@ public class ViewerActivity extends Activity {
                 handleDocumentScroll(scrollY);
             }
         });
+        configureRelatedImages(view);
         view.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView, String url) {
@@ -1095,6 +1541,9 @@ public class ViewerActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        if (editing) {
+            return super.dispatchTouchEvent(event);
+        }
         if (event.getPointerCount() > 0) {
             // Detector coordinates are window-local; remember the window offset
             // so the focal point can be mapped to screen and viewport space.
@@ -1140,8 +1589,31 @@ public class ViewerActivity extends Activity {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (!isDirty()) return;
+        try {
+            File next = File.createTempFile("draft-", ".txt", getCacheDir());
+            try (OutputStream out = new FileOutputStream(next)) {
+                out.write(editor.getText().toString().getBytes(StandardCharsets.UTF_8));
+            }
+            if (draftFile != null && !draftFile.equals(next)) draftFile.delete();
+            draftFile = next;
+            outState.putString("draft_file", next.getAbsolutePath());
+            outState.putBoolean("draft_editing", editing);
+            outState.putByteArray("draft_source_hash", sha256(loaded.originalBytes));
+            outState.putBoolean("draft_conflict", restoredConflict);
+        } catch (IOException e) {
+            Toast.makeText(this, getString(R.string.save_failed, e.getMessage()),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         destroyed = true;
+        if (relatedImages != null) relatedImages.disable();
+        if (isFinishing() && draftFile != null) draftFile.delete();
         if (headerAnimator != null) {
             headerAnimator.cancel();
             headerAnimator = null;

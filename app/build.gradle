@@ -60,4 +60,7 @@ android {
     }
 }
 
-// Intentionally no dependencies: the app only uses the Android framework.
+// The app itself uses only the Android framework.
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

@@ -1,8 +1,8 @@
 # Text Viewer
 
-A small Android text reader for `.txt`, `.md`, logs, JSON/XML and source code files.
-It has no dependencies outside the Android framework, asks for no permissions and
-contains no ads or network code.
+A small Android viewer and editor for `.txt`, `.md`, logs, JSON/XML, images and
+binary files. It contains no ads or network code. File and folder access is granted
+through Android's document picker, rather than a broad storage permission.
 
 ## What it does
 
@@ -24,13 +24,31 @@ contains no ads or network code.
   rules, links, **tables**, **KaTeX math** (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`),
   front matter stripping, sanitized inline HTML such as `<details>` and `<kbd>`, and
   **Mermaid diagrams**. Switch back to the raw Markdown from the overflow menu. The
-  preview runs in an offline WebView with bundled assets; only images embedded as
-  `data:` URIs are shown (other images fall back to their alt text) and network
-  loading is disabled.
+  preview runs in an offline WebView with bundled assets. Embedded `data:` images
+  work by default; local images require the per-document folder access described
+  below. Network loading is disabled.
+- **Nearby images.** In a Markdown document's menu, enable **Allow access to nearby
+  images** and choose the folder directly containing that document. Relative
+  image paths within that folder and its subfolders can then be shown, including
+  images in sanitized HTML. Access is off by default for each document and can be
+  disabled from the same menu. Paths outside the selected folder and network URLs
+  are never loaded. The document provider must support Android document-tree
+  access, and each image is limited to 6 MB.
+- **Editing.** The button beside the settings menu switches between preview and a
+  text editor, or a hex-byte editor for binary files and raster images. Edit hex
+  as pairs of digits separated by whitespace. Save writes to the original document
+  when the provider grants write access; otherwise Android offers **Save as**.
+  The menu also provides **Save as** explicitly. Unsaved changes are confirmed
+  before closing or reloading, and preview reflects the current edits. Text saves
+  preserve the original encoding, BOM and line-ending styles by line position;
+  unrepresentable characters are rejected. Files that cannot be decoded and
+  encoded without loss are not editable. Saving checks for external changes, although document
+  providers do not guarantee atomic writes. No autosave is performed.
 - **todo.txt view.** `todo.txt`, `done.txt`, `*.todo.txt`, `*.todotxt` and `*.todo`
   open as a task list: completion state, priorities, creation/completion dates,
   `+project`, `@context` and `key:value` chips, overdue and due-today highlighting,
-  filter (open/all/due today/done), sorting and search. The view is read-only.
+  filter (open/all/due today/done), sorting and search. Edit the underlying text
+  using the edit button.
 - **Image preview.** PNG, JPEG, GIF, WebP, BMP, ICO and SVG files open as an image with
   pinch zoom and panning; SVG can be switched to its source from the overflow menu.
   Images up to 6 MB are shown.
@@ -57,7 +75,9 @@ contains no ads or network code.
 - Handles text shared from other apps via `ACTION_SEND` (`text/plain`); shared text
   is shown as plain text and is never auto-rendered as HTML.
 
-Files larger than 2 MB are shown up to the first 2 MB, with a notice, so the UI stays responsive.
+Files larger than 2 MB are shown up to the first 2 MB, with a notice, so the UI
+stays responsive. Partially loaded files cannot be edited or saved; binary editing
+is limited to 1 MB. Larger images remain viewable up to the 6 MB image limit.
 
 ## Install
 
@@ -93,6 +113,9 @@ app/src/main/
     SyntaxHighlighter.java       language detection and colour spans
     PreviewHtml.java             offline HTML wrappers for the Markdown, todo, image and hex previews
     DocumentKind.java            picks the preview from file name and file signature
+    DocumentEncoding.java        preserves text encoding and handles hex editing
+    RelatedImages.java           scoped access to user-selected nearby images
+    RelativeImagePath.java       validates relative resource paths
     WrapHorizontalScrollView.java viewport-aware wrap measurement
     WhitespaceLayout.java        optional space/tab/line-end markers
     ObservableWebView.java       scroll-aware WebView for the preview
