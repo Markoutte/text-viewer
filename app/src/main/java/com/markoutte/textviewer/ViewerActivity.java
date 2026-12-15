@@ -110,6 +110,7 @@ public class ViewerActivity extends Activity {
     private View headerView;
     private ScrollView verticalScroll;
     private WrapHorizontalScrollView horizontalScroll;
+    private WrapHorizontalScrollView editorScroll;
     private FrameLayout contentArea;
     private ObservableWebView webView;
     private ProgressBar progress;
@@ -138,6 +139,7 @@ public class ViewerActivity extends Activity {
 
     private String displayName;
     private Uri uri;
+    private File openedLocalFile;
     private TextLoader.Result loaded;
     private float fontSize;
     private boolean wrap;
@@ -196,6 +198,7 @@ public class ViewerActivity extends Activity {
         errorText = findViewById(R.id.viewer_error_text);
         verticalScroll = findViewById(R.id.viewer_scroll);
         horizontalScroll = findViewById(R.id.viewer_hscroll);
+        editorScroll = findViewById(R.id.viewer_editor_hscroll);
         contentArea = findViewById(R.id.viewer_content_area);
         progress = findViewById(R.id.viewer_progress);
         errorBox = findViewById(R.id.viewer_error_box);
@@ -356,6 +359,7 @@ public class ViewerActivity extends Activity {
         }
 
         displayName = intent.getStringExtra(EXTRA_NAME);
+        openedLocalFile = null;
         if (uri == null) {
             uri = intent.getData();
         }
@@ -407,7 +411,8 @@ public class ViewerActivity extends Activity {
     }
 
     private void loadFile() {
-        if (uri == null || "file".equalsIgnoreCase(uri.getScheme())) {
+        if ((uri == null && openedLocalFile == null)
+                || (uri != null && "file".equalsIgnoreCase(uri.getScheme()))) {
             return;
         }
         final int token = ++loadToken;
@@ -428,6 +433,7 @@ public class ViewerActivity extends Activity {
         resetHeader();
 
         final Uri target = uri;
+        final File localTarget = openedLocalFile;
         final android.content.Context appContext = getApplicationContext();
         final String name = displayName;
         new Thread(() -> {
@@ -437,6 +443,15 @@ public class ViewerActivity extends Activity {
                 try {
                     boolean raster = DocumentKind.isRasterImageName(name);
                     TextLoader.Result result = TextLoader.load(appContext, target,
+                            raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
+                    prepared = prepare(name, result, allowMarkdownPreview);
+                } catch (Exception e) {
+                    failure = e;
+                }
+            } else if (localTarget != null) {
+                try {
+                    boolean raster = DocumentKind.isRasterImageName(name);
+                    TextLoader.Result result = TextLoader.loadFile(localTarget,
                             raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
                     prepared = prepare(name, result, allowMarkdownPreview);
                 } catch (Exception e) {
@@ -970,15 +985,29 @@ public class ViewerActivity extends Activity {
         zoomAnchorValid = false;
         previewAnchorValid = false;
         horizontalScroll.setWrapContent(wrap);
+        editorScroll.setWrapContent(wrap);
         ViewGroup.LayoutParams params = contentView.getLayoutParams();
         params.width = wrap
                 ? ViewGroup.LayoutParams.MATCH_PARENT
                 : ViewGroup.LayoutParams.WRAP_CONTENT;
         contentView.setLayoutParams(params);
+        ViewGroup.LayoutParams textLayoutParams = whitespaceLayout.getLayoutParams();
+        textLayoutParams.width = wrap
+                ? ViewGroup.LayoutParams.MATCH_PARENT
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
+        whitespaceLayout.setLayoutParams(textLayoutParams);
+        ViewGroup.LayoutParams editorParams = editor.getLayoutParams();
+        editorParams.width = wrap
+                ? ViewGroup.LayoutParams.MATCH_PARENT
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
+        editor.setLayoutParams(editorParams);
         contentView.setHorizontallyScrolling(!wrap);
         horizontalScroll.setHorizontalScrollBarEnabled(!wrap);
         editor.setHorizontallyScrolling(!wrap);
         editor.setHorizontalScrollBarEnabled(!wrap);
+        editorScroll.setHorizontalScrollBarEnabled(!wrap);
+        contentView.requestLayout();
+        editor.requestLayout();
     }
 
     private void applyWhitespace() {
@@ -1105,6 +1134,93 @@ public class ViewerActivity extends Activity {
         }
         resetHeader();
         renderContent(true);
+    }
+
+    public final class PreviewLinksBridge {
+        @JavascriptInterface
+        public void open(String href) {
+            runOnUiThread(() -> openMarkdownLink(href));
+        }
+    }
+
+    private void openMarkdownLink(String href) {
+        if (href == null) {
+            return;
+        }
+        String value = href.trim();
+        if (value.isEmpty() || value.startsWith("#")) {
+            return;
+        }
+        if (value.matches("(?i)^(https?://|mailto:|tel:).*")) {
+            openExternalLink(value);
+            return;
+        }
+        if (value.matches("(?i)^[a-z][a-z0-9+.-]*:.*")) {
+            return;
+        }
+        openLocalLink(value);
+    }
+
+    private void openLocalLink(String href) {
+        String value = href;
+        int hash = value.indexOf('#');
+        if (hash >= 0) value = value.substring(0, hash);
+        int query = value.indexOf('?');
+        if (query >= 0) value = value.substring(0, query);
+        if (value.isEmpty()) {
+            return;
+        }
+        Uri tree = relatedFolder();
+        if (tree != null) {
+            RelatedImages resolver = new RelatedImages(getContentResolver(), tree);
+            Uri target = resolver.resolveDocument(value);
+            resolver.disable();
+            if (target != null) {
+                String name = Util.queryDisplayName(this, target);
+                getSharedPreferences(RELATED_PREFS, MODE_PRIVATE).edit()
+                        .putString(target.toString(), tree.toString()).apply();
+                Intent intent = new Intent(this, ViewerActivity.class);
+                intent.setAction(Intent.ACTION_VIEW);
+                intent.setDataAndType(target, Util.guessMimeType(this, target, name));
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                intent.putExtra(EXTRA_NAME, name);
+                try {
+                    startActivity(intent);
+                    return;
+                } catch (Exception ignored) {
+                    // Fall through to the local-folder fallback.
+                }
+            }
+        }
+        File root = relatedLocalDir();
+        if (root != null) {
+            File file = RelatedImages.resolveDirectoryFile(root, value);
+            if (file != null) {
+                if (isDirty()) {
+                    confirmDiscard(() -> startLocalDocument(file, root));
+                } else {
+                    startLocalDocument(file, root);
+                }
+                return;
+            }
+        }
+        Toast.makeText(this, R.string.link_not_available, Toast.LENGTH_SHORT).show();
+    }
+
+    private void startLocalDocument(File file, File root) {
+        getSharedPreferences(RELATED_PREFS, MODE_PRIVATE).edit()
+                .putString(RELATED_LOCAL_PREFIX + "file:" + file.getAbsolutePath(),
+                        root.getAbsolutePath())
+                .apply();
+        openedLocalFile = file;
+        uri = null;
+        restoredDraft = null;
+        restoredSourceHash = null;
+        restoredConflict = false;
+        displayName = file.getName();
+        allowMarkdownPreview = true;
+        resetHeader();
+        loadFile();
     }
 
     public final class HexEditorBridge {
@@ -1329,7 +1445,11 @@ public class ViewerActivity extends Activity {
     }
 
     private String relatedLocalKey() {
-        return uri == null ? null : RELATED_LOCAL_PREFIX + uri;
+        if (uri != null) return RELATED_LOCAL_PREFIX + uri;
+        if (openedLocalFile != null) {
+            return RELATED_LOCAL_PREFIX + "file:" + openedLocalFile.getAbsolutePath();
+        }
+        return null;
     }
 
     private Uri relatedFolder() {
@@ -1373,9 +1493,9 @@ public class ViewerActivity extends Activity {
     }
 
     private File relatedLocalDir() {
-        if (uri == null) return null;
-        SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
         String key = relatedLocalKey();
+        if (key == null) return null;
+        SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
         String path = prefs.getString(key, null);
         if (path == null) return null;
         if (!hasLocalStorageAccess()) {
@@ -1416,23 +1536,34 @@ public class ViewerActivity extends Activity {
         if (hasRelatedAccess()) {
             SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
             Uri folder = relatedFolder();
-            prefs.edit().remove(uri.toString()).remove(relatedLocalKey()).apply();
+            SharedPreferences.Editor editor = prefs.edit();
+            if (uri != null) editor.remove(uri.toString());
+            String localKey = relatedLocalKey();
+            if (localKey != null) editor.remove(localKey);
+            editor.apply();
             releaseTreeFolder(prefs, folder);
             applyRelatedChange();
             return;
         }
-        new AlertDialog.Builder(this)
+        if (hasLocalStorageAccess()) {
+            File document = uri != null ? Util.documentFile(this, uri) : openedLocalFile;
+            File parent = document != null ? document.getParentFile() : null;
+            if (parent != null && parent.isDirectory() && parent.canRead()) {
+                enableLocalRelatedFolder();
+                return;
+            }
+        }
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.menu_related_files)
-                .setMessage(R.string.select_related_folder)
-                .setItems(new String[]{getString(R.string.related_choose_folder),
-                        getString(R.string.related_use_all_files)}, (dialog, which) -> {
-                    if (which == 0) {
-                        pickRelatedFolder();
-                    } else {
-                        requestStorageForRelated();
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null).show();
+                .setMessage(R.string.related_access_help)
+                .setPositiveButton(R.string.related_grant_storage,
+                        (d, which) -> requestStorageForRelated())
+                .setNegativeButton(android.R.string.cancel, null);
+        if (uri != null) {
+            dialog.setNeutralButton(R.string.related_choose_folder,
+                    (d, which) -> pickRelatedFolder());
+        }
+        dialog.show();
     }
 
     private void pickRelatedFolder() {
@@ -1482,7 +1613,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void enableLocalRelatedFolder() {
-        File document = Util.documentFile(this, uri);
+        File document = uri != null ? Util.documentFile(this, uri) : openedLocalFile;
         File folder = document != null ? document.getParentFile() : null;
         if (folder != null && folder.isDirectory() && folder.canRead()) {
             setLocalRelatedFolder(folder);
@@ -1492,7 +1623,8 @@ public class ViewerActivity extends Activity {
     }
 
     private void setLocalRelatedFolder(File folder) {
-        if (uri == null || folder == null) return;
+        String localKey = relatedLocalKey();
+        if (localKey == null || folder == null) return;
         String path;
         try {
             path = folder.getCanonicalPath();
@@ -1501,10 +1633,9 @@ public class ViewerActivity extends Activity {
         }
         SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
         Uri previous = relatedFolder();
-        prefs.edit()
-                .putString(relatedLocalKey(), path)
-                .remove(uri.toString())
-                .apply();
+        SharedPreferences.Editor editor = prefs.edit().putString(localKey, path);
+        if (uri != null) editor.remove(uri.toString());
+        editor.apply();
         releaseTreeFolder(prefs, previous);
         applyRelatedChange();
         Toast.makeText(this, R.string.related_access_enabled, Toast.LENGTH_SHORT).show();
@@ -1592,7 +1723,10 @@ public class ViewerActivity extends Activity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri selected = data.getData();
         if (requestCode == REQUEST_RELATED_FOLDER) {
-            if (uri == null) return;
+            if (uri == null) {
+                Toast.makeText(this, R.string.related_access_failed, Toast.LENGTH_LONG).show();
+                return;
+            }
             try {
                 getContentResolver().takePersistableUriPermission(
                         selected, Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -1605,10 +1739,11 @@ public class ViewerActivity extends Activity {
                 return;
             }
             SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
-            prefs.edit()
-                    .putString(uri.toString(), selected.toString())
-                    .remove(relatedLocalKey())
-                    .apply();
+            SharedPreferences.Editor editor = prefs.edit()
+                    .putString(uri.toString(), selected.toString());
+            String localKey = relatedLocalKey();
+            if (localKey != null) editor.remove(localKey);
+            editor.apply();
             applyRelatedChange();
         } else if (requestCode == REQUEST_SAVE_AS) {
             int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -1639,7 +1774,7 @@ public class ViewerActivity extends Activity {
         popup.getMenu().findItem(R.id.action_reload)
                 .setVisible(uri != null);
         popup.getMenu().findItem(R.id.action_related_files)
-                .setVisible(uri != null && kind == Kind.MARKDOWN)
+                .setVisible(relatedLocalKey() != null && kind == Kind.MARKDOWN)
                 .setChecked(hasRelatedAccess());
         popup.getMenu().findItem(R.id.action_save_as)
                 .setVisible((savedEditorText != null || draftBytes != null) && !saving);
@@ -1763,6 +1898,7 @@ public class ViewerActivity extends Activity {
             }
         });
         configureRelatedImages(view);
+        view.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
         view.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView, String url) {
@@ -1798,7 +1934,7 @@ public class ViewerActivity extends Activity {
             return;
         }
         if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)
-                || "mailto".equalsIgnoreCase(scheme)) {
+                || "mailto".equalsIgnoreCase(scheme) || "tel".equalsIgnoreCase(scheme)) {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, target));
             } catch (Exception ignored) {

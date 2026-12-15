@@ -101,31 +101,72 @@ final class RelatedImages {
     }
 
     private byte[] readFromDirectory(String[] parts) throws IOException {
-        File root = rootDir.getCanonicalFile();
-        File current = root;
-        for (int i = 0; i < parts.length; i++) {
-            String name = parts[i];
-            if (name.equals(".") || name.equals("..") || name.indexOf('/') >= 0
-                    || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0) {
-                return null;
-            }
-            File next = new File(current, name);
-            String canonical = next.getCanonicalPath();
-            if (!canonical.equals(root.getPath())
-                    && !canonical.startsWith(root.getPath() + File.separator)) {
-                return null;
-            }
-            boolean last = i == parts.length - 1;
-            if (last ? !next.isFile() : !next.isDirectory()) {
-                return null;
-            }
-            current = next;
-        }
-        if (!enabled || !current.isFile()) {
+        File file = resolveDirectoryFile(rootDir, parts);
+        if (!enabled || file == null) {
             return null;
         }
-        try (InputStream in = new FileInputStream(current)) {
+        try (InputStream in = new FileInputStream(file)) {
             return readLimited(in);
+        }
+    }
+
+    /** Resolves a validated relative path under a directly accessible folder. */
+    static File resolveDirectoryFile(File rootDir, String path) {
+        if (rootDir == null || path == null) return null;
+        String[] parts = RelativeImagePath.parse(path);
+        if (parts == null) return null;
+        return resolveDirectoryFile(rootDir, parts);
+    }
+
+    private static File resolveDirectoryFile(File rootDir, String[] parts) {
+        try {
+            File root = rootDir.getCanonicalFile();
+            File current = root;
+            for (int i = 0; i < parts.length; i++) {
+                String name = parts[i];
+                if (name.equals(".") || name.equals("..") || name.indexOf('/') >= 0
+                        || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0) {
+                    return null;
+                }
+                File next = new File(current, name);
+                String canonical = next.getCanonicalPath();
+                if (!canonical.equals(root.getPath())
+                        && !canonical.startsWith(root.getPath() + File.separator)) {
+                    return null;
+                }
+                boolean last = i == parts.length - 1;
+                if (last ? !next.isFile() : !next.isDirectory()) {
+                    return null;
+                }
+                current = next;
+            }
+            return current.isFile() ? current : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** Resolves a relative path to a document URI in the granted tree, if available. */
+    Uri resolveDocument(String path) {
+        if (!enabled || tree == null) return null;
+        try {
+            String[] parts = RelativeImagePath.parse(path);
+            if (parts == null) return null;
+            String id = DocumentsContract.getTreeDocumentId(tree);
+            for (int i = 0; i < parts.length; i++) {
+                String name = parts[i];
+                boolean last = i == parts.length - 1;
+                String[] child = findChild(id, name);
+                if (child == null
+                        || (!last && !DocumentsContract.Document.MIME_TYPE_DIR.equals(child[1]))
+                        || (last && DocumentsContract.Document.MIME_TYPE_DIR.equals(child[1]))) {
+                    return null;
+                }
+                id = child[0];
+            }
+            return enabled ? DocumentsContract.buildDocumentUriUsingTree(tree, id) : null;
+        } catch (IllegalArgumentException e) {
+            return null;
         }
     }
 

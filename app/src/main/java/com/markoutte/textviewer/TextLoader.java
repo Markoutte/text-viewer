@@ -4,6 +4,8 @@ import android.content.Context;
 import android.net.Uri;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -74,6 +76,24 @@ final class TextLoader {
         if (in == null) {
             throw new IOException("The file could not be opened.");
         }
+        try {
+            return readStream(in, maxBytes, forceBinary);
+        } finally {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+                // nothing useful to do
+            }
+        }
+    }
+
+    /** Loads a local file that is only reachable through granted folder access. */
+    static Result loadFile(File file, int maxBytes, boolean forceBinary)
+            throws IOException {
+        if (file == null) {
+            throw new IOException("No file was supplied.");
+        }
+        InputStream in = new FileInputStream(file);
         try {
             return readStream(in, maxBytes, forceBinary);
         } finally {

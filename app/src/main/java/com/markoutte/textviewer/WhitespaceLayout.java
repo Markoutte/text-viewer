@@ -10,6 +10,7 @@ import android.text.TextPaint;
 import android.text.TextWatcher;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -141,10 +142,20 @@ public class WhitespaceLayout extends FrameLayout {
         if (child instanceof TextView) {
             return (TextView) child;
         }
-        for (int i = 0; i < getChildCount(); i++) {
-            View candidate = getChildAt(i);
+        return findTextView(this);
+    }
+
+    private static TextView findTextView(ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View candidate = group.getChildAt(i);
             if (candidate instanceof TextView) {
                 return (TextView) candidate;
+            }
+            if (candidate instanceof ViewGroup) {
+                TextView nested = findTextView((ViewGroup) candidate);
+                if (nested != null) {
+                    return nested;
+                }
             }
         }
         return null;
@@ -238,8 +249,14 @@ public class WhitespaceLayout extends FrameLayout {
         if (layoutHeight <= 0) {
             return;
         }
-        int textTop = textView.getTop() + textView.getExtendedPaddingTop() - textView.getScrollY();
-        int textLeft = textView.getLeft() + textView.getCompoundPaddingLeft() - textView.getScrollX();
+        int[] containerLocation = new int[2];
+        getLocationOnScreen(containerLocation);
+        int[] textLocation = new int[2];
+        textView.getLocationOnScreen(textLocation);
+        int textTop = textLocation[1] - containerLocation[1]
+                + textView.getExtendedPaddingTop() - textView.getScrollY();
+        int textLeft = textLocation[0] - containerLocation[0]
+                + textView.getCompoundPaddingLeft() - textView.getScrollX();
         int firstLine = layout.getLineForVertical(
                 clamp(visibleRect.top - textTop, 0, layoutHeight - 1));
         int lastLine = layout.getLineForVertical(

@@ -18,8 +18,11 @@
     <string name="save_as">Save as…</string>
     <string name="menu_related_files">Allow access to nearby images</string>
     <string name="select_related_folder">Select the folder containing this document to allow its preview to read nearby images. Access is disabled by default for each document.</string>
-    <string name="related_choose_folder">Choose folder</string>
+    <string name="related_access_help">To show images stored next to this document, allow storage access. On the next screen turn on all files access for Text Viewer, then return to the app. If the picker blocks this folder, use this option instead of choosing a folder.</string>
+    <string name="related_grant_storage">Grant access</string>
+    <string name="related_choose_folder">Choose folder instead</string>
     <string name="related_use_all_files">Use all files access</string>
+    <string name="link_not_available">The link target is not available. Enable nearby file access for this document first.</string>
     <string name="use_this_folder">Use this folder</string>
     <string name="parent_folder">Parent folder</string>
     <string name="no_folder_picker_using_storage">The folder picker is unavailable. Granting all files access instead.</string>

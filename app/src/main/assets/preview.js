@@ -204,7 +204,7 @@
         if (!value) {
             return text;
         }
-        var external = /^(https?:\/\/|mailto:)/i.test(value);
+        var external = /^(https?:\/\/|mailto:|tel:)/i.test(value);
         // Relative links cannot be opened by the offline preview, but they must
         // still be rendered as links instead of disappearing from the document.
         var relative = !/^[a-z][a-z0-9+.-]*:/i.test(value);
@@ -213,11 +213,9 @@
         }
         var titleAttribute = title ? ' title="' + escapeHtml(title) + '"' : '';
         var hrefAttribute = ' href="' + escapeHtml(value) + '"';
-        if (!external) {
-            return '<a class="local-link" data-local-link="' + escapeHtml(value)
-                + '"' + titleAttribute + '>' + text + '</a>';
-        }
-        return '<a' + hrefAttribute + titleAttribute + '>' + text + '</a>';
+        var classAttribute = external ? '' : ' class="local-link"';
+        return '<a' + classAttribute + hrefAttribute + titleAttribute + '>'
+            + text + '</a>';
     };
 
     var EMBEDDED_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml|x-icon);base64,[a-z0-9+\/=\s]+$/i;
@@ -283,12 +281,14 @@
             return;
         }
         var href = link.getAttribute('href') || '';
-        if (!href || href.charAt(0) === '#') {
+        if (!href) {
             return;
         }
-        if (!/^(https?:\/\/|mailto:)/i.test(href)) {
-            // Local/relative links have no file access in the preview.
-            event.preventDefault();
+        event.preventDefault();
+        if (window.PreviewLinks && window.PreviewLinks.open) {
+            window.PreviewLinks.open(href);
+        } else if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {
+            window.location.href = href;
         }
     });
 
