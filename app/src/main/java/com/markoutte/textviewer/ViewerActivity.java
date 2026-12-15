@@ -3,6 +3,7 @@ package com.markoutte.textviewer;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -141,6 +142,7 @@ public class ViewerActivity extends Activity {
     private View retryButton;
     private View overflowButton;
     private ImageButton saveButton;
+    private ImageButton externalWarningButton;
     private EditText editor;
     private WhitespaceLayout editorLayout;
     private final List<Object> editorSyntaxSpans = new ArrayList<>();
@@ -214,6 +216,8 @@ public class ViewerActivity extends Activity {
     private volatile File htmlResourceRoot;
     private volatile boolean htmlPreviewActive;
     private boolean hadStorageAccess;
+    private boolean hasExternalReferences;
+    private volatile boolean allowExternalResources;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -239,6 +243,8 @@ public class ViewerActivity extends Activity {
         retryButton.setOnClickListener(v -> loadFile());
         overflowButton = findViewById(R.id.viewer_more);
         overflowButton.setOnClickListener(this::showViewerMenu);
+        externalWarningButton = findViewById(R.id.viewer_external_warning);
+        externalWarningButton.setOnClickListener(v -> enableExternalResources());
         saveButton = findViewById(R.id.viewer_save);
         editor = findViewById(R.id.viewer_editor);
         editorLayout = findViewById(R.id.viewer_editor_layout);
@@ -399,6 +405,8 @@ public class ViewerActivity extends Activity {
     }
 
     private void handleIntent(Intent intent) {
+        allowExternalResources = false;
+        hasExternalReferences = false;
         if (intent == null) {
             showError(getString(R.string.error_no_file));
             return;
@@ -514,6 +522,7 @@ public class ViewerActivity extends Activity {
 
         final Uri target = uri;
         final File localTarget = openedLocalFile;
+        final boolean allowExternalAtLoad = allowExternalResources;
         final android.content.Context appContext = getApplicationContext();
         final String name = displayName;
         if (mightUsePreview(name)) {
@@ -531,7 +540,8 @@ public class ViewerActivity extends Activity {
                     TextLoader.Result result = TextLoader.load(appContext, target,
                             raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
                     resolvedPath = Util.documentFile(appContext, target);
-                    prepared = prepare(name, result, allowMarkdownPreview, canEdit(result));
+                    prepared = prepare(name, result, allowMarkdownPreview, canEdit(result),
+                            allowExternalAtLoad);
                 } catch (Exception e) {
                     failure = e;
                 }
@@ -540,7 +550,8 @@ public class ViewerActivity extends Activity {
                     boolean raster = DocumentKind.isRasterImageName(localTarget.getName());
                     TextLoader.Result result = TextLoader.loadFile(localTarget,
                             raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
-                    prepared = prepare(name, result, allowMarkdownPreview, false);
+                    prepared = prepare(name, result, allowMarkdownPreview, false,
+                            allowExternalAtLoad);
                 } catch (Exception e) {
                     failure = e;
                 }
@@ -647,7 +658,7 @@ public class ViewerActivity extends Activity {
 
     /** Picks the preview for a loaded file. Runs on the loader thread. */
     private Prepared prepare(String name, TextLoader.Result result, boolean allowPreview,
-                             boolean editable) {
+                             boolean editable, boolean allowExternalPreview) {
         try {
             if (result.isBinary()) {
                 return prepareBinary(name, result, editable);
@@ -678,7 +689,8 @@ public class ViewerActivity extends Activity {
             }
             if (SyntaxHighlighter.detect(name) == SyntaxHighlighter.Language.MARKDOWN) {
                 return new Prepared(result, Kind.MARKDOWN,
-                        PreviewHtml.markdown(result.text, darkTheme, editable), editable);
+                        PreviewHtml.markdown(result.text, darkTheme, editable,
+                                allowExternalPreview), editable);
             }
         } catch (Exception ignored) {
             // Fall back to the plain text view below.
@@ -728,6 +740,7 @@ public class ViewerActivity extends Activity {
         previewHtml = html;
         previewLoaded = false;
         previewText = result.text;
+        hasExternalReferences = containsExternalReferences(result.text);
         editorInitialized = false;
         highlightGeneration++;
         if (editable) {
@@ -829,6 +842,11 @@ public class ViewerActivity extends Activity {
             webSettings.setAllowContentAccess(false);
             webSettings.setAllowFileAccessFromFileURLs(false);
             webSettings.setAllowUniversalAccessFromFileURLs(false);
+            boolean networkAllowed = allowExternalResources
+                    && checkPermission(Manifest.permission.INTERNET,
+                    Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED;
+            webSettings.setBlockNetworkLoads(!networkAllowed);
+            webSettings.setBlockNetworkImage(!(htmlPage || networkAllowed));
             webSettings.setSupportZoom(zoomable);
             webSettings.setBuiltInZoomControls(zoomable);
             webSettings.setDisplayZoomControls(false);
@@ -1342,13 +1360,44 @@ public class ViewerActivity extends Activity {
         saveButton.setEnabled(!saving && !loading);
         editor.setEnabled(!saving && !loading);
         overflowButton.setEnabled(!loading);
+        if (externalWarningButton != null) {
+            boolean showWarning = hasExternalReferences && !allowExternalResources
+                    && (kind == Kind.MARKDOWN || kind == Kind.HTML)
+                    && isPreviewActive();
+            externalWarningButton.setVisibility(showWarning ? View.VISIBLE : View.GONE);
+            externalWarningButton.setEnabled(!loading && !editing);
+        }
         if (loaded != null) updateHeader();
+    }
+
+    private static boolean containsExternalReferences(String text) {
+        if (text == null || text.isEmpty()) return false;
+        String lower = text.toLowerCase(Locale.US);
+        if (lower.contains("http://") || lower.contains("https://")) return true;
+        return lower.contains("src=\"//") || lower.contains("src='//")
+                || lower.contains("href=\"//") || lower.contains("href='//")
+                || lower.contains("url(//") || lower.contains("url('//")
+                || lower.contains("url(\"//") || lower.contains("](//");
+    }
+
+    private void enableExternalResources() {
+        if (!hasExternalReferences || allowExternalResources) return;
+        allowExternalResources = true;
+        if (kind == Kind.MARKDOWN && loaded != null) {
+            String source = previewText != null ? previewText : loaded.text;
+            previewHtml = PreviewHtml.markdown(source, darkTheme, loadedEditable, true);
+        }
+        previewLoaded = false;
+        updateEditorControls();
+        renderContent(false);
+        Toast.makeText(this, R.string.external_resources_allowed,
+                Toast.LENGTH_SHORT).show();
     }
 
     private boolean refreshDraftPreview() {
         if (!isDirty()) {
             Prepared prepared = prepare(displayName, loaded, allowMarkdownPreview,
-                    savedEditorText != null);
+                    savedEditorText != null, allowExternalResources);
             kind = prepared.kind;
             previewHtml = prepared.html;
             previewText = loaded.text;
@@ -1364,12 +1413,13 @@ public class ViewerActivity extends Activity {
             previewText = editor.getText().toString();
             TextLoader.Result draft = TextLoader.fromSharedText(previewText);
             Prepared prepared = prepare(displayName, draft, allowMarkdownPreview,
-                    savedEditorText != null);
+                    savedEditorText != null, allowExternalResources);
             kind = prepared.kind;
             previewHtml = prepared.html;
             highlightedText = prepared.html != null ? null
                     : makeHighlightedText(language, previewText);
         }
+        hasExternalReferences = containsExternalReferences(previewText);
         previewLoaded = false;
         return true;
     }
@@ -1589,6 +1639,8 @@ public class ViewerActivity extends Activity {
 
     private void navigateBackInHistory() {
         if (history.isEmpty()) return;
+        allowExternalResources = false;
+        hasExternalReferences = false;
         HistoryEntry entry = history.remove(history.size() - 1);
         pendingRestore = entry;
         uri = entry.uri;
@@ -1604,6 +1656,8 @@ public class ViewerActivity extends Activity {
     }
 
     private void startLocalDocument(File file, File root) {
+        allowExternalResources = false;
+        hasExternalReferences = false;
         openedLocalFile = file;
         resolvedDocumentFile = null;
         uri = null;
@@ -1840,7 +1894,7 @@ public class ViewerActivity extends Activity {
                     }
                     TextLoader.Result saved = TextLoader.fromBytes(finalBytes, original.isBinary());
                     Prepared prepared = prepare(displayName, saved, allowMarkdownPreview,
-                            editableSaved);
+                            editableSaved, allowExternalResources);
                     SyntaxHighlighter.Language detected = saved.isBinary()
                             ? SyntaxHighlighter.Language.PLAIN : SyntaxHighlighter.detect(displayName);
                     bind(saved, detected, saved.isBinary() ? null
@@ -2155,8 +2209,10 @@ public class ViewerActivity extends Activity {
         if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
             return null;
         }
-        if (!htmlPreviewActive || !"https".equalsIgnoreCase(scheme)
-                || !HTML_DOCUMENT_HOST.equalsIgnoreCase(uri.getHost())) {
+        boolean localDocument = htmlPreviewActive && "https".equalsIgnoreCase(scheme)
+                && HTML_DOCUMENT_HOST.equalsIgnoreCase(uri.getHost());
+        if (!localDocument) {
+            if (allowExternalResources) return null;
             return blockedResourceResponse();
         }
         File root = htmlResourceRoot;

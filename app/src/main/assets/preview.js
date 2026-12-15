@@ -3,6 +3,7 @@
 
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
     var tasksEditable = document.documentElement.getAttribute('data-tasks-editable') === 'true';
+    var allowExternal = document.documentElement.getAttribute('data-allow-external') === 'true';
     var content = document.getElementById('content');
 
     if (!window.marked || !window.DOMPurify) {
@@ -220,10 +221,18 @@
     };
 
     var EMBEDDED_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml|x-icon);base64,[a-z0-9+\/=\s]+$/i;
+    var EXTERNAL_URL = /^https?:\/\//i;
     renderer.image = function (href, title, text) {
+        var titleAttribute = title ? ' title="' + escapeHtml(title) + '"' : '';
         if (href && EMBEDDED_IMAGE.test(href)) {
-            var titleAttribute = title ? ' title="' + escapeHtml(title) + '"' : '';
             return '<img src="' + escapeHtml(href) + '" alt="' + escapeHtml(text) + '"'
+                + titleAttribute + '>';
+        }
+        if (href && EXTERNAL_URL.test(href)) {
+            if (!allowExternal) {
+                return '<span class="image-alt">' + escapeHtml(text || href) + '</span>';
+            }
+            return '<img src="' + escapeHtml(href) + '" alt="' + escapeHtml(text || href) + '"'
                 + titleAttribute + '>';
         }
         return '<img data-local-image="' + escapeHtml(href || '') + '" alt="'
@@ -265,6 +274,9 @@
     DOMPurify.addHook('uponSanitizeAttribute', function (node, data) {
         if (node.nodeName === 'IMG' && data.attrName === 'src'
                 && !EMBEDDED_IMAGE.test(data.attrValue)) {
+            if (allowExternal && EXTERNAL_URL.test(data.attrValue)) {
+                return;
+            }
             node.setAttribute('data-local-image', data.attrValue);
             data.keepAttr = false;
         }
@@ -481,7 +493,7 @@
         var src = img.getAttribute('src') || '';
         var local = img.getAttribute('data-local-image') || '';
         img.removeAttribute('data-local-image');
-        if (EMBEDDED_IMAGE.test(src)) {
+        if (EMBEDDED_IMAGE.test(src) || (allowExternal && EXTERNAL_URL.test(src))) {
             return;
         }
         var span = document.createElement('span');

@@ -8,9 +8,10 @@ final class PreviewHtml {
     private PreviewHtml() {
     }
 
-    static String markdown(String markdown, boolean dark, boolean tasksEditable) {
+    static String markdown(String markdown, boolean dark, boolean tasksEditable,
+                           boolean allowExternal) {
         StringBuilder html = new StringBuilder(markdown.length() + 2048);
-        head(html, dark, "mode-markdown", tasksEditable);
+        head(html, dark, "mode-markdown", tasksEditable, allowExternal);
         html.append("<main id=\"content\"><p class=\"loading\">Rendering preview…</p></main>")
                 .append("<textarea hidden id=\"markdown-source\">\n");
         escapeHtml(html, markdown);
@@ -108,15 +109,23 @@ final class PreviewHtml {
 
     private static void head(StringBuilder html, boolean dark, String bodyClass,
                              String... stylesheets) {
-        head(html, dark, bodyClass, false, stylesheets);
+        head(html, dark, bodyClass, false, false, stylesheets);
     }
 
     private static void head(StringBuilder html, boolean dark, String bodyClass,
                              boolean tasksEditable, String... stylesheets) {
+        head(html, dark, bodyClass, tasksEditable, false, stylesheets);
+    }
+
+    private static void head(StringBuilder html, boolean dark, String bodyClass,
+                             boolean tasksEditable, boolean allowExternal,
+                             String... stylesheets) {
         html.append("<!doctype html><html data-theme=\"")
                 .append(dark ? "dark" : "light")
                 .append("\" data-tasks-editable=\"")
                 .append(tasksEditable)
+                .append("\" data-allow-external=\"")
+                .append(allowExternal)
                 .append("\"><head><meta charset=\"utf-8\">")
                 .append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
         for (String stylesheet : stylesheets) {

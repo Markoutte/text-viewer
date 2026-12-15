@@ -1,9 +1,10 @@
 # Text Viewer
 
 A small Android viewer and editor for `.txt`, `.md`, logs, JSON/XML, images and
-binary files. It contains no ads or network code. Files are opened through Android's
-document picker; local images, links and HTML resources require an explicit opt-in to
-local storage access from the viewer menu.
+binary files. It contains no ads. Files are opened through Android's document picker;
+local images, links and HTML resources require an explicit opt-in to local storage
+access from the viewer menu. External network resources are blocked by default and
+can be allowed temporarily for the current document via the warning icon.
 
 ## What it does
 
@@ -81,7 +82,9 @@ local storage access from the viewer menu.
   C#, Go, Rust, Swift, shell, PHP, Ruby, Lua, SQL, JSON, XML/HTML, CSS, YAML, INI/TOML,
   Makefiles and Markdown. Colours follow the light/dark theme and can be toggled from
   the viewer menu. Highlighting is applied to files up to 250 KB.
-- **Works offline.** Preview assets are bundled; the app has no network permission.
+- **Works offline by default.** Preview assets are bundled and network loads are blocked
+  unless the user explicitly enables external resources for the current document via
+  the warning icon shown when external references are detected.
 - **Text-only file association.** MIME registration is limited to text formats and a
   whitelist of source-code extensions.
 - Handles text shared from other apps via `ACTION_SEND` (`text/plain`); shared text
