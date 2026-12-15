@@ -4,6 +4,7 @@
     var root = document.getElementById('hex');
     var encoded = document.getElementById('hex-data').textContent.replace(/\s+/g, '');
     var totalSize = Number(root.getAttribute('data-size')) || 0;
+    var editable = root.getAttribute('data-editable') === 'true';
 
     var binary = atob(encoded);
     var data = new Uint8Array(binary.length);
@@ -75,8 +76,10 @@
             var value = data[index];
             var cls = byteClass(value);
             if (index >= selStart && index < selEnd) cls += ' sel';
-            html += '<span class="' + cls + '">' + hex2(value) + '</span> ';
-            ascii += '<span class="' + cls + '">' + asciiChar(value) + '</span>';
+            var indexAttr = editable ? ' data-index="' + index + '"' : '';
+            html += '<span class="' + cls + '"' + indexAttr + '>' + hex2(value) + '</span> ';
+            ascii += '<span class="' + cls + '"' + indexAttr
+                + (editable ? ' data-ascii="true"' : '') + '>' + asciiChar(value) + '</span>';
         }
         return html + '|' + ascii + '|';
     }
@@ -101,6 +104,24 @@
     searchRow.appendChild(nextButton);
     toolbar.appendChild(gotoInput);
     toolbar.appendChild(searchRow);
+    if (editable) {
+        var editRow = el('div', 'hex-row-controls');
+        var insertButton = el('button', 'hex-button hex-insert', 'Insert byte');
+        var appendButton = el('button', 'hex-button hex-append', 'Append byte');
+        insertButton.type = 'button';
+        appendButton.type = 'button';
+        editRow.appendChild(insertButton);
+        editRow.appendChild(appendButton);
+        toolbar.appendChild(editRow);
+        insertButton.addEventListener('click', function () {
+            if (window.HexEditor) {
+                window.HexEditor.request(selStart >= 0 ? selStart : data.length, false, true);
+            }
+        });
+        appendButton.addEventListener('click', function () {
+            if (window.HexEditor) window.HexEditor.request(data.length, false, true);
+        });
+    }
     toolbar.appendChild(status);
 
     var view = el('div', 'hex-view');
@@ -121,7 +142,7 @@
     }
 
     function setStatus(text) {
-        status.textContent = text || describeSize();
+        status.textContent = text || (describeSize() + (editable ? ' · Tap a byte to edit' : ''));
     }
 
     function measure() {
@@ -318,6 +339,55 @@
     prevButton.addEventListener('click', function () {
         find(-1);
     });
+
+    if (editable) {
+        rows.addEventListener('click', function (event) {
+            var target = event.target;
+            var value = target.getAttribute('data-index');
+            if (value == null || !window.HexEditor) return;
+            var index = Number(value);
+            selStart = index;
+            selEnd = index + 1;
+            matchStart = index;
+            lastRange = '';
+            schedule();
+            setStatus('Offset 0x' + index.toString(16) + ' (' + index + ')');
+            window.HexEditor.request(index, target.getAttribute('data-ascii') === 'true', false);
+        });
+        var savedData = data.slice();
+        var savedTotalSize = totalSize;
+        window.hexCommitData = function () {
+            savedData = data.slice();
+            savedTotalSize = totalSize;
+        };
+        window.hexResetData = function () {
+            data = savedData.slice();
+            totalSize = savedTotalSize;
+            selStart = -1;
+            selEnd = -1;
+            matchStart = -1;
+            lastRange = '';
+            setStatus();
+            schedule();
+        };
+        window.hexReplaceByte = function (offset, removeCount, value) {
+            if (offset < 0 || offset > data.length || removeCount < 0
+                    || offset + removeCount > data.length) return;
+            var added = value >= 0 ? 1 : 0;
+            var next = new Uint8Array(data.length - removeCount + added);
+            next.set(data.subarray(0, offset));
+            if (added) next[offset] = value;
+            next.set(data.subarray(offset + removeCount), offset + added);
+            data = next;
+            totalSize = data.length;
+            selStart = data.length ? Math.min(offset, data.length - 1) : -1;
+            selEnd = selStart < 0 ? -1 : selStart + 1;
+            matchStart = -1;
+            lastRange = '';
+            setStatus();
+            schedule();
+        };
+    }
 
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', function () {

@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.TextView;
 
 /** Launcher screen: a single "Open file" action. */
 public class MainActivity extends Activity {
@@ -20,11 +21,23 @@ public class MainActivity extends Activity {
 
         View openButton = findViewById(R.id.open_file_button);
         openButton.setOnClickListener(v -> pickFile());
+        TextView appInfo = findViewById(R.id.app_info);
+        appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
+                BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        StorageAccess.rememberAccess(this);
     }
 
     private void pickFile() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                 "text/*",
@@ -36,6 +49,7 @@ public class MainActivity extends Activity {
                 "application/x-shellscript",
                 "application/x-yaml",
                 "application/x-markdown",
+                "text/vnd.graphviz",
                 "application/x-java-source",
                 "application/x-httpd-php",
                 "application/x-php",
@@ -70,7 +84,8 @@ public class MainActivity extends Activity {
         if (uri == null) {
             return;
         }
-        int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         if (flags != 0) {
             try {
                 getContentResolver().takePersistableUriPermission(uri, flags);
@@ -82,8 +97,7 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(this, ViewerActivity.class);
         intent.setAction(Intent.ACTION_VIEW);
         intent.setDataAndType(uri, Util.guessMimeType(this, uri, name));
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        intent.putExtra(ViewerActivity.EXTRA_NAME, name);
+        intent.addFlags(flags);
         startActivity(intent);
     }
 }

@@ -1,8 +1,10 @@
 # Text Viewer
 
-A small Android text reader for `.txt`, `.md`, logs, JSON/XML and source code files.
-It has no dependencies outside the Android framework, asks for no permissions and
-contains no ads or network code.
+A small Android viewer and editor for `.txt`, `.md`, logs, JSON/XML, images and
+binary files. It contains no ads. Files are opened through Android's document picker;
+local images, links and HTML resources require an explicit opt-in to local storage
+access from the viewer menu. External network resources are blocked by default and
+can be allowed temporarily for the current document via the warning icon.
 
 ## What it does
 
@@ -12,29 +14,57 @@ contains no ads or network code.
   preview and hex view. `application/octet-stream` is deliberately not claimed, so the
   app is not offered for arbitrary unknown files. Pick **Text Viewer** in the "Open with"
   chooser, or set it as the default for text files.
-- **Simple home screen.** Launching the app shows a single **Open a file** action.
-  The recent-files list has been removed.
+- **Simple home screen.** Launching the app shows a single **Open a file** action and
+  the app version and build timestamp. The recent-files list has been removed.
 - **Reads with a sensible character set.** UTF-8 (with or without BOM), UTF-16 with BOM,
   and Windows-1252 fallback. CRLF line endings are normalized.
 - **Minimal, typography-first design** in light and dark themes: paper-white or near-black
   backgrounds, neutral chrome, no coloured action bar, generous margins and a slim
   two-line document header inspired by writing apps such as iA Writer.
+- **HTML preview.** `.html`, `.htm` and `.xhtml` files open in a WebView preview with
+  JavaScript enabled in an isolated synthetic origin; relative CSS/JS/images are served
+  only from the document's folder after explicit local storage access, with no direct
+  `file://` access from page scripts. Use the preview/edit word in the document info
+  to view or edit the source.
+- **CSV / TSV preview.** `.csv`, `.tsv` and `.tab` files open as an interactive table
+  with automatic separator detection (comma, semicolon, tab, pipe or custom), configurable
+  quotes, header row, trimming and empty-row skipping. Click column headers to sort
+  ascending/descending, filter columns, select one or more columns for charts, and open
+  line or frequency bar charts with multi-column comparison and X-axis selection.
+- **Graphviz DOT preview.** `.dot` and `.gv` files render as interactive graphs with
+  Graphviz layout and Vis.js pan, zoom, drag and layout switching (Graphviz,
+  hierarchical, force-directed, circular). Edit the DOT source with the same
+  preview/edit toggle.
+- **todo.txt view.** `todo.txt`, `done.txt`, `*.todo.txt`, `*.todotxt` and `*.todo`
+  open as an interactive task list: check or uncheck tasks, edit any task line inline,
+  filter, sort and search. Changes update the source immediately and are saved
+  automatically when the file is writable.
 - **Markdown preview.** `.md` files open in a rendered preview with headings, emphasis,
   inline and fenced code (highlighted with highlight.js), lists, task lists, quotes,
   rules, links, **tables**, **KaTeX math** (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`),
   front matter stripping, sanitized inline HTML such as `<details>` and `<kbd>`, and
-  **Mermaid diagrams**. Switch back to the raw Markdown from the overflow menu. The
-  preview runs in an offline WebView with bundled assets; only images embedded as
-  `data:` URIs are shown (other images fall back to their alt text) and network
+  **Mermaid diagrams**. GFM task-list checkboxes can be toggled directly in editable
+  Markdown files and are saved with the document when you use Save. Use the edit
+  button to switch to the raw Markdown. The preview runs in an offline WebView with
+  bundled assets. Links are clickable and relative images next to a Markdown document
+  load when storage access is available (each image is limited to 6 MB). Network
   loading is disabled.
-- **todo.txt view.** `todo.txt`, `done.txt`, `*.todo.txt`, `*.todotxt` and `*.todo`
-  open as a task list: completion state, priorities, creation/completion dates,
-  `+project`, `@context` and `key:value` chips, overdue and due-today highlighting,
-  filter (open/all/due today/done), sorting and search. The view is read-only.
+- **Editing.** Ordinary text and source files open in a smooth scrolling read view
+  with syntax highlighting; use the edit button to switch to the editor. Files with a
+  rich preview open in preview mode and use the same button to switch to their source. The binary editor keeps
+  the hex view's offsets, byte colours and ASCII column: tap a byte in either
+  column to edit or delete it, or use **Insert byte** / **Append byte**. Save writes to the original document
+  when the provider grants write access; otherwise Android offers **Save as**.
+  The menu also provides **Save as** explicitly. Unsaved changes are confirmed
+  before closing or reloading, and preview reflects the current edits. Text saves
+  preserve the original encoding, BOM and line-ending styles by line position;
+  unrepresentable characters are rejected. Files that cannot be decoded and
+  encoded without loss are not editable. Saving checks for external changes, although document
+  providers do not guarantee atomic writes. No autosave is performed.
 - **Image preview.** PNG, JPEG, GIF, WebP, BMP, ICO and SVG files open as an image with
-  pinch zoom and panning; SVG can be switched to its source from the overflow menu.
+  pinch zoom and panning; SVG can be switched to its source with the edit button.
   Images up to 6 MB are shown.
-- **Binary hex view.** Files that are not text open in a read-only hex view with an
+- **Binary hex view.** Files that are not text open in a hex preview with an
   offset column, hex bytes, an ASCII panel, colours for null, whitespace, printable,
   control and non-ASCII bytes, **go to offset** (`4096`, `0x1f0`, `2KiB`) and
   text/hex search. The first 1 MB is shown.
@@ -42,8 +72,9 @@ contains no ads or network code.
   when you scroll up, anywhere in the document. Pinch zoom scales around the gesture's
   focal point, so the text under your fingers stays in place instead of the viewport
   staying pinned to the top edge.
-- **Viewer controls**: pinch to zoom (remembered), word wrap for raw text, reload,
-  share the text, selectable text, monospace font, light/dark theme following the system.
+- **Viewer controls**: pinch to zoom (remembered), word wrap for raw text, optional
+  line numbers, reload, share the text, selectable text, monospace font, light/dark
+  theme following the system.
 - **Show whitespace.** An optional viewer mode draws spaces as centred dots, tabs as
   arrows and hard line endings as pilcrows, without changing the underlying text or its
   selection. Handy for spotting mixed indentation and trailing spaces.
@@ -51,13 +82,17 @@ contains no ads or network code.
   C#, Go, Rust, Swift, shell, PHP, Ruby, Lua, SQL, JSON, XML/HTML, CSS, YAML, INI/TOML,
   Makefiles and Markdown. Colours follow the light/dark theme and can be toggled from
   the viewer menu. Highlighting is applied to files up to 250 KB.
-- **Works offline.** Preview assets are bundled; the app has no network permission.
+- **Works offline by default.** Preview assets are bundled and network loads are blocked
+  unless the user explicitly enables external resources for the current document via
+  the warning icon shown when external references are detected.
 - **Text-only file association.** MIME registration is limited to text formats and a
   whitelist of source-code extensions.
 - Handles text shared from other apps via `ACTION_SEND` (`text/plain`); shared text
   is shown as plain text and is never auto-rendered as HTML.
 
-Files larger than 2 MB are shown up to the first 2 MB, with a notice, so the UI stays responsive.
+Files larger than 2 MB are shown up to the first 2 MB, with a notice, so the UI
+stays responsive. Partially loaded files cannot be edited or saved; binary editing
+is limited to 1 MB. Larger images remain viewable up to the 6 MB image limit.
 
 ## Install
 
@@ -93,6 +128,9 @@ app/src/main/
     SyntaxHighlighter.java       language detection and colour spans
     PreviewHtml.java             offline HTML wrappers for the Markdown, todo, image and hex previews
     DocumentKind.java            picks the preview from file name and file signature
+    DocumentEncoding.java        preserves text encoding and handles hex editing
+    RelatedImages.java           scoped access to user-selected nearby images
+    RelativeImagePath.java       validates relative resource paths
     WrapHorizontalScrollView.java viewport-aware wrap measurement
     WhitespaceLayout.java        optional space/tab/line-end markers
     ObservableWebView.java       scroll-aware WebView for the preview
@@ -119,6 +157,8 @@ Open the project folder in Android Studio (Gradle wrapper included), or run:
 ```
 
 Requirements: JDK 17+, Android SDK Platform 34, Build Tools 34.0.0.
+
+Run the hex view tests with `node --test app/src/test/js/hex.test.js`.
 
 ### Signing a release
 

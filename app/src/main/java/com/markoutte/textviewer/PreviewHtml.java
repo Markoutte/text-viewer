@@ -8,31 +8,71 @@ final class PreviewHtml {
     private PreviewHtml() {
     }
 
-    static String markdown(String markdown, boolean dark) {
+    static String markdown(String markdown, boolean dark, boolean tasksEditable,
+                           boolean allowExternal) {
         StringBuilder html = new StringBuilder(markdown.length() + 2048);
-        head(html, dark, "mode-markdown", "katex/katex.min.css",
-                dark ? "hljs/github-dark.min.css" : "hljs/github.min.css");
+        head(html, dark, "mode-markdown", tasksEditable, allowExternal);
         html.append("<main id=\"content\"><p class=\"loading\">Rendering preview…</p></main>")
                 .append("<textarea hidden id=\"markdown-source\">\n");
         escapeHtml(html, markdown);
         html.append("</textarea>")
                 .append("<script src=\"marked.min.js\"></script>")
                 .append("<script src=\"purify.min.js\"></script>")
-                .append("<script src=\"katex/katex.min.js\"></script>")
-                .append("<script src=\"hljs/highlight.min.js\"></script>")
-                .append("<script src=\"mermaid.min.js\"></script>")
                 .append("<script src=\"preview.js\"></script>")
                 .append("</body></html>");
         return html.toString();
     }
 
-    static String todo(String text, boolean dark) {
+    static String todo(String text, boolean dark, boolean editable) {
         StringBuilder html = new StringBuilder(text.length() + 1024);
         head(html, dark, "mode-todo");
-        html.append("<main id=\"todo\"></main>")
+        html.append("<main id=\"todo\" data-editable=\"")
+                .append(editable)
+                .append("\"></main>")
                 .append("<textarea hidden id=\"todo-source\">\n");
         escapeHtml(html, text);
         html.append("</textarea><script src=\"todo.js\"></script></body></html>");
+        return html.toString();
+    }
+
+    static String csv(String source, boolean dark, boolean tsvPreferred) {
+        StringBuilder html = new StringBuilder(source.length() + 2048);
+        head(html, dark, "mode-csv");
+        html.append("<main id=\"csv-root\" data-tsv=\"")
+                .append(tsvPreferred)
+                .append("\"></main>")
+                .append("<textarea hidden id=\"csv-source\">\n");
+        escapeHtml(html, source);
+        html.append("</textarea>")
+                .append("<script src=\"csv.js\"></script>")
+                .append("</body></html>");
+        return html.toString();
+    }
+
+    static String dot(String source, boolean dark) {
+        StringBuilder html = new StringBuilder(source.length() + 2048);
+        head(html, dark, "mode-dot");
+        html.append("<div id=\"dot-root\">")
+                .append("<div id=\"dot-toolbar\">")
+                .append("<select id=\"dot-layout\" class=\"dot-select\">")
+                .append("<option value=\"graphviz\">Graphviz</option>")
+                .append("<option value=\"hierarchical\">Hierarchical</option>")
+                .append("<option value=\"force\">Force</option>")
+                .append("<option value=\"circular\">Circular</option>")
+                .append("</select>")
+                .append("<button id=\"dot-zoom-out\" type=\"button\" class=\"dot-button\">−</button>")
+                .append("<button id=\"dot-zoom-in\" type=\"button\" class=\"dot-button\">+</button>")
+                .append("<button id=\"dot-fit\" type=\"button\" class=\"dot-button\">Fit</button>")
+                .append("</div>")
+                .append("<div id=\"dot-canvas\" class=\"dot-canvas loading\">Building graph…</div>")
+                .append("</div>")
+                .append("<textarea hidden id=\"dot-source\">\n");
+        escapeHtml(html, source);
+        html.append("</textarea>")
+                .append("<script src=\"viz/viz-global.js\"></script>")
+                .append("<script src=\"vis/vis-network.min.js\"></script>")
+                .append("<script src=\"dot.js\"></script>")
+                .append("</body></html>");
         return html.toString();
     }
 
@@ -53,9 +93,14 @@ final class PreviewHtml {
     }
 
     static String hex(byte[] data, long totalSize, boolean dark) {
+        return hex(data, totalSize, dark, false);
+    }
+
+    static String hex(byte[] data, long totalSize, boolean dark, boolean editable) {
         StringBuilder html = new StringBuilder(data.length * 4 / 3 + 1024);
         head(html, dark, "mode-hex");
-        html.append("<div id=\"hex\" data-size=\"").append(totalSize).append("\"></div>")
+        html.append("<div id=\"hex\" data-size=\"").append(totalSize)
+                .append("\" data-editable=\"").append(editable).append("\"></div>")
                 .append("<script type=\"text/plain\" id=\"hex-data\">")
                 .append(Base64.encodeToString(data, Base64.NO_WRAP))
                 .append("</script><script src=\"hex.js\"></script></body></html>");
@@ -64,8 +109,23 @@ final class PreviewHtml {
 
     private static void head(StringBuilder html, boolean dark, String bodyClass,
                              String... stylesheets) {
+        head(html, dark, bodyClass, false, false, stylesheets);
+    }
+
+    private static void head(StringBuilder html, boolean dark, String bodyClass,
+                             boolean tasksEditable, String... stylesheets) {
+        head(html, dark, bodyClass, tasksEditable, false, stylesheets);
+    }
+
+    private static void head(StringBuilder html, boolean dark, String bodyClass,
+                             boolean tasksEditable, boolean allowExternal,
+                             String... stylesheets) {
         html.append("<!doctype html><html data-theme=\"")
                 .append(dark ? "dark" : "light")
+                .append("\" data-tasks-editable=\"")
+                .append(tasksEditable)
+                .append("\" data-allow-external=\"")
+                .append(allowExternal)
                 .append("\"><head><meta charset=\"utf-8\">")
                 .append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
         for (String stylesheet : stylesheets) {

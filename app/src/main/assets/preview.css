@@ -66,7 +66,13 @@ p {
 
 a {
     color: var(--link);
-    text-decoration: none;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-thickness: 1px;
+}
+
+a.local-link {
+    text-decoration-style: dotted;
 }
 
 strong {
@@ -200,6 +206,11 @@ input[type="checkbox"] {
     margin-right: 0.4em;
 }
 
+input[type="checkbox"].md-task {
+    cursor: pointer;
+    accent-color: var(--link);
+}
+
 pre code.hljs {
     padding: 0;
     background: transparent;
@@ -293,11 +304,65 @@ body.mode-todo {
     font-size: 13px;
     line-height: 16px;
     text-align: center;
+    box-sizing: border-box;
+}
+
+button.todo-check {
+    padding: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
 }
 
 .todo-check.checked {
     background: var(--link);
     border-color: var(--link);
+}
+
+.todo-busy {
+    pointer-events: none;
+    opacity: 0.65;
+}
+
+.todo-main-editable {
+    cursor: pointer;
+}
+
+.todo-row-edit,
+.todo-edit-action {
+    flex: none;
+    align-self: center;
+    font: inherit;
+    font-size: 0.78em;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 8px;
+    cursor: pointer;
+}
+
+.todo-item-editing {
+    align-items: center;
+}
+
+.todo-edit-input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 0.9em;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 9px;
+}
+
+.todo-edit-save {
+    color: var(--link);
 }
 
 .todo-body {
@@ -376,6 +441,369 @@ html[data-theme="dark"] .todo-context-chip { color: #ce93d8; }
     margin-top: 2em;
 }
 
+.todo-clickable {
+    cursor: pointer;
+}
+
+.todo-clickable:active {
+    filter: brightness(0.94);
+}
+
+.todo-add-button,
+.todo-btn {
+    font: inherit;
+    font-size: 0.88em;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 7px 11px;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.todo-btn.primary,
+.todo-add-button.primary {
+    color: #fff;
+    background: var(--link);
+    border-color: var(--link);
+}
+
+.todo-btn.danger {
+    color: #b3261e;
+    border-color: #e3b4ae;
+    background: transparent;
+}
+
+html[data-theme="dark"] .todo-btn.danger {
+    color: #ffb4ab;
+    border-color: #6b302b;
+}
+
+.todo-btn:disabled {
+    opacity: 0.42;
+    cursor: default;
+}
+
+#todo.todo-page-hidden {
+    display: none;
+}
+
+.todo-page {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 100;
+    background: var(--bg);
+    color: var(--text);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.todo-page[hidden] {
+    display: none;
+}
+
+.todo-page-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 52px;
+    padding: 6px 14px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+}
+
+.todo-page-back {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    margin-left: -8px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 1.35em;
+    line-height: 1;
+}
+
+.todo-page-title {
+    margin: 0;
+    font-size: 1.08em;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.todo-page-body {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 12px 14px 48px;
+}
+
+.todo-page-hint {
+    color: var(--muted);
+    font-size: 0.88em;
+    margin: 0 0 10px;
+}
+
+.todo-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 10px 0;
+}
+
+.todo-field-label {
+    color: var(--muted);
+    font-size: 0.8em;
+}
+
+.todo-field-input {
+    width: 100%;
+    font: inherit;
+    font-size: 0.95em;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 10px;
+}
+
+.todo-field-input:focus {
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+}
+
+.todo-field-input.todo-invalid {
+    border-color: #b3261e;
+    outline-color: #b3261e;
+}
+
+.todo-field-row {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.todo-field-row .todo-field {
+    flex: 1 1 130px;
+}
+
+.todo-checkbox-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 0;
+    font-size: 0.92em;
+    cursor: pointer;
+}
+
+.todo-checkbox-field input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--link);
+}
+
+.todo-page-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.todo-page-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.todo-spacer {
+    flex: 1 1 auto;
+}
+
+.todo-select-summary,
+.todo-date-summary {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-height: 42px;
+    text-align: left;
+    font: inherit;
+    font-size: 0.95em;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 9px;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.todo-date-summary {
+    justify-content: space-between;
+}
+
+.todo-select-summary:active,
+.todo-date-summary:active {
+    filter: brightness(0.96);
+}
+
+.todo-summary-empty {
+    color: var(--muted);
+    font-size: 0.92em;
+}
+
+.todo-chip-cloud {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 10px 0 14px;
+}
+
+.todo-select-chip {
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    padding: 5px 12px;
+    font-size: 0.9em;
+    border-color: var(--border);
+}
+
+.todo-select-chip:not(.selected) {
+    color: var(--muted) !important;
+    background: transparent;
+    border-color: var(--border);
+}
+
+.todo-select-chip.selected.todo-project-chip {
+    color: #2e7d32 !important;
+    border-color: #2e7d32;
+    background: rgba(46, 125, 50, 0.12);
+    font-weight: 600;
+}
+
+.todo-select-chip.selected.todo-context-chip {
+    color: #8e24aa !important;
+    border-color: #8e24aa;
+    background: rgba(142, 36, 170, 0.12);
+    font-weight: 600;
+}
+
+html[data-theme="dark"] .todo-select-chip.selected.todo-project-chip {
+    color: #81c784 !important;
+    border-color: #81c784;
+    background: rgba(129, 199, 132, 0.14);
+}
+
+html[data-theme="dark"] .todo-select-chip.selected.todo-context-chip {
+    color: #ce93d8 !important;
+    border-color: #ce93d8;
+    background: rgba(206, 147, 216, 0.14);
+}
+
+.todo-inline-add {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.todo-inline-add .todo-field-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.todo-calendar-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 8px 0 14px;
+}
+
+.todo-calendar-title {
+    flex: 1;
+    text-align: center;
+    font-weight: 600;
+    font-size: 1.02em;
+}
+
+.todo-calendar-nav-btn {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25em;
+    line-height: 1;
+}
+
+.todo-calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+}
+
+.todo-calendar-weekday {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.75em;
+    padding: 4px 0;
+}
+
+.todo-calendar-day {
+    width: 100%;
+    height: 38px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.9em;
+    cursor: pointer;
+}
+
+.todo-calendar-day:active {
+    filter: brightness(0.94);
+}
+
+.todo-calendar-muted {
+    color: var(--muted);
+    opacity: 0.5;
+}
+
+.todo-calendar-today {
+    border-color: var(--link);
+}
+
+.todo-calendar-selected {
+    background: var(--link);
+    border-color: var(--link);
+    color: #fff !important;
+    opacity: 1;
+    font-weight: 600;
+}
+
 /* ---- image ---- */
 
 body.mode-image {
@@ -408,6 +836,587 @@ html[data-theme="dark"] .image-stage img {
     background-image:
         linear-gradient(45deg, #3a3a3c 25%, transparent 25%, transparent 75%, #3a3a3c 75%),
         linear-gradient(45deg, #3a3a3c 25%, transparent 25%, transparent 75%, #3a3a3c 75%);
+}
+
+/* ---- CSV table + chart ---- */
+
+body.mode-csv {
+    padding: 8px 14px 48px;
+}
+
+#csv-root {
+    min-height: 100%;
+}
+
+.csv-top {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 0;
+    margin-bottom: 6px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+}
+
+.csv-summary {
+    flex: 1 1 150px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.csv-btn {
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 5px 10px;
+    cursor: pointer;
+}
+
+.csv-btn.active {
+    color: var(--link);
+    border-color: var(--link);
+}
+
+.csv-btn[hidden] {
+    display: none;
+}
+
+.csv-settings-panel {
+    margin: 4px 0 12px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--code-bg);
+}
+
+.csv-settings-panel[hidden] {
+    display: none;
+}
+
+.csv-settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    font-size: 13px;
+}
+
+.csv-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 7px 0;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.csv-field-label {
+    flex: 0 0 110px;
+}
+
+.csv-select,
+.csv-custom-delimiter {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 7px;
+}
+
+.csv-custom-delimiter[hidden],
+.csv-field[hidden] {
+    display: none;
+}
+
+.csv-check {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 7px 0;
+    font-size: 12px;
+    color: var(--text);
+}
+
+.csv-check input {
+    margin: 0;
+    accent-color: var(--link);
+}
+
+.csv-detected-note {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.csv-notice {
+    margin: 8px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--code-bg);
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.csv-notice[hidden] {
+    display: none;
+}
+
+.csv-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--bg);
+}
+
+.csv-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+.csv-table th,
+.csv-table td {
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.csv-table th:last-child,
+.csv-table td:last-child {
+    border-right: 0;
+}
+
+.csv-table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--table-head);
+    font-weight: 600;
+}
+
+.csv-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.csv-table tbody tr:nth-child(even) td {
+    background: rgba(127, 127, 127, 0.035);
+}
+
+.csv-table tbody tr:hover td {
+    background: rgba(127, 127, 127, 0.08);
+}
+
+.csv-table th.selected,
+.csv-table td.col-selected {
+    background: rgba(47, 111, 235, 0.08);
+}
+
+.csv-table.no-wrap th,
+.csv-table.no-wrap td {
+    white-space: nowrap;
+    overflow-wrap: normal;
+}
+
+.csv-table .rownum {
+    width: 1%;
+    color: var(--muted);
+    text-align: right;
+    white-space: nowrap;
+}
+
+.csv-table td.numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.csv-th-inner {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: -4px -5px;
+}
+
+.csv-sort {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    min-width: 0;
+    padding: 4px 5px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.csv-sort:hover {
+    background: var(--code-bg);
+}
+
+.csv-sort-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.csv-sort-indicator {
+    flex: none;
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.csv-sort-indicator.active {
+    color: var(--link);
+}
+
+.csv-pick {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 20px;
+    cursor: pointer;
+}
+
+.csv-pick:hover {
+    background: var(--code-bg);
+}
+
+.csv-pick.active {
+    color: var(--link);
+    background: rgba(47, 111, 235, 0.12);
+}
+
+.csv-filter-wrap {
+    padding: 0 4px 5px;
+}
+
+.csv-filter {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 80px;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 6px;
+}
+
+.csv-filter:focus {
+    outline: 2px solid var(--link);
+    outline-offset: -1px;
+}
+
+.csv-empty {
+    padding: 24px 10px;
+    color: var(--muted);
+    text-align: center;
+    font-size: 13px;
+}
+
+.chart-overlay {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.chart-overlay[hidden] {
+    display: none;
+}
+
+.chart-card {
+    width: 100%;
+    max-width: 780px;
+    max-height: 92vh;
+    overflow: auto;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--bg);
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3);
+}
+
+.chart-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.chart-title-wrap {
+    flex: 1;
+    min-width: 0;
+}
+
+.chart-title {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.3;
+}
+
+.chart-subtitle {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.chart-close {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--code-bg);
+    color: var(--text);
+    font-size: 20px;
+    line-height: 30px;
+    cursor: pointer;
+}
+
+.chart-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.chart-controls[hidden] {
+    display: none;
+}
+
+.chart-controls-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.chart-select {
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 7px;
+}
+
+.chart-body {
+    position: relative;
+    margin-top: 14px;
+}
+
+.chart-body svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-axis { stroke: var(--muted); stroke-width: 1; }
+.chart-line { fill: none; stroke: var(--link); stroke-width: 2; }
+.chart-area { fill: var(--link); opacity: 0.1; }
+.chart-point { fill: var(--link); }
+.chart-bar { fill: var(--link); }
+.chart-bar.other { opacity: 0.55; }
+.chart-label { fill: var(--muted); font-size: 10px; }
+.chart-label-strong { fill: var(--text); font-size: 11px; }
+.chart-value { fill: var(--muted); font-size: 10px; }
+
+.chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.chart-legend[hidden] {
+    display: none;
+}
+
+.chart-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.chart-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+}
+
+.chart-note {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.chart-empty {
+    padding: 24px 8px;
+    color: var(--muted);
+    text-align: center;
+    font-size: 13px;
+}
+
+/* ---- Graphviz DOT ---- */
+
+html, body.mode-dot {
+    height: 100%;
+}
+
+body.mode-dot {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+}
+
+#dot-root {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+}
+
+#dot-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+}
+
+.dot-select,
+.dot-button {
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 9px;
+}
+
+.dot-button {
+    min-width: 32px;
+    cursor: pointer;
+}
+
+.dot-select {
+    flex: 1;
+    min-width: 0;
+}
+
+.dot-canvas {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg);
+}
+
+.dot-canvas.loading,
+.dot-canvas.empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.dot-canvas.error {
+    display: block;
+    padding: 18px;
+    overflow: auto;
+}
+
+.dot-canvas .vis-network {
+    outline: none;
+}
+
+.dot-error-title {
+    margin-bottom: 6px;
+    color: #b3261e;
+    font-weight: 600;
+}
+
+.dot-error-detail {
+    margin-bottom: 10px;
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+    font-size: 0.9em;
+    white-space: pre-wrap;
+}
+
+.dot-canvas pre {
+    margin: 0;
+    overflow: auto;
+    text-align: left;
+}
+
+.dot-canvas pre code {
+    white-space: pre;
+}
+
+.vis-tooltip {
+    padding: 5px 8px !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 7px !important;
+    background: var(--bg) !important;
+    color: var(--text) !important;
+    font-family: -apple-system, Roboto, sans-serif !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+    white-space: pre-line !important;
 }
 
 /* ---- binary / hex ---- */
@@ -453,6 +1462,14 @@ body.mode-hex {
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 0 12px;
+}
+
+.hex-insert {
+    align-self: flex-start;
+}
+
+.mode-hex [data-index] {
+    cursor: pointer;
 }
 
 .hex-status {

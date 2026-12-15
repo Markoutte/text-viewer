@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
+        android:id="@+id/action_find"
+        android:showAsAction="never"
+        android:title="@string/menu_find" />
+    <item
         android:id="@+id/action_wrap"
         android:checkable="true"
         android:showAsAction="never"
@@ -11,15 +15,27 @@
         android:showAsAction="never"
         android:title="@string/menu_whitespace" />
     <item
-        android:id="@+id/action_markdown"
+        android:id="@+id/action_line_numbers"
         android:checkable="true"
         android:showAsAction="never"
-        android:title="@string/menu_markdown_preview" />
+        android:title="@string/menu_line_numbers" />
     <item
         android:id="@+id/action_syntax"
         android:checkable="true"
         android:showAsAction="never"
         android:title="@string/menu_syntax" />
+    <item
+        android:id="@+id/action_storage_access"
+        android:showAsAction="never"
+        android:title="@string/menu_storage_access" />
+    <item
+        android:id="@+id/action_save"
+        android:showAsAction="never"
+        android:title="@string/save" />
+    <item
+        android:id="@+id/action_save_as"
+        android:showAsAction="never"
+        android:title="@string/save_as" />
     <item
         android:id="@+id/action_reload"
         android:showAsAction="never"

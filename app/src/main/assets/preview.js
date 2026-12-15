@@ -2,6 +2,8 @@
     'use strict';
 
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    var tasksEditable = document.documentElement.getAttribute('data-tasks-editable') === 'true';
+    var allowExternal = document.documentElement.getAttribute('data-allow-external') === 'true';
     var content = document.getElementById('content');
 
     if (!window.marked || !window.DOMPurify) {
@@ -200,24 +202,41 @@
     var renderer = new marked.Renderer();
 
     renderer.link = function (href, title, text) {
-        if (!/^(https?:\/\/|mailto:)/i.test(href)) {
+        var value = String(href == null ? '' : href).trim();
+        if (!value) {
+            return text;
+        }
+        var external = /^(https?:\/\/|mailto:|tel:)/i.test(value);
+        // Relative links cannot be opened by the offline preview, but they must
+        // still be rendered as links instead of disappearing from the document.
+        var relative = !/^[a-z][a-z0-9+.-]*:/i.test(value);
+        if (!external && !relative) {
             return text;
         }
         var titleAttribute = title ? ' title="' + escapeHtml(title) + '"' : '';
-        return '<a href="' + escapeHtml(href) + '"' + titleAttribute + '>' + text + '</a>';
+        var hrefAttribute = ' href="' + escapeHtml(value) + '"';
+        var classAttribute = external ? '' : ' class="local-link"';
+        return '<a' + classAttribute + hrefAttribute + titleAttribute + '>'
+            + text + '</a>';
     };
 
-    // The page has no network access and cannot resolve relative paths of a
-    // document opened through the storage framework. Only images embedded as
-    // data: URIs are shown; everything else falls back to its alt text.
-    var EMBEDDED_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml);base64,[a-z0-9+\/=\s]+$/i;
+    var EMBEDDED_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml|x-icon);base64,[a-z0-9+\/=\s]+$/i;
+    var EXTERNAL_URL = /^https?:\/\//i;
     renderer.image = function (href, title, text) {
+        var titleAttribute = title ? ' title="' + escapeHtml(title) + '"' : '';
         if (href && EMBEDDED_IMAGE.test(href)) {
-            var titleAttribute = title ? ' title="' + escapeHtml(title) + '"' : '';
             return '<img src="' + escapeHtml(href) + '" alt="' + escapeHtml(text) + '"'
                 + titleAttribute + '>';
         }
-        return '<span class="image-alt">' + escapeHtml(text || href) + '</span>';
+        if (href && EXTERNAL_URL.test(href)) {
+            if (!allowExternal) {
+                return '<span class="image-alt">' + escapeHtml(text || href) + '</span>';
+            }
+            return '<img src="' + escapeHtml(href) + '" alt="' + escapeHtml(text || href) + '"'
+                + titleAttribute + '>';
+        }
+        return '<img data-local-image="' + escapeHtml(href || '') + '" alt="'
+            + escapeHtml(text || href) + '">';
     };
 
     renderer.code = function (code, infostring) {
@@ -239,7 +258,9 @@
     });
 
     var raw = stripFrontmatter(document.getElementById('markdown-source').value);
-    var extracted = extractMath(raw);
+    var hasMathSyntax = raw.indexOf('$') !== -1 || raw.indexOf('\\(') !== -1
+        || raw.indexOf('\\[') !== -1;
+    var extracted = hasMathSyntax ? extractMath(raw) : { text: raw, chunks: [] };
     var html;
     try {
         html = marked.parse(extracted.text);
@@ -250,6 +271,16 @@
 
     // Raw HTML in the document is allowed only after DOMPurify has removed
     // scripts, event handlers, forms, styles and unsafe URLs.
+    DOMPurify.addHook('uponSanitizeAttribute', function (node, data) {
+        if (node.nodeName === 'IMG' && data.attrName === 'src'
+                && !EMBEDDED_IMAGE.test(data.attrValue)) {
+            if (allowExternal && EXTERNAL_URL.test(data.attrValue)) {
+                return;
+            }
+            node.setAttribute('data-local-image', data.attrValue);
+            data.keepAttr = false;
+        }
+    });
     var clean = DOMPurify.sanitize(html, {
         USE_PROFILES: { html: true },
         FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'iframe',
@@ -258,53 +289,247 @@
     });
     content.innerHTML = clean;
 
-    // Anything that is not an embedded image cannot load; keep the alt text.
+    function closestLink(node) {
+        while (node && node !== content) {
+            if (node.nodeType === 1 && node.nodeName === 'A') {
+                return node;
+            }
+            node = node.parentNode;
+        }
+        return null;
+    }
+
+    content.addEventListener('click', function (event) {
+        var link = closestLink(event.target);
+        if (!link) {
+            return;
+        }
+        var href = link.getAttribute('href') || link.getAttribute('data-local-link') || '';
+        if (!href) {
+            return;
+        }
+        event.preventDefault();
+        var bridge = window.PreviewLinks;
+        var open = bridge && (bridge.openLink || bridge.open);
+        if (open) {
+            try {
+                open.call(bridge, href);
+                return;
+            } catch (error) {
+                // Fall through to the normal external-link handling below.
+            }
+        }
+        if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {
+            window.location.href = href;
+        }
+    });
+
+    function findTaskLines(source, lineOffset) {
+        var lines = source.split('\n');
+        var result = [];
+        var fence = null;
+        var taskPattern = /^\s*(?:>\s*)*(?:[-+*]|\d+[.)])\s+\[[ xX]\]/;
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            if (fence) {
+                var closing = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+                if (closing && closing[1][0] === fence.ch
+                        && closing[1].length >= fence.len) {
+                    fence = null;
+                }
+                continue;
+            }
+            var open = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+            if (open) {
+                fence = { ch: open[1][0], len: open[1].length };
+                continue;
+            }
+            if (taskPattern.test(line)) {
+                result.push(lineOffset + i);
+            }
+        }
+        return result;
+    }
+
+    var previewSource = document.getElementById('markdown-source').value;
+    var frontRemoved = previewSource.length - raw.length;
+    var frontLineOffset = 0;
+    for (var fi = 0; fi < frontRemoved; fi++) {
+        if (previewSource.charAt(fi) === '\n') frontLineOffset++;
+    }
+    var taskLines = findTaskLines(raw, frontLineOffset);
+    var taskIndex = 0;
+    var taskItems = [];
+    Array.prototype.slice.call(content.querySelectorAll('input[type="checkbox"]'))
+        .forEach(function (box) {
+            var parent = box.parentNode;
+            if (!parent || parent.nodeName !== 'LI' || !box.hasAttribute('disabled')) {
+                return;
+            }
+            var line = taskLines[taskIndex++];
+            if (line === undefined || !tasksEditable) {
+                return;
+            }
+            box.removeAttribute('disabled');
+            box.disabled = false;
+            box.classList.add('md-task');
+            box.addEventListener('change', function () {
+                if (window.MarkdownTasks && window.MarkdownTasks.toggle) {
+                    window.MarkdownTasks.toggle(line, box.checked);
+                } else {
+                    box.checked = !box.checked;
+                }
+            });
+            taskItems.push({ line: line, box: box });
+        });
+
+    window.markdownSyncTasks = function (nextSource) {
+        if (!tasksEditable || typeof nextSource !== 'string') return false;
+        var sourceNode = document.getElementById('markdown-source');
+        if (sourceNode) sourceNode.value = nextSource;
+        var lines = nextSource.split('\n');
+        taskItems.forEach(function (item) {
+            var lineText = lines[item.line];
+            if (lineText == null) return;
+            var match = lineText.match(
+                /^\s*(?:>\s*)*(?:[-+*]|\d+[.)])\s+\[([ xX])\]/);
+            if (!match) return;
+            item.box.checked = match[1] === 'x' || match[1] === 'X';
+        });
+        return true;
+    };
+
+    var ASSET_BASE = 'file:///android_asset/';
+    var scriptPromises = {};
+
+    function loadScript(src) {
+        if (scriptPromises[src]) return scriptPromises[src];
+        scriptPromises[src] = new Promise(function (resolve, reject) {
+            var script = document.createElement('script');
+            script.src = ASSET_BASE + src;
+            script.onload = function () { resolve(); };
+            script.onerror = function () { reject(new Error('Could not load ' + src)); };
+            document.head.appendChild(script);
+        });
+        return scriptPromises[src];
+    }
+
+    function loadStyle(href) {
+        if (document.querySelector('link[data-dynamic-style="' + href + '"]')) return;
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = ASSET_BASE + href;
+        link.setAttribute('data-dynamic-style', href);
+        document.head.appendChild(link);
+    }
+
+    var pendingImageRequests = {};
+    var imageRequestCounter = 0;
+    var imageObserver = null;
+
+    function replaceImagePlaceholder(placeholder, src) {
+        var img = document.createElement('img');
+        img.removeAttribute('data-local-image');
+        img.src = src;
+        img.alt = placeholder.getAttribute('data-image-alt') || '';
+        var title = placeholder.getAttribute('data-image-title');
+        if (title) img.title = title;
+        if (placeholder.parentNode) placeholder.parentNode.replaceChild(img, placeholder);
+    }
+
+    function loadLocalImage(placeholder, path) {
+        if (!placeholder || !placeholder.parentNode) return;
+        if (placeholder.getAttribute('data-image-loading') === '1') return;
+        var bridge = window.RelatedImages;
+        if (!bridge) return;
+        if (bridge.loadAsync) {
+            placeholder.setAttribute('data-image-loading', '1');
+            var id = 'img' + (++imageRequestCounter);
+            pendingImageRequests[id] = placeholder;
+            try {
+                bridge.loadAsync(path, id);
+            } catch (error) {
+                delete pendingImageRequests[id];
+                placeholder.removeAttribute('data-image-loading');
+            }
+        } else if (bridge.image) {
+            placeholder.setAttribute('data-image-loading', '1');
+            var src = '';
+            try {
+                src = bridge.image(path) || '';
+            } catch (error) {
+                src = '';
+            }
+            placeholder.removeAttribute('data-image-loading');
+            if (EMBEDDED_IMAGE.test(src)) {
+                replaceImagePlaceholder(placeholder, src);
+            }
+        }
+    }
+
+    window.onRelatedImage = function (id, src) {
+        var placeholder = pendingImageRequests[id];
+        if (!placeholder) return;
+        delete pendingImageRequests[id];
+        placeholder.removeAttribute('data-image-loading');
+        if (EMBEDDED_IMAGE.test(src)) {
+            replaceImagePlaceholder(placeholder, src);
+        }
+    };
+
+    function observeImage(placeholder) {
+        var path = placeholder.getAttribute('data-local-image') || '';
+        if (!path) return;
+        if (!('IntersectionObserver' in window)) {
+            loadLocalImage(placeholder, path);
+            return;
+        }
+        if (!imageObserver) {
+            imageObserver = new IntersectionObserver(function (entries, observer) {
+                entries.forEach(function (entry) {
+                    if (!entry.isIntersecting) return;
+                    observer.unobserve(entry.target);
+                    loadLocalImage(entry.target,
+                        entry.target.getAttribute('data-local-image') || '');
+                });
+            }, { root: null, rootMargin: '350px 0px' });
+        }
+        imageObserver.observe(placeholder);
+    }
+
+    window.retryRelatedImages = function () {
+        Array.prototype.slice.call(
+                content.querySelectorAll('.image-alt[data-local-image]'))
+            .forEach(function (placeholder) {
+                placeholder.removeAttribute('data-image-loading');
+                loadLocalImage(placeholder,
+                    placeholder.getAttribute('data-local-image') || '');
+            });
+    };
+
     Array.prototype.slice.call(content.querySelectorAll('img')).forEach(function (img) {
         var src = img.getAttribute('src') || '';
-        if (!EMBEDDED_IMAGE.test(src)) {
-            var span = document.createElement('span');
-            span.className = 'image-alt';
-            span.textContent = img.getAttribute('alt') || src;
-            img.parentNode.replaceChild(span, img);
+        var local = img.getAttribute('data-local-image') || '';
+        img.removeAttribute('data-local-image');
+        if (EMBEDDED_IMAGE.test(src) || (allowExternal && EXTERNAL_URL.test(src))) {
+            return;
         }
+        var span = document.createElement('span');
+        span.className = 'image-alt';
+        span.textContent = img.getAttribute('alt') || local || src;
+        span.setAttribute('data-image-alt', img.getAttribute('alt') || '');
+        var title = img.getAttribute('title');
+        if (title) span.setAttribute('data-image-title', title);
+        if (local) {
+            span.setAttribute('data-local-image', local);
+        }
+        img.parentNode.replaceChild(span, img);
+        if (local) observeImage(span);
     });
 
     /* ---------------------------------------------------------------- *
-     * Math, code highlighting, diagrams
+     * Math, code highlighting, diagrams (loaded on demand)
      * ---------------------------------------------------------------- */
-    Array.prototype.forEach.call(content.querySelectorAll('.math-tex'), function (el) {
-        var math = extracted.chunks[Number(el.getAttribute('data-math-index'))];
-        if (!math) {
-            return;
-        }
-        if (!window.katex) {
-            el.classList.add('math-error');
-            return;
-        }
-        try {
-            window.katex.render(math.tex, el, {
-                displayMode: math.display,
-                throwOnError: false,
-                strict: 'ignore',
-                trust: false,
-                output: 'htmlAndMathml'
-            });
-        } catch (error) {
-            el.textContent = math.tex;
-            el.classList.add('math-error');
-        }
-    });
-
-    if (window.hljs) {
-        Array.prototype.forEach.call(content.querySelectorAll('pre code'), function (code) {
-            try {
-                window.hljs.highlightElement(code);
-            } catch (error) {
-                // Unknown language: leave the block as plain text.
-            }
-        });
-    }
-
     function failMermaid(blocks, error) {
         blocks.forEach(function (block) {
             block.classList.remove('mermaid-pending');
@@ -314,27 +539,80 @@
         });
     }
 
-    var blocks = Array.prototype.slice.call(document.querySelectorAll('.mermaid'));
-    if (blocks.length && window.mermaid) {
-        blocks.forEach(function (block) {
-            block.classList.add('mermaid-pending');
-        });
-        try {
-            mermaid.initialize({
-                startOnLoad: false,
-                securityLevel: 'strict',
-                theme: dark ? 'dark' : 'neutral',
-                fontFamily: '-apple-system, Roboto, sans-serif'
+    function runEnhancements() {
+        var mathNodes = Array.prototype.slice.call(content.querySelectorAll('.math-tex'));
+        if (mathNodes.length) {
+            loadStyle('katex/katex.min.css');
+            loadScript('katex/katex.min.js').then(function () {
+                mathNodes.forEach(function (el) {
+                    var math = extracted.chunks[Number(el.getAttribute('data-math-index'))];
+                    if (!math) return;
+                    if (!window.katex) {
+                        el.classList.add('math-error');
+                        return;
+                    }
+                    try {
+                        window.katex.render(math.tex, el, {
+                            displayMode: math.display,
+                            throwOnError: false,
+                            strict: 'ignore',
+                            trust: false,
+                            output: 'htmlAndMathml'
+                        });
+                    } catch (error) {
+                        el.textContent = math.tex;
+                        el.classList.add('math-error');
+                    }
+                });
+            }).catch(function () {
+                mathNodes.forEach(function (el) {
+                    el.classList.add('math-error');
+                });
             });
-            mermaid.run({ querySelector: '.mermaid' }).then(function () {
-                blocks.forEach(function (block) {
-                    block.classList.remove('mermaid-pending');
+        }
+
+        var codeNodes = Array.prototype.slice.call(content.querySelectorAll('pre code'));
+        if (codeNodes.length) {
+            loadStyle(dark ? 'hljs/github-dark.min.css' : 'hljs/github.min.css');
+            loadScript('hljs/highlight.min.js').then(function () {
+                if (!window.hljs) return;
+                codeNodes.forEach(function (code) {
+                    try {
+                        window.hljs.highlightElement(code);
+                    } catch (error) {
+                        // Unknown language: leave the block as plain text.
+                    }
+                });
+            }).catch(function () {
+                // Leave code blocks plain if highlight.js cannot be loaded.
+            });
+        }
+
+        var blocks = Array.prototype.slice.call(content.querySelectorAll('.mermaid'));
+        if (blocks.length) {
+            blocks.forEach(function (block) {
+                block.classList.add('mermaid-pending');
+            });
+            loadScript('mermaid.min.js').then(function () {
+                if (!window.mermaid) throw new Error('Mermaid could not be loaded');
+                mermaid.initialize({
+                    startOnLoad: false,
+                    securityLevel: 'strict',
+                    theme: dark ? 'dark' : 'neutral',
+                    fontFamily: '-apple-system, Roboto, sans-serif'
+                });
+                mermaid.run({ querySelector: '.mermaid' }).then(function () {
+                    blocks.forEach(function (block) {
+                        block.classList.remove('mermaid-pending');
+                    });
+                }).catch(function (error) {
+                    failMermaid(blocks, error);
                 });
             }).catch(function (error) {
                 failMermaid(blocks, error);
             });
-        } catch (error) {
-            failMermaid(blocks, error);
         }
     }
+
+    window.setTimeout(runEnhancements, 0);
 })();

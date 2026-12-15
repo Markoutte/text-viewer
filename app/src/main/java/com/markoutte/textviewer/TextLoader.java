@@ -4,6 +4,8 @@ import android.content.Context;
 import android.net.Uri;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -32,6 +34,8 @@ final class TextLoader {
         final String note;
         /** Raw bytes; only set for binary files. */
         final byte[] data;
+        /** Original bytes for safe editing and external-change detection. */
+        byte[] originalBytes;
 
         Result(String text, String charset, int lines, long bytesRead, boolean truncated, String note) {
             this(text, charset, lines, bytesRead, truncated, note, null);
@@ -83,13 +87,41 @@ final class TextLoader {
         }
     }
 
+    /** Loads a local file that is only reachable through granted folder access. */
+    static Result loadFile(File file, int maxBytes, boolean forceBinary)
+            throws IOException {
+        if (file == null) {
+            throw new IOException("No file was supplied.");
+        }
+        InputStream in = new FileInputStream(file);
+        try {
+            return readStream(in, maxBytes, forceBinary);
+        } finally {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+                // nothing useful to do
+            }
+        }
+    }
+
     static Result fromSharedText(String text) {
         if (text == null) {
             text = "";
         }
+
         String normalized = normalizeNewlines(text);
         return new Result(normalized, "UTF-8", countLines(normalized),
                 normalized.getBytes(StandardCharsets.UTF_8).length, false, "shared text");
+    }
+
+    static Result fromBytes(byte[] data, boolean forceBinary) {
+        if (forceBinary) {
+            return binary(data, false);
+        }
+        Result result = decode(data, false, null);
+        result.originalBytes = data;
+        return result;
     }
 
     private static Result readStream(InputStream in, int maxBytes, boolean forceBinary)
@@ -120,7 +152,11 @@ final class TextLoader {
             // Do not end on a partial multi-byte sequence.
             data = java.util.Arrays.copyOf(data, data.length - 3);
         }
-        return decode(data, truncated, null);
+        Result result = decode(data, truncated, null);
+        if (!truncated) {
+            result.originalBytes = data;
+        }
+        return result;
     }
 
     static Result binaryResult(byte[] data, boolean truncated) {
@@ -128,7 +164,11 @@ final class TextLoader {
     }
 
     private static Result binary(byte[] data, boolean truncated) {
-        return new Result("", null, 0, data.length, truncated, null, data);
+        Result result = new Result("", null, 0, data.length, truncated, null, data);
+        if (!truncated) {
+            result.originalBytes = data;
+        }
+        return result;
     }
 
     private static Result decode(byte[] data, boolean truncated, String note) {

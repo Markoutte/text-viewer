@@ -10,6 +10,7 @@ import android.text.TextPaint;
 import android.text.TextWatcher;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -40,6 +41,7 @@ public class WhitespaceLayout extends FrameLayout {
     private static final float FALLBACK_TAB_SPACES = 4f;
 
     private final Paint markerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint lineNumberPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Rect visibleRect = new Rect();
 
     /** Reused buffer of character advances for the current line. */
@@ -47,13 +49,21 @@ public class WhitespaceLayout extends FrameLayout {
 
     private TextView textView;
     private boolean showWhitespace;
+    private boolean showLineNumbers;
+    private int basePaddingStart = -1;
+    private int logicalLineCount = 1;
+    private int removedNewlines;
+    private int[] visualLineNumbers;
+    private Layout cachedLineNumberLayout;
+    private boolean lineNumbersDirty = true;
+    private float lineNumberGap;
 
     /**
      * A ScrollView only translates a child's cached display list, so markers
      * painted for the previously visible region would otherwise stay stale.
      */
     private final ViewTreeObserver.OnScrollChangedListener scrollInvalidator = () -> {
-        if (showWhitespace) {
+        if (showWhitespace || showLineNumbers) {
             invalidate();
         }
     };
@@ -61,19 +71,39 @@ public class WhitespaceLayout extends FrameLayout {
     private final TextWatcher textInvalidator = new TextWatcher() {
         @Override
         public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            removedNewlines = countNewlines(s, start, start + count);
         }
 
         @Override
         public void onTextChanged(CharSequence s, int start, int before, int count) {
+            int added = countNewlines(s, start, start + count);
+            logicalLineCount = Math.max(1, logicalLineCount - removedNewlines + added);
+            removedNewlines = 0;
+            lineNumbersDirty = true;
+            if (showLineNumbers) {
+                refreshLineNumberGutter();
+            }
         }
 
         @Override
         public void afterTextChanged(Editable s) {
-            if (showWhitespace) {
+            lineNumbersDirty = true;
+            if (showWhitespace || showLineNumbers) {
                 invalidate();
             }
         }
     };
+
+    private static int countNewlines(CharSequence text, int start, int end) {
+        if (text == null) return 0;
+        int from = Math.max(0, Math.min(start, text.length()));
+        int to = Math.max(from, Math.min(end, text.length()));
+        int count = 0;
+        for (int i = from; i < to; i++) {
+            if (text.charAt(i) == '\n') count++;
+        }
+        return count;
+    }
 
     public WhitespaceLayout(Context context) {
         super(context);
@@ -92,9 +122,14 @@ public class WhitespaceLayout extends FrameLayout {
         super.onFinishInflate();
         textView = findTextView();
         if (textView != null) {
+            basePaddingStart = textView.getPaddingStart();
+            CharSequence initial = textView.getText();
+            logicalLineCount = 1 + countNewlines(initial, 0,
+                    initial == null ? 0 : initial.length());
             textView.addOnLayoutChangeListener((view, left, top, right, bottom,
                                                 oldLeft, oldTop, oldRight, oldBottom) -> {
-                if (showWhitespace) {
+                lineNumbersDirty = true;
+                if (showWhitespace || showLineNumbers) {
                     invalidate();
                 }
             });
@@ -107,10 +142,20 @@ public class WhitespaceLayout extends FrameLayout {
         if (child instanceof TextView) {
             return (TextView) child;
         }
-        for (int i = 0; i < getChildCount(); i++) {
-            View candidate = getChildAt(i);
+        return findTextView(this);
+    }
+
+    private static TextView findTextView(ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View candidate = group.getChildAt(i);
             if (candidate instanceof TextView) {
                 return (TextView) candidate;
+            }
+            if (candidate instanceof ViewGroup) {
+                TextView nested = findTextView((ViewGroup) candidate);
+                if (nested != null) {
+                    return nested;
+                }
             }
         }
         return null;
@@ -125,6 +170,48 @@ public class WhitespaceLayout extends FrameLayout {
 
     public boolean isShowingWhitespace() {
         return showWhitespace;
+    }
+
+    public void setShowLineNumbers(boolean show) {
+        if (showLineNumbers == show) {
+            if (show) refreshLineNumberGutter();
+            return;
+        }
+        showLineNumbers = show;
+        lineNumbersDirty = true;
+        refreshLineNumberGutter();
+        invalidate();
+    }
+
+    public boolean isShowingLineNumbers() {
+        return showLineNumbers;
+    }
+
+    /** Recomputes the gutter padding after a text or font-size change. */
+    public void refreshLineNumberGutter() {
+        if (textView == null) {
+            return;
+        }
+        if (basePaddingStart < 0) {
+            basePaddingStart = textView.getPaddingStart();
+        }
+        int desired = basePaddingStart;
+        if (showLineNumbers) {
+            TextPaint textPaint = textView.getPaint();
+            lineNumberPaint.setTextSize(textPaint.getTextSize() * 0.78f);
+            lineNumberPaint.setTypeface(textPaint.getTypeface());
+            lineNumberPaint.setTextAlign(Paint.Align.RIGHT);
+            float charWidth = Math.max(1f, lineNumberPaint.measureText("0"));
+            int digits = Math.max(1, String.valueOf(Math.max(1, logicalLineCount)).length());
+            float density = getResources().getDisplayMetrics().density;
+            lineNumberGap = Math.max(density * 8f, lineNumberPaint.getTextSize() * 0.6f);
+            int gutter = (int) Math.ceil(digits * charWidth + lineNumberGap);
+            desired = basePaddingStart + gutter;
+        }
+        if (textView.getPaddingStart() != desired) {
+            textView.setPaddingRelative(desired, textView.getPaddingTop(),
+                    textView.getPaddingEnd(), textView.getPaddingBottom());
+        }
     }
 
     @Override
@@ -146,7 +233,7 @@ public class WhitespaceLayout extends FrameLayout {
     protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
 
-        if (!showWhitespace || textView == null) {
+        if ((!showWhitespace && !showLineNumbers) || textView == null) {
             return;
         }
         Layout layout = textView.getLayout();
@@ -162,8 +249,14 @@ public class WhitespaceLayout extends FrameLayout {
         if (layoutHeight <= 0) {
             return;
         }
-        int textTop = textView.getTop() + textView.getExtendedPaddingTop();
-        int textLeft = textView.getLeft() + textView.getCompoundPaddingLeft();
+        int[] containerLocation = new int[2];
+        getLocationOnScreen(containerLocation);
+        int[] textLocation = new int[2];
+        textView.getLocationOnScreen(textLocation);
+        int textTop = textLocation[1] - containerLocation[1]
+                + textView.getExtendedPaddingTop() - textView.getScrollY();
+        int textLeft = textLocation[0] - containerLocation[0]
+                + textView.getCompoundPaddingLeft() - textView.getScrollX();
         int firstLine = layout.getLineForVertical(
                 clamp(visibleRect.top - textTop, 0, layoutHeight - 1));
         int lastLine = layout.getLineForVertical(
@@ -183,23 +276,78 @@ public class WhitespaceLayout extends FrameLayout {
         float visibleLeft = visibleRect.left - textLeft;
         float visibleRight = visibleRect.right - textLeft;
 
-        markerPaint.setColor((textView.getCurrentTextColor() & 0x00FFFFFF)
-                | (MARKER_ALPHA << 24));
-        markerPaint.setTextSize(textSize * 0.8f);
-        markerPaint.setTypeface(textPaint.getTypeface());
-        markerPaint.setStrokeWidth(Math.max(1f, density * 0.9f));
-        markerPaint.setStrokeCap(Paint.Cap.ROUND);
-        markerPaint.setStrokeJoin(Paint.Join.ROUND);
-        markerPaint.setStyle(Paint.Style.FILL);
-        markerPaint.setTextAlign(Paint.Align.LEFT);
+        if (showWhitespace) {
+            markerPaint.setColor((textView.getCurrentTextColor() & 0x00FFFFFF)
+                    | (MARKER_ALPHA << 24));
+            markerPaint.setTextSize(textSize * 0.8f);
+            markerPaint.setTypeface(textPaint.getTypeface());
+            markerPaint.setStrokeWidth(Math.max(1f, density * 0.9f));
+            markerPaint.setStrokeCap(Paint.Cap.ROUND);
+            markerPaint.setStrokeJoin(Paint.Join.ROUND);
+            markerPaint.setStyle(Paint.Style.FILL);
+            markerPaint.setTextAlign(Paint.Align.LEFT);
+        }
 
         canvas.save();
         canvas.translate(textLeft, textTop);
-        for (int line = firstLine; line <= lastLine; line++) {
-            drawLineMarkers(canvas, layout, text, line, markerYOffset, dotRadius,
-                    fallbackTabWidth, density, visibleLeft, visibleRight);
+        if (showLineNumbers) {
+            drawLineNumbers(canvas, layout, text, firstLine, lastLine);
+        }
+        if (showWhitespace) {
+            for (int line = firstLine; line <= lastLine; line++) {
+                drawLineMarkers(canvas, layout, text, line, markerYOffset, dotRadius,
+                        fallbackTabWidth, density, visibleLeft, visibleRight);
+            }
         }
         canvas.restore();
+    }
+
+    private void ensureVisualLineNumbers(Layout layout, CharSequence text) {
+        if (!lineNumbersDirty && cachedLineNumberLayout == layout
+                && visualLineNumbers != null) {
+            return;
+        }
+        int count = layout.getLineCount();
+        if (visualLineNumbers == null || visualLineNumbers.length < count) {
+            visualLineNumbers = new int[count];
+        }
+        int number = 0;
+        for (int line = 0; line < count; line++) {
+            int start = layout.getLineStart(line);
+            boolean logicalStart = line == 0 || (start > 0 && start <= text.length()
+                    && text.charAt(start - 1) == '\n');
+            if (logicalStart) {
+                number++;
+            }
+            visualLineNumbers[line] = logicalStart ? number : 0;
+        }
+        cachedLineNumberLayout = layout;
+        lineNumbersDirty = false;
+    }
+
+    private void drawLineNumbers(Canvas canvas, Layout layout, CharSequence text,
+                                 int firstLine, int lastLine) {
+        ensureVisualLineNumbers(layout, text);
+        TextPaint textPaint = textView.getPaint();
+        lineNumberPaint.setTextSize(textPaint.getTextSize() * 0.78f);
+        lineNumberPaint.setTypeface(textPaint.getTypeface());
+        lineNumberPaint.setTextAlign(Paint.Align.RIGHT);
+        lineNumberPaint.setColor((textView.getCurrentTextColor() & 0x00FFFFFF)
+                | (0x88 << 24));
+        if (lineNumberGap <= 0f) {
+            float density = getResources().getDisplayMetrics().density;
+            lineNumberGap = Math.max(density * 8f, lineNumberPaint.getTextSize() * 0.6f);
+        }
+        float x = -lineNumberGap;
+        int last = Math.min(lastLine, visualLineNumbers.length - 1);
+        for (int line = firstLine; line <= last; line++) {
+            int number = visualLineNumbers[line];
+            if (number <= 0) {
+                continue;
+            }
+            float baseline = layout.getLineBaseline(line);
+            canvas.drawText(Integer.toString(number), x, baseline, lineNumberPaint);
+        }
     }
 
     private void drawLineMarkers(Canvas canvas, Layout layout, CharSequence text,

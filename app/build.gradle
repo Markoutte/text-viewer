@@ -31,6 +31,13 @@ android {
         targetSdk 34
         versionCode 9
         versionName '1.8'
+        def buildTime = java.time.Instant.now()
+                .truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+        buildConfigField "String", "BUILD_TIME", "\"${buildTime}\""
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     signingConfigs {
@@ -46,8 +53,10 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
-            shrinkResources false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                    'proguard-rules.pro'
             if (releaseStoreFile) {
                 signingConfig signingConfigs.release
             }
@@ -60,4 +69,7 @@ android {
     }
 }
 
-// Intentionally no dependencies: the app only uses the Android framework.
+// The app itself uses only the Android framework.
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

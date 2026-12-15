@@ -3,60 +3,177 @@ package com.markoutte.textviewer;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
+import android.content.pm.PackageManager;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.text.Layout;
+import android.text.Spannable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.TextWatcher;
+import android.text.method.LinkMovementMethod;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ClickableSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.MimeTypeMap;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.JavascriptInterface;
 import android.widget.FrameLayout;
+import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+import org.json.JSONObject;
+
 /** Full screen text reader. Also the entry point for ACTION_VIEW / ACTION_SEND intents. */
 public class ViewerActivity extends Activity {
 
-    public static final String EXTRA_NAME = "com.markoutte.textviewer.extra.NAME";
-
     private static final String PREFS = "viewer_settings";
+    private static final String HTML_BASE_URL = "https://document.local/__document.html";
+    private static final String HTML_DOCUMENT_HOST = "document.local";
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_WRAP = "wrap";
     private static final String KEY_WHITESPACE = "show_whitespace";
+    private static final String KEY_LINE_NUMBERS = "line_numbers";
     private static final String KEY_SYNTAX = "syntax_highlighting";
-    private static final String KEY_MARKDOWN_PREVIEW = "markdown_preview";
     private static final int DEFAULT_FONT_SIZE = 15;
     private static final int MIN_FONT_SIZE = 9;
     private static final int MAX_FONT_SIZE = 32;
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
     private static final int HEX_MAX_BYTES = 1024 * 1024;
+    private static final int MAX_SEARCH_MATCHES = 2000;
+    private static final int REQUEST_SAVE_AS = 2002;
 
-    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX }
+    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX, HTML, DOT, CSV }
 
     /** The outcome of classifying a loaded file. */
     private static final class Prepared {
         final TextLoader.Result result;
         final Kind kind;
         final String html;
+        final boolean editable;
 
-        Prepared(TextLoader.Result result, Kind kind, String html) {
+        Prepared(TextLoader.Result result, Kind kind, String html, boolean editable) {
             this.result = result;
             this.kind = kind;
             this.html = html;
+            this.editable = editable;
+        }
+
+    }
+
+    private static final class TextEdit {
+        final int start;
+        final String before;
+        final String after;
+        final int selectionBeforeStart;
+        final int selectionBeforeEnd;
+        final int selectionAfterStart;
+        final int selectionAfterEnd;
+
+        TextEdit(int start, String before, String after,
+                 int selectionBeforeStart, int selectionBeforeEnd,
+                 int selectionAfterStart, int selectionAfterEnd) {
+            this.start = start;
+            this.before = before;
+            this.after = after;
+            this.selectionBeforeStart = selectionBeforeStart;
+            this.selectionBeforeEnd = selectionBeforeEnd;
+            this.selectionAfterStart = selectionAfterStart;
+            this.selectionAfterEnd = selectionAfterEnd;
+        }
+    }
+
+    private static final class HexEdit {
+        final int offset;
+        final int oldValue;
+        final int newValue;
+
+        HexEdit(int offset, int oldValue, int newValue) {
+            this.offset = offset;
+            this.oldValue = oldValue;
+            this.newValue = newValue;
+        }
+    }
+
+    private static final class ScrollState {
+        final int mode;
+        final int x;
+        final int y;
+
+        ScrollState(int mode, int x, int y) {
+            this.mode = mode;
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    private static final class HistoryEntry {
+        final Uri uri;
+        final File openedLocalFile;
+        final File resolvedDocumentFile;
+        final String displayName;
+        final int scrollX;
+        final int scrollY;
+        final int mode;
+
+        HistoryEntry(Uri uri, File openedLocalFile, File resolvedDocumentFile,
+                     String displayName, int scrollX, int scrollY, int mode) {
+            this.uri = uri;
+            this.openedLocalFile = openedLocalFile;
+            this.resolvedDocumentFile = resolvedDocumentFile;
+            this.displayName = displayName;
+            this.scrollX = scrollX;
+            this.scrollY = scrollY;
+            this.mode = mode;
         }
     }
 
@@ -69,21 +186,67 @@ public class ViewerActivity extends Activity {
     private View headerView;
     private ScrollView verticalScroll;
     private WrapHorizontalScrollView horizontalScroll;
+    private WrapHorizontalScrollView editorScroll;
     private FrameLayout contentArea;
     private ObservableWebView webView;
     private ProgressBar progress;
     private View errorBox;
     private View retryButton;
     private View overflowButton;
+    private ImageButton saveButton;
+    private ImageButton externalWarningButton;
+    private View bubbleContainer;
+    private ImageButton undoButton;
+    private ImageButton redoButton;
+    private View searchBar;
+    private EditText searchInput;
+    private TextView searchCount;
+    private EditText editor;
+    private boolean searchUpdating;
+    private boolean searchWebMode;
+    private boolean searchRefreshPending;
+    private boolean searchRefreshPreserve;
+    private boolean searchTruncated;
+    private boolean todoSubpageOpen;
+    private int searchCurrentIndex = -1;
+    private String searchQuery = "";
+    private final List<int[]> searchMatches = new ArrayList<>();
+    private final List<Object> editorSearchSpans = new ArrayList<>();
+    private final List<Object> contentSearchSpans = new ArrayList<>();
+    private final Runnable searchRefreshRunnable = () -> {
+        searchRefreshPending = false;
+        if (!isSearchVisible()) return;
+        refreshSearchNow(searchRefreshPreserve);
+    };
+    private WhitespaceLayout editorLayout;
+    private final List<Object> editorSyntaxSpans = new ArrayList<>();
+    private int highlightGeneration;
+    private byte[] draftBytes;
+    private RelatedImages relatedImages;
+    private boolean editing;
+    private boolean saving;
+    private boolean loading;
+    private boolean settingEditor;
+    private boolean editorInitialized;
+    private boolean loadedEditable;
+    private String savedEditorText;
+    private String restoredDraft;
+    private boolean restoredEditing;
+    private File draftFile;
+    private String previewText;
+    private byte[] restoredSourceHash;
+    private boolean restoredConflict;
 
     private String displayName;
     private Uri uri;
+    private File openedLocalFile;
+    private volatile File resolvedDocumentFile;
     private TextLoader.Result loaded;
     private float fontSize;
     private boolean wrap;
     private boolean showWhitespace;
+    private boolean showLineNumbers;
     private boolean syntaxEnabled;
-    private boolean markdownPreview;
     // Set to false for content pushed by another app via ACTION_SEND. The
     // JavaScript preview is only auto-loaded for files the user opened.
     private boolean allowMarkdownPreview = true;
@@ -97,6 +260,7 @@ public class ViewerActivity extends Activity {
     private ScaleGestureDetector scaleDetector;
     private boolean pinching;
     private boolean zoomAnchorValid;
+    private boolean zoomAnchorEditor;
     private int zoomAnchorOffset;
     private float zoomAnchorBaselineDelta;
     private float zoomAnchorCharDeltaX;
@@ -118,6 +282,27 @@ public class ViewerActivity extends Activity {
     private int scrollUpAmount;
     private volatile boolean destroyed;
     private int loadToken;
+    private final List<HistoryEntry> history = new ArrayList<>();
+    private HistoryEntry pendingRestore;
+    private int pendingWebScrollX;
+    private int pendingWebScrollY;
+    private boolean pendingWebScroll;
+    private volatile File htmlResourceRoot;
+    private volatile boolean htmlPreviewActive;
+    private boolean hadStorageAccess;
+    private boolean hasExternalReferences;
+    private volatile boolean allowExternalResources;
+    private static final int MAX_HISTORY = 100;
+    private final List<TextEdit> textUndoStack = new ArrayList<>();
+    private final List<TextEdit> textRedoStack = new ArrayList<>();
+    private final List<HexEdit> hexUndoStack = new ArrayList<>();
+    private final List<HexEdit> hexRedoStack = new ArrayList<>();
+    private boolean historyEnabled;
+    private boolean applyingHistory;
+    private int pendingHistoryStart;
+    private String pendingHistoryBefore;
+    private int pendingSelectionBeforeStart;
+    private int pendingSelectionBeforeEnd;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -135,6 +320,7 @@ public class ViewerActivity extends Activity {
         errorText = findViewById(R.id.viewer_error_text);
         verticalScroll = findViewById(R.id.viewer_scroll);
         horizontalScroll = findViewById(R.id.viewer_hscroll);
+        editorScroll = findViewById(R.id.viewer_editor_hscroll);
         contentArea = findViewById(R.id.viewer_content_area);
         progress = findViewById(R.id.viewer_progress);
         errorBox = findViewById(R.id.viewer_error_box);
@@ -142,14 +328,119 @@ public class ViewerActivity extends Activity {
         retryButton.setOnClickListener(v -> loadFile());
         overflowButton = findViewById(R.id.viewer_more);
         overflowButton.setOnClickListener(this::showViewerMenu);
-        findViewById(R.id.viewer_back).setOnClickListener(v -> finish());
+        externalWarningButton = findViewById(R.id.viewer_external_warning);
+        externalWarningButton.setOnClickListener(v -> confirmEnableExternalResources());
+        bubbleContainer = findViewById(R.id.viewer_bubble);
+        undoButton = findViewById(R.id.viewer_undo);
+        redoButton = findViewById(R.id.viewer_redo);
+        undoButton.setOnClickListener(v -> applyTextOrHexHistory(true));
+        redoButton.setOnClickListener(v -> applyTextOrHexHistory(false));
+        saveButton = findViewById(R.id.viewer_save);
+        saveButton.setOnClickListener(v -> showFileChangedDialog());
+        searchBar = findViewById(R.id.viewer_search_bar);
+        searchInput = findViewById(R.id.viewer_search_input);
+        searchCount = findViewById(R.id.viewer_search_count);
+        findViewById(R.id.viewer_search_prev).setOnClickListener(v -> navigateSearch(false));
+        findViewById(R.id.viewer_search_next).setOnClickListener(v -> navigateSearch(true));
+        findViewById(R.id.viewer_search_close).setOnClickListener(v -> closeSearch());
+        searchInput.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (searchUpdating || !isSearchVisible()) return;
+                if (s.length() == 0) {
+                    cancelPendingSearch();
+                    refreshSearchNow(false);
+                } else {
+                    scheduleSearchRefresh(false);
+                }
+            }
+
+            public void afterTextChanged(Editable s) {}
+        });
+        searchInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH
+                    || actionId == EditorInfo.IME_ACTION_DONE
+                    || (event != null && event.getAction() == KeyEvent.ACTION_DOWN
+                    && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                navigateSearch(true);
+                return true;
+            }
+            return false;
+        });
+        editor = findViewById(R.id.viewer_editor);
+        editorLayout = findViewById(R.id.viewer_editor_layout);
+        contentArea.setFocusableInTouchMode(true);
+        contentArea.requestFocus();
+        subtitleView.setMovementMethod(LinkMovementMethod.getInstance());
+        subtitleView.setHighlightColor(Color.TRANSPARENT);
+        editor.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                if (applyingHistory || !historyEnabled) {
+                    pendingHistoryBefore = null;
+                    return;
+                }
+                pendingHistoryStart = start;
+                pendingHistoryBefore = count > 0
+                        ? s.subSequence(start, start + count).toString() : "";
+                pendingSelectionBeforeStart = editor.getSelectionStart();
+                pendingSelectionBeforeEnd = editor.getSelectionEnd();
+            }
+
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (!applyingHistory && historyEnabled && pendingHistoryBefore != null) {
+                    String afterText = count > 0
+                            ? s.subSequence(pendingHistoryStart,
+                            pendingHistoryStart + count).toString() : "";
+                    TextEdit edit = new TextEdit(pendingHistoryStart,
+                            pendingHistoryBefore, afterText,
+                            pendingSelectionBeforeStart, pendingSelectionBeforeEnd,
+                            editor.getSelectionStart(), editor.getSelectionEnd());
+                    if (!edit.before.equals(edit.after)) {
+                        textUndoStack.add(edit);
+                        if (textUndoStack.size() > MAX_HISTORY) {
+                            textUndoStack.remove(0);
+                        }
+                        textRedoStack.clear();
+                    }
+                    pendingHistoryBefore = null;
+                }
+                if (!settingEditor) {
+                    updateEditorControls();
+                    scheduleEditorHighlight();
+                    if (isSearchVisible() && showsTextEditor()) {
+                        scheduleSearchRefresh(true);
+                    }
+                }
+            }
+
+            public void afterTextChanged(Editable s) {}
+        });
+        if (savedInstanceState != null) {
+            String path = savedInstanceState.getString("draft_file");
+            if (path != null) {
+                draftFile = new File(path);
+                try (InputStream input = new FileInputStream(draftFile)) {
+                    restoredDraft = new String(readAll(input, 16 * 1024 * 1024),
+                            StandardCharsets.UTF_8);
+                    restoredEditing = savedInstanceState.getBoolean("draft_editing");
+                    restoredSourceHash = savedInstanceState.getByteArray("draft_source_hash");
+                    restoredConflict = savedInstanceState.getBoolean("draft_conflict");
+                } catch (IOException e) {
+                    Toast.makeText(this, getString(R.string.save_failed, e.getMessage()),
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        }
+        cleanupStaleDrafts();
+        findViewById(R.id.viewer_back).setOnClickListener(v -> onBackPressed());
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         fontSize = prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE);
         wrap = prefs.getBoolean(KEY_WRAP, true);
         showWhitespace = prefs.getBoolean(KEY_WHITESPACE, false);
+        showLineNumbers = prefs.getBoolean(KEY_LINE_NUMBERS, false);
         syntaxEnabled = prefs.getBoolean(KEY_SYNTAX, true);
-        markdownPreview = prefs.getBoolean(KEY_MARKDOWN_PREVIEW, true);
         darkTheme = ThemeUtil.isNight(this);
         palette = new SyntaxHighlighter.Palette(
                 color(R.color.syntax_keyword),
@@ -168,7 +459,7 @@ public class ViewerActivity extends Activity {
                         pinching = true;
                         float focusScreenX = detector.getFocusX() + windowOffsetX;
                         float focusScreenY = detector.getFocusY() + windowOffsetY;
-                        if (isPreviewActive() && webView != null) {
+                        if ((isPreviewActive() || isHexEditing()) && webView != null) {
                             capturePreviewAnchor(focusScreenX, focusScreenY);
                         } else {
                             captureTextZoomAnchor(focusScreenX, focusScreenY);
@@ -212,6 +503,7 @@ public class ViewerActivity extends Activity {
         applyFontSize();
         applyWrap();
         applyWhitespace();
+        applyLineNumbers();
 
         headerView.post(() -> headerFullHeight = headerView.getHeight());
         contentView.addOnLayoutChangeListener((view, left, top, right, bottom,
@@ -220,16 +512,61 @@ public class ViewerActivity extends Activity {
                 restoreTextAnchor();
             }
         });
+        editor.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                          oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (zoomAnchorValid && zoomAnchorEditor) restoreTextAnchor();
+        });
         verticalScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
-            if (!isPreviewActive()) {
+            if (!editing && !isPreviewActive()) {
                 handleDocumentScroll(verticalScroll.getScrollY());
             }
         });
 
+        hadStorageAccess = StorageAccess.hasAccess(this);
         handleIntent(getIntent());
     }
 
+    private void cleanupStaleDrafts() {
+        if (draftFile != null) return;
+        File[] files = getCacheDir().listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.isFile() && file.getName().startsWith("draft-")
+                    && file.getName().endsWith(".txt")) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        boolean access = StorageAccess.hasAccess(this);
+        StorageAccess.rememberAccess(this);
+        if (access && !hadStorageAccess && loaded != null) {
+            if (webView != null) {
+                if (kind == Kind.MARKDOWN && isPreviewActive()) {
+                    configureRelatedImages(webView);
+                    webView.evaluateJavascript(
+                            "window.retryRelatedImages && window.retryRelatedImages()", null);
+                } else if (kind == Kind.HTML && isPreviewActive()) {
+                    previewLoaded = false;
+                    renderContent(false);
+                }
+            }
+            if (uri != null && loaded.originalBytes != null
+                    && (resolvedDocumentFile == null || !resolvedDocumentFile.isFile())
+                    && kind != Kind.IMAGE) {
+                startDocumentPathSearch(loaded, displayName, uri, loadToken);
+            }
+        }
+        hadStorageAccess = access;
+    }
+
     private void handleIntent(Intent intent) {
+        allowExternalResources = false;
+        hasExternalReferences = false;
         if (intent == null) {
             showError(getString(R.string.error_no_file));
             return;
@@ -243,7 +580,7 @@ public class ViewerActivity extends Activity {
             String text = intent.getStringExtra(Intent.EXTRA_TEXT);
             Uri stream = getStreamExtra(intent);
             if (text != null) {
-                String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+                String subject = sanitizeDisplayName(intent.getStringExtra(Intent.EXTRA_SUBJECT));
                 displayName = subject != null && !subject.trim().isEmpty()
                         ? subject.trim() : getString(R.string.shared_text);
                 TextLoader.Result result = TextLoader.fromSharedText(text);
@@ -255,7 +592,9 @@ public class ViewerActivity extends Activity {
             }
         }
 
-        displayName = intent.getStringExtra(EXTRA_NAME);
+        displayName = null;
+        openedLocalFile = null;
+        resolvedDocumentFile = null;
         if (uri == null) {
             uri = intent.getData();
         }
@@ -281,10 +620,23 @@ public class ViewerActivity extends Activity {
         }
 
         if (displayName == null || displayName.trim().isEmpty()) {
-            displayName = Util.queryDisplayName(this, uri);
+            displayName = sanitizeDisplayName(Util.queryDisplayName(this, uri));
+        }
+        if (displayName == null || displayName.trim().isEmpty()) {
+            displayName = "Text file";
         }
         persistPermission(uri);
         loadFile();
+    }
+
+    private static String sanitizeDisplayName(String value) {
+        if (value == null) return null;
+        StringBuilder cleaned = new StringBuilder(Math.min(value.length(), 256));
+        for (int i = 0; i < value.length() && cleaned.length() < 255; i++) {
+            char c = value.charAt(i);
+            cleaned.append(c < 0x20 || c == 0x7f ? ' ' : c);
+        }
+        return cleaned.toString().trim();
     }
 
     @SuppressWarnings("deprecation")
@@ -298,24 +650,33 @@ public class ViewerActivity extends Activity {
             return;
         }
         try {
-            getContentResolver().takePersistableUriPermission(
-                    target, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            int flags = getIntent().getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if (flags != 0) getContentResolver().takePersistableUriPermission(target, flags);
         } catch (Exception ignored) {
             // The provider may only offer a one-shot grant; the cached copy is the fallback.
         }
     }
 
     private void loadFile() {
-        if (uri == null || "file".equalsIgnoreCase(uri.getScheme())) {
+        if ((uri == null && openedLocalFile == null)
+                || (uri != null && "file".equalsIgnoreCase(uri.getScheme()))) {
             return;
         }
+        if (isSearchVisible()) {
+            closeSearch();
+        }
+        todoSubpageOpen = false;
         final int token = ++loadToken;
+        loading = true;
+        updateEditorControls();
         progress.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
         verticalScroll.setVisibility(View.INVISIBLE);
         if (webView != null) {
             webView.setVisibility(View.GONE);
         }
+        editorLayout.setVisibility(View.GONE);
         previewLoaded = false;
         banner.setVisibility(View.GONE);
         titleView.setText(displayName != null ? displayName : getString(R.string.app_name));
@@ -324,36 +685,65 @@ public class ViewerActivity extends Activity {
         resetHeader();
 
         final Uri target = uri;
+        final File localTarget = openedLocalFile;
+        final boolean allowExternalAtLoad = allowExternalResources;
         final android.content.Context appContext = getApplicationContext();
         final String name = displayName;
+        if (mightUsePreview(name)) {
+            contentArea.post(() -> {
+                if (!destroyed && webView == null) ensureWebView();
+            });
+        }
         new Thread(() -> {
             Prepared prepared = null;
             Exception failure = null;
+            File resolvedPath = localTarget;
             if (target != null) {
                 try {
                     boolean raster = DocumentKind.isRasterImageName(name);
                     TextLoader.Result result = TextLoader.load(appContext, target,
                             raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
-                    prepared = prepare(name, result, allowMarkdownPreview);
+                    resolvedPath = Util.documentFile(appContext, target);
+                    prepared = prepare(name, result, allowMarkdownPreview, canEdit(result),
+                            allowExternalAtLoad);
+                } catch (Exception e) {
+                    failure = e;
+                }
+            } else if (localTarget != null) {
+                try {
+                    boolean raster = DocumentKind.isRasterImageName(localTarget.getName());
+                    TextLoader.Result result = TextLoader.loadFile(localTarget,
+                            raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
+                    prepared = prepare(name, result, allowMarkdownPreview, false,
+                            allowExternalAtLoad);
                 } catch (Exception e) {
                     failure = e;
                 }
             }
             final Prepared finalPrepared = prepared;
+            final File finalResolvedPath = resolvedPath;
             final SyntaxHighlighter.Language finalLanguage = prepared != null
                     && !prepared.result.isBinary()
                     ? SyntaxHighlighter.detect(name) : SyntaxHighlighter.Language.PLAIN;
             final CharSequence finalHighlighted = prepared != null
-                    && !prepared.result.isBinary()
+                    && !prepared.result.isBinary() && prepared.kind == Kind.TEXT
                     ? makeHighlightedText(finalLanguage, prepared.result.text) : null;
             final Exception finalFailure = failure;
             runOnUiThread(() -> {
                 if (destroyed || isFinishing() || token != loadToken) {
                     return;
                 }
+                resolvedDocumentFile = finalResolvedPath;
                 if (finalPrepared != null) {
                     bind(finalPrepared.result, finalLanguage, finalHighlighted,
-                            finalPrepared.kind, finalPrepared.html);
+                            finalPrepared.kind, finalPrepared.html, finalPrepared.editable,
+                            false);
+                    if (target != null
+                            && (finalResolvedPath == null || !finalResolvedPath.isFile())
+                            && finalPrepared.kind != Kind.IMAGE
+                            && StorageAccess.hasAccess(appContext)) {
+                        startDocumentPathSearch(finalPrepared.result, name, target, token);
+                    }
                 } else {
                     showError(describeFailure(finalFailure));
                 }
@@ -372,7 +762,49 @@ public class ViewerActivity extends Activity {
         if (detected == SyntaxHighlighter.Language.MARKDOWN) {
             detected = SyntaxHighlighter.Language.PLAIN;
         }
-        bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT, null);
+        bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT,
+                null, canEdit(result), false);
+    }
+
+    private static boolean mightUsePreview(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(Locale.US);
+        return lower.endsWith(".md") || lower.endsWith(".markdown")
+                || lower.endsWith(".mdown") || lower.endsWith(".html")
+                || lower.endsWith(".htm") || lower.endsWith(".xhtml")
+                || lower.endsWith(".dot") || lower.endsWith(".gv")
+                || lower.endsWith(".csv") || lower.endsWith(".tsv")
+                || lower.endsWith(".tab")
+                || lower.endsWith(".svg") || lower.equals("todo.txt")
+                || lower.equals("done.txt") || lower.endsWith(".todotxt")
+                || lower.endsWith(".todo") || DocumentKind.isRasterImageName(name);
+    }
+
+    private void startDocumentPathSearch(final TextLoader.Result result,
+                                         final String name, final Uri target,
+                                         final int token) {
+        final byte[] expected = result.originalBytes;
+        if (expected == null) return;
+        new Thread(() -> {
+            File found = Util.searchExternalStorageForDocument(name, expected);
+            if (found == null) return;
+            runOnUiThread(() -> {
+                if (destroyed || token != loadToken || uri == null || !uri.equals(target)) {
+                    return;
+                }
+                if (resolvedDocumentFile != null && resolvedDocumentFile.isFile()) return;
+                resolvedDocumentFile = found;
+                if (webView == null) return;
+                if (kind == Kind.MARKDOWN) {
+                    configureRelatedImages(webView);
+                    webView.evaluateJavascript(
+                            "window.retryRelatedImages && window.retryRelatedImages()", null);
+                } else if (kind == Kind.HTML) {
+                    previewLoaded = false;
+                    renderContent(false);
+                }
+            });
+        }, "document-path-search").start();
     }
 
     private CharSequence makeHighlightedText(SyntaxHighlighter.Language target,
@@ -389,33 +821,48 @@ public class ViewerActivity extends Activity {
     }
 
     /** Picks the preview for a loaded file. Runs on the loader thread. */
-    private Prepared prepare(String name, TextLoader.Result result, boolean allowPreview) {
+    private Prepared prepare(String name, TextLoader.Result result, boolean allowPreview,
+                             boolean editable, boolean allowExternalPreview) {
         try {
             if (result.isBinary()) {
-                return prepareBinary(name, result);
+                return prepareBinary(name, result, editable);
             }
             if (!allowPreview || result.text.length() > SyntaxHighlighter.MAX_HIGHLIGHT_CHARS) {
-                return new Prepared(result, Kind.TEXT, null);
+                return new Prepared(result, Kind.TEXT, null, editable);
             }
             if (DocumentKind.isSvgName(name) && !result.truncated) {
                 byte[] svg = result.text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 return new Prepared(result, Kind.IMAGE,
-                        PreviewHtml.image(svg, "image/svg+xml", darkTheme));
+                        PreviewHtml.image(svg, "image/svg+xml", darkTheme), editable);
             }
             if (DocumentKind.isTodoName(name)) {
-                return new Prepared(result, Kind.TODO, PreviewHtml.todo(result.text, darkTheme));
+                return new Prepared(result, Kind.TODO,
+                        PreviewHtml.todo(result.text, darkTheme, editable), editable);
+            }
+            if (DocumentKind.isHtmlName(name) && !result.truncated) {
+                return new Prepared(result, Kind.HTML, result.text, editable);
+            }
+            if (DocumentKind.isDotName(name) && !result.truncated) {
+                return new Prepared(result, Kind.DOT,
+                        PreviewHtml.dot(result.text, darkTheme), editable);
+            }
+            if (DocumentKind.isCsvName(name) && !result.truncated) {
+                return new Prepared(result, Kind.CSV,
+                        PreviewHtml.csv(result.text, darkTheme,
+                                DocumentKind.isTsvName(name)), editable);
             }
             if (SyntaxHighlighter.detect(name) == SyntaxHighlighter.Language.MARKDOWN) {
                 return new Prepared(result, Kind.MARKDOWN,
-                        PreviewHtml.markdown(result.text, darkTheme));
+                        PreviewHtml.markdown(result.text, darkTheme, editable,
+                                allowExternalPreview), editable);
             }
         } catch (Exception ignored) {
             // Fall back to the plain text view below.
         }
-        return new Prepared(result, Kind.TEXT, null);
+        return new Prepared(result, Kind.TEXT, null, editable);
     }
 
-    private Prepared prepareBinary(String name, TextLoader.Result result) {
+    private Prepared prepareBinary(String name, TextLoader.Result result, boolean editable) {
         byte[] data = result.data;
         if (!result.truncated) {
             String mime = DocumentKind.sniffImageMime(data);
@@ -424,7 +871,8 @@ public class ViewerActivity extends Activity {
                 mime = "image/x-icon";
             }
             if (mime != null) {
-                return new Prepared(result, Kind.IMAGE, PreviewHtml.image(data, mime, darkTheme));
+                return new Prepared(result, Kind.IMAGE,
+                        PreviewHtml.image(data, mime, darkTheme), editable);
             }
         }
         boolean truncated = result.truncated || data.length > HEX_MAX_BYTES;
@@ -432,7 +880,8 @@ public class ViewerActivity extends Activity {
             data = java.util.Arrays.copyOf(data, HEX_MAX_BYTES);
         }
         TextLoader.Result capped = TextLoader.binaryResult(data, truncated);
-        return new Prepared(capped, Kind.HEX, PreviewHtml.hex(data, data.length, darkTheme));
+        return new Prepared(capped, Kind.HEX, PreviewHtml.hex(data, data.length, darkTheme),
+                editable);
     }
 
     private String describeFailure(Exception failure) {
@@ -444,15 +893,86 @@ public class ViewerActivity extends Activity {
         return message;
     }
 
+    private boolean canKeepRenderedPreview() {
+        return previewLoaded && webView != null
+                && webView.getVisibility() == View.VISIBLE
+                && (isPreviewActive() || isHexEditing());
+    }
+
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
-                      CharSequence highlighted, Kind newKind, String html) {
+                      CharSequence highlighted, Kind newKind, String html, boolean editable,
+                      boolean preserveState) {
+        boolean preserve = preserveState && loaded != null;
+        boolean keepPreview = preserve && canKeepRenderedPreview();
+        loading = false;
         loaded = result;
+        loadedEditable = editable;
         language = detected;
         highlightedText = highlighted;
         kind = newKind;
         previewHtml = html;
-        previewLoaded = false;
-        progress.setVisibility(View.GONE);
+        previewLoaded = keepPreview;
+        previewText = result.text;
+        hasExternalReferences = containsExternalReferences(result.text);
+        if (!preserve) {
+            clearHistory();
+            editorInitialized = false;
+            historyEnabled = false;
+        }
+        highlightGeneration++;
+        if (editable) {
+            if (restoredDraft != null && restoredSourceHash != null
+                    && !Arrays.equals(restoredSourceHash, sha256(result.originalBytes))) {
+                restoredConflict = true;
+                Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+            }
+            if (result.isBinary()) {
+                savedEditorText = null;
+                if (preserve && draftBytes != null) {
+                    draftBytes = result.data.clone();
+                } else {
+                    draftBytes = restoredDraft != null
+                            ? DocumentEncoding.parseHex(restoredDraft) : result.data.clone();
+                }
+            } else {
+                draftBytes = null;
+                savedEditorText = result.text;
+                if (!preserve && restoredDraft != null) {
+                    editorInitialized = true;
+                    settingEditor = true;
+                    historyEnabled = false;
+                    editor.setText(restoredDraft);
+                    settingEditor = false;
+                    applyEditorHighlight(null);
+                } else if (preserve) {
+                    historyEnabled = true;
+                }
+            }
+            if (!preserve && restoredDraft != null) {
+                editing = restoredEditing;
+                restoredDraft = null;
+            }
+            // Non-image binary files have a single hex editing mode: open them
+            // directly in it instead of starting in a separate read-only view.
+            if (editable && result.isBinary() && newKind == Kind.HEX) {
+                editing = true;
+            }
+            if (!preserve && editorInitialized && isDirty() && !editing
+                    && !refreshDraftPreview()) {
+                editing = true;
+            }
+            if (editing && savedEditorText != null) {
+                ensureEditorInitialized();
+            }
+            if (editorInitialized) {
+                historyEnabled = !result.isBinary();
+                scheduleEditorHighlight();
+            }
+        } else {
+            savedEditorText = null;
+            draftBytes = null;
+            editing = false;
+        }
         errorBox.setVisibility(View.GONE);
         if (result.truncated) {
             banner.setText(getString(R.string.large_file_notice,
@@ -461,7 +981,282 @@ public class ViewerActivity extends Activity {
         } else {
             banner.setVisibility(View.GONE);
         }
-        renderContent(true);
+        renderContent(!preserve);
+        if (keepPreview && result.isBinary() && isHexEditing() && webView != null) {
+            webView.evaluateJavascript(
+                    "window.hexCommitData && window.hexCommitData()", null);
+        }
+        schedulePendingScrollRestore();
+    }
+
+    private void ensureEditorInitialized() {
+        if (editorInitialized) return;
+        editorInitialized = true;
+        if (savedEditorText == null) return;
+        boolean previousHistory = historyEnabled;
+        historyEnabled = false;
+        settingEditor = true;
+        editor.setText(savedEditorText);
+        settingEditor = false;
+        historyEnabled = true;
+        if (!previousHistory) clearHistory();
+        applyEditorHighlight(null);
+        scheduleEditorHighlight();
+    }
+
+    private void clearHistory() {
+        textUndoStack.clear();
+        textRedoStack.clear();
+        hexUndoStack.clear();
+        hexRedoStack.clear();
+        pendingHistoryBefore = null;
+    }
+
+    private ScrollState captureScrollState() {
+        if (webView != null && webView.getVisibility() == View.VISIBLE
+                && (isPreviewActive() || isHexEditing())) {
+            return new ScrollState(1, webView.getScrollX(), webView.getScrollY());
+        }
+        if (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE
+                && showsTextEditor()) {
+            return new ScrollState(2, editor.getScrollX(), editor.getScrollY());
+        }
+        return new ScrollState(0, horizontalScroll.getScrollX(), verticalScroll.getScrollY());
+    }
+
+    private void restoreScrollState(final ScrollState state) {
+        if (state == null) return;
+        if (state.mode == 1) {
+            if (webView == null) return;
+            pendingWebScrollX = state.x;
+            pendingWebScrollY = state.y;
+            pendingWebScroll = true;
+            webView.post(this::applyPendingWebScroll);
+            webView.postDelayed(this::applyPendingWebScroll, 80L);
+            webView.postDelayed(this::applyPendingWebScroll, 250L);
+            webView.postDelayed(() -> {
+                applyPendingWebScroll();
+                pendingWebScroll = false;
+            }, 800L);
+        } else if (state.mode == 2) {
+            Runnable apply = () -> {
+                if (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE) {
+                    editor.scrollTo(state.x, state.y);
+                }
+            };
+            editor.post(apply);
+            editor.postDelayed(apply, 120L);
+        } else {
+            Runnable apply = () -> {
+                horizontalScroll.scrollTo(state.x, 0);
+                verticalScroll.scrollTo(0, state.y);
+            };
+            verticalScroll.post(apply);
+            verticalScroll.postDelayed(apply, 120L);
+        }
+    }
+
+    private boolean canUndo() {
+        if (loaded == null) return false;
+        return loaded.isBinary() ? !hexUndoStack.isEmpty() : !textUndoStack.isEmpty();
+    }
+
+    private boolean canRedo() {
+        if (loaded == null) return false;
+        return loaded.isBinary() ? !hexRedoStack.isEmpty() : !textRedoStack.isEmpty();
+    }
+
+    private void applyTextOrHexHistory(boolean undo) {
+        if (loaded == null || saving || loading) return;
+        if (loaded.isBinary()) {
+            applyHexHistory(undo);
+        } else {
+            applyTextHistory(undo);
+        }
+    }
+
+    private void applyTextHistory(boolean undo) {
+        List<TextEdit> from = undo ? textUndoStack : textRedoStack;
+        if (from.isEmpty()) return;
+        TextEdit edit = from.remove(from.size() - 1);
+        final ScrollState scrollState = captureScrollState();
+        applyingHistory = true;
+        settingEditor = true;
+        try {
+            Editable editable = editor.getText();
+            int start = Math.max(0, Math.min(edit.start, editable.length()));
+            int removeLength = undo ? edit.after.length() : edit.before.length();
+            if (start + removeLength > editable.length()) {
+                clearHistory();
+                return;
+            }
+            String insert = undo ? edit.before : edit.after;
+            editable.replace(start, start + removeLength, insert);
+            int selStart = undo ? edit.selectionBeforeStart : edit.selectionAfterStart;
+            int selEnd = undo ? edit.selectionBeforeEnd : edit.selectionAfterEnd;
+            selStart = Math.max(0, Math.min(selStart, editable.length()));
+            selEnd = Math.max(0, Math.min(selEnd, editable.length()));
+            editor.setSelection(Math.min(selStart, selEnd), Math.max(selStart, selEnd));
+        } finally {
+            applyingHistory = false;
+            settingEditor = false;
+        }
+        (undo ? textRedoStack : textUndoStack).add(edit);
+        if (textUndoStack.size() > MAX_HISTORY) textUndoStack.remove(0);
+        boolean previewReloaded = syncTextHistoryToPreview();
+        applyEditorHighlight(null);
+        scheduleEditorHighlight();
+        updateEditorControls();
+        if (scrollState.mode != 1 || previewReloaded) {
+            restoreScrollState(scrollState);
+        }
+        refreshSearchIfVisible();
+    }
+
+    private void applyHexHistory(boolean undo) {
+        List<HexEdit> from = undo ? hexUndoStack : hexRedoStack;
+        if (from.isEmpty()) return;
+        HexEdit edit = from.remove(from.size() - 1);
+        final ScrollState scrollState = captureScrollState();
+        final int removeCount;
+        final int value;
+        if (undo) {
+            if (edit.newValue >= 0) {
+                removeCount = 1;
+                value = edit.oldValue >= 0 ? edit.oldValue : -1;
+            } else {
+                removeCount = 0;
+                value = edit.oldValue;
+            }
+        } else if (edit.newValue >= 0) {
+            removeCount = edit.oldValue >= 0 ? 1 : 0;
+            value = edit.newValue;
+        } else {
+            removeCount = 1;
+            value = -1;
+        }
+        try {
+            draftBytes = DocumentEncoding.editByte(draftBytes, edit.offset,
+                    removeCount, value);
+        } catch (IllegalArgumentException ignored) {
+            return;
+        }
+        (undo ? hexRedoStack : hexUndoStack).add(edit);
+        if (hexUndoStack.size() > MAX_HISTORY) hexUndoStack.remove(0);
+        boolean inPlace = isHexEditing() && previewLoaded && webView != null;
+        if (inPlace) {
+            webView.evaluateJavascript("window.hexReplaceByte && window.hexReplaceByte("
+                    + edit.offset + "," + removeCount + "," + value + ")", null);
+        } else {
+            previewLoaded = false;
+            renderContent(false);
+        }
+        updateEditorControls();
+        if (!inPlace) restoreScrollState(scrollState);
+        refreshSearchIfVisible();
+    }
+
+    private boolean syncTextHistoryToPreview() {
+        if (loaded == null) return false;
+        String previous = previewText;
+        String text = editor.getText().toString();
+        previewText = text;
+        hasExternalReferences = containsExternalReferences(text);
+        if (editing) return false;
+        if (previewHtml != null) {
+            boolean keepPreview = canKeepRenderedPreview();
+            refreshDraftPreview();
+            if (keepPreview && isPreviewActive()) {
+                if (kind == Kind.MARKDOWN && previous != null
+                        && onlyTaskStatesDiffer(previous, previewText)
+                        && applyMarkdownTaskStates(previewText)) {
+                    return false;
+                }
+                if (kind == Kind.TODO && applyTodoSource(previewText)) {
+                    return false;
+                }
+            }
+            previewLoaded = false;
+            renderContent(false);
+            return true;
+        }
+        highlightedText = makeHighlightedText(language, text);
+        renderContent(false);
+        return false;
+    }
+
+    private void showFileChangedDialog() {
+        if (!isDirty()) return;
+        new AlertDialog.Builder(this)
+                .setMessage(R.string.file_changed)
+                .setPositiveButton(R.string.save, (dialog, which) -> save(false))
+                .setNegativeButton(R.string.revert, (dialog, which) -> revertChanges())
+                .show();
+    }
+
+    private void revertChanges() {
+        if (loaded == null || saving || loading) return;
+        final ScrollState scrollState = captureScrollState();
+        final boolean keepPreview = canKeepRenderedPreview();
+        clearHistory();
+        refreshSearchIfVisible();
+        if (loaded.isBinary()) {
+            draftBytes = loaded.data.clone();
+            TextLoader.Result draft = TextLoader.fromBytes(draftBytes, true);
+            Prepared prepared = prepareBinary(displayName, draft, loadedEditable);
+            kind = prepared.kind;
+            previewHtml = prepared.html;
+            previewText = "";
+            if (loadedEditable && kind == Kind.HEX) {
+                editing = true;
+            }
+            if (keepPreview && isHexEditing() && webView != null) {
+                webView.evaluateJavascript(
+                        "(function(){if(window.hexResetData){window.hexResetData();return true}"
+                                + "return false;})()",
+                        result -> {
+                            if (webView != null && loaded != null && isHexEditing()
+                                    && !"true".equals(result)) {
+                                previewLoaded = false;
+                                renderContent(false);
+                                restoreScrollState(scrollState);
+                            }
+                        });
+                updateEditorControls();
+                return;
+            }
+            previewLoaded = false;
+            renderContent(false);
+            updateEditorControls();
+            restoreScrollState(scrollState);
+            return;
+        }
+        final String previousPreview = previewText;
+        ensureEditorInitialized();
+        historyEnabled = false;
+        settingEditor = true;
+        editor.setText(savedEditorText != null ? savedEditorText : loaded.text);
+        settingEditor = false;
+        historyEnabled = true;
+        previewText = loaded.text;
+        hasExternalReferences = containsExternalReferences(previewText);
+        refreshDraftPreview();
+        if (keepPreview && isPreviewActive()) {
+            if (kind == Kind.MARKDOWN && previousPreview != null
+                    && onlyTaskStatesDiffer(previousPreview, previewText)
+                    && applyMarkdownTaskStates(previewText)) {
+                updateEditorControls();
+                return;
+            }
+            if (kind == Kind.TODO && applyTodoSource(previewText)) {
+                updateEditorControls();
+                return;
+            }
+        }
+        previewLoaded = false;
+        renderContent(false);
+        updateEditorControls();
+        restoreScrollState(scrollState);
     }
 
     private void renderContent(boolean resetScroll) {
@@ -470,11 +1265,42 @@ public class ViewerActivity extends Activity {
         }
         zoomAnchorValid = false;
         previewAnchorValid = false;
-        boolean preview = isPreviewActive();
+        updateEditorControls();
+        if (showsTextEditor()) {
+            progress.setVisibility(View.GONE);
+            htmlPreviewActive = false;
+            htmlResourceRoot = null;
+            verticalScroll.setVisibility(View.GONE);
+            if (webView != null) webView.setVisibility(View.GONE);
+            editorLayout.setVisibility(View.VISIBLE);
+            updateHeader();
+            return;
+        }
+        editorLayout.setVisibility(View.GONE);
+        boolean preview = isPreviewActive() || isHexEditing();
         if (preview) {
             ensureWebView();
             WebSettings webSettings = webView.getSettings();
-            boolean zoomable = kind == Kind.IMAGE;
+            boolean zoomable = kind == Kind.IMAGE && !isHexEditing();
+            boolean htmlPage = kind == Kind.HTML && !isHexEditing();
+            htmlPreviewActive = htmlPage;
+            if (htmlPage) {
+                htmlResourceRoot = relatedLocalDir();
+            } else {
+                htmlResourceRoot = null;
+            }
+            webSettings.setJavaScriptEnabled(true);
+            // HTML pages are rendered with a synthetic https origin and scoped
+            // resource interception. They must not have direct file:// access.
+            webSettings.setAllowFileAccess(!htmlPage);
+            webSettings.setAllowContentAccess(false);
+            webSettings.setAllowFileAccessFromFileURLs(false);
+            webSettings.setAllowUniversalAccessFromFileURLs(false);
+            boolean networkAllowed = allowExternalResources
+                    && checkPermission(Manifest.permission.INTERNET,
+                    Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED;
+            webSettings.setBlockNetworkLoads(!networkAllowed);
+            webSettings.setBlockNetworkImage(!(htmlPage || networkAllowed));
             webSettings.setSupportZoom(zoomable);
             webSettings.setBuiltInZoomControls(zoomable);
             webSettings.setDisplayZoomControls(false);
@@ -483,27 +1309,69 @@ public class ViewerActivity extends Activity {
             applyWebTextZoom();
             if (!previewLoaded) {
                 previewLoaded = true;
-                webView.loadDataWithBaseURL("file:///android_asset/",
-                        previewHtml, "text/html", "UTF-8", null);
+                webView.removeJavascriptInterface("HexEditor");
+                if (isHexEditing()) {
+                    webView.addJavascriptInterface(new HexEditorBridge(), "HexEditor");
+                }
+                webView.removeJavascriptInterface("MarkdownTasks");
+                if (isPreviewActive() && kind == Kind.MARKDOWN) {
+                    webView.addJavascriptInterface(new MarkdownTasksBridge(),
+                            "MarkdownTasks");
+                }
+                webView.removeJavascriptInterface("TodoEditor");
+                if (isPreviewActive() && kind == Kind.TODO) {
+                    webView.addJavascriptInterface(new TodoEditorBridge(), "TodoEditor");
+                }
+                webView.removeJavascriptInterface("PreviewLinks");
+                webView.removeJavascriptInterface("RelatedImages");
+                if (relatedImages != null) {
+                    relatedImages.disable();
+                    relatedImages = null;
+                }
+                if (isPreviewActive() && kind == Kind.MARKDOWN) {
+                    configureRelatedImages(webView);
+                    webView.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
+                }
+                String html;
+                String baseUrl;
+                if (isHexEditing()) {
+                    html = PreviewHtml.hex(draftBytes, draftBytes.length, darkTheme, true);
+                    baseUrl = "file:///android_asset/";
+                    webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
+                } else if (htmlPage) {
+                    html = previewHtml != null ? previewHtml
+                            : (previewText != null ? previewText : loaded.text);
+                    webView.loadDataWithBaseURL(HTML_BASE_URL, html, "text/html",
+                            "UTF-8", null);
+                } else {
+                    html = previewHtml;
+                    baseUrl = "file:///android_asset/";
+                    webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
+                }
             }
             if (resetScroll) {
                 webView.scrollTo(0, 0);
             }
         } else {
+            progress.setVisibility(View.GONE);
+            htmlPreviewActive = false;
+            htmlResourceRoot = null;
             if (webView != null) {
                 webView.setVisibility(View.GONE);
             }
             verticalScroll.setVisibility(View.VISIBLE);
             if (syntaxEnabled && highlightedText != null) {
-                contentView.setText(highlightedText);
+                contentView.setText(highlightedText, TextView.BufferType.SPANNABLE);
             } else {
-                contentView.setText(loaded.text);
+                contentView.setText(previewText != null ? previewText : loaded.text,
+                        TextView.BufferType.SPANNABLE);
             }
             contentView.setTextIsSelectable(true);
             if (resetScroll) {
                 verticalScroll.scrollTo(0, 0);
                 horizontalScroll.scrollTo(0, 0);
             }
+            refreshSearchIfVisible();
         }
         if (resetScroll && headerHidden) {
             showHeader();
@@ -512,15 +1380,26 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean isPreviewActive() {
-        if (previewHtml == null || loaded == null) {
+        if (editing || previewHtml == null || loaded == null) {
             return false;
         }
-        // Binary files have no text view, so their preview is always shown.
-        return loaded.isBinary() || markdownPreview;
+        return true;
+    }
+
+    private boolean isHexEditing() {
+        return editing && loaded != null && loaded.isBinary() && draftBytes != null;
+    }
+
+    private boolean showsTextEditor() {
+        return loaded != null && !loaded.isBinary() && savedEditorText != null && editing;
     }
 
     private boolean isImagePreview() {
         return kind == Kind.IMAGE && isPreviewActive();
+    }
+
+    private boolean isDotPreview() {
+        return kind == Kind.DOT && isPreviewActive();
     }
 
     private void updateHeader() {
@@ -533,35 +1412,74 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private String buildSubtitle(TextLoader.Result result) {
+    private boolean canToggleMode() {
+        if (loaded == null || uri == null) return false;
+        if (loaded.isBinary()) {
+            return loadedEditable && kind == Kind.IMAGE;
+        }
+        return previewHtml != null || editing || savedEditorText != null;
+    }
+
+    private CharSequence buildSubtitle(TextLoader.Result result) {
         StringBuilder subtitle = new StringBuilder();
         if (result.isBinary()) {
             subtitle.append(Util.formatBytes(result.bytesRead)).append(" · ")
-                    .append(getString(kind == Kind.IMAGE ? R.string.image : R.string.binary));
+                    .append(getString(kind == Kind.IMAGE && !isHexEditing()
+                            ? R.string.image : R.string.binary));
+            if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
+        } else {
+            subtitle.append(result.lines).append(' ')
+                    .append(getString(result.lines == 1 ? R.string.line : R.string.lines));
+            if (result.bytesRead > 0) {
+                subtitle.append(" · ").append(Util.formatBytes(result.bytesRead));
+            }
+            if (result.charset != null) {
+                subtitle.append(" · ").append(result.charset);
+            }
+            if (syntaxEnabled && language != SyntaxHighlighter.Language.PLAIN
+                    && (highlightedText != null || kind == Kind.MARKDOWN
+                    || kind == Kind.HTML || kind == Kind.DOT)) {
+                subtitle.append(" · ").append(language.label);
+            }
+            if (result.note != null) {
+                subtitle.append(" · ").append(result.note);
+            }
+            if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
+        }
+        if (!loading && result.isBinary() && loadedEditable && kind == Kind.HEX) {
+            if (subtitle.length() > 0) subtitle.append(" · ");
+            subtitle.append(getString(R.string.edit));
             return subtitle.toString();
         }
-        subtitle.append(result.lines).append(' ')
-                .append(getString(result.lines == 1 ? R.string.line : R.string.lines));
-        if (result.bytesRead > 0) {
-            subtitle.append(" · ").append(Util.formatBytes(result.bytesRead));
+        if (!canToggleMode() || loading) {
+            return subtitle.toString();
         }
-        if (result.charset != null) {
-            subtitle.append(" · ").append(result.charset);
-        }
-        if (syntaxEnabled && highlightedText != null
-                && language != SyntaxHighlighter.Language.PLAIN) {
-            subtitle.append(" · ").append(language.label);
-        }
-        if (isPreviewActive()) {
-            subtitle.append(" · ").append(getString(R.string.preview));
-        }
-        if (result.note != null) {
-            subtitle.append(" · ").append(result.note);
-        }
-        return subtitle.toString();
+        String mode = getString(editing ? R.string.edit : R.string.preview_mode);
+        if (subtitle.length() > 0) subtitle.append(" · ");
+        int modeStart = subtitle.length();
+        subtitle.append(mode);
+        SpannableStringBuilder spannable = new SpannableStringBuilder(subtitle.toString());
+        spannable.setSpan(new ClickableSpan() {
+            @Override
+            public void onClick(View widget) {
+                toggleEditor();
+            }
+
+            @Override
+            public void updateDrawState(TextPaint ds) {
+                super.updateDrawState(ds);
+                ds.setColor(color(R.color.accent));
+                ds.setUnderlineText(false);
+                ds.setFakeBoldText(true);
+            }
+        }, modeStart, subtitle.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return spannable;
     }
 
     private void showError(String message) {
+        if (isSearchVisible()) closeSearch();
+        todoSubpageOpen = false;
+        loading = false;
         progress.setVisibility(View.GONE);
         verticalScroll.setVisibility(View.INVISIBLE);
         banner.setVisibility(View.GONE);
@@ -569,6 +1487,9 @@ public class ViewerActivity extends Activity {
         errorText.setText(message);
         retryButton.setVisibility(uri != null ? View.VISIBLE : View.GONE);
         loaded = null;
+        savedEditorText = null;
+        draftBytes = null;
+        editing = false;
         highlightedText = null;
         previewHtml = null;
         kind = Kind.TEXT;
@@ -578,6 +1499,8 @@ public class ViewerActivity extends Activity {
         if (webView != null) {
             webView.setVisibility(View.GONE);
         }
+        editorLayout.setVisibility(View.GONE);
+        updateEditorControls();
         language = SyntaxHighlighter.Language.PLAIN;
         resetHeader();
         updateHeader();
@@ -585,9 +1508,13 @@ public class ViewerActivity extends Activity {
 
     private void applyFontSize() {
         contentView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
+        editor.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
+        if (whitespaceLayout != null) whitespaceLayout.refreshLineNumberGutter();
+        if (editorLayout != null) editorLayout.refreshLineNumberGutter();
         applyWebTextZoom();
-        if (pinching && loaded != null && isPreviewActive()) {
-            schedulePreviewScrollRestore();
+        if (pinching && loaded != null) {
+            if (isPreviewActive() || isHexEditing()) schedulePreviewScrollRestore();
+            else if (zoomAnchorEditor) editor.post(this::restoreTextAnchor);
         }
     }
 
@@ -606,6 +1533,27 @@ public class ViewerActivity extends Activity {
     private void captureTextZoomAnchor(float focusScreenX, float focusScreenY) {
         zoomAnchorValid = false;
         previewAnchorValid = false;
+        zoomAnchorEditor = showsTextEditor();
+        if (zoomAnchorEditor) {
+            Layout layout = editor.getLayout();
+            if (layout == null || editor.length() == 0) return;
+            int[] location = new int[2];
+            editor.getLocationOnScreen(location);
+            float x = focusScreenX - location[0];
+            float y = focusScreenY - location[1];
+            int offset = editor.getOffsetForPosition(x, y);
+            int line = layout.getLineForOffset(offset);
+            zoomAnchorOffset = offset;
+            zoomAnchorCharDeltaX = x + editor.getScrollX() - editor.getTotalPaddingLeft()
+                    - layout.getPrimaryHorizontal(offset);
+            zoomAnchorBaselineDelta = y + editor.getScrollY() - editor.getTotalPaddingTop()
+                    - layout.getLineBaseline(line);
+            zoomAnchorFontSize = fontSize;
+            zoomFocusScreenX = focusScreenX;
+            zoomFocusScreenY = focusScreenY;
+            zoomAnchorValid = true;
+            return;
+        }
         Layout layout = contentView.getLayout();
         CharSequence text = contentView.getText();
         if (layout == null || text == null || text.length() == 0) {
@@ -651,6 +1599,25 @@ public class ViewerActivity extends Activity {
 
     private void restoreTextAnchor() {
         if (!zoomAnchorValid || isPreviewActive()) {
+            return;
+        }
+        if (zoomAnchorEditor) {
+            Layout layout = editor.getLayout();
+            if (!showsTextEditor() || layout == null || editor.length() == 0) return;
+            int offset = Math.max(0, Math.min(zoomAnchorOffset, editor.length()));
+            int line = layout.getLineForOffset(offset);
+            float scale = zoomAnchorFontSize > 0 ? fontSize / zoomAnchorFontSize : 1f;
+            int[] location = new int[2];
+            editor.getLocationOnScreen(location);
+            int x = Math.round(editor.getTotalPaddingLeft() + layout.getPrimaryHorizontal(offset)
+                    + zoomAnchorCharDeltaX * scale - (zoomFocusScreenX - location[0]));
+            int y = Math.round(editor.getTotalPaddingTop() + layout.getLineBaseline(line)
+                    + zoomAnchorBaselineDelta * scale - (zoomFocusScreenY - location[1]));
+            int maxX = Math.max(0, (int) Math.ceil(layout.getLineRight(line))
+                    + editor.getTotalPaddingLeft() + editor.getTotalPaddingRight() - editor.getWidth());
+            int maxY = Math.max(0, layout.getHeight() + editor.getTotalPaddingTop()
+                    + editor.getTotalPaddingBottom() - editor.getHeight());
+            editor.scrollTo(Math.max(0, Math.min(maxX, x)), Math.max(0, Math.min(maxY, y)));
             return;
         }
         Layout layout = contentView.getLayout();
@@ -715,7 +1682,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void restorePreviewAnchor() {
-        if (webView == null || !isPreviewActive() || !previewAnchorValid) {
+        if (webView == null || (!isPreviewActive() && !isHexEditing()) || !previewAnchorValid) {
             return;
         }
         int range = webView.contentScrollRange();
@@ -757,35 +1724,886 @@ public class ViewerActivity extends Activity {
         zoomAnchorValid = false;
         previewAnchorValid = false;
         horizontalScroll.setWrapContent(wrap);
+        editorScroll.setWrapContent(wrap);
         ViewGroup.LayoutParams params = contentView.getLayoutParams();
         params.width = wrap
                 ? ViewGroup.LayoutParams.MATCH_PARENT
                 : ViewGroup.LayoutParams.WRAP_CONTENT;
         contentView.setLayoutParams(params);
+        ViewGroup.LayoutParams textLayoutParams = whitespaceLayout.getLayoutParams();
+        textLayoutParams.width = wrap
+                ? ViewGroup.LayoutParams.MATCH_PARENT
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
+        whitespaceLayout.setLayoutParams(textLayoutParams);
+        ViewGroup.LayoutParams editorParams = editor.getLayoutParams();
+        editorParams.width = wrap
+                ? ViewGroup.LayoutParams.MATCH_PARENT
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
+        editor.setLayoutParams(editorParams);
         contentView.setHorizontallyScrolling(!wrap);
         horizontalScroll.setHorizontalScrollBarEnabled(!wrap);
+        editor.setHorizontallyScrolling(!wrap);
+        editor.setHorizontalScrollBarEnabled(!wrap);
+        editorScroll.setHorizontalScrollBarEnabled(!wrap);
+        contentView.requestLayout();
+        editor.requestLayout();
     }
 
     private void applyWhitespace() {
         whitespaceLayout.setShowWhitespace(showWhitespace);
+        editorLayout.setShowWhitespace(showWhitespace);
+    }
+
+    private void applyLineNumbers() {
+        whitespaceLayout.setShowLineNumbers(showLineNumbers);
+        editorLayout.setShowLineNumbers(showLineNumbers);
+    }
+
+    private boolean isDirty() {
+        if (loaded != null && loaded.isBinary()) {
+            return draftBytes != null && !Arrays.equals(draftBytes, loaded.data);
+        }
+        return editorInitialized && savedEditorText != null
+                && !savedEditorText.contentEquals(editor.getText());
+    }
+
+    private void scheduleEditorHighlight() {
+        highlightGeneration++;
+        editor.removeCallbacks(highlightEditor);
+        if (!syntaxEnabled || language == SyntaxHighlighter.Language.PLAIN) {
+            applyEditorHighlight(null);
+            return;
+        }
+        editor.postDelayed(highlightEditor, 250L);
+    }
+
+    private final Runnable highlightEditor = () -> {
+        final int generation = highlightGeneration;
+        final String text = editor.getText().toString();
+        final SyntaxHighlighter.Language target = language;
+        new Thread(() -> {
+            CharSequence highlighted = makeHighlightedText(target, text);
+            runOnUiThread(() -> {
+                if (!destroyed && generation == highlightGeneration && syntaxEnabled) {
+                    applyEditorHighlight(highlighted);
+                }
+            });
+        }, "editor-highlighter").start();
+    };
+
+    private void applyEditorHighlight(CharSequence highlighted) {
+        Editable editable = editor.getText();
+        for (Object span : editorSyntaxSpans) editable.removeSpan(span);
+        editorSyntaxSpans.clear();
+        if (!syntaxEnabled || !(highlighted instanceof Spanned)
+                || highlighted.length() != editable.length()) return;
+        Spanned source = (Spanned) highlighted;
+        for (Object span : source.getSpans(0, source.length(), Object.class)) {
+            if (span instanceof ForegroundColorSpan || span instanceof StyleSpan) {
+                editable.setSpan(span, source.getSpanStart(span), source.getSpanEnd(span),
+                        source.getSpanFlags(span));
+                editorSyntaxSpans.add(span);
+            }
+        }
+    }
+
+    private boolean canEdit(TextLoader.Result result) {
+        if (uri == null || result == null || result.truncated || result.originalBytes == null) {
+            return false;
+        }
+        if (result.isBinary()) return result.data.length <= HEX_MAX_BYTES;
+        try {
+            return Arrays.equals(result.originalBytes,
+                    DocumentEncoding.encode(result.text, result.charset, result.originalBytes));
+        } catch (java.nio.charset.CharacterCodingException e) {
+            return false;
+        }
+    }
+
+    private void updateEditorControls() {
+        boolean dirty = isDirty();
+        boolean canUndoNow = canUndo();
+        boolean canRedoNow = canRedo();
+        if (bubbleContainer != null) {
+            boolean showBubble = loaded != null && !loading
+                    && (dirty || canUndoNow || canRedoNow);
+            bubbleContainer.setVisibility(showBubble ? View.VISIBLE : View.GONE);
+        }
+        if (saveButton != null) {
+            saveButton.setVisibility(dirty ? View.VISIBLE : View.GONE);
+            saveButton.setEnabled(!saving && !loading);
+        }
+        if (undoButton != null) {
+            undoButton.setEnabled(canUndoNow && !saving && !loading);
+            undoButton.setAlpha(canUndoNow ? 1f : 0.35f);
+        }
+        if (redoButton != null) {
+            redoButton.setEnabled(canRedoNow && !saving && !loading);
+            redoButton.setAlpha(canRedoNow ? 1f : 0.35f);
+        }
+        editor.setEnabled(!saving && !loading);
+        overflowButton.setEnabled(!loading);
+        if (externalWarningButton != null) {
+            boolean showWarning = hasExternalReferences && !allowExternalResources
+                    && (kind == Kind.MARKDOWN || kind == Kind.HTML)
+                    && isPreviewActive();
+            externalWarningButton.setVisibility(showWarning ? View.VISIBLE : View.GONE);
+            externalWarningButton.setEnabled(!loading && !editing);
+        }
+        if (loaded != null) updateHeader();
+    }
+
+    private static boolean containsExternalReferences(String text) {
+        if (text == null || text.isEmpty()) return false;
+        String lower = text.toLowerCase(Locale.US);
+        if (lower.contains("http://") || lower.contains("https://")) return true;
+        return lower.contains("src=\"//") || lower.contains("src='//")
+                || lower.contains("href=\"//") || lower.contains("href='//")
+                || lower.contains("url(//") || lower.contains("url('//")
+                || lower.contains("url(\"//") || lower.contains("](//");
+    }
+
+    private void confirmEnableExternalResources() {
+        if (!hasExternalReferences || allowExternalResources) return;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.allow_external_resources)
+                .setMessage(R.string.allow_external_resources_help)
+                .setPositiveButton(android.R.string.ok,
+                        (dialog, which) -> enableExternalResources())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void enableExternalResources() {
+        if (!hasExternalReferences || allowExternalResources) return;
+        allowExternalResources = true;
+        if (kind == Kind.MARKDOWN && loaded != null) {
+            String source = previewText != null ? previewText : loaded.text;
+            previewHtml = PreviewHtml.markdown(source, darkTheme, loadedEditable, true);
+        }
+        previewLoaded = false;
+        updateEditorControls();
+        renderContent(false);
+        Toast.makeText(this, R.string.external_resources_allowed,
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private boolean refreshDraftPreview() {
+        if (!isDirty()) {
+            Prepared prepared = prepare(displayName, loaded, allowMarkdownPreview,
+                    savedEditorText != null, allowExternalResources);
+            kind = prepared.kind;
+            previewHtml = prepared.html;
+            previewText = loaded.text;
+            highlightedText = loaded.isBinary() || prepared.html != null ? null
+                    : makeHighlightedText(language, loaded.text);
+        } else if (loaded.isBinary()) {
+            Prepared prepared = prepareBinary(displayName,
+                    TextLoader.fromBytes(draftBytes, true), loadedEditable);
+            kind = prepared.kind;
+            previewHtml = prepared.html;
+            previewText = "";
+        } else {
+            previewText = editor.getText().toString();
+            TextLoader.Result draft = TextLoader.fromSharedText(previewText);
+            Prepared prepared = prepare(displayName, draft, allowMarkdownPreview,
+                    savedEditorText != null, allowExternalResources);
+            kind = prepared.kind;
+            previewHtml = prepared.html;
+            highlightedText = prepared.html != null ? null
+                    : makeHighlightedText(language, previewText);
+        }
+        hasExternalReferences = containsExternalReferences(previewText);
+        return true;
+    }
+
+    private static boolean onlyTaskStatesDiffer(String before, String after) {
+        if (before == null || after == null || before.length() != after.length()) {
+            return false;
+        }
+        for (int i = 0; i < before.length(); i++) {
+            char oldChar = before.charAt(i);
+            char newChar = after.charAt(i);
+            if (oldChar == newChar) continue;
+            if (!isTaskStateChar(oldChar) || !isTaskStateChar(newChar)) return false;
+            if (!MarkdownTasks.isTaskStateOffset(before, i)
+                    || !MarkdownTasks.isTaskStateOffset(after, i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isTaskStateChar(char value) {
+        return value == ' ' || value == 'x' || value == 'X';
+    }
+
+    private boolean applyMarkdownTaskStates(String text) {
+        if (webView == null) return false;
+        webView.evaluateJavascript("window.markdownSyncTasks && window.markdownSyncTasks("
+                + JSONObject.quote(text) + ")", null);
+        return true;
+    }
+
+    private boolean applyTodoSource(String text) {
+        if (webView == null) return false;
+        webView.evaluateJavascript("window.todoApplySource && window.todoApplySource("
+                + JSONObject.quote(text) + ")", null);
+        return true;
+    }
+
+    private void toggleEditor() {
+        if (loaded == null || saving) return;
+        if (!canToggleMode()) {
+            return;
+        }
+        if (!editing && !loadedEditable) {
+            Toast.makeText(this, R.string.edit_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!editing) ensureEditorInitialized();
+        if (editing && !refreshDraftPreview()) return;
+        editing = !editing;
+        previewLoaded = false;
+        if (!editing) {
+            ((android.view.inputmethod.InputMethodManager)
+                    getSystemService(Context.INPUT_METHOD_SERVICE))
+                    .hideSoftInputFromWindow(editor.getWindowToken(), 0);
+        }
+        resetHeader();
+        renderContent(true);
+        refreshSearchIfVisible();
+    }
+
+    public final class PreviewLinksBridge {
+        @JavascriptInterface
+        public void openLink(String href) {
+            runOnUiThread(() -> openMarkdownLink(href));
+        }
+
+        @JavascriptInterface
+        public void open(String href) {
+            runOnUiThread(() -> openMarkdownLink(href));
+        }
+    }
+
+    public final class MarkdownTasksBridge {
+        @JavascriptInterface
+        public void toggle(int line, boolean checked) {
+            runOnUiThread(() -> toggleMarkdownTask(line, checked));
+        }
+    }
+
+    public final class TodoEditorBridge {
+        @JavascriptInterface
+        public void update(String text) {
+            runOnUiThread(() -> updateTodoText(text));
+        }
+
+        @JavascriptInterface
+        public void page(boolean open) {
+            runOnUiThread(() -> todoSubpageOpen = open);
+        }
+    }
+
+    private boolean canWriteDocument(Uri target) {
+        if (target == null) return false;
+        if (checkUriPermission(target, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+            return true;
+        }
+        if (target.equals(uri) && StorageAccess.hasWriteAccess(this)) {
+            File file = currentDocumentFile();
+            return file != null && file.isFile() && file.canWrite()
+                    && Util.isAllowedStorageFile(file);
+        }
+        return false;
+    }
+
+    private boolean hasWritePermission() {
+        return canWriteDocument(uri);
+    }
+
+    private void updateTodoText(String text) {
+        if (loaded == null || kind != Kind.TODO || savedEditorText == null
+                || saving || loading || !isPreviewActive() || text == null) {
+            notifyTodoInteractionFinished();
+            return;
+        }
+        ensureEditorInitialized();
+        if (text.equals(editor.getText().toString())) {
+            previewText = text;
+            notifyTodoInteractionFinished();
+            return;
+        }
+        settingEditor = true;
+        editor.setText(text);
+        settingEditor = false;
+        previewText = text;
+        applyEditorHighlight(makeHighlightedText(language, text));
+        updateEditorControls();
+        refreshSearchIfVisible();
+        if (hasWritePermission() && !restoredConflict) {
+            save(false);
+        } else {
+            notifyTodoInteractionFinished();
+        }
+    }
+
+    private void notifyTodoInteractionFinished() {
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "window.todoSaveFinished && window.todoSaveFinished()", null);
+        }
+    }
+
+    private void toggleMarkdownTask(int line, boolean checked) {
+        if (loaded == null || kind != Kind.MARKDOWN || savedEditorText == null
+                || saving || loading || !isPreviewActive()) {
+            return;
+        }
+        ensureEditorInitialized();
+        Editable editable = editor.getText();
+        String current = editable.toString();
+        int offset = MarkdownTasks.stateOffset(current, line);
+        if (offset < 0 || offset >= editable.length()) {
+            return;
+        }
+        boolean alreadyChecked = MarkdownTasks.isChecked(editable, offset);
+        if (alreadyChecked == checked) {
+            return;
+        }
+        char replacement = checked ? 'x' : ' ';
+        editable.replace(offset, offset + 1, String.valueOf(replacement));
+        previewText = editable.toString();
+        hasExternalReferences = containsExternalReferences(previewText);
+        if (previewHtml != null) {
+            previewHtml = PreviewHtml.markdown(previewText, darkTheme, loadedEditable,
+                    allowExternalResources);
+        }
+        if (canWriteDocument(uri) && !restoredConflict) {
+            save(false);
+        } else {
+            updateEditorControls();
+        }
+    }
+
+    private void openMarkdownLink(String href) {
+        if (href == null) {
+            return;
+        }
+        String value = href.trim();
+        if (value.isEmpty() || value.startsWith("#")) {
+            return;
+        }
+        if (value.matches("(?i)^(https?://|mailto:|tel:).*")) {
+            openExternalLink(value);
+            return;
+        }
+        if (value.matches("(?i)^[a-z][a-z0-9+.-]*:.*")) {
+            return;
+        }
+        openLocalLink(value);
+    }
+
+    private void openLocalLink(String href) {
+        String value = href;
+        int hash = value.indexOf('#');
+        if (hash >= 0) value = value.substring(0, hash);
+        int query = value.indexOf('?');
+        if (query >= 0) value = value.substring(0, query);
+        if (value.isEmpty()) {
+            return;
+        }
+        File root = relatedLocalDir();
+        if (root != null) {
+            File file = RelatedImages.resolveDirectoryFile(root, value);
+            if (file != null) {
+                openLinkedLocalDocument(file, root);
+                return;
+            }
+        }
+        Toast.makeText(this, R.string.link_not_available, Toast.LENGTH_SHORT).show();
+    }
+
+    private void openLinkedLocalDocument(File file, File root) {
+        if (saving || loading) return;
+        Runnable navigate = () -> {
+            if (loaded != null) {
+                history.add(captureHistoryEntry());
+            }
+            startLocalDocument(file, root);
+        };
+        if (isDirty()) {
+            confirmDiscard(navigate);
+        } else {
+            navigate.run();
+        }
+    }
+
+    private HistoryEntry captureHistoryEntry() {
+        int mode = 0;
+        int scrollX = 0;
+        int scrollY = 0;
+        if (webView != null && webView.getVisibility() == View.VISIBLE
+                && (isPreviewActive() || isHexEditing())) {
+            mode = 1;
+            scrollX = webView.getScrollX();
+            scrollY = webView.getScrollY();
+        } else if (editorLayout.getVisibility() == View.VISIBLE && showsTextEditor()) {
+            mode = 2;
+            scrollX = editor.getScrollX();
+            scrollY = editor.getScrollY();
+        } else {
+            scrollX = horizontalScroll.getScrollX();
+            scrollY = verticalScroll.getScrollY();
+        }
+        return new HistoryEntry(uri, openedLocalFile, resolvedDocumentFile, displayName,
+                scrollX, scrollY, mode);
+    }
+
+    private void schedulePendingScrollRestore() {
+        final HistoryEntry restore = pendingRestore;
+        if (restore == null) return;
+        pendingRestore = null;
+        if (restore.mode == 1 && webView != null) {
+            pendingWebScrollX = restore.scrollX;
+            pendingWebScrollY = restore.scrollY;
+            pendingWebScroll = true;
+            webView.postDelayed(this::applyPendingWebScroll, 120L);
+            webView.postDelayed(this::applyPendingWebScroll, 450L);
+            webView.postDelayed(() -> {
+                applyPendingWebScroll();
+                pendingWebScroll = false;
+            }, 900L);
+        } else if (restore.mode == 2) {
+            editor.post(() -> editor.scrollTo(restore.scrollX, restore.scrollY));
+            editor.postDelayed(() -> editor.scrollTo(restore.scrollX, restore.scrollY), 120L);
+        } else {
+            Runnable apply = () -> {
+                horizontalScroll.scrollTo(restore.scrollX, 0);
+                verticalScroll.scrollTo(0, restore.scrollY);
+            };
+            verticalScroll.post(apply);
+            verticalScroll.postDelayed(apply, 120L);
+        }
+    }
+
+    private void applyPendingWebScroll() {
+        if (!pendingWebScroll || webView == null || loaded == null) return;
+        webView.scrollTo(pendingWebScrollX, pendingWebScrollY);
+    }
+
+    private void navigateBackInHistory() {
+        if (history.isEmpty()) return;
+        allowExternalResources = false;
+        hasExternalReferences = false;
+        HistoryEntry entry = history.remove(history.size() - 1);
+        pendingRestore = entry;
+        uri = entry.uri;
+        openedLocalFile = entry.openedLocalFile;
+        resolvedDocumentFile = entry.resolvedDocumentFile;
+        displayName = entry.displayName;
+        restoredDraft = null;
+        restoredSourceHash = null;
+        restoredConflict = false;
+        editing = false;
+        resetHeader();
+        loadFile();
+    }
+
+    private void startLocalDocument(File file, File root) {
+        allowExternalResources = false;
+        hasExternalReferences = false;
+        openedLocalFile = file;
+        resolvedDocumentFile = null;
+        uri = null;
+        restoredDraft = null;
+        restoredSourceHash = null;
+        restoredConflict = false;
+        displayName = file.getName();
+        allowMarkdownPreview = true;
+        resetHeader();
+        loadFile();
+    }
+
+    public final class HexEditorBridge {
+        @JavascriptInterface
+        public void request(int offset, boolean ascii, boolean insert) {
+            runOnUiThread(() -> {
+                if (!isHexEditing() || saving || offset < 0
+                        || offset > draftBytes.length || (!insert && offset == draftBytes.length)) {
+                    return;
+                }
+                showByteEditor(offset, ascii, insert);
+            });
+        }
+    }
+
+    private void showByteEditor(int offset, boolean ascii, boolean insert) {
+        EditText value = new EditText(this);
+        value.setSingleLine(true);
+        value.setBackgroundResource(R.drawable.dialog_input_background);
+        int inputPadding = dp(12);
+        value.setPadding(inputPadding, inputPadding, inputPadding, inputPadding);
+        value.setTextColor(color(R.color.text_primary));
+        value.setHintTextColor(color(R.color.text_secondary));
+        value.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        value.setFilters(new InputFilter[]{new InputFilter.LengthFilter(ascii ? 1 : 2)});
+        value.setHint(ascii ? R.string.ascii_byte : R.string.hex_byte);
+        if (!insert) {
+            int current = draftBytes[offset] & 255;
+            if (!ascii) value.setText(String.format(Locale.US, "%02X", current));
+            else if (current >= 32 && current <= 126) value.setText(String.valueOf((char) current));
+            value.selectAll();
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(insert ? R.string.insert_byte : R.string.edit_byte)
+                .setView(value)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (!insert) {
+            builder.setNeutralButton(R.string.delete_byte, (dialog, which) ->
+                    updateHexByte(offset, 1, -1));
+        }
+        AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String text = value.getText().toString();
+                    int next;
+                    if (ascii && text.length() == 1 && text.charAt(0) >= 32
+                            && text.charAt(0) <= 126) {
+                        next = text.charAt(0);
+                    } else if (!ascii && text.matches("[0-9a-fA-F]{2}")) {
+                        next = Integer.parseInt(text, 16);
+                    } else {
+                        value.setError(getString(ascii ? R.string.invalid_ascii : R.string.invalid_hex_byte));
+                        return;
+                    }
+                    if (insert && draftBytes.length >= HEX_MAX_BYTES) {
+                        value.setError(getString(R.string.edit_unavailable));
+                        return;
+                    }
+                    updateHexByte(offset, insert ? 0 : 1, next);
+                    dialog.dismiss();
+                }));
+        dialog.show();
+    }
+
+    private void updateHexByte(int offset, int removeCount, int value) {
+        if (!isHexEditing() || saving || offset < 0 || offset + removeCount > draftBytes.length) {
+            return;
+        }
+        int oldValue = removeCount == 1 && offset < draftBytes.length
+                ? draftBytes[offset] & 255 : -1;
+        draftBytes = DocumentEncoding.editByte(draftBytes, offset, removeCount, value);
+        hexUndoStack.add(new HexEdit(offset, oldValue, value));
+        if (hexUndoStack.size() > MAX_HISTORY) hexUndoStack.remove(0);
+        hexRedoStack.clear();
+        updateEditorControls();
+        webView.evaluateJavascript("window.hexReplaceByte(" + offset + "," + removeCount
+                + "," + value + ")", null);
+    }
+
+    private void confirmDiscard(Runnable action) {
+        if (saving || loading) return;
+        if (!isDirty()) {
+            action.run();
+            return;
+        }
+        new AlertDialog.Builder(this).setMessage(R.string.discard_changes)
+                .setPositiveButton(R.string.discard, (dialog, which) -> action.run())
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (isSearchVisible()) {
+            closeSearch();
+            return;
+        }
+        if (todoSubpageOpen && kind == Kind.TODO && isPreviewActive()
+                && webView != null) {
+            webView.evaluateJavascript(
+                    "window.todoClosePage && window.todoClosePage()", null);
+            return;
+        }
+        if (!history.isEmpty()) {
+            confirmDiscard(this::navigateBackInHistory);
+            return;
+        }
+        confirmDiscard(super::onBackPressed);
+    }
+
+    private void save(boolean saveAs) {
+        if (saving || (savedEditorText == null && draftBytes == null)) return;
+        if (savedEditorText != null) ensureEditorInitialized();
+        if (restoredConflict && !saveAs) {
+            Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+            notifyTodoInteractionFinished();
+            return;
+        }
+        if (saveAs || !canWriteDocument(uri)) {
+            Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            create.addCategory(Intent.CATEGORY_OPENABLE);
+            create.setType("application/octet-stream");
+            create.putExtra(Intent.EXTRA_TITLE, displayName);
+            try {
+                startActivityForResult(create, REQUEST_SAVE_AS);
+            } catch (android.content.ActivityNotFoundException e) {
+                Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        writeDocument(uri, false);
+    }
+
+    private static byte[] readAll(InputStream input, int limit) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int n;
+        while ((n = input.read(buffer)) != -1) {
+            if (out.size() + n > limit) throw new IOException("File exceeds the size limit");
+            out.write(buffer, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    private static boolean matches(InputStream input, byte[] expected) throws IOException {
+        byte[] buffer = new byte[8192];
+        int offset = 0;
+        int n;
+        while ((n = input.read(buffer)) != -1) {
+            if (n > expected.length - offset) return false;
+            for (int i = 0; i < n; i++) {
+                if (buffer[i] != expected[offset + i]) return false;
+            }
+            offset += n;
+        }
+        return offset == expected.length;
+    }
+
+    private static byte[] sha256(byte[] input) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(input);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void writeDocument(Uri target, boolean saveAs) {
+        if (saving || loaded == null || loaded.originalBytes == null) return;
+        if (restoredConflict && target.equals(uri)) {
+            Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!loaded.isBinary()) ensureEditorInitialized();
+        final boolean editableSaved = loadedEditable;
+        final String draft = loaded.isBinary() ? null : editor.getText().toString();
+        final byte[] binaryDraft = loaded.isBinary() ? draftBytes.clone() : null;
+        final int selectionStart = editor.getSelectionStart();
+        final int selectionEnd = editor.getSelectionEnd();
+        final int editorScrollX = editor.getScrollX();
+        final int editorScrollY = editor.getScrollY();
+        final TextLoader.Result original = loaded;
+        final Uri source = uri;
+        final File directTarget;
+        if (target.equals(source) && StorageAccess.hasWriteAccess(this)) {
+            File candidate = currentDocumentFile();
+            directTarget = candidate != null && candidate.isFile() && candidate.canWrite()
+                    && Util.isAllowedStorageFile(candidate) ? candidate : null;
+        } else {
+            directTarget = null;
+        }
+        saving = true;
+        updateEditorControls();
+        new Thread(() -> {
+            byte[] bytes = null;
+            Exception failure = null;
+            boolean conflict = false;
+            try {
+                bytes = original.isBinary() ? binaryDraft
+                        : DocumentEncoding.encode(draft, original.charset, original.originalBytes);
+                if (original.isBinary() && bytes.length > HEX_MAX_BYTES) {
+                    throw new IOException("Binary file exceeds the editing limit");
+                }
+                if (!original.isBinary() && bytes.length > TextLoader.MAX_BYTES) {
+                    throw new IOException("Text file exceeds the editing limit");
+                }
+                if (target.equals(source)) {
+                    try (InputStream input = getContentResolver().openInputStream(source)) {
+                        if (input == null || !matches(input, original.originalBytes)) {
+                            conflict = true;
+                        }
+                    } catch (Exception readError) {
+                        if (directTarget == null) throw readError;
+                    }
+                    if (!conflict && directTarget != null
+                            && !Util.fileContentEquals(directTarget, original.originalBytes)) {
+                        conflict = true;
+                    }
+                }
+                if (!conflict) {
+                    boolean wrote = false;
+                    if (checkUriPermission(target, Process.myPid(), Process.myUid(),
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                            == PackageManager.PERMISSION_GRANTED) {
+                        try (OutputStream output = getContentResolver()
+                                .openOutputStream(target, "rwt")) {
+                            if (output == null) {
+                                throw new IOException("Provider did not open the file");
+                            }
+                            output.write(bytes);
+                            wrote = true;
+                        } catch (Exception writeError) {
+                            if (directTarget == null) throw writeError;
+                        }
+                    }
+                    if (!wrote) {
+                        if (directTarget == null) {
+                            throw new IOException("Provider did not open the file");
+                        }
+                        if (!Util.fileContentEquals(directTarget, original.originalBytes)) {
+                            conflict = true;
+                        } else {
+                            try (OutputStream output = new FileOutputStream(directTarget)) {
+                                output.write(bytes);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                failure = e;
+            }
+            final byte[] finalBytes = bytes;
+            final Exception finalFailure = failure;
+            final boolean finalConflict = conflict;
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                saving = false;
+                if (finalConflict) {
+                    Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+                    notifyTodoInteractionFinished();
+                } else if (finalFailure != null) {
+                    Toast.makeText(this, getString(R.string.save_failed, finalFailure.getMessage()),
+                            Toast.LENGTH_LONG).show();
+                    notifyTodoInteractionFinished();
+                } else {
+                    if (saveAs) {
+                        uri = target;
+                        resolvedDocumentFile = null;
+                        displayName = sanitizeDisplayName(Util.queryDisplayName(this, target));
+                        restoredConflict = false;
+                        if (webView != null && kind == Kind.MARKDOWN) {
+                            configureRelatedImages(webView);
+                        }
+                    }
+                    final boolean keepPreview = canKeepRenderedPreview();
+                    final ScrollState scrollState = keepPreview ? null : captureScrollState();
+                    TextLoader.Result saved = TextLoader.fromBytes(finalBytes, original.isBinary());
+                    Prepared prepared = prepare(displayName, saved, allowMarkdownPreview,
+                            editableSaved, allowExternalResources);
+                    SyntaxHighlighter.Language detected = saved.isBinary()
+                            ? SyntaxHighlighter.Language.PLAIN : SyntaxHighlighter.detect(displayName);
+                    bind(saved, detected, saved.isBinary() ? null
+                                    : makeHighlightedText(detected, saved.text),
+                            prepared.kind, prepared.html, editableSaved, true);
+                    if (!saved.isBinary() && selectionStart >= 0 && selectionEnd >= 0) {
+                        editor.setSelection(Math.min(selectionStart, editor.length()),
+                                Math.min(selectionEnd, editor.length()));
+                    }
+                    if (!keepPreview) {
+                        restoreScrollState(scrollState);
+                    }
+                    notifyTodoInteractionFinished();
+                    Toast.makeText(this, R.string.save_success, Toast.LENGTH_SHORT).show();
+                }
+                updateEditorControls();
+            });
+        }, "document-save").start();
+    }
+
+    private File currentDocumentFile() {
+        if (openedLocalFile != null) return openedLocalFile;
+        if (resolvedDocumentFile != null) return resolvedDocumentFile;
+        if (uri != null) return Util.documentFile(this, uri);
+        return null;
+    }
+
+    private File relatedLocalDir() {
+        if (!StorageAccess.hasAccess(this)) return null;
+        File document = currentDocumentFile();
+        File parent = document != null ? document.getParentFile() : null;
+        if (parent != null && parent.isDirectory() && parent.canRead()) {
+            return parent;
+        }
+        return null;
+    }
+
+    private void configureRelatedImages(WebView view) {
+        if (relatedImages != null) relatedImages.disable();
+        view.removeJavascriptInterface("RelatedImages");
+        File local = relatedLocalDir();
+        relatedImages = local == null ? null : new RelatedImages(local, (id, dataUrl) -> {
+            if (destroyed) return;
+            runOnUiThread(() -> {
+                if (destroyed || webView == null) return;
+                String safeId = JSONObject.quote(id == null ? "" : id);
+                String data = dataUrl == null ? "" : dataUrl;
+                webView.evaluateJavascript(
+                        "window.onRelatedImage && window.onRelatedImage("
+                                + safeId + ",'" + data + "')", null);
+            });
+        });
+        if (relatedImages != null) view.addJavascriptInterface(relatedImages, "RelatedImages");
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri selected = data.getData();
+        if (requestCode == REQUEST_SAVE_AS) {
+            int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            try {
+                getContentResolver().takePersistableUriPermission(selected, flags);
+            } catch (SecurityException e) {
+                android.util.Log.w("ViewerActivity", "Save-as grant is temporary", e);
+            }
+            writeDocument(selected, true);
+        }
     }
 
     private void showViewerMenu(View anchor) {
-        boolean previewActive = isPreviewActive();
+        boolean previewActive = isPreviewActive() || isHexEditing();
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.getMenuInflater().inflate(R.menu.menu_viewer, popup.getMenu());
+        popup.getMenu().findItem(R.id.action_find)
+                .setVisible(loaded != null && !loading
+                        && (kind != Kind.IMAGE || isHexEditing()));
         popup.getMenu().findItem(R.id.action_wrap).setChecked(wrap);
         popup.getMenu().findItem(R.id.action_wrap).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_whitespace).setChecked(showWhitespace);
         popup.getMenu().findItem(R.id.action_whitespace).setVisible(!previewActive);
-        popup.getMenu().findItem(R.id.action_markdown).setChecked(markdownPreview);
-        popup.getMenu().findItem(R.id.action_markdown)
-                .setVisible(previewHtml != null && loaded != null && !loaded.isBinary());
+        popup.getMenu().findItem(R.id.action_line_numbers).setChecked(showLineNumbers);
+        popup.getMenu().findItem(R.id.action_line_numbers).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_syntax).setChecked(syntaxEnabled);
         popup.getMenu().findItem(R.id.action_syntax)
-                .setVisible(highlightedText != null && !previewActive);
+                .setVisible(loaded != null && !loaded.isBinary()
+                        && language != SyntaxHighlighter.Language.PLAIN && !previewActive);
         popup.getMenu().findItem(R.id.action_reload)
                 .setVisible(uri != null);
+        popup.getMenu().findItem(R.id.action_storage_access)
+                .setVisible(loaded != null && (!StorageAccess.hasAccess(this)
+                        || (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                        && !StorageAccess.hasWriteAccess(this))));
+        boolean canSave = (savedEditorText != null || draftBytes != null) && !saving;
+        popup.getMenu().findItem(R.id.action_save)
+                .setVisible(canSave)
+                .setEnabled(canSave && isDirty() && !loading);
+        popup.getMenu().findItem(R.id.action_save_as)
+                .setVisible(canSave);
         popup.getMenu().findItem(R.id.action_share)
                 .setVisible(loaded != null && !loaded.isBinary());
         popup.setOnMenuItemClickListener(item -> handleMenuAction(item.getItemId()));
@@ -793,6 +2611,10 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean handleMenuAction(int id) {
+        if (id == R.id.action_find) {
+            showSearch();
+            return true;
+        }
         if (id == R.id.action_wrap) {
             wrap = !wrap;
             getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -807,28 +2629,43 @@ public class ViewerActivity extends Activity {
             applyWhitespace();
             return true;
         }
-        if (id == R.id.action_markdown) {
-            if (previewHtml == null) {
-                return true;
-            }
-            markdownPreview = !markdownPreview;
+        if (id == R.id.action_line_numbers) {
+            showLineNumbers = !showLineNumbers;
             getSharedPreferences(PREFS, MODE_PRIVATE)
-                    .edit().putBoolean(KEY_MARKDOWN_PREVIEW, markdownPreview).apply();
-            resetHeader();
-            renderContent(true);
+                    .edit().putBoolean(KEY_LINE_NUMBERS, showLineNumbers).apply();
+            applyLineNumbers();
             return true;
         }
         if (id == R.id.action_reload) {
-            loadFile();
+            confirmDiscard(() -> {
+                restoredConflict = false;
+                loadFile();
+            });
+            return true;
+        }
+        if (id == R.id.action_storage_access) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.menu_storage_access)
+                    .setMessage(R.string.storage_access_help)
+                    .setPositiveButton(R.string.storage_access_confirm,
+                            (dialog, which) -> StorageAccess.requestAccess(this))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return true;
+        }
+        if (id == R.id.action_save) {
+            save(false);
+            return true;
+        }
+        if (id == R.id.action_save_as) {
+            save(true);
             return true;
         }
         if (id == R.id.action_syntax) {
-            if (highlightedText == null) {
-                return true;
-            }
             syntaxEnabled = !syntaxEnabled;
             getSharedPreferences(PREFS, MODE_PRIVATE)
                     .edit().putBoolean(KEY_SYNTAX, syntaxEnabled).apply();
+            scheduleEditorHighlight();
             renderContent(false);
             return true;
         }
@@ -843,7 +2680,9 @@ public class ViewerActivity extends Activity {
         if (loaded == null) {
             return;
         }
-        String text = loaded.text;
+        String text = savedEditorText != null && editorInitialized
+                ? editor.getText().toString()
+                : (previewText != null ? previewText : loaded.text);
         if (text.length() > 100_000) {
             text = text.substring(0, 100_000) + "\n\n[...]";
         }
@@ -855,6 +2694,378 @@ public class ViewerActivity extends Activity {
             startActivity(Intent.createChooser(send, getString(R.string.share)));
         } catch (Exception e) {
             Toast.makeText(this, R.string.share_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean isSearchVisible() {
+        return searchBar != null && searchBar.getVisibility() == View.VISIBLE;
+    }
+
+    private boolean isWebSearchMode() {
+        return loaded != null && (isPreviewActive() || isHexEditing());
+    }
+
+    private void showSearch() {
+        if (loaded == null || loading || searchBar == null) return;
+        searchBar.setVisibility(View.VISIBLE);
+        searchInput.requestFocus();
+        searchInput.post(() -> {
+            if (searchInput == null) return;
+            InputMethodManager imm = (InputMethodManager)
+                    getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
+            }
+            if (searchInput.getText().length() > 0) {
+                searchInput.selectAll();
+                scheduleSearchRefresh(false);
+            }
+        });
+    }
+
+    private void closeSearch() {
+        if (searchBar == null) return;
+        cancelPendingSearch();
+        searchBar.setVisibility(View.GONE);
+        searchUpdating = true;
+        if (searchInput != null) searchInput.setText("");
+        searchUpdating = false;
+        if (searchInput != null) {
+            searchInput.clearFocus();
+            InputMethodManager imm = (InputMethodManager)
+                    getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+            }
+        }
+        clearSearchHighlights();
+        searchMatches.clear();
+        searchCurrentIndex = -1;
+        searchTruncated = false;
+        searchQuery = "";
+        searchWebMode = false;
+        if (searchCount != null) searchCount.setText("");
+    }
+
+    private void cancelPendingSearch() {
+        if (searchBar != null) searchBar.removeCallbacks(searchRefreshRunnable);
+        searchRefreshPending = false;
+    }
+
+    private void scheduleSearchRefresh(boolean preserveCurrent) {
+        if (!isSearchVisible() || searchBar == null) return;
+        searchBar.removeCallbacks(searchRefreshRunnable);
+        searchRefreshPending = true;
+        searchRefreshPreserve = preserveCurrent;
+        searchBar.postDelayed(searchRefreshRunnable, 160L);
+    }
+
+    private void refreshSearchIfVisible() {
+        if (isSearchVisible() && searchInput != null && searchInput.length() > 0) {
+            scheduleSearchRefresh(true);
+        }
+    }
+
+    private void refreshSearchNow(boolean preserveCurrent) {
+        if (!isSearchVisible() || loaded == null || searchInput == null) return;
+        String query = searchInput.getText().toString();
+        if (query.isEmpty()) {
+            searchQuery = "";
+            searchMatches.clear();
+            searchCurrentIndex = -1;
+            searchTruncated = false;
+            searchWebMode = false;
+            clearSearchHighlights();
+            if (searchCount != null) searchCount.setText("");
+            return;
+        }
+        if (showsTextEditor()) {
+            searchQuery = query;
+            searchWebMode = false;
+            runTextSearch(editor.getText().toString(), query, true, preserveCurrent);
+        } else if (isWebSearchMode()) {
+            searchQuery = query;
+            searchWebMode = true;
+            clearTextSearchHighlights();
+            searchMatches.clear();
+            searchCurrentIndex = -1;
+            searchTruncated = false;
+            if (searchCount != null) searchCount.setText("…");
+            if (webView != null) {
+                webView.clearMatches();
+                webView.findAllAsync(query);
+            }
+        } else {
+            searchQuery = query;
+            searchWebMode = false;
+            CharSequence text = contentView.getText();
+            runTextSearch(text == null ? "" : text.toString(), query, false, preserveCurrent);
+        }
+    }
+
+    private void runTextSearch(String text, String query, boolean editorMode,
+                               boolean preserveCurrent) {
+        int previousIndex = searchCurrentIndex;
+        clearSearchHighlights();
+        searchMatches.clear();
+        searchCurrentIndex = -1;
+        searchTruncated = false;
+        findSearchMatches(text, query);
+        if (!searchMatches.isEmpty()) {
+            if (preserveCurrent && previousIndex >= 0) {
+                searchCurrentIndex = Math.min(previousIndex, searchMatches.size() - 1);
+            } else {
+                searchCurrentIndex = 0;
+            }
+            applyTextSearchHighlights(editorMode);
+        }
+        updateTextSearchCount();
+        if (searchCurrentIndex >= 0) {
+            scrollToSearchMatch(editorMode);
+        }
+    }
+
+    private void findSearchMatches(String text, String query) {
+        int queryLength = query.length();
+        if (queryLength == 0 || text.isEmpty()) return;
+        String lowerText = text.toLowerCase(Locale.ROOT);
+        String lowerQuery = query.toLowerCase(Locale.ROOT);
+        if (lowerText.length() == text.length() && lowerQuery.length() == queryLength) {
+            int from = 0;
+            while (from <= text.length() - queryLength) {
+                int index = lowerText.indexOf(lowerQuery, from);
+                if (index < 0) break;
+                searchMatches.add(new int[]{index, index + queryLength});
+                if (searchMatches.size() >= MAX_SEARCH_MATCHES) {
+                    searchTruncated = true;
+                    break;
+                }
+                from = index + Math.max(1, queryLength);
+            }
+            return;
+        }
+        for (int i = 0; i + queryLength <= text.length(); i++) {
+            if (text.regionMatches(true, i, query, 0, queryLength)) {
+                searchMatches.add(new int[]{i, i + queryLength});
+                if (searchMatches.size() >= MAX_SEARCH_MATCHES) {
+                    searchTruncated = true;
+                    break;
+                }
+                i += queryLength - 1;
+            }
+        }
+    }
+
+    private void updateTextSearchCount() {
+        if (searchCount == null) return;
+        if (searchQuery == null || searchQuery.isEmpty()) {
+            searchCount.setText("");
+            return;
+        }
+        if (searchMatches.isEmpty()) {
+            searchCount.setText("0/0");
+            return;
+        }
+        String total = searchMatches.size() + (searchTruncated ? "+" : "");
+        searchCount.setText((searchCurrentIndex + 1) + "/" + total);
+    }
+
+    private void clearSearchHighlights() {
+        clearTextSearchHighlights();
+        if (webView != null) webView.clearMatches();
+    }
+
+    private void clearTextSearchHighlights() {
+        clearEditorSearchSpans();
+        clearContentSearchSpans();
+    }
+
+    private void clearEditorSearchSpans() {
+        if (editor != null) {
+            Editable text = editor.getText();
+            if (text != null) {
+                for (Object span : editorSearchSpans) text.removeSpan(span);
+            }
+        }
+        editorSearchSpans.clear();
+    }
+
+    private void clearContentSearchSpans() {
+        if (contentView != null) {
+            CharSequence text = contentView.getText();
+            if (text instanceof Spannable) {
+                for (Object span : contentSearchSpans) {
+                    ((Spannable) text).removeSpan(span);
+                }
+            }
+        }
+        contentSearchSpans.clear();
+    }
+
+    private void applyTextSearchHighlights(boolean editorMode) {
+        if (editorMode) {
+            clearEditorSearchSpans();
+            Editable text = editor.getText();
+            int length = text.length();
+            for (int i = 0; i < searchMatches.size(); i++) {
+                int[] match = searchMatches.get(i);
+                int start = Math.max(0, Math.min(match[0], length));
+                int end = Math.max(start, Math.min(match[1], length));
+                if (end <= start) continue;
+                BackgroundColorSpan span = new BackgroundColorSpan(
+                        color(i == searchCurrentIndex
+                                ? R.color.search_current : R.color.search_match));
+                text.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                editorSearchSpans.add(span);
+            }
+            return;
+        }
+        clearContentSearchSpans();
+        CharSequence current = contentView.getText();
+        if (!(current instanceof Spannable)) {
+            contentView.setText(current == null ? "" : current,
+                    TextView.BufferType.SPANNABLE);
+            current = contentView.getText();
+        }
+        if (!(current instanceof Spannable)) return;
+        Spannable text = (Spannable) current;
+        int length = text.length();
+        for (int i = 0; i < searchMatches.size(); i++) {
+            int[] match = searchMatches.get(i);
+            int start = Math.max(0, Math.min(match[0], length));
+            int end = Math.max(start, Math.min(match[1], length));
+            if (end <= start) continue;
+            BackgroundColorSpan span = new BackgroundColorSpan(
+                    color(i == searchCurrentIndex
+                            ? R.color.search_current : R.color.search_match));
+            text.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            contentSearchSpans.add(span);
+        }
+    }
+
+    private void scrollToSearchMatch(boolean editorMode) {
+        if (searchCurrentIndex < 0 || searchCurrentIndex >= searchMatches.size()) return;
+        int[] match = searchMatches.get(searchCurrentIndex);
+        if (editorMode) {
+            scrollEditorToMatch(match[0]);
+        } else {
+            scrollTextViewToMatch(match[0]);
+        }
+    }
+
+    private void scrollEditorToMatch(int offset) {
+        editor.post(() -> {
+            if (!showsTextEditor()) return;
+            Editable text = editor.getText();
+            int position = Math.max(0, Math.min(offset, text.length()));
+            Layout layout = editor.getLayout();
+            if (layout == null) {
+                editor.bringPointIntoView(position);
+                return;
+            }
+            int margin = dp(48);
+            int line = layout.getLineForOffset(position);
+            int padTop = editor.getTotalPaddingTop();
+            int padBottom = editor.getTotalPaddingBottom();
+            int viewHeight = Math.max(1,
+                    editor.getHeight() - padTop - padBottom);
+            int lineTop = padTop + layout.getLineTop(line);
+            int lineBottom = padTop + layout.getLineBottom(line);
+            int scrollY = editor.getScrollY();
+            int targetY = scrollY;
+            if (lineTop < scrollY + margin) {
+                targetY = Math.max(0, lineTop - margin);
+            } else if (lineBottom > scrollY + viewHeight - margin) {
+                targetY = lineBottom - viewHeight + margin;
+            }
+            int maxY = Math.max(0,
+                    layout.getHeight() + padTop + padBottom - editor.getHeight());
+            targetY = Math.max(0, Math.min(maxY, targetY));
+
+            int padLeft = editor.getTotalPaddingLeft();
+            int viewWidth = Math.max(1,
+                    editor.getWidth() - padLeft - editor.getTotalPaddingRight());
+            int charX = padLeft + Math.round(layout.getPrimaryHorizontal(position));
+            int scrollX = editor.getScrollX();
+            int targetX = scrollX;
+            if (charX < scrollX + margin) {
+                targetX = Math.max(0, charX - margin);
+            } else if (charX > scrollX + viewWidth - margin) {
+                targetX = charX - viewWidth + margin;
+            }
+            int maxX = Math.max(0,
+                    (int) Math.ceil(layout.getLineRight(line)) + padLeft - editor.getWidth());
+            targetX = Math.max(0, Math.min(maxX, targetX));
+            editor.scrollTo(targetX, targetY);
+        });
+    }
+
+    private void scrollTextViewToMatch(int offset) {
+        contentView.post(() -> {
+            if (showsTextEditor() || isPreviewActive() || isHexEditing()) return;
+            CharSequence text = contentView.getText();
+            if (text == null) return;
+            int position = Math.max(0, Math.min(offset, text.length()));
+            Layout layout = contentView.getLayout();
+            if (layout == null) return;
+            int margin = dp(48);
+            int line = layout.getLineForOffset(position);
+            int textTop = horizontalScroll.getTop() + contentView.getTop()
+                    + contentView.getTotalPaddingTop();
+            int lineTop = textTop + layout.getLineTop(line);
+            int lineBottom = textTop + layout.getLineBottom(line);
+            int viewHeight = verticalScroll.getHeight();
+            int scrollY = verticalScroll.getScrollY();
+            int targetY = scrollY;
+            if (lineTop < scrollY + margin) {
+                targetY = Math.max(0, lineTop - margin);
+            } else if (lineBottom > scrollY + viewHeight - margin) {
+                targetY = lineBottom - viewHeight + margin;
+            }
+            int maxY = Math.max(0, horizontalScroll.getHeight() - verticalScroll.getHeight());
+            verticalScroll.scrollTo(0, Math.max(0, Math.min(maxY, targetY)));
+
+            int textLeft = contentView.getLeft() + contentView.getTotalPaddingLeft();
+            int charX = textLeft + Math.round(layout.getPrimaryHorizontal(position));
+            int viewWidth = horizontalScroll.getWidth();
+            int scrollX = horizontalScroll.getScrollX();
+            int targetX = scrollX;
+            if (charX < scrollX + margin) {
+                targetX = Math.max(0, charX - margin);
+            } else if (charX > scrollX + viewWidth - margin) {
+                targetX = charX - viewWidth + margin;
+            }
+            int maxX = Math.max(0,
+                    contentView.getWidth() + contentView.getLeft() - horizontalScroll.getWidth());
+            horizontalScroll.scrollTo(Math.max(0, Math.min(maxX, targetX)), 0);
+        });
+    }
+
+    private void navigateSearch(boolean forward) {
+        if (!isSearchVisible() || searchInput == null) return;
+        String query = searchInput.getText().toString();
+        if (query.isEmpty()) return;
+        if (!query.equals(searchQuery)) {
+            cancelPendingSearch();
+            refreshSearchNow(false);
+            return;
+        }
+        if (showsTextEditor() || !isWebSearchMode()) {
+            if (searchMatches.isEmpty()) return;
+            int size = searchMatches.size();
+            if (searchCurrentIndex < 0) {
+                searchCurrentIndex = 0;
+            } else {
+                searchCurrentIndex = forward
+                        ? (searchCurrentIndex + 1) % size
+                        : (searchCurrentIndex - 1 + size) % size;
+            }
+            boolean editorMode = showsTextEditor();
+            applyTextSearchHighlights(editorMode);
+            updateTextSearchCount();
+            scrollToSearchMatch(editorMode);
+        } else if (webView != null) {
+            webView.findNext(forward);
         }
     }
 
@@ -885,7 +3096,7 @@ public class ViewerActivity extends Activity {
         settings.setLoadWithOverviewMode(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMediaPlaybackRequiresUserGesture(true);
-        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             settings.setAlgorithmicDarkeningAllowed(false);
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -900,24 +3111,170 @@ public class ViewerActivity extends Activity {
                 handleDocumentScroll(scrollY);
             }
         });
+        view.setFindListener((activeMatchOrdinal, numberOfMatches, isDoneCounting) -> {
+            if (!isDoneCounting || !isSearchVisible() || !isWebSearchMode()) return;
+            String query = searchInput == null ? "" : searchInput.getText().toString();
+            if (query.isEmpty() || !query.equals(searchQuery)) return;
+            if (searchCount != null) {
+                if (numberOfMatches <= 0) {
+                    searchCount.setText("0/0");
+                } else {
+                    searchCount.setText((activeMatchOrdinal + 1) + "/" + numberOfMatches);
+                }
+            }
+        });
         view.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView, String url) {
-                openExternalLink(url);
-                return true;
+                return handleWebViewNavigation(url, true);
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView,
                                                     WebResourceRequest request) {
-                openExternalLink(request.getUrl().toString());
-                return true;
+                return handleWebViewNavigation(request.getUrl().toString(),
+                        request.hasGesture());
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView webView,
+                                                              WebResourceRequest request) {
+                return interceptHtmlResource(request.getUrl());
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView webView,
+                                                              String url) {
+                return interceptHtmlResource(url == null ? null : Uri.parse(url));
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                progress.setVisibility(View.GONE);
+                if (pendingWebScroll) {
+                    view.postDelayed(() -> applyPendingWebScroll(), 60L);
+                }
+                if (isSearchVisible() && isWebSearchMode() && searchInput != null) {
+                    String query = searchInput.getText().toString();
+                    if (!query.isEmpty()) {
+                        searchQuery = query;
+                        searchWebMode = true;
+                        searchMatches.clear();
+                        searchCurrentIndex = -1;
+                        if (searchCount != null) searchCount.setText("…");
+                        view.clearMatches();
+                        view.findAllAsync(query);
+                    }
+                }
             }
         });
         webView = view;
         contentArea.addView(view, 1, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applyWebTextZoom();
+    }
+
+    private boolean handleWebViewNavigation(String url, boolean hasGesture) {
+        if (url == null) {
+            return true;
+        }
+        Uri target;
+        try {
+            target = Uri.parse(url);
+        } catch (Exception ignored) {
+            return true;
+        }
+        String scheme = target.getScheme();
+        if (scheme == null) return true;
+        if (("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                && HTML_DOCUMENT_HOST.equalsIgnoreCase(target.getHost())) {
+            if (!htmlPreviewActive || !"https".equalsIgnoreCase(scheme)
+                    || !hasGesture) {
+                return true;
+            }
+            File root = htmlResourceRoot;
+            if (root == null) return true;
+            String path = target.getPath();
+            if (path == null || path.isEmpty() || path.equals("/")
+                    || path.equals("/__document.html")) {
+                return true;
+            }
+            File file = resolveHtmlResource(root, path);
+            if (file != null) {
+                openLinkedLocalDocument(file, root);
+            }
+            return true;
+        }
+        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)
+                || "mailto".equalsIgnoreCase(scheme) || "tel".equalsIgnoreCase(scheme)) {
+            if (!hasGesture) return true;
+            openExternalLink(url);
+        }
+        return true;
+    }
+
+    private static WebResourceResponse blockedResourceResponse() {
+        return new WebResourceResponse("text/plain", "utf-8",
+                new ByteArrayInputStream(new byte[0]));
+    }
+
+    private WebResourceResponse interceptHtmlResource(Uri uri) {
+        if (uri == null) return null;
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            return null;
+        }
+        boolean localDocument = htmlPreviewActive && "https".equalsIgnoreCase(scheme)
+                && HTML_DOCUMENT_HOST.equalsIgnoreCase(uri.getHost());
+        if (!localDocument) {
+            if (allowExternalResources) return null;
+            return blockedResourceResponse();
+        }
+        File root = htmlResourceRoot;
+        if (root == null) return blockedResourceResponse();
+        File file = resolveHtmlResource(root, uri.getPath());
+        if (file == null) return blockedResourceResponse();
+        try {
+            return new WebResourceResponse(mimeTypeForName(file.getName()), "UTF-8",
+                    new FileInputStream(file));
+        } catch (Exception e) {
+            return blockedResourceResponse();
+        }
+    }
+
+    private static String mimeTypeForName(String name) {
+        if (name != null) {
+            int dot = name.lastIndexOf('.');
+            if (dot >= 0 && dot < name.length() - 1) {
+                String ext = name.substring(dot + 1).toLowerCase(Locale.US);
+                if ("css".equals(ext)) return "text/css";
+                if ("js".equals(ext) || "mjs".equals(ext)) return "application/javascript";
+                if ("svg".equals(ext)) return "image/svg+xml";
+                if ("json".equals(ext)) return "application/json";
+                if ("wasm".equals(ext)) return "application/wasm";
+                String detected = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                if (detected != null) return detected;
+            }
+        }
+        return "application/octet-stream";
+    }
+
+    private static File resolveHtmlResource(File root, String path) {
+        if (root == null || path == null) return null;
+        String relative = path;
+        while (relative.startsWith("/")) relative = relative.substring(1);
+        if (relative.isEmpty() || relative.indexOf('\0') >= 0) return null;
+        try {
+            File rootCanonical = root.getCanonicalFile();
+            File candidate = new File(rootCanonical, relative);
+            String candidateCanonical = candidate.getCanonicalPath();
+            if (!candidateCanonical.startsWith(rootCanonical.getPath() + File.separator)) {
+                return null;
+            }
+            return candidate.isFile() ? candidate : null;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private void openExternalLink(String url) {
@@ -935,7 +3292,7 @@ public class ViewerActivity extends Activity {
             return;
         }
         if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)
-                || "mailto".equalsIgnoreCase(scheme)) {
+                || "mailto".equalsIgnoreCase(scheme) || "tel".equalsIgnoreCase(scheme)) {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, target));
             } catch (Exception ignored) {
@@ -1101,8 +3458,8 @@ public class ViewerActivity extends Activity {
             windowOffsetX = event.getRawX() - event.getX();
             windowOffsetY = event.getRawY() - event.getY();
         }
-        if (isImagePreview()) {
-            // The WebView handles pinch zoom and panning of images itself.
+        if (isImagePreview() || isDotPreview()) {
+            // The WebView handles pinch zoom and panning of images/graphs itself.
             return super.dispatchTouchEvent(event);
         }
         if (scaleDetector != null) {
@@ -1140,8 +3497,34 @@ public class ViewerActivity extends Activity {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (!isDirty()) return;
+        try {
+            File next = File.createTempFile("draft-", ".txt", getCacheDir());
+            try (OutputStream out = new FileOutputStream(next)) {
+                String draft = loaded.isBinary() ? DocumentEncoding.hex(draftBytes)
+                        : editor.getText().toString();
+                out.write(draft.getBytes(StandardCharsets.UTF_8));
+            }
+            if (draftFile != null && !draftFile.equals(next)) draftFile.delete();
+            draftFile = next;
+            outState.putString("draft_file", next.getAbsolutePath());
+            outState.putBoolean("draft_editing", editing);
+            outState.putByteArray("draft_source_hash", sha256(loaded.originalBytes));
+            outState.putBoolean("draft_conflict", restoredConflict);
+        } catch (IOException e) {
+            Toast.makeText(this, getString(R.string.save_failed, e.getMessage()),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         destroyed = true;
+        cancelPendingSearch();
+        if (relatedImages != null) relatedImages.disable();
+        if (isFinishing() && draftFile != null) draftFile.delete();
         if (headerAnimator != null) {
             headerAnimator.cancel();
             headerAnimator = null;
