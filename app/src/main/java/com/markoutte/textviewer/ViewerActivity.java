@@ -80,7 +80,7 @@ public class ViewerActivity extends Activity {
     private static final int HEX_MAX_BYTES = 1024 * 1024;
     private static final int REQUEST_SAVE_AS = 2002;
 
-    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX, HTML }
+    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX, HTML, DOT }
 
     /** The outcome of classifying a loaded file. */
     private static final class Prepared {
@@ -536,10 +536,15 @@ public class ViewerActivity extends Activity {
                         PreviewHtml.image(svg, "image/svg+xml", darkTheme));
             }
             if (DocumentKind.isTodoName(name)) {
-                return new Prepared(result, Kind.TODO, PreviewHtml.todo(result.text, darkTheme));
+                return new Prepared(result, Kind.TODO,
+                        PreviewHtml.todo(result.text, darkTheme, tasksEditable));
             }
             if (DocumentKind.isHtmlName(name) && !result.truncated) {
                 return new Prepared(result, Kind.HTML, result.text);
+            }
+            if (DocumentKind.isDotName(name) && !result.truncated) {
+                return new Prepared(result, Kind.DOT,
+                        PreviewHtml.dot(result.text, darkTheme));
             }
             if (SyntaxHighlighter.detect(name) == SyntaxHighlighter.Language.MARKDOWN) {
                 return new Prepared(result, Kind.MARKDOWN,
@@ -677,6 +682,10 @@ public class ViewerActivity extends Activity {
                     webView.addJavascriptInterface(new MarkdownTasksBridge(),
                             "MarkdownTasks");
                 }
+                webView.removeJavascriptInterface("TodoEditor");
+                if (isPreviewActive() && kind == Kind.TODO) {
+                    webView.addJavascriptInterface(new TodoEditorBridge(), "TodoEditor");
+                }
                 String html;
                 String baseUrl;
                 if (isHexEditing()) {
@@ -742,6 +751,10 @@ public class ViewerActivity extends Activity {
 
     private boolean isImagePreview() {
         return kind == Kind.IMAGE && isPreviewActive();
+    }
+
+    private boolean isDotPreview() {
+        return kind == Kind.DOT && isPreviewActive();
     }
 
     private void updateHeader() {
@@ -1222,6 +1235,60 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    public final class TodoEditorBridge {
+        @JavascriptInterface
+        public void update(String text) {
+            runOnUiThread(() -> updateTodoText(text));
+        }
+    }
+
+    private boolean canWriteDocument(Uri target) {
+        if (target == null) return false;
+        if (checkUriPermission(target, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+            return true;
+        }
+        if (target.equals(uri)) {
+            File file = currentDocumentFile();
+            return file != null && file.isFile() && file.canWrite();
+        }
+        return false;
+    }
+
+    private boolean hasWritePermission() {
+        return canWriteDocument(uri);
+    }
+
+    private void updateTodoText(String text) {
+        if (loaded == null || kind != Kind.TODO || savedEditorText == null
+                || saving || loading || !isPreviewActive() || text == null) {
+            notifyTodoInteractionFinished();
+            return;
+        }
+        if (text.equals(editor.getText().toString())) {
+            previewText = text;
+            return;
+        }
+        settingEditor = true;
+        editor.setText(text);
+        settingEditor = false;
+        previewText = text;
+        applyEditorHighlight(makeHighlightedText(language, text));
+        updateEditorControls();
+        if (hasWritePermission() && !restoredConflict) {
+            save(false);
+        } else {
+            notifyTodoInteractionFinished();
+        }
+    }
+
+    private void notifyTodoInteractionFinished() {
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "window.todoSaveFinished && window.todoSaveFinished()", null);
+        }
+    }
+
     private void toggleMarkdownTask(int line, boolean checked) {
         if (loaded == null || kind != Kind.MARKDOWN || savedEditorText == null
                 || saving || loading || !isPreviewActive()) {
@@ -1386,10 +1453,10 @@ public class ViewerActivity extends Activity {
         if (saving || (savedEditorText == null && draftBytes == null)) return;
         if (restoredConflict && !saveAs) {
             Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+            notifyTodoInteractionFinished();
             return;
         }
-        if (saveAs || checkUriPermission(uri, Process.myPid(), Process.myUid(),
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+        if (saveAs || !canWriteDocument(uri)) {
             Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             create.addCategory(Intent.CATEGORY_OPENABLE);
             create.setType("application/octet-stream");
@@ -1451,6 +1518,7 @@ public class ViewerActivity extends Activity {
         final int editorScrollY = editor.getScrollY();
         final TextLoader.Result original = loaded;
         final Uri source = uri;
+        final File directTarget = target.equals(source) ? currentDocumentFile() : null;
         saving = true;
         updateEditorControls();
         new Thread(() -> {
@@ -1474,9 +1542,29 @@ public class ViewerActivity extends Activity {
                     }
                 }
                 if (!conflict) {
-                    try (OutputStream output = getContentResolver().openOutputStream(target, "rwt")) {
-                        if (output == null) throw new IOException("Provider did not open the file");
-                        output.write(bytes);
+                    boolean resolverWrite = checkUriPermission(target, Process.myPid(),
+                            Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                            == PackageManager.PERMISSION_GRANTED;
+                    if (!resolverWrite && target.equals(source) && directTarget != null) {
+                        try (OutputStream output = new FileOutputStream(directTarget)) {
+                            output.write(bytes);
+                        }
+                    } else {
+                        try (OutputStream output = getContentResolver()
+                                .openOutputStream(target, "rwt")) {
+                            if (output == null) {
+                                throw new IOException("Provider did not open the file");
+                            }
+                            output.write(bytes);
+                        } catch (Exception writeError) {
+                            if (target.equals(source) && directTarget != null) {
+                                try (OutputStream output = new FileOutputStream(directTarget)) {
+                                    output.write(bytes);
+                                }
+                            } else {
+                                throw writeError;
+                            }
+                        }
                     }
                 }
             } catch (Exception e) {
@@ -1490,9 +1578,11 @@ public class ViewerActivity extends Activity {
                 saving = false;
                 if (finalConflict) {
                     Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+                    notifyTodoInteractionFinished();
                 } else if (finalFailure != null) {
                     Toast.makeText(this, getString(R.string.save_failed, finalFailure.getMessage()),
                             Toast.LENGTH_LONG).show();
+                    notifyTodoInteractionFinished();
                 } else {
                     if (saveAs) {
                         uri = target;
@@ -1585,8 +1675,12 @@ public class ViewerActivity extends Activity {
                         && language != SyntaxHighlighter.Language.PLAIN && !previewActive);
         popup.getMenu().findItem(R.id.action_reload)
                 .setVisible(uri != null);
+        boolean canSave = (savedEditorText != null || draftBytes != null) && !saving;
+        popup.getMenu().findItem(R.id.action_save)
+                .setVisible(canSave)
+                .setEnabled(canSave && isDirty() && !loading);
         popup.getMenu().findItem(R.id.action_save_as)
-                .setVisible((savedEditorText != null || draftBytes != null) && !saving);
+                .setVisible(canSave);
         popup.getMenu().findItem(R.id.action_share)
                 .setVisible(loaded != null && !loaded.isBinary());
         popup.setOnMenuItemClickListener(item -> handleMenuAction(item.getItemId()));
@@ -1620,6 +1714,10 @@ public class ViewerActivity extends Activity {
                 restoredConflict = false;
                 loadFile();
             });
+            return true;
+        }
+        if (id == R.id.action_save) {
+            save(false);
             return true;
         }
         if (id == R.id.action_save_as) {
@@ -1949,8 +2047,8 @@ public class ViewerActivity extends Activity {
             windowOffsetX = event.getRawX() - event.getX();
             windowOffsetY = event.getRawY() - event.getY();
         }
-        if (isImagePreview()) {
-            // The WebView handles pinch zoom and panning of images itself.
+        if (isImagePreview() || isDotPreview()) {
+            // The WebView handles pinch zoom and panning of images/graphs itself.
             return super.dispatchTouchEvent(event);
         }
         if (scaleDetector != null) {

@@ -304,11 +304,65 @@ body.mode-todo {
     font-size: 13px;
     line-height: 16px;
     text-align: center;
+    box-sizing: border-box;
+}
+
+button.todo-check {
+    padding: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
 }
 
 .todo-check.checked {
     background: var(--link);
     border-color: var(--link);
+}
+
+.todo-busy {
+    pointer-events: none;
+    opacity: 0.65;
+}
+
+.todo-main-editable {
+    cursor: pointer;
+}
+
+.todo-row-edit,
+.todo-edit-action {
+    flex: none;
+    align-self: center;
+    font: inherit;
+    font-size: 0.78em;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 8px;
+    cursor: pointer;
+}
+
+.todo-item-editing {
+    align-items: center;
+}
+
+.todo-edit-input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 0.9em;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 9px;
+}
+
+.todo-edit-save {
+    color: var(--link);
 }
 
 .todo-body {
@@ -419,6 +473,123 @@ html[data-theme="dark"] .image-stage img {
     background-image:
         linear-gradient(45deg, #3a3a3c 25%, transparent 25%, transparent 75%, #3a3a3c 75%),
         linear-gradient(45deg, #3a3a3c 25%, transparent 25%, transparent 75%, #3a3a3c 75%);
+}
+
+/* ---- Graphviz DOT ---- */
+
+html, body.mode-dot {
+    height: 100%;
+}
+
+body.mode-dot {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+}
+
+#dot-root {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+}
+
+#dot-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+}
+
+.dot-select,
+.dot-button {
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 9px;
+}
+
+.dot-button {
+    min-width: 32px;
+    cursor: pointer;
+}
+
+.dot-select {
+    flex: 1;
+    min-width: 0;
+}
+
+.dot-canvas {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg);
+}
+
+.dot-canvas.loading,
+.dot-canvas.empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.dot-canvas.error {
+    display: block;
+    padding: 18px;
+    overflow: auto;
+}
+
+.dot-canvas .vis-network {
+    outline: none;
+}
+
+.dot-error-title {
+    margin-bottom: 6px;
+    color: #b3261e;
+    font-weight: 600;
+}
+
+.dot-error-detail {
+    margin-bottom: 10px;
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+    font-size: 0.9em;
+    white-space: pre-wrap;
+}
+
+.dot-canvas pre {
+    margin: 0;
+    overflow: auto;
+    text-align: left;
+}
+
+.dot-canvas pre code {
+    white-space: pre;
+}
+
+.vis-tooltip {
+    padding: 5px 8px !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 7px !important;
+    background: var(--bg) !important;
+    color: var(--text) !important;
+    font-family: -apple-system, Roboto, sans-serif !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+    white-space: pre-line !important;
 }
 
 /* ---- binary / hex ---- */

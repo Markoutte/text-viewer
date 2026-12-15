@@ -21,7 +21,16 @@ Android's document picker.
   backgrounds, neutral chrome, no coloured action bar, generous margins and a slim
   two-line document header inspired by writing apps such as iA Writer.
 - **HTML preview.** `.html`, `.htm` and `.xhtml` files open in a WebView preview with
-  JavaScript enabled; use the edit button to view or edit the source.
+  JavaScript enabled; use the preview/edit word in the document info to view or edit
+  the source.
+- **Graphviz DOT preview.** `.dot` and `.gv` files render as interactive graphs with
+  Graphviz layout and Vis.js pan, zoom, drag and layout switching (Graphviz,
+  hierarchical, force-directed, circular). Edit the DOT source with the same
+  preview/edit toggle.
+- **todo.txt view.** `todo.txt`, `done.txt`, `*.todo.txt`, `*.todotxt` and `*.todo`
+  open as an interactive task list: check or uncheck tasks, edit any task line inline,
+  filter, sort and search. Changes update the source immediately and are saved
+  automatically when the file is writable.
 - **Markdown preview.** `.md` files open in a rendered preview with headings, emphasis,
   inline and fenced code (highlighted with highlight.js), lists, task lists, quotes,
   rules, links, **tables**, **KaTeX math** (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`),
@@ -44,11 +53,6 @@ Android's document picker.
   unrepresentable characters are rejected. Files that cannot be decoded and
   encoded without loss are not editable. Saving checks for external changes, although document
   providers do not guarantee atomic writes. No autosave is performed.
-- **todo.txt view.** `todo.txt`, `done.txt`, `*.todo.txt`, `*.todotxt` and `*.todo`
-  open as a task list: completion state, priorities, creation/completion dates,
-  `+project`, `@context` and `key:value` chips, overdue and due-today highlighting,
-  filter (open/all/due today/done), sorting and search. Edit the underlying text
-  using the edit button.
 - **Image preview.** PNG, JPEG, GIF, WebP, BMP, ICO and SVG files open as an image with
   pinch zoom and panning; SVG can be switched to its source with the edit button.
   Images up to 6 MB are shown.

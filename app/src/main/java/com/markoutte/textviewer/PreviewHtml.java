@@ -27,13 +27,42 @@ final class PreviewHtml {
         return html.toString();
     }
 
-    static String todo(String text, boolean dark) {
+    static String todo(String text, boolean dark, boolean editable) {
         StringBuilder html = new StringBuilder(text.length() + 1024);
         head(html, dark, "mode-todo");
-        html.append("<main id=\"todo\"></main>")
+        html.append("<main id=\"todo\" data-editable=\"")
+                .append(editable)
+                .append("\"></main>")
                 .append("<textarea hidden id=\"todo-source\">\n");
         escapeHtml(html, text);
         html.append("</textarea><script src=\"todo.js\"></script></body></html>");
+        return html.toString();
+    }
+
+    static String dot(String source, boolean dark) {
+        StringBuilder html = new StringBuilder(source.length() + 2048);
+        head(html, dark, "mode-dot");
+        html.append("<div id=\"dot-root\">")
+                .append("<div id=\"dot-toolbar\">")
+                .append("<select id=\"dot-layout\" class=\"dot-select\">")
+                .append("<option value=\"graphviz\">Graphviz</option>")
+                .append("<option value=\"hierarchical\">Hierarchical</option>")
+                .append("<option value=\"force\">Force</option>")
+                .append("<option value=\"circular\">Circular</option>")
+                .append("</select>")
+                .append("<button id=\"dot-zoom-out\" type=\"button\" class=\"dot-button\">−</button>")
+                .append("<button id=\"dot-zoom-in\" type=\"button\" class=\"dot-button\">+</button>")
+                .append("<button id=\"dot-fit\" type=\"button\" class=\"dot-button\">Fit</button>")
+                .append("</div>")
+                .append("<div id=\"dot-canvas\" class=\"dot-canvas loading\">Building graph…</div>")
+                .append("</div>")
+                .append("<textarea hidden id=\"dot-source\">\n");
+        escapeHtml(html, source);
+        html.append("</textarea>")
+                .append("<script src=\"viz/viz-global.js\"></script>")
+                .append("<script src=\"vis/vis-network.min.js\"></script>")
+                .append("<script src=\"dot.js\"></script>")
+                .append("</body></html>");
         return html.toString();
     }
 

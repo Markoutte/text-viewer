@@ -57,6 +57,7 @@
                 <data android:mimeType="application/x-yaml" />
                 <data android:mimeType="application/yaml" />
                 <data android:mimeType="application/x-markdown" />
+                <data android:mimeType="text/vnd.graphviz" />
                 <data android:mimeType="application/x-httpd-php" />
                 <data android:mimeType="application/x-php" />
                 <data android:mimeType="application/x-ruby" />
@@ -85,6 +86,8 @@
                 <data android:pathPattern=".*\\.txt" />
                 <data android:pathPattern=".*\\.text" />
                 <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\.dot" />
+                <data android:pathPattern=".*\\.gv" />
                 <data android:pathPattern=".*\\.todo" />
                 <data android:pathPattern=".*\\.todotxt" />
                 <data android:pathPattern=".*\\.png" />
@@ -204,6 +207,8 @@
                 <data android:pathPattern=".*\\.txt" />
                 <data android:pathPattern=".*\\.text" />
                 <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\.dot" />
+                <data android:pathPattern=".*\\.gv" />
                 <data android:pathPattern=".*\\.markdown" />
                 <data android:pathPattern=".*\\.mdown" />
                 <data android:pathPattern=".*\\.log" />

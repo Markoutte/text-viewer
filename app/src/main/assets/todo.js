@@ -7,8 +7,11 @@
     };
 
     var root = document.getElementById('todo');
+    var editable = root.getAttribute('data-editable') === 'true';
     var source = document.getElementById('todo-source').value;
-    var state = { filter: 'open', sort: 'file', query: '' };
+    var lines = source.split('\n');
+    var entries = [];
+    var state = { filter: 'open', sort: 'file', query: '', editingLine: null, editingRaw: '' };
 
     function today() {
         var now = new Date();
@@ -92,11 +95,15 @@
         };
     }
 
-    var entries = [];
-    source.split('\n').forEach(function (line, index) {
-        var task = parseTask(line);
-        if (task) entries.push({ line: index, raw: line, task: task });
-    });
+    function rebuildEntries() {
+        entries = [];
+        lines.forEach(function (line, index) {
+            var task = parseTask(line);
+            if (task) entries.push({ line: index, raw: line, task: task });
+        });
+    }
+
+    rebuildEntries();
 
     function dueDate(task) {
         for (var i = 0; i < task.meta.length; i++) {
@@ -191,20 +198,141 @@
         return chip;
     }
 
+    function sendChange() {
+        source = lines.join('\n');
+        rebuildEntries();
+        if (editable && window.TodoEditor && window.TodoEditor.update) {
+            root.classList.add('todo-busy');
+            window.TodoEditor.update(source);
+        }
+        render();
+    }
+
+    window.todoSaveFinished = function () {
+        root.classList.remove('todo-busy');
+    };
+
+    function toggleCompleted(entry) {
+        if (!editable) return;
+        var raw = String(lines[entry.line] || '').replace(/\r$/, '');
+        var task = parseTask(raw);
+        if (!task) return;
+        if (task.completed) {
+            var rest = raw.trim().replace(/^x(?:\s|$)/, '').trim();
+            rest = rest.replace(/^\d{4}-\d{2}-\d{2}(?=\s|$)\s*/, '');
+            if (!/^\([A-Z]\)(?=\s|$)/.test(rest)) {
+                var pri = rest.match(/(?:^|\s)pri:([A-Z])(?=\s|$)/);
+                if (pri) {
+                    rest = (rest.slice(0, pri.index) + rest.slice(pri.index + pri[0].length)).trim();
+                    rest = '(' + pri[1] + ') ' + rest;
+                }
+            }
+            lines[entry.line] = rest;
+        } else {
+            lines[entry.line] = 'x ' + today() + ' ' + raw.trim();
+        }
+        sendChange();
+    }
+
+    function startEdit(entry) {
+        if (!editable) return;
+        state.editingLine = entry.line;
+        state.editingRaw = entry.raw;
+        render();
+        window.setTimeout(function () {
+            var input = list.querySelector('.todo-edit-input');
+            if (input) {
+                input.focus();
+                input.setSelectionRange(input.value.length, input.value.length);
+            }
+        }, 0);
+    }
+
+    function cancelEdit() {
+        state.editingLine = null;
+        state.editingRaw = '';
+        render();
+    }
+
+    function saveEdit(entry) {
+        var value = String(state.editingRaw == null ? '' : state.editingRaw)
+            .replace(/\r$/, '');
+        if (!value.trim()) {
+            lines.splice(entry.line, 1);
+        } else {
+            lines[entry.line] = value;
+        }
+        state.editingLine = null;
+        state.editingRaw = '';
+        sendChange();
+    }
+
+    function renderEditRow(entry) {
+        var row = el('li', 'todo-item todo-item-editing');
+        var input = el('input', 'todo-edit-input');
+        input.type = 'text';
+        input.value = state.editingRaw;
+        input.addEventListener('input', function () {
+            state.editingRaw = input.value;
+        });
+        input.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' || event.keyCode === 13) {
+                event.preventDefault();
+                state.editingRaw = input.value;
+                saveEdit(entry);
+            } else if (event.key === 'Escape' || event.keyCode === 27) {
+                event.preventDefault();
+                cancelEdit();
+            }
+        });
+        var saveBtn = el('button', 'todo-edit-action todo-edit-save', 'Save');
+        saveBtn.type = 'button';
+        saveBtn.addEventListener('click', function () {
+            state.editingRaw = input.value;
+            saveEdit(entry);
+        });
+        var cancelBtn = el('button', 'todo-edit-action', 'Cancel');
+        cancelBtn.type = 'button';
+        cancelBtn.addEventListener('click', cancelEdit);
+        row.appendChild(input);
+        row.appendChild(saveBtn);
+        row.appendChild(cancelBtn);
+        return row;
+    }
+
     function renderRow(entry) {
+        if (state.editingLine === entry.line) {
+            return renderEditRow(entry);
+        }
         var task = entry.task;
         var row = el('li', 'todo-item' + (task.completed ? ' todo-done' : ''));
 
-        row.appendChild(el('span', 'todo-check' + (task.completed ? ' checked' : ''),
-            task.completed ? '✓' : ''));
+        var check = el(editable ? 'button' : 'span',
+            'todo-check' + (task.completed ? ' checked' : ''),
+            task.completed ? '✓' : '');
+        if (editable) {
+            check.type = 'button';
+            check.title = task.completed ? 'Mark as open' : 'Mark as done';
+            check.setAttribute('aria-label', check.title);
+            check.addEventListener('click', function () {
+                toggleCompleted(entry);
+            });
+        }
+        row.appendChild(check);
 
         var body = el('div', 'todo-body');
-        var main = el('div', 'todo-main');
+        var main = el('div', 'todo-main' + (editable ? ' todo-main-editable' : ''));
         if (task.priority) {
             main.appendChild(el('span', 'todo-priority todo-priority-' +
                 (task.priority <= 'C' ? task.priority : 'x'), task.priority));
         }
         main.appendChild(el('span', 'todo-text', task.text || '(no description)'));
+        if (editable) {
+            main.title = 'Tap to edit';
+            main.addEventListener('click', function () {
+                startEdit(entry);
+            });
+        }
         body.appendChild(main);
 
         var chips = el('div', 'todo-chips');
@@ -216,6 +344,16 @@
         if (chips.childNodes.length) body.appendChild(chips);
 
         row.appendChild(body);
+        if (editable) {
+            var editBtn = el('button', 'todo-row-edit', 'Edit');
+            editBtn.type = 'button';
+            editBtn.title = 'Edit task';
+            editBtn.addEventListener('click', function (event) {
+                event.stopPropagation();
+                startEdit(entry);
+            });
+            row.appendChild(editBtn);
+        }
         return row;
     }
 
@@ -241,15 +379,24 @@
         return parts.join(' · ');
     }
 
+    var summaryNode = el('p', 'todo-summary');
     var list = el('ul', 'todo-list');
     var empty = el('p', 'todo-empty', 'No tasks match.');
 
     function render() {
+        summaryNode.textContent = entries.length ? summary() : 'No tasks.';
         list.textContent = '';
         var visible = sortEntries(entries.filter(matches), state.sort);
         visible.forEach(function (entry) {
             list.appendChild(renderRow(entry));
         });
+        if (!visible.length && state.editingLine != null) {
+            entries.forEach(function (entry) {
+                if (entry.line === state.editingLine) {
+                    list.appendChild(renderRow(entry));
+                }
+            });
+        }
         empty.style.display = visible.length ? 'none' : 'block';
     }
 
@@ -289,7 +436,7 @@
     });
     toolbar.appendChild(search);
 
-    root.appendChild(el('p', 'todo-summary', entries.length ? summary() : 'No tasks.'));
+    root.appendChild(summaryNode);
     root.appendChild(toolbar);
     root.appendChild(list);
     root.appendChild(empty);

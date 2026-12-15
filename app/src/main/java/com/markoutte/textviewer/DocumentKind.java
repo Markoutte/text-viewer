@@ -67,6 +67,15 @@ final class DocumentKind {
         return null;
     }
 
+    /** Graphviz DOT graph sources open in the interactive Vis.js preview. */
+    static boolean isDotName(String name) {
+        if (name == null) {
+            return false;
+        }
+        String lower = name.toLowerCase(Locale.US);
+        return lower.endsWith(".dot") || lower.endsWith(".gv");
+    }
+
     /** HTML documents open in the WebView preview. */
     static boolean isHtmlName(String name) {
         if (name == null) {
