@@ -244,7 +244,7 @@ public class ViewerActivity extends Activity {
         overflowButton = findViewById(R.id.viewer_more);
         overflowButton.setOnClickListener(this::showViewerMenu);
         externalWarningButton = findViewById(R.id.viewer_external_warning);
-        externalWarningButton.setOnClickListener(v -> enableExternalResources());
+        externalWarningButton.setOnClickListener(v -> confirmEnableExternalResources());
         saveButton = findViewById(R.id.viewer_save);
         editor = findViewById(R.id.viewer_editor);
         editorLayout = findViewById(R.id.viewer_editor_layout);
@@ -1378,6 +1378,17 @@ public class ViewerActivity extends Activity {
                 || lower.contains("href=\"//") || lower.contains("href='//")
                 || lower.contains("url(//") || lower.contains("url('//")
                 || lower.contains("url(\"//") || lower.contains("](//");
+    }
+
+    private void confirmEnableExternalResources() {
+        if (!hasExternalReferences || allowExternalResources) return;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.allow_external_resources)
+                .setMessage(R.string.allow_external_resources_help)
+                .setPositiveButton(android.R.string.ok,
+                        (dialog, which) -> enableExternalResources())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void enableExternalResources() {

@@ -32,6 +32,7 @@
     <string name="menu_whitespace">Show whitespace</string>
     <string name="menu_line_numbers">Show line numbers</string>
     <string name="allow_external_resources">Allow external resources for this document</string>
+    <string name="allow_external_resources_help">This document references external resources (images, styles, scripts or other files). Allow loading them from the internet for this document only? The permission is not saved and will be reset when another document is opened.</string>
     <string name="external_resources_allowed">External resources allowed for this document</string>
     <string name="menu_storage_access">Allow local file access</string>
     <string name="storage_access_help">Local images, links and HTML resources need access to the folder next to this document. Android will open the All files access settings for Text Viewer. Grant it only if you trust the documents you open.</string>
