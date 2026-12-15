@@ -829,8 +829,6 @@ public class ViewerActivity extends Activity {
             webSettings.setAllowContentAccess(false);
             webSettings.setAllowFileAccessFromFileURLs(false);
             webSettings.setAllowUniversalAccessFromFileURLs(false);
-            webSettings.setBlockNetworkLoads(!htmlPage);
-            webSettings.setBlockNetworkImage(!htmlPage);
             webSettings.setSupportZoom(zoomable);
             webSettings.setBuiltInZoomControls(zoomable);
             webSettings.setDisplayZoomControls(false);
@@ -2090,7 +2088,7 @@ public class ViewerActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView webView,
                                                               String url) {
-                return interceptHtmlResource(Uri.parse(url));
+                return interceptHtmlResource(url == null ? null : Uri.parse(url));
             }
 
             @Override
