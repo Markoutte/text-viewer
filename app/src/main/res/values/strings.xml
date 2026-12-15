@@ -17,6 +17,10 @@
     <string name="invalid_ascii">Enter one printable ASCII character.</string>
     <string name="save">Save</string>
     <string name="save_as">Save as…</string>
+    <string name="file_changed">File changed</string>
+    <string name="revert">Revert</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
     <string name="link_not_available">The link target is not available.</string>
     <string name="discard_changes">Discard unsaved changes?</string>
     <string name="discard">Discard</string>

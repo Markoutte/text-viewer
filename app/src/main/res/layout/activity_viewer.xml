@@ -61,17 +61,6 @@
         </LinearLayout>
 
         <ImageButton
-            android:id="@+id/viewer_save"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/save"
-            android:padding="11dp"
-            android:src="@drawable/ic_save"
-            android:tint="@color/text_secondary"
-            android:visibility="gone" />
-
-        <ImageButton
             android:id="@+id/viewer_external_warning"
             android:layout_width="44dp"
             android:layout_height="44dp"
@@ -225,6 +214,51 @@
                 android:text="@string/menu_reload"
                 android:textColor="@color/accent"
                 android:textSize="15sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/viewer_bubble"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="18dp"
+            android:background="@drawable/bubble_background"
+            android:elevation="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="4dp"
+            android:visibility="gone">
+
+            <ImageButton
+                android:id="@+id/viewer_undo"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/undo"
+                android:padding="10dp"
+                android:src="@drawable/ic_undo"
+                android:tint="@color/text_primary" />
+
+            <ImageButton
+                android:id="@+id/viewer_redo"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/redo"
+                android:padding="10dp"
+                android:src="@drawable/ic_redo"
+                android:tint="@color/text_primary" />
+
+            <ImageButton
+                android:id="@+id/viewer_save"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/save"
+                android:padding="10dp"
+                android:src="@drawable/ic_save"
+                android:tint="@color/accent"
+                android:visibility="gone" />
         </LinearLayout>
     </FrameLayout>
 
