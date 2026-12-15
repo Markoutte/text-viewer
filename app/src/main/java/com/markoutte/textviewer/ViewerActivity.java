@@ -2270,10 +2270,12 @@ public class ViewerActivity extends Activity {
             reloadButton.setAlpha(showReload && !saving && !loading ? 1f : 0.35f);
         }
         if (undoButton != null) {
+            undoButton.setVisibility(canUndoNow ? View.VISIBLE : View.GONE);
             undoButton.setEnabled(canUndoNow && !saving && !loading);
             undoButton.setAlpha(canUndoNow ? 1f : 0.35f);
         }
         if (redoButton != null) {
+            redoButton.setVisibility(canRedoNow ? View.VISIBLE : View.GONE);
             redoButton.setEnabled(canRedoNow && !saving && !loading);
             redoButton.setAlpha(canRedoNow ? 1f : 0.35f);
         }
