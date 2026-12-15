@@ -207,6 +207,7 @@ public class ViewerActivity extends Activity {
     private boolean searchRefreshPending;
     private boolean searchRefreshPreserve;
     private boolean searchTruncated;
+    private boolean todoSubpageOpen;
     private int searchCurrentIndex = -1;
     private String searchQuery = "";
     private final List<int[]> searchMatches = new ArrayList<>();
@@ -665,6 +666,7 @@ public class ViewerActivity extends Activity {
         if (isSearchVisible()) {
             closeSearch();
         }
+        todoSubpageOpen = false;
         final int token = ++loadToken;
         loading = true;
         updateEditorControls();
@@ -1476,6 +1478,7 @@ public class ViewerActivity extends Activity {
 
     private void showError(String message) {
         if (isSearchVisible()) closeSearch();
+        todoSubpageOpen = false;
         loading = false;
         progress.setVisibility(View.GONE);
         verticalScroll.setVisibility(View.INVISIBLE);
@@ -1996,6 +1999,11 @@ public class ViewerActivity extends Activity {
         public void update(String text) {
             runOnUiThread(() -> updateTodoText(text));
         }
+
+        @JavascriptInterface
+        public void page(boolean open) {
+            runOnUiThread(() -> todoSubpageOpen = open);
+        }
     }
 
     private boolean canWriteDocument(Uri target) {
@@ -2312,6 +2320,12 @@ public class ViewerActivity extends Activity {
     public void onBackPressed() {
         if (isSearchVisible()) {
             closeSearch();
+            return;
+        }
+        if (todoSubpageOpen && kind == Kind.TODO && isPreviewActive()
+                && webView != null) {
+            webView.evaluateJavascript(
+                    "window.todoClosePage && window.todoClosePage()", null);
             return;
         }
         if (!history.isEmpty()) {

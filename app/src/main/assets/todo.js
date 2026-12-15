@@ -5,6 +5,11 @@
     var DATE_KEYS = {
         due: 1, start: 1, end: 1, scheduled: 1, defer: 1, remind: 1, created: 1, t: 1
     };
+    var MONTH_NAMES = [
+        'January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    var WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
     var root = document.getElementById('todo');
     var editable = root.getAttribute('data-editable') === 'true';
@@ -13,14 +18,34 @@
     var entries = [];
     var state = { filter: 'open', sort: 'file', query: '' };
 
-    var overlay = null;
+    var pageHost = null;
+    var pageStack = [];
+    var mainScrollY = 0;
 
     function today() {
-        var now = new Date();
+        return formatISODate(new Date());
+    }
+
+    function formatISODate(date) {
         function pad(value) {
             return (value < 10 ? '0' : '') + value;
         }
-        return now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+        return date.getFullYear() + '-' + pad(date.getMonth() + 1)
+            + '-' + pad(date.getDate());
+    }
+
+    function parseISODate(value) {
+        var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+        if (!match) return null;
+        var year = Number(match[1]);
+        var month = Number(match[2]) - 1;
+        var day = Number(match[3]);
+        var date = new Date(year, month, day);
+        if (date.getFullYear() !== year || date.getMonth() !== month
+                || date.getDate() !== day) {
+            return null;
+        }
+        return date;
     }
 
     function isMetaToken(token) {
@@ -94,6 +119,17 @@
             creationDate: creationDate,
             text: text.join(' '),
             meta: meta
+        };
+    }
+
+    function cloneTask(task) {
+        return {
+            completed: !!task.completed,
+            completionDate: task.completionDate || null,
+            priority: task.priority || null,
+            creationDate: task.creationDate || null,
+            text: task.text || '',
+            meta: (task.meta || []).slice()
         };
     }
 
@@ -225,9 +261,9 @@
         return label;
     }
 
-    function textInput(value, placeholder, type) {
+    function textInput(value, placeholder) {
         var input = el('input', 'todo-field-input');
-        input.type = type || 'text';
+        input.type = 'text';
         if (value != null) input.value = value;
         if (placeholder) input.placeholder = placeholder;
         input.setAttribute('autocapitalize', 'off');
@@ -263,11 +299,15 @@
         return '';
     }
 
-    function parseTagInput(value, prefix) {
-        return uniqueTokens(String(value || '').split(/\s+/).filter(Boolean).map(function (token) {
-            var body = token.replace(/^[+@]+/, '').trim();
-            return body ? prefix + body : '';
-        }).filter(Boolean));
+    function setMetaValue(task, key, value) {
+        var next = [];
+        task.meta.forEach(function (token) {
+            var kv = metaKeyValue(token);
+            if (kv && kv.key.toLowerCase() === key.toLowerCase()) return;
+            next.push(token);
+        });
+        if (value) next.push(key + ':' + value);
+        task.meta = next;
     }
 
     function escapeRegExp(value) {
@@ -309,6 +349,101 @@
         return result;
     }
 
+    function notifyPageState() {
+        if (window.TodoEditor && window.TodoEditor.page) {
+            try {
+                window.TodoEditor.page(pageStack.length > 0);
+            } catch (error) {
+                // Older bridge versions do not track subpages.
+            }
+        }
+    }
+
+    function ensurePageHost() {
+        if (pageHost) return pageHost;
+        pageHost = el('section', 'todo-page');
+        pageHost.hidden = true;
+        document.body.appendChild(pageHost);
+        return pageHost;
+    }
+
+    function renderCurrentPage() {
+        if (!pageStack.length || !pageHost) return;
+        var page = pageStack[pageStack.length - 1];
+        pageHost.textContent = '';
+        var header = el('header', 'todo-page-header');
+        var back = button('←', 'todo-page-back', goBack);
+        back.title = 'Back';
+        back.setAttribute('aria-label', 'Back');
+        header.appendChild(back);
+        header.appendChild(el('h2', 'todo-page-title', page.title));
+        pageHost.appendChild(header);
+        var body = el('div', 'todo-page-body');
+        page.build(body);
+        pageHost.appendChild(body);
+        pageHost.hidden = false;
+        pageHost.scrollTop = page.scrollTop || 0;
+    }
+
+    function rebuildCurrentPage() {
+        if (!pageStack.length) return;
+        var page = pageStack[pageStack.length - 1];
+        if (pageHost && !pageHost.hidden) page.scrollTop = pageHost.scrollTop;
+        renderCurrentPage();
+    }
+
+    function openPage(page) {
+        ensurePageHost();
+        if (!pageStack.length) {
+            mainScrollY = window.pageYOffset
+                || document.documentElement.scrollTop || 0;
+            root.classList.add('todo-page-hidden');
+        } else {
+            var current = pageStack[pageStack.length - 1];
+            if (pageHost && !pageHost.hidden) current.scrollTop = pageHost.scrollTop;
+        }
+        page.scrollTop = 0;
+        pageStack.push(page);
+        renderCurrentPage();
+        notifyPageState();
+    }
+
+    function hidePageHost() {
+        if (pageHost) {
+            pageHost.hidden = true;
+            pageHost.textContent = '';
+        }
+        root.classList.remove('todo-page-hidden');
+        window.scrollTo(0, mainScrollY);
+        notifyPageState();
+    }
+
+    function goBack() {
+        if (!pageStack.length) return;
+        var page = pageStack.pop();
+        if (page && page.onLeave) page.onLeave();
+        if (pageStack.length) {
+            renderCurrentPage();
+            notifyPageState();
+        } else {
+            hidePageHost();
+        }
+    }
+
+    function closeAllPages() {
+        if (!pageStack.length) return;
+        pageStack = [];
+        hidePageHost();
+    }
+
+    window.todoClosePage = function () {
+        if (pageStack.length) {
+            goBack();
+            return true;
+        }
+        return false;
+    };
+
     function dateChip(label, value, entry, dateKind) {
         var chip = el('span',
             'todo-chip todo-date-chip' + (editable ? ' todo-clickable' : ''));
@@ -319,7 +454,7 @@
             chip.setAttribute('role', 'button');
             chip.addEventListener('click', function (event) {
                 event.stopPropagation();
-                openDateDialog(entry, dateKind, null);
+                openTaskDateChooser(entry.line, dateKind);
             });
         }
         return chip;
@@ -336,7 +471,7 @@
                 chip.setAttribute('role', 'button');
                 chip.addEventListener('click', function (event) {
                     event.stopPropagation();
-                    openTagPicker(entry, token, kind === 'project' ? '+' : '@');
+                    openTagSelectorForLine(entry.line, kind === 'project' ? '+' : '@');
                 });
             }
             return chip;
@@ -357,14 +492,14 @@
                 chip.setAttribute('role', 'button');
                 chip.addEventListener('click', function (event) {
                     event.stopPropagation();
-                    openDateDialog(entry, 'meta', token);
+                    openMetaDateChooser(entry.line, token);
                 });
             } else {
                 chip.title = 'Edit tag';
                 chip.setAttribute('role', 'button');
                 chip.addEventListener('click', function (event) {
                     event.stopPropagation();
-                    openMetaTagDialog(entry, token);
+                    openMetaTagPage(entry.line, token);
                 });
             }
         }
@@ -415,178 +550,487 @@
         sendChange();
     }
 
-    function ensureOverlay() {
-        if (overlay) return overlay;
-        overlay = el('div', 'todo-overlay');
-        overlay.hidden = true;
-        overlay.addEventListener('click', function (event) {
-            if (event.target === overlay) closeDialog();
-        });
-        document.body.appendChild(overlay);
-        return overlay;
-    }
-
-    function openDialog(build) {
-        var host = ensureOverlay();
-        host.textContent = '';
-        var card = el('div', 'todo-modal');
-        host.appendChild(card);
-        host.hidden = false;
-        document.body.classList.add('todo-dialog-open');
-        build(card);
-    }
-
-    function closeDialog() {
-        if (!overlay) return;
-        overlay.hidden = true;
-        overlay.textContent = '';
-        document.body.classList.remove('todo-dialog-open');
-    }
-
-    document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape' && overlay && !overlay.hidden) {
-            event.preventDefault();
-            closeDialog();
-        }
-    });
-
     function markInvalid(input) {
         input.classList.add('todo-invalid');
         input.focus();
     }
 
-    function openTaskDialog(entry, isNew) {
+    function summaryButton(value, emptyText, onClick) {
+        var node = el('button', 'todo-date-summary');
+        node.type = 'button';
+        if (value) {
+            node.textContent = value;
+        } else {
+            node.appendChild(el('span', 'todo-summary-empty', emptyText || 'Select date'));
+        }
+        node.addEventListener('click', function (event) {
+            event.stopPropagation();
+            onClick();
+        });
+        return node;
+    }
+
+    function staticChip(token) {
+        var kind = token.charAt(0) === '+' ? 'project' : 'context';
+        var chip = el('span', 'todo-chip todo-' + kind + '-chip');
+        chip.appendChild(el('span', 'todo-chip-label', token));
+        return chip;
+    }
+
+    function chipsSummary(draft, prefix, onClick) {
+        var node = el('button', 'todo-select-summary');
+        node.type = 'button';
+        var selected = draft.meta.filter(function (token) {
+            return token.charAt(0) === prefix;
+        });
+        if (!selected.length) {
+            node.appendChild(el('span', 'todo-summary-empty', 'None'));
+        } else {
+            selected.forEach(function (token) {
+                node.appendChild(staticChip(token));
+            });
+        }
+        node.addEventListener('click', function (event) {
+            event.stopPropagation();
+            onClick();
+        });
+        return node;
+    }
+
+    function openDatePage(title, initial, onPick) {
+        if (!editable) return;
+        var parsed = parseISODate(initial);
+        var base = parsed || new Date();
+        var viewYear = base.getFullYear();
+        var viewMonth = base.getMonth();
+
+        function shiftMonth(delta) {
+            viewMonth += delta;
+            if (viewMonth < 0) {
+                viewMonth = 11;
+                viewYear--;
+            } else if (viewMonth > 11) {
+                viewMonth = 0;
+                viewYear++;
+            }
+        }
+
+        openPage({
+            title: title,
+            build: function (body) {
+                body.appendChild(el('p', 'todo-page-hint',
+                    initial ? 'Selected: ' + initial : 'No date selected'));
+                var nav = el('div', 'todo-calendar-nav');
+                nav.appendChild(button('‹', 'todo-calendar-nav-btn', function () {
+                    shiftMonth(-1);
+                    rebuildCurrentPage();
+                }));
+                nav.appendChild(el('div', 'todo-calendar-title',
+                    MONTH_NAMES[viewMonth] + ' ' + viewYear));
+                nav.appendChild(button('›', 'todo-calendar-nav-btn', function () {
+                    shiftMonth(1);
+                    rebuildCurrentPage();
+                }));
+                body.appendChild(nav);
+
+                var grid = el('div', 'todo-calendar-grid');
+                WEEKDAY_NAMES.forEach(function (name) {
+                    grid.appendChild(el('div', 'todo-calendar-weekday', name));
+                });
+                var first = new Date(viewYear, viewMonth, 1);
+                var offset = (first.getDay() + 6) % 7;
+                var start = new Date(viewYear, viewMonth, 1 - offset);
+                for (var i = 0; i < 42; i++) {
+                    var date = new Date(start.getFullYear(), start.getMonth(),
+                        start.getDate() + i);
+                    var iso = formatISODate(date);
+                    (function (dayDate, dayIso) {
+                        var cell = button(String(dayDate.getDate()),
+                            'todo-calendar-day', function () {
+                                onPick(dayIso);
+                                goBack();
+                            });
+                        if (dayDate.getMonth() !== viewMonth) {
+                            cell.classList.add('todo-calendar-muted');
+                        }
+                        if (dayIso === today()) {
+                            cell.classList.add('todo-calendar-today');
+                        }
+                        if (dayIso === initial) {
+                            cell.classList.add('todo-calendar-selected');
+                        }
+                        cell.setAttribute('aria-label', dayIso);
+                        grid.appendChild(cell);
+                    })(date, iso);
+                }
+                body.appendChild(grid);
+
+                var actions = el('div', 'todo-page-actions');
+                if (initial) {
+                    actions.appendChild(button('Clear', 'danger', function () {
+                        onPick('');
+                        goBack();
+                    }));
+                }
+                actions.appendChild(button('Today', '', function () {
+                    onPick(today());
+                    goBack();
+                }));
+                body.appendChild(actions);
+            }
+        });
+    }
+
+    function openTaskDateChooser(lineIndex, kind) {
+        var task = parseTask(lines[lineIndex]);
+        if (!task) return;
+        if (kind === 'creation') {
+            openDatePage('Created date', task.creationDate || '', function (value) {
+                task.creationDate = value || null;
+                lines[lineIndex] = serializeTask(task);
+                sendChange();
+            });
+        } else if (kind === 'completion') {
+            openDatePage('Completed date', task.completionDate || '', function (value) {
+                task.completionDate = value || null;
+                lines[lineIndex] = serializeTask(task);
+                sendChange();
+            });
+        }
+    }
+
+    function openMetaDateChooser(lineIndex, token) {
+        var kv = metaKeyValue(token);
+        if (!kv) return;
+        var key = kv.key;
+        var title = key.charAt(0).toUpperCase() + key.slice(1) + ' date';
+        openDatePage(title, kv.value, function (value) {
+            lines[lineIndex] = replaceRawToken(
+                lines[lineIndex], token, value ? key + ':' + value : '');
+            sendChange();
+        });
+    }
+
+    function openTagSelectorForLine(lineIndex, prefix) {
+        var task = parseTask(lines[lineIndex]);
+        if (!task) return;
+        openTagSelectorPage(task, prefix, lineIndex);
+    }
+
+    function openTagSelectorPage(draft, prefix, liveLineIndex) {
+        if (!editable) return;
+        var original = liveLineIndex >= 0 ? lines[liveLineIndex] : null;
+        var all = uniqueTokens(collectTags(prefix).concat(
+            draft.meta.filter(function (token) {
+                return token.charAt(0) === prefix;
+            })));
+        all.sort(function (a, b) {
+            return a.toLowerCase().localeCompare(b.toLowerCase());
+        });
+        openPage({
+            title: prefix === '+' ? 'Projects' : 'Contexts',
+            build: function (body) {
+                body.appendChild(el('p', 'todo-page-hint',
+                    prefix === '+'
+                        ? 'Tap a project to select or deselect it.'
+                        : 'Tap a context to select or deselect it.'));
+                var cloud = el('div', 'todo-chip-cloud');
+                body.appendChild(cloud);
+                var chipNodes = {};
+                var selectChip = function (token) {
+                    return draft.meta.indexOf(token) >= 0;
+                };
+                var addChip = function (token) {
+                    if (chipNodes[token]) return;
+                    var kind = token.charAt(0) === '+' ? 'project' : 'context';
+                    var chip = el('span',
+                        'todo-chip todo-' + kind + '-chip todo-select-chip'
+                        + (selectChip(token) ? ' selected' : ''));
+                    chip.appendChild(el('span', 'todo-chip-label', token));
+                    chip.setAttribute('role', 'button');
+                    chip.addEventListener('click', function () {
+                        var index = draft.meta.indexOf(token);
+                        if (index >= 0) draft.meta.splice(index, 1);
+                        else draft.meta.push(token);
+                        chip.classList.toggle('selected', selectChip(token));
+                    });
+                    cloud.appendChild(chip);
+                    chipNodes[token] = chip;
+                };
+                all.forEach(addChip);
+
+                var addRow = el('div', 'todo-inline-add');
+                var newInput = textInput('',
+                    prefix === '+' ? '+newproject' : '@newcontext');
+                newInput.addEventListener('input', function () {
+                    newInput.classList.remove('todo-invalid');
+                });
+                addRow.appendChild(newInput);
+                var addButton = button('Add', '', function () {
+                    var bodyText = newInput.value.trim().replace(/^[+@]+/, '');
+                    if (!bodyText) {
+                        markInvalid(newInput);
+                        return;
+                    }
+                    var token = prefix + bodyText;
+                    if (all.indexOf(token) < 0) {
+                        all.push(token);
+                        all.sort(function (a, b) {
+                            return a.toLowerCase().localeCompare(b.toLowerCase());
+                        });
+                        addChip(token);
+                    }
+                    if (draft.meta.indexOf(token) < 0) draft.meta.push(token);
+                    if (chipNodes[token]) chipNodes[token].classList.add('selected');
+                    newInput.value = '';
+                });
+                newInput.addEventListener('keydown', function (event) {
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        addButton.click();
+                    }
+                });
+                addRow.appendChild(addButton);
+                body.appendChild(addRow);
+
+                var actions = el('div', 'todo-page-actions');
+                actions.appendChild(button('Done', 'primary', goBack));
+                body.appendChild(actions);
+            },
+            onLeave: function () {
+                if (liveLineIndex < 0) return;
+                var serialized = serializeTask(draft);
+                if (serialized !== original) {
+                    lines[liveLineIndex] = serialized;
+                    sendChange();
+                }
+            }
+        });
+    }
+
+    function openMetaTagPage(lineIndex, token) {
+        if (!editable) return;
+        var kv = metaKeyValue(token);
+        if (!kv) return;
+
+        function applyToken(nextToken) {
+            lines[lineIndex] = replaceRawToken(lines[lineIndex], token, nextToken);
+            sendChange();
+            goBack();
+        }
+
+        openPage({
+            title: 'Edit tag',
+            build: function (body) {
+                var keyInput = textInput(kv.key, 'key');
+                var valueInput = textInput(kv.value, 'value');
+                body.appendChild(field('Name', keyInput));
+                body.appendChild(field('Value', valueInput));
+
+                function clearInvalid() {
+                    keyInput.classList.remove('todo-invalid');
+                    valueInput.classList.remove('todo-invalid');
+                }
+                keyInput.addEventListener('input', clearInvalid);
+                valueInput.addEventListener('input', clearInvalid);
+
+                var actions = el('div', 'todo-page-actions');
+                actions.appendChild(button('Remove', 'danger', function () {
+                    applyToken('');
+                }));
+                actions.appendChild(spacer());
+                actions.appendChild(button('Cancel', '', goBack));
+                actions.appendChild(button('Save', 'primary', function () {
+                    var key = keyInput.value.trim();
+                    var value = valueInput.value.trim();
+                    if (!key || /[\s:]/.test(key)) {
+                        markInvalid(keyInput);
+                        return;
+                    }
+                    if (!value || /\s/.test(value)) {
+                        markInvalid(valueInput);
+                        return;
+                    }
+                    applyToken(key + ':' + value);
+                }));
+                body.appendChild(actions);
+
+                window.setTimeout(function () {
+                    keyInput.focus();
+                    keyInput.setSelectionRange(keyInput.value.length, keyInput.value.length);
+                }, 0);
+            }
+        });
+    }
+
+    function openTaskPage(entry, isNew) {
         if (!editable) return;
         var lineIndex = isNew ? -1 : entry.line;
-        var task = isNew ? {
-            completed: false,
-            completionDate: null,
-            priority: null,
-            creationDate: today(),
-            text: '',
-            meta: []
-        } : parseTask(lines[lineIndex]);
-        if (!task) return;
+        var draft;
+        if (isNew) {
+            draft = {
+                completed: false,
+                completionDate: null,
+                priority: null,
+                creationDate: today(),
+                text: '',
+                meta: []
+            };
+        } else {
+            var parsed = parseTask(lines[lineIndex]);
+            if (!parsed) return;
+            draft = cloneTask(parsed);
+        }
 
-        openDialog(function (card) {
-            card.appendChild(el('h3', 'todo-modal-title', isNew ? 'New task' : 'Edit task'));
-
-            var textFieldInput = textInput(task.text || '', 'Task description');
-            card.appendChild(field('Task', textFieldInput));
-            textFieldInput.addEventListener('input', function () {
-                textFieldInput.classList.remove('todo-invalid');
-            });
-            textFieldInput.addEventListener('keydown', function (event) {
-                if (event.key === 'Enter') {
-                    event.preventDefault();
-                    saveButton.click();
-                }
-            });
-
-            var row = el('div', 'todo-field-row');
-            var prioritySelect = el('select', 'todo-field-input');
-            var none = el('option', null, 'None');
-            none.value = '';
-            prioritySelect.appendChild(none);
-            for (var code = 65; code <= 90; code++) {
-                var letter = String.fromCharCode(code);
-                var opt = el('option', null, letter);
-                opt.value = letter;
-                prioritySelect.appendChild(opt);
-            }
-            prioritySelect.value = task.priority || '';
-            row.appendChild(field('Priority', prioritySelect));
-
-            var doneLabel = el('label', 'todo-checkbox-field');
-            var doneInput = el('input');
-            doneInput.type = 'checkbox';
-            doneInput.checked = !!task.completed;
-            doneLabel.appendChild(doneInput);
-            doneLabel.appendChild(el('span', null, 'Completed'));
-            row.appendChild(doneLabel);
-            card.appendChild(row);
-
-            var projectsInput = textInput(
-                task.meta.filter(isProjectToken).join(' '), '+work +home');
-            card.appendChild(field('Projects', projectsInput));
-
-            var contextsInput = textInput(
-                task.meta.filter(isContextToken).join(' '), '@phone @errands');
-            card.appendChild(field('Contexts', contextsInput));
-
-            var dueInput = textInput(metaValue(task, 'due'), null, 'date');
-            if (!ISO_DATE.test(dueInput.value)) dueInput.value = '';
-            card.appendChild(field('Due date', dueInput));
-
-            var actions = el('div', 'todo-modal-actions');
-            if (!isNew) {
-                actions.appendChild(button('Delete', 'danger', function () {
-                    deleteTask(lineIndex);
-                }));
-                var nav = el('div', 'todo-modal-nav');
-                var up = button('↑ Move up', '', function () {
-                    moveTask(lineIndex, -1);
+        openPage({
+            title: isNew ? 'New task' : 'Edit task',
+            build: function (body) {
+                var textFieldInput = textInput(draft.text || '', 'Task description');
+                body.appendChild(field('Task', textFieldInput));
+                textFieldInput.addEventListener('input', function () {
+                    draft.text = textFieldInput.value;
+                    textFieldInput.classList.remove('todo-invalid');
                 });
-                up.disabled = adjacentTaskLine(lineIndex, -1) < 0;
-                var down = button('↓ Move down', '', function () {
-                    moveTask(lineIndex, 1);
+                textFieldInput.addEventListener('keydown', function (event) {
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        saveButton.click();
+                    }
                 });
-                down.disabled = adjacentTaskLine(lineIndex, 1) < 0;
-                nav.appendChild(up);
-                nav.appendChild(down);
-                actions.appendChild(nav);
-            }
-            actions.appendChild(spacer());
-            actions.appendChild(button('Cancel', '', closeDialog));
 
-            function save() {
-                var text = textFieldInput.value.trim();
-                if (!text) {
-                    markInvalid(textFieldInput);
-                    return;
+                var row = el('div', 'todo-field-row');
+                var prioritySelect = el('select', 'todo-field-input');
+                var none = el('option', null, 'None');
+                none.value = '';
+                prioritySelect.appendChild(none);
+                for (var code = 65; code <= 90; code++) {
+                    var letter = String.fromCharCode(code);
+                    var option = el('option', null, letter);
+                    option.value = letter;
+                    prioritySelect.appendChild(option);
                 }
-                var wasCompleted = !!task.completed;
-                task.text = text;
-                task.priority = prioritySelect.value || null;
-                task.completed = doneInput.checked;
-                if (task.completed && !wasCompleted) {
-                    task.completionDate = today();
-                } else if (!task.completed) {
-                    task.completionDate = null;
-                }
-                var otherMeta = task.meta.filter(function (token) {
-                    return !isProjectToken(token) && !isContextToken(token)
-                        && !/^due:/i.test(token);
+                prioritySelect.value = draft.priority || '';
+                prioritySelect.addEventListener('change', function () {
+                    draft.priority = prioritySelect.value || null;
                 });
-                var meta = parseTagInput(projectsInput.value, '+')
-                    .concat(parseTagInput(contextsInput.value, '@'));
-                if (dueInput.value && ISO_DATE.test(dueInput.value)) {
-                    meta.push('due:' + dueInput.value);
+                row.appendChild(field('Priority', prioritySelect));
+
+                var doneLabel = el('label', 'todo-checkbox-field');
+                var doneInput = el('input');
+                doneInput.type = 'checkbox';
+                doneInput.checked = !!draft.completed;
+                doneInput.addEventListener('change', function () {
+                    if (doneInput.checked) {
+                        if (!draft.completionDate) draft.completionDate = today();
+                        draft.completed = true;
+                    } else {
+                        draft.completed = false;
+                        draft.completionDate = null;
+                    }
+                    rebuildCurrentPage();
+                });
+                doneLabel.appendChild(doneInput);
+                doneLabel.appendChild(el('span', null, 'Completed'));
+                row.appendChild(doneLabel);
+                body.appendChild(row);
+
+                var createdButton = summaryButton(draft.creationDate || '',
+                    'Select date', function () {
+                        openDatePage('Created date', draft.creationDate || '',
+                            function (value) {
+                                draft.creationDate = value || null;
+                            });
+                    });
+                body.appendChild(field('Created date', createdButton));
+
+                if (draft.completed) {
+                    var completedButton = summaryButton(draft.completionDate || '',
+                        'Select date', function () {
+                            openDatePage('Completed date', draft.completionDate || '',
+                                function (value) {
+                                    draft.completionDate = value || null;
+                                });
+                        });
+                    body.appendChild(field('Completed date', completedButton));
                 }
-                task.meta = uniqueTokens(meta.concat(otherMeta));
-                var serialized = serializeTask(task);
-                if (isNew) insertNewTaskLine(serialized);
-                else lines[lineIndex] = serialized;
-                closeDialog();
-                sendChange();
+
+                body.appendChild(field('Projects', chipsSummary(draft, '+',
+                    function () {
+                        openTagSelectorPage(draft, '+', -1);
+                    })));
+                body.appendChild(field('Contexts', chipsSummary(draft, '@',
+                    function () {
+                        openTagSelectorPage(draft, '@', -1);
+                    })));
+
+                var dueButton = summaryButton(metaValue(draft, 'due'),
+                    'Select date', function () {
+                        openDatePage('Due date', metaValue(draft, 'due'),
+                            function (value) {
+                                setMetaValue(draft, 'due', value);
+                            });
+                    });
+                body.appendChild(field('Due date', dueButton));
+
+                var actions = el('div', 'todo-page-actions');
+                if (!isNew) {
+                    actions.appendChild(button('Delete', 'danger', function () {
+                        deleteTask(lineIndex);
+                    }));
+                    var nav = el('div', 'todo-page-nav');
+                    var up = button('↑ Move up', '', function () {
+                        moveTask(lineIndex, -1);
+                    });
+                    up.disabled = adjacentTaskLine(lineIndex, -1) < 0;
+                    var down = button('↓ Move down', '', function () {
+                        moveTask(lineIndex, 1);
+                    });
+                    down.disabled = adjacentTaskLine(lineIndex, 1) < 0;
+                    nav.appendChild(up);
+                    nav.appendChild(down);
+                    actions.appendChild(nav);
+                }
+                actions.appendChild(spacer());
+                actions.appendChild(button('Cancel', '', goBack));
+
+                function save() {
+                    var text = String(textFieldInput.value || '').trim();
+                    if (!text) {
+                        markInvalid(textFieldInput);
+                        return;
+                    }
+                    draft.text = text;
+                    draft.priority = prioritySelect.value || null;
+                    draft.completed = doneInput.checked;
+                    if (draft.completed && !draft.completionDate) {
+                        draft.completionDate = today();
+                    } else if (!draft.completed) {
+                        draft.completionDate = null;
+                    }
+                    var serialized = serializeTask(draft);
+                    if (isNew) insertNewTaskLine(serialized);
+                    else lines[lineIndex] = serialized;
+                    closeAllPages();
+                    sendChange();
+                }
+
+                var saveButton = button(isNew ? 'Add' : 'Save', 'primary', save);
+                actions.appendChild(saveButton);
+                body.appendChild(actions);
+
+                window.setTimeout(function () {
+                    textFieldInput.focus();
+                    textFieldInput.setSelectionRange(
+                        textFieldInput.value.length, textFieldInput.value.length);
+                }, 0);
             }
-
-            var saveButton = button(isNew ? 'Add' : 'Save', 'primary', save);
-            actions.appendChild(saveButton);
-            card.appendChild(actions);
-
-            window.setTimeout(function () {
-                textFieldInput.focus();
-                textFieldInput.setSelectionRange(
-                    textFieldInput.value.length, textFieldInput.value.length);
-            }, 0);
         });
     }
 
     function deleteTask(lineIndex) {
         if (lineIndex < 0 || lineIndex >= lines.length) return;
         lines.splice(lineIndex, 1);
-        closeDialog();
+        closeAllPages();
         sendChange();
     }
 
@@ -596,184 +1040,8 @@
         var temp = lines[lineIndex];
         lines[lineIndex] = lines[target];
         lines[target] = temp;
-        closeDialog();
+        closeAllPages();
         sendChange();
-    }
-
-    function updateTaskToken(lineIndex, oldToken, newToken) {
-        if (lineIndex < 0 || lineIndex >= lines.length) return;
-        lines[lineIndex] = replaceRawToken(lines[lineIndex], oldToken, newToken);
-        closeDialog();
-        sendChange();
-    }
-
-    function openTagPicker(entry, token, prefix) {
-        if (!editable) return;
-        var options = collectTags(prefix).filter(function (option) {
-            return option !== token;
-        });
-        openDialog(function (card) {
-            card.appendChild(el('h3', 'todo-modal-title',
-                prefix === '+' ? 'Change project' : 'Change context'));
-            card.appendChild(el('p', 'todo-modal-current', 'Current: ' + token));
-
-            var list = el('div', 'todo-picker-list');
-            if (!options.length) {
-                list.appendChild(el('p', 'todo-modal-hint',
-                    prefix === '+' ? 'No other projects yet.' : 'No other contexts yet.'));
-            }
-            options.forEach(function (option) {
-                var item = button(option, 'todo-picker-item', function () {
-                    updateTaskToken(entry.line, token, option);
-                });
-                list.appendChild(item);
-            });
-            card.appendChild(list);
-
-            var newInput = textInput('',
-                prefix === '+' ? '+newproject' : '@newcontext');
-            card.appendChild(field(prefix === '+' ? 'New project' : 'New context', newInput));
-            newInput.addEventListener('input', function () {
-                newInput.classList.remove('todo-invalid');
-            });
-
-            var actions = el('div', 'todo-modal-actions');
-            actions.appendChild(button('Remove', 'danger', function () {
-                updateTaskToken(entry.line, token, '');
-            }));
-            actions.appendChild(spacer());
-            actions.appendChild(button('Cancel', '', closeDialog));
-            var changeButton = button('Change', 'primary', function () {
-                var body = newInput.value.trim().replace(/^[+@]+/, '');
-                if (!body) {
-                    markInvalid(newInput);
-                    return;
-                }
-                updateTaskToken(entry.line, token, prefix + body);
-            });
-            newInput.addEventListener('keydown', function (event) {
-                if (event.key === 'Enter') {
-                    event.preventDefault();
-                    changeButton.click();
-                }
-            });
-            actions.appendChild(changeButton);
-            card.appendChild(actions);
-            window.setTimeout(function () {
-                newInput.focus();
-            }, 0);
-        });
-    }
-
-    function openDateDialog(entry, kind, token) {
-        if (!editable) return;
-        var task = parseTask(lines[entry.line]);
-        if (!task) return;
-        var initial = '';
-        var title = 'Date';
-        if (kind === 'creation') {
-            initial = task.creationDate || '';
-            title = 'Created date';
-        } else if (kind === 'completion') {
-            initial = task.completionDate || '';
-            title = 'Completed date';
-        } else {
-            var kv = metaKeyValue(token);
-            initial = kv ? kv.value : '';
-            var keyName = kv ? kv.key : 'due';
-            title = keyName.charAt(0).toUpperCase() + keyName.slice(1) + ' date';
-        }
-        openDialog(function (card) {
-            card.appendChild(el('h3', 'todo-modal-title', title));
-            var dateInput = textInput(ISO_DATE.test(initial) ? initial : '', null, 'date');
-            card.appendChild(field('Choose date', dateInput));
-
-            function apply(value) {
-                var next = value && ISO_DATE.test(value) ? value : '';
-                if (kind === 'creation') {
-                    task.creationDate = next || null;
-                    lines[entry.line] = serializeTask(task);
-                } else if (kind === 'completion') {
-                    task.completionDate = next || null;
-                    lines[entry.line] = serializeTask(task);
-                } else {
-                    var kv = metaKeyValue(token);
-                    var key = kv ? kv.key : 'due';
-                    lines[entry.line] = replaceRawToken(
-                        lines[entry.line], token, next ? key + ':' + next : '');
-                }
-                closeDialog();
-                sendChange();
-            }
-
-            var actions = el('div', 'todo-modal-actions');
-            if (initial) {
-                actions.appendChild(button('Clear', 'danger', function () {
-                    apply('');
-                }));
-            }
-            actions.appendChild(spacer());
-            actions.appendChild(button('Cancel', '', closeDialog));
-            var applyButton = button('Apply', 'primary', function () {
-                apply(dateInput.value);
-            });
-            dateInput.addEventListener('keydown', function (event) {
-                if (event.key === 'Enter') {
-                    event.preventDefault();
-                    applyButton.click();
-                }
-            });
-            actions.appendChild(applyButton);
-            card.appendChild(actions);
-            window.setTimeout(function () {
-                dateInput.focus();
-            }, 0);
-        });
-    }
-
-    function openMetaTagDialog(entry, token) {
-        if (!editable) return;
-        var kv = metaKeyValue(token);
-        if (!kv) return;
-        openDialog(function (card) {
-            card.appendChild(el('h3', 'todo-modal-title', 'Edit tag'));
-            var keyInput = textInput(kv.key, 'key');
-            var valueInput = textInput(kv.value, 'value');
-            card.appendChild(field('Name', keyInput));
-            card.appendChild(field('Value', valueInput));
-
-            function clearInvalid() {
-                keyInput.classList.remove('todo-invalid');
-                valueInput.classList.remove('todo-invalid');
-            }
-            keyInput.addEventListener('input', clearInvalid);
-            valueInput.addEventListener('input', clearInvalid);
-
-            var actions = el('div', 'todo-modal-actions');
-            actions.appendChild(button('Remove', 'danger', function () {
-                updateTaskToken(entry.line, token, '');
-            }));
-            actions.appendChild(spacer());
-            actions.appendChild(button('Cancel', '', closeDialog));
-            var saveButton = button('Save', 'primary', function () {
-                var key = keyInput.value.trim();
-                var value = valueInput.value.trim();
-                if (!key || /[\s:]/.test(key)) {
-                    markInvalid(keyInput);
-                    return;
-                }
-                if (!value || /\s/.test(value)) {
-                    markInvalid(valueInput);
-                    return;
-                }
-                updateTaskToken(entry.line, token, key + ':' + value);
-            });
-            actions.appendChild(saveButton);
-            card.appendChild(actions);
-            window.setTimeout(function () {
-                keyInput.focus();
-            }, 0);
-        });
     }
 
     function renderRow(entry) {
@@ -803,7 +1071,7 @@
         if (editable) {
             main.title = 'Edit task';
             main.addEventListener('click', function () {
-                openTaskDialog(entry, false);
+                openTaskPage(entry, false);
             });
         }
         body.appendChild(main);
@@ -827,7 +1095,7 @@
             editBtn.title = 'Edit task';
             editBtn.addEventListener('click', function (event) {
                 event.stopPropagation();
-                openTaskDialog(entry, false);
+                openTaskPage(entry, false);
             });
             row.appendChild(editBtn);
         }
@@ -907,7 +1175,7 @@
     toolbar.appendChild(search);
     if (editable) {
         toolbar.appendChild(button('+ Add task', 'primary todo-add-button', function () {
-            openTaskDialog(null, true);
+            openTaskPage(null, true);
         }));
     }
 
@@ -924,7 +1192,7 @@
         if (sourceNode) sourceNode.value = source;
         lines = source.split('\n');
         rebuildEntries();
-        closeDialog();
+        closeAllPages();
         root.classList.remove('todo-busy');
         render();
         return true;
