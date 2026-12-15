@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,8 +19,12 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.Layout;
+import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.TextPaint;
 import android.text.TextWatcher;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.view.MotionEvent;
@@ -107,7 +112,6 @@ public class ViewerActivity extends Activity {
     private View errorBox;
     private View retryButton;
     private View overflowButton;
-    private TextView editButton;
     private ImageButton saveButton;
     private EditText editor;
     private WhitespaceLayout editorLayout;
@@ -196,13 +200,13 @@ public class ViewerActivity extends Activity {
         retryButton.setOnClickListener(v -> loadFile());
         overflowButton = findViewById(R.id.viewer_more);
         overflowButton.setOnClickListener(this::showViewerMenu);
-        editButton = findViewById(R.id.viewer_edit);
         saveButton = findViewById(R.id.viewer_save);
         editor = findViewById(R.id.viewer_editor);
         editorLayout = findViewById(R.id.viewer_editor_layout);
         contentArea.setFocusableInTouchMode(true);
         contentArea.requestFocus();
-        editButton.setOnClickListener(v -> toggleEditor());
+        subtitleView.setMovementMethod(LinkMovementMethod.getInstance());
+        subtitleView.setHighlightColor(Color.TRANSPARENT);
         saveButton.setOnClickListener(v -> save(false));
         editor.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -640,8 +644,10 @@ public class ViewerActivity extends Activity {
             boolean zoomable = kind == Kind.IMAGE && !isHexEditing();
             boolean htmlPage = kind == Kind.HTML && !isHexEditing();
             webSettings.setJavaScriptEnabled(true);
+            webSettings.setAllowFileAccess(true);
             webSettings.setAllowFileAccessFromFileURLs(htmlPage);
-            webSettings.setAllowUniversalAccessFromFileURLs(false);
+            webSettings.setAllowUniversalAccessFromFileURLs(htmlPage);
+            webSettings.setBlockNetworkImage(!htmlPage);
             webSettings.setSupportZoom(zoomable);
             webSettings.setBuiltInZoomControls(zoomable);
             webSettings.setDisplayZoomControls(false);
@@ -664,15 +670,23 @@ public class ViewerActivity extends Activity {
                 if (isHexEditing()) {
                     html = PreviewHtml.hex(draftBytes, draftBytes.length, darkTheme, true);
                     baseUrl = "file:///android_asset/";
+                    webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
                 } else if (htmlPage) {
                     html = previewHtml != null ? previewHtml
                             : (previewText != null ? previewText : loaded.text);
-                    baseUrl = documentBaseUrl();
+                    File document = currentDocumentFile();
+                    if (!isDirty() && document != null && document.isFile()) {
+                        webView.loadUrl(Uri.fromFile(document).toString());
+                    } else {
+                        baseUrl = documentBaseUrl();
+                        webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8",
+                                null);
+                    }
                 } else {
                     html = previewHtml;
                     baseUrl = "file:///android_asset/";
+                    webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
                 }
-                webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
             }
             if (resetScroll) {
                 webView.scrollTo(0, 0);
@@ -728,35 +742,60 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private String buildSubtitle(TextLoader.Result result) {
+    private boolean canToggleMode() {
+        return loaded != null && uri != null
+                && (loaded.isBinary() || previewHtml != null || editing
+                || savedEditorText != null);
+    }
+
+    private CharSequence buildSubtitle(TextLoader.Result result) {
         StringBuilder subtitle = new StringBuilder();
         if (result.isBinary()) {
             subtitle.append(Util.formatBytes(result.bytesRead)).append(" · ")
                     .append(getString(kind == Kind.IMAGE && !isHexEditing()
                             ? R.string.image : R.string.binary));
             if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
+        } else {
+            subtitle.append(result.lines).append(' ')
+                    .append(getString(result.lines == 1 ? R.string.line : R.string.lines));
+            if (result.bytesRead > 0) {
+                subtitle.append(" · ").append(Util.formatBytes(result.bytesRead));
+            }
+            if (result.charset != null) {
+                subtitle.append(" · ").append(result.charset);
+            }
+            if (syntaxEnabled && highlightedText != null
+                    && language != SyntaxHighlighter.Language.PLAIN) {
+                subtitle.append(" · ").append(language.label);
+            }
+            if (result.note != null) {
+                subtitle.append(" · ").append(result.note);
+            }
+            if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
+        }
+        if (!canToggleMode() || loading) {
             return subtitle.toString();
         }
-        subtitle.append(result.lines).append(' ')
-                .append(getString(result.lines == 1 ? R.string.line : R.string.lines));
-        if (result.bytesRead > 0) {
-            subtitle.append(" · ").append(Util.formatBytes(result.bytesRead));
-        }
-        if (result.charset != null) {
-            subtitle.append(" · ").append(result.charset);
-        }
-        if (syntaxEnabled && highlightedText != null
-                && language != SyntaxHighlighter.Language.PLAIN) {
-            subtitle.append(" · ").append(language.label);
-        }
-        if (isPreviewActive()) {
-            subtitle.append(" · ").append(getString(R.string.preview));
-        }
-        if (result.note != null) {
-            subtitle.append(" · ").append(result.note);
-        }
-        if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
-        return subtitle.toString();
+        String mode = getString(editing ? R.string.edit : R.string.preview_mode);
+        if (subtitle.length() > 0) subtitle.append(" · ");
+        int modeStart = subtitle.length();
+        subtitle.append(mode);
+        SpannableStringBuilder spannable = new SpannableStringBuilder(subtitle.toString());
+        spannable.setSpan(new ClickableSpan() {
+            @Override
+            public void onClick(View widget) {
+                toggleEditor();
+            }
+
+            @Override
+            public void updateDrawState(TextPaint ds) {
+                super.updateDrawState(ds);
+                ds.setColor(color(R.color.accent));
+                ds.setUnderlineText(false);
+                ds.setFakeBoldText(true);
+            }
+        }, modeStart, subtitle.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return spannable;
     }
 
     private void showError(String message) {
@@ -1101,13 +1140,6 @@ public class ViewerActivity extends Activity {
     }
 
     private void updateEditorControls() {
-        if (editButton == null) return;
-        editButton.setVisibility(loaded != null && uri != null
-                && (loaded.isBinary() || previewHtml != null || editing
-                || savedEditorText != null) ? View.VISIBLE : View.GONE);
-        editButton.setEnabled(!saving && !loading);
-        editButton.setText(editing ? R.string.preview_mode : R.string.edit);
-        editButton.setContentDescription(getString(editing ? R.string.preview_mode : R.string.edit));
         saveButton.setVisibility(isDirty() ? View.VISIBLE : View.GONE);
         saveButton.setEnabled(!saving && !loading);
         editor.setEnabled(!saving && !loading);
@@ -1690,6 +1722,11 @@ public class ViewerActivity extends Activity {
             String path = target.getPath();
             if (path == null) return true;
             final File file = new File(path);
+            File current = currentDocumentFile();
+            if (current != null && current.getAbsolutePath().equals(file.getAbsolutePath())) {
+                // Same document: allow in-page anchors and reloads inside WebView.
+                return false;
+            }
             File foundRoot = relatedLocalDir();
             if (foundRoot == null) foundRoot = file.getParentFile();
             final File root = foundRoot;
