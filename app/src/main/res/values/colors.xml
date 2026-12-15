@@ -11,6 +11,8 @@
     <color name="primary">#FF1C1C1E</color>
     <color name="status_bar">#FF1C1C1E</color>
     <color name="control_highlight">#142F6FEB</color>
+    <color name="search_match">#FFFFF0A3</color>
+    <color name="search_current">#FFFFC94D</color>
 
     <color name="banner_bg">#FFFFF8E6</color>
     <color name="banner_text">#FF7A5B12</color>

@@ -42,6 +42,11 @@
     <string name="storage_access_help">Local images, links, HTML resources and saving directly to the original file need access to shared storage. Android will open the All files access settings for Text Viewer. Grant it only if you trust the documents you open.</string>
     <string name="storage_access_confirm">Open settings</string>
     <string name="menu_syntax">Syntax highlighting</string>
+    <string name="menu_find">Find</string>
+    <string name="search_hint">Find in text</string>
+    <string name="search_previous">Previous match</string>
+    <string name="search_next">Next match</string>
+    <string name="search_close">Close search</string>
     <string name="menu_reload">Reload</string>
     <string name="menu_share">Share</string>
     <string name="share">Share text</string>

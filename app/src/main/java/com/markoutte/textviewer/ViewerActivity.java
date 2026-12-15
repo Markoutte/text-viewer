@@ -20,19 +20,24 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.Layout;
+import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextPaint;
 import android.text.TextWatcher;
 import android.text.method.LinkMovementMethod;
+import android.text.style.BackgroundColorSpan;
 import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.MimeTypeMap;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -84,6 +89,7 @@ public class ViewerActivity extends Activity {
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
     private static final int HEX_MAX_BYTES = 1024 * 1024;
+    private static final int MAX_SEARCH_MATCHES = 2000;
     private static final int REQUEST_SAVE_AS = 2002;
 
     private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX, HTML, DOT, CSV }
@@ -192,7 +198,25 @@ public class ViewerActivity extends Activity {
     private View bubbleContainer;
     private ImageButton undoButton;
     private ImageButton redoButton;
+    private View searchBar;
+    private EditText searchInput;
+    private TextView searchCount;
     private EditText editor;
+    private boolean searchUpdating;
+    private boolean searchWebMode;
+    private boolean searchRefreshPending;
+    private boolean searchRefreshPreserve;
+    private boolean searchTruncated;
+    private int searchCurrentIndex = -1;
+    private String searchQuery = "";
+    private final List<int[]> searchMatches = new ArrayList<>();
+    private final List<Object> editorSearchSpans = new ArrayList<>();
+    private final List<Object> contentSearchSpans = new ArrayList<>();
+    private final Runnable searchRefreshRunnable = () -> {
+        searchRefreshPending = false;
+        if (!isSearchVisible()) return;
+        refreshSearchNow(searchRefreshPreserve);
+    };
     private WhitespaceLayout editorLayout;
     private final List<Object> editorSyntaxSpans = new ArrayList<>();
     private int highlightGeneration;
@@ -312,6 +336,37 @@ public class ViewerActivity extends Activity {
         redoButton.setOnClickListener(v -> applyTextOrHexHistory(false));
         saveButton = findViewById(R.id.viewer_save);
         saveButton.setOnClickListener(v -> showFileChangedDialog());
+        searchBar = findViewById(R.id.viewer_search_bar);
+        searchInput = findViewById(R.id.viewer_search_input);
+        searchCount = findViewById(R.id.viewer_search_count);
+        findViewById(R.id.viewer_search_prev).setOnClickListener(v -> navigateSearch(false));
+        findViewById(R.id.viewer_search_next).setOnClickListener(v -> navigateSearch(true));
+        findViewById(R.id.viewer_search_close).setOnClickListener(v -> closeSearch());
+        searchInput.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (searchUpdating || !isSearchVisible()) return;
+                if (s.length() == 0) {
+                    cancelPendingSearch();
+                    refreshSearchNow(false);
+                } else {
+                    scheduleSearchRefresh(false);
+                }
+            }
+
+            public void afterTextChanged(Editable s) {}
+        });
+        searchInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH
+                    || actionId == EditorInfo.IME_ACTION_DONE
+                    || (event != null && event.getAction() == KeyEvent.ACTION_DOWN
+                    && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                navigateSearch(true);
+                return true;
+            }
+            return false;
+        });
         editor = findViewById(R.id.viewer_editor);
         editorLayout = findViewById(R.id.viewer_editor_layout);
         contentArea.setFocusableInTouchMode(true);
@@ -352,6 +407,9 @@ public class ViewerActivity extends Activity {
                 if (!settingEditor) {
                     updateEditorControls();
                     scheduleEditorHighlight();
+                    if (isSearchVisible() && showsTextEditor()) {
+                        scheduleSearchRefresh(true);
+                    }
                 }
             }
 
@@ -596,6 +654,9 @@ public class ViewerActivity extends Activity {
         if ((uri == null && openedLocalFile == null)
                 || (uri != null && "file".equalsIgnoreCase(uri.getScheme()))) {
             return;
+        }
+        if (isSearchVisible()) {
+            closeSearch();
         }
         final int token = ++loadToken;
         loading = true;
@@ -1041,6 +1102,7 @@ public class ViewerActivity extends Activity {
         if (scrollState.mode != 1 || previewReloaded) {
             restoreScrollState(scrollState);
         }
+        refreshSearchIfVisible();
     }
 
     private void applyHexHistory(boolean undo) {
@@ -1083,6 +1145,7 @@ public class ViewerActivity extends Activity {
         }
         updateEditorControls();
         if (!inPlace) restoreScrollState(scrollState);
+        refreshSearchIfVisible();
     }
 
     private boolean syncTextHistoryToPreview() {
@@ -1128,6 +1191,7 @@ public class ViewerActivity extends Activity {
         final ScrollState scrollState = captureScrollState();
         final boolean keepPreview = canKeepRenderedPreview();
         clearHistory();
+        refreshSearchIfVisible();
         if (loaded.isBinary()) {
             draftBytes = loaded.data.clone();
             TextLoader.Result draft = TextLoader.fromBytes(draftBytes, true);
@@ -1289,15 +1353,17 @@ public class ViewerActivity extends Activity {
             }
             verticalScroll.setVisibility(View.VISIBLE);
             if (syntaxEnabled && highlightedText != null) {
-                contentView.setText(highlightedText);
+                contentView.setText(highlightedText, TextView.BufferType.SPANNABLE);
             } else {
-                contentView.setText(previewText != null ? previewText : loaded.text);
+                contentView.setText(previewText != null ? previewText : loaded.text,
+                        TextView.BufferType.SPANNABLE);
             }
             contentView.setTextIsSelectable(true);
             if (resetScroll) {
                 verticalScroll.scrollTo(0, 0);
                 horizontalScroll.scrollTo(0, 0);
             }
+            refreshSearchIfVisible();
         }
         if (resetScroll && headerHidden) {
             showHeader();
@@ -1403,6 +1469,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void showError(String message) {
+        if (isSearchVisible()) closeSearch();
         loading = false;
         progress.setVisibility(View.GONE);
         verticalScroll.setVisibility(View.INVISIBLE);
@@ -1896,6 +1963,7 @@ public class ViewerActivity extends Activity {
         }
         resetHeader();
         renderContent(true);
+        refreshSearchIfVisible();
     }
 
     public final class PreviewLinksBridge {
@@ -1959,6 +2027,7 @@ public class ViewerActivity extends Activity {
         previewText = text;
         applyEditorHighlight(makeHighlightedText(language, text));
         updateEditorControls();
+        refreshSearchIfVisible();
         if (hasWritePermission() && !restoredConflict) {
             save(false);
         } else {
@@ -2234,6 +2303,10 @@ public class ViewerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (isSearchVisible()) {
+            closeSearch();
+            return;
+        }
         if (!history.isEmpty()) {
             confirmDiscard(this::navigateBackInHistory);
             return;
@@ -2484,6 +2557,9 @@ public class ViewerActivity extends Activity {
         boolean previewActive = isPreviewActive() || isHexEditing();
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.getMenuInflater().inflate(R.menu.menu_viewer, popup.getMenu());
+        popup.getMenu().findItem(R.id.action_find)
+                .setVisible(loaded != null && !loading
+                        && (kind != Kind.IMAGE || isHexEditing()));
         popup.getMenu().findItem(R.id.action_wrap).setChecked(wrap);
         popup.getMenu().findItem(R.id.action_wrap).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_whitespace).setChecked(showWhitespace);
@@ -2513,6 +2589,10 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean handleMenuAction(int id) {
+        if (id == R.id.action_find) {
+            showSearch();
+            return true;
+        }
         if (id == R.id.action_wrap) {
             wrap = !wrap;
             getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -2595,6 +2675,378 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private boolean isSearchVisible() {
+        return searchBar != null && searchBar.getVisibility() == View.VISIBLE;
+    }
+
+    private boolean isWebSearchMode() {
+        return loaded != null && (isPreviewActive() || isHexEditing());
+    }
+
+    private void showSearch() {
+        if (loaded == null || loading || searchBar == null) return;
+        searchBar.setVisibility(View.VISIBLE);
+        searchInput.requestFocus();
+        searchInput.post(() -> {
+            if (searchInput == null) return;
+            InputMethodManager imm = (InputMethodManager)
+                    getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
+            }
+            if (searchInput.getText().length() > 0) {
+                searchInput.selectAll();
+                scheduleSearchRefresh(false);
+            }
+        });
+    }
+
+    private void closeSearch() {
+        if (searchBar == null) return;
+        cancelPendingSearch();
+        searchBar.setVisibility(View.GONE);
+        searchUpdating = true;
+        if (searchInput != null) searchInput.setText("");
+        searchUpdating = false;
+        if (searchInput != null) {
+            searchInput.clearFocus();
+            InputMethodManager imm = (InputMethodManager)
+                    getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+            }
+        }
+        clearSearchHighlights();
+        searchMatches.clear();
+        searchCurrentIndex = -1;
+        searchTruncated = false;
+        searchQuery = "";
+        searchWebMode = false;
+        if (searchCount != null) searchCount.setText("");
+    }
+
+    private void cancelPendingSearch() {
+        if (searchBar != null) searchBar.removeCallbacks(searchRefreshRunnable);
+        searchRefreshPending = false;
+    }
+
+    private void scheduleSearchRefresh(boolean preserveCurrent) {
+        if (!isSearchVisible() || searchBar == null) return;
+        searchBar.removeCallbacks(searchRefreshRunnable);
+        searchRefreshPending = true;
+        searchRefreshPreserve = preserveCurrent;
+        searchBar.postDelayed(searchRefreshRunnable, 160L);
+    }
+
+    private void refreshSearchIfVisible() {
+        if (isSearchVisible() && searchInput != null && searchInput.length() > 0) {
+            scheduleSearchRefresh(true);
+        }
+    }
+
+    private void refreshSearchNow(boolean preserveCurrent) {
+        if (!isSearchVisible() || loaded == null || searchInput == null) return;
+        String query = searchInput.getText().toString();
+        if (query.isEmpty()) {
+            searchQuery = "";
+            searchMatches.clear();
+            searchCurrentIndex = -1;
+            searchTruncated = false;
+            searchWebMode = false;
+            clearSearchHighlights();
+            if (searchCount != null) searchCount.setText("");
+            return;
+        }
+        if (showsTextEditor()) {
+            searchQuery = query;
+            searchWebMode = false;
+            runTextSearch(editor.getText().toString(), query, true, preserveCurrent);
+        } else if (isWebSearchMode()) {
+            searchQuery = query;
+            searchWebMode = true;
+            clearTextSearchHighlights();
+            searchMatches.clear();
+            searchCurrentIndex = -1;
+            searchTruncated = false;
+            if (searchCount != null) searchCount.setText("…");
+            if (webView != null) {
+                webView.clearMatches();
+                webView.findAllAsync(query);
+            }
+        } else {
+            searchQuery = query;
+            searchWebMode = false;
+            CharSequence text = contentView.getText();
+            runTextSearch(text == null ? "" : text.toString(), query, false, preserveCurrent);
+        }
+    }
+
+    private void runTextSearch(String text, String query, boolean editorMode,
+                               boolean preserveCurrent) {
+        int previousIndex = searchCurrentIndex;
+        clearSearchHighlights();
+        searchMatches.clear();
+        searchCurrentIndex = -1;
+        searchTruncated = false;
+        findSearchMatches(text, query);
+        if (!searchMatches.isEmpty()) {
+            if (preserveCurrent && previousIndex >= 0) {
+                searchCurrentIndex = Math.min(previousIndex, searchMatches.size() - 1);
+            } else {
+                searchCurrentIndex = 0;
+            }
+            applyTextSearchHighlights(editorMode);
+        }
+        updateTextSearchCount();
+        if (searchCurrentIndex >= 0) {
+            scrollToSearchMatch(editorMode);
+        }
+    }
+
+    private void findSearchMatches(String text, String query) {
+        int queryLength = query.length();
+        if (queryLength == 0 || text.isEmpty()) return;
+        String lowerText = text.toLowerCase(Locale.ROOT);
+        String lowerQuery = query.toLowerCase(Locale.ROOT);
+        if (lowerText.length() == text.length() && lowerQuery.length() == queryLength) {
+            int from = 0;
+            while (from <= text.length() - queryLength) {
+                int index = lowerText.indexOf(lowerQuery, from);
+                if (index < 0) break;
+                searchMatches.add(new int[]{index, index + queryLength});
+                if (searchMatches.size() >= MAX_SEARCH_MATCHES) {
+                    searchTruncated = true;
+                    break;
+                }
+                from = index + Math.max(1, queryLength);
+            }
+            return;
+        }
+        for (int i = 0; i + queryLength <= text.length(); i++) {
+            if (text.regionMatches(true, i, query, 0, queryLength)) {
+                searchMatches.add(new int[]{i, i + queryLength});
+                if (searchMatches.size() >= MAX_SEARCH_MATCHES) {
+                    searchTruncated = true;
+                    break;
+                }
+                i += queryLength - 1;
+            }
+        }
+    }
+
+    private void updateTextSearchCount() {
+        if (searchCount == null) return;
+        if (searchQuery == null || searchQuery.isEmpty()) {
+            searchCount.setText("");
+            return;
+        }
+        if (searchMatches.isEmpty()) {
+            searchCount.setText("0/0");
+            return;
+        }
+        String total = searchMatches.size() + (searchTruncated ? "+" : "");
+        searchCount.setText((searchCurrentIndex + 1) + "/" + total);
+    }
+
+    private void clearSearchHighlights() {
+        clearTextSearchHighlights();
+        if (webView != null) webView.clearMatches();
+    }
+
+    private void clearTextSearchHighlights() {
+        clearEditorSearchSpans();
+        clearContentSearchSpans();
+    }
+
+    private void clearEditorSearchSpans() {
+        if (editor != null) {
+            Editable text = editor.getText();
+            if (text != null) {
+                for (Object span : editorSearchSpans) text.removeSpan(span);
+            }
+        }
+        editorSearchSpans.clear();
+    }
+
+    private void clearContentSearchSpans() {
+        if (contentView != null) {
+            CharSequence text = contentView.getText();
+            if (text instanceof Spannable) {
+                for (Object span : contentSearchSpans) {
+                    ((Spannable) text).removeSpan(span);
+                }
+            }
+        }
+        contentSearchSpans.clear();
+    }
+
+    private void applyTextSearchHighlights(boolean editorMode) {
+        if (editorMode) {
+            clearEditorSearchSpans();
+            Editable text = editor.getText();
+            int length = text.length();
+            for (int i = 0; i < searchMatches.size(); i++) {
+                int[] match = searchMatches.get(i);
+                int start = Math.max(0, Math.min(match[0], length));
+                int end = Math.max(start, Math.min(match[1], length));
+                if (end <= start) continue;
+                BackgroundColorSpan span = new BackgroundColorSpan(
+                        color(i == searchCurrentIndex
+                                ? R.color.search_current : R.color.search_match));
+                text.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                editorSearchSpans.add(span);
+            }
+            return;
+        }
+        clearContentSearchSpans();
+        CharSequence current = contentView.getText();
+        if (!(current instanceof Spannable)) {
+            contentView.setText(current == null ? "" : current,
+                    TextView.BufferType.SPANNABLE);
+            current = contentView.getText();
+        }
+        if (!(current instanceof Spannable)) return;
+        Spannable text = (Spannable) current;
+        int length = text.length();
+        for (int i = 0; i < searchMatches.size(); i++) {
+            int[] match = searchMatches.get(i);
+            int start = Math.max(0, Math.min(match[0], length));
+            int end = Math.max(start, Math.min(match[1], length));
+            if (end <= start) continue;
+            BackgroundColorSpan span = new BackgroundColorSpan(
+                    color(i == searchCurrentIndex
+                            ? R.color.search_current : R.color.search_match));
+            text.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            contentSearchSpans.add(span);
+        }
+    }
+
+    private void scrollToSearchMatch(boolean editorMode) {
+        if (searchCurrentIndex < 0 || searchCurrentIndex >= searchMatches.size()) return;
+        int[] match = searchMatches.get(searchCurrentIndex);
+        if (editorMode) {
+            scrollEditorToMatch(match[0]);
+        } else {
+            scrollTextViewToMatch(match[0]);
+        }
+    }
+
+    private void scrollEditorToMatch(int offset) {
+        editor.post(() -> {
+            if (!showsTextEditor()) return;
+            Editable text = editor.getText();
+            int position = Math.max(0, Math.min(offset, text.length()));
+            Layout layout = editor.getLayout();
+            if (layout == null) {
+                editor.bringPointIntoView(position);
+                return;
+            }
+            int margin = dp(48);
+            int line = layout.getLineForOffset(position);
+            int padTop = editor.getTotalPaddingTop();
+            int padBottom = editor.getTotalPaddingBottom();
+            int viewHeight = Math.max(1,
+                    editor.getHeight() - padTop - padBottom);
+            int lineTop = padTop + layout.getLineTop(line);
+            int lineBottom = padTop + layout.getLineBottom(line);
+            int scrollY = editor.getScrollY();
+            int targetY = scrollY;
+            if (lineTop < scrollY + margin) {
+                targetY = Math.max(0, lineTop - margin);
+            } else if (lineBottom > scrollY + viewHeight - margin) {
+                targetY = lineBottom - viewHeight + margin;
+            }
+            int maxY = Math.max(0,
+                    layout.getHeight() + padTop + padBottom - editor.getHeight());
+            targetY = Math.max(0, Math.min(maxY, targetY));
+
+            int padLeft = editor.getTotalPaddingLeft();
+            int viewWidth = Math.max(1,
+                    editor.getWidth() - padLeft - editor.getTotalPaddingRight());
+            int charX = padLeft + Math.round(layout.getPrimaryHorizontal(position));
+            int scrollX = editor.getScrollX();
+            int targetX = scrollX;
+            if (charX < scrollX + margin) {
+                targetX = Math.max(0, charX - margin);
+            } else if (charX > scrollX + viewWidth - margin) {
+                targetX = charX - viewWidth + margin;
+            }
+            int maxX = Math.max(0,
+                    (int) Math.ceil(layout.getLineRight(line)) + padLeft - editor.getWidth());
+            targetX = Math.max(0, Math.min(maxX, targetX));
+            editor.scrollTo(targetX, targetY);
+        });
+    }
+
+    private void scrollTextViewToMatch(int offset) {
+        contentView.post(() -> {
+            if (showsTextEditor() || isPreviewActive() || isHexEditing()) return;
+            CharSequence text = contentView.getText();
+            if (text == null) return;
+            int position = Math.max(0, Math.min(offset, text.length()));
+            Layout layout = contentView.getLayout();
+            if (layout == null) return;
+            int margin = dp(48);
+            int line = layout.getLineForOffset(position);
+            int textTop = horizontalScroll.getTop() + contentView.getTop()
+                    + contentView.getTotalPaddingTop();
+            int lineTop = textTop + layout.getLineTop(line);
+            int lineBottom = textTop + layout.getLineBottom(line);
+            int viewHeight = verticalScroll.getHeight();
+            int scrollY = verticalScroll.getScrollY();
+            int targetY = scrollY;
+            if (lineTop < scrollY + margin) {
+                targetY = Math.max(0, lineTop - margin);
+            } else if (lineBottom > scrollY + viewHeight - margin) {
+                targetY = lineBottom - viewHeight + margin;
+            }
+            int maxY = Math.max(0, horizontalScroll.getHeight() - verticalScroll.getHeight());
+            verticalScroll.scrollTo(0, Math.max(0, Math.min(maxY, targetY)));
+
+            int textLeft = contentView.getLeft() + contentView.getTotalPaddingLeft();
+            int charX = textLeft + Math.round(layout.getPrimaryHorizontal(position));
+            int viewWidth = horizontalScroll.getWidth();
+            int scrollX = horizontalScroll.getScrollX();
+            int targetX = scrollX;
+            if (charX < scrollX + margin) {
+                targetX = Math.max(0, charX - margin);
+            } else if (charX > scrollX + viewWidth - margin) {
+                targetX = charX - viewWidth + margin;
+            }
+            int maxX = Math.max(0,
+                    contentView.getWidth() + contentView.getLeft() - horizontalScroll.getWidth());
+            horizontalScroll.scrollTo(Math.max(0, Math.min(maxX, targetX)), 0);
+        });
+    }
+
+    private void navigateSearch(boolean forward) {
+        if (!isSearchVisible() || searchInput == null) return;
+        String query = searchInput.getText().toString();
+        if (query.isEmpty()) return;
+        if (!query.equals(searchQuery)) {
+            cancelPendingSearch();
+            refreshSearchNow(false);
+            return;
+        }
+        if (showsTextEditor() || !isWebSearchMode()) {
+            if (searchMatches.isEmpty()) return;
+            int size = searchMatches.size();
+            if (searchCurrentIndex < 0) {
+                searchCurrentIndex = 0;
+            } else {
+                searchCurrentIndex = forward
+                        ? (searchCurrentIndex + 1) % size
+                        : (searchCurrentIndex - 1 + size) % size;
+            }
+            boolean editorMode = showsTextEditor();
+            applyTextSearchHighlights(editorMode);
+            updateTextSearchCount();
+            scrollToSearchMatch(editorMode);
+        } else if (webView != null) {
+            webView.findNext(forward);
+        }
+    }
+
     @SuppressWarnings("deprecation")
     private void ensureWebView() {
         if (webView != null) {
@@ -2637,6 +3089,18 @@ public class ViewerActivity extends Activity {
                 handleDocumentScroll(scrollY);
             }
         });
+        view.setFindListener((activeMatchOrdinal, numberOfMatches, isDoneCounting) -> {
+            if (!isDoneCounting || !isSearchVisible() || !isWebSearchMode()) return;
+            String query = searchInput == null ? "" : searchInput.getText().toString();
+            if (query.isEmpty() || !query.equals(searchQuery)) return;
+            if (searchCount != null) {
+                if (numberOfMatches <= 0) {
+                    searchCount.setText("0/0");
+                } else {
+                    searchCount.setText((activeMatchOrdinal + 1) + "/" + numberOfMatches);
+                }
+            }
+        });
         view.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView, String url) {
@@ -2667,6 +3131,18 @@ public class ViewerActivity extends Activity {
                 progress.setVisibility(View.GONE);
                 if (pendingWebScroll) {
                     view.postDelayed(() -> applyPendingWebScroll(), 60L);
+                }
+                if (isSearchVisible() && isWebSearchMode() && searchInput != null) {
+                    String query = searchInput.getText().toString();
+                    if (!query.isEmpty()) {
+                        searchQuery = query;
+                        searchWebMode = true;
+                        searchMatches.clear();
+                        searchCurrentIndex = -1;
+                        if (searchCount != null) searchCount.setText("…");
+                        view.clearMatches();
+                        view.findAllAsync(query);
+                    }
                 }
             }
         });
@@ -3024,6 +3500,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        cancelPendingSearch();
         if (relatedImages != null) relatedImages.disable();
         if (isFinishing() && draftFile != null) draftFile.delete();
         if (headerAnimator != null) {
