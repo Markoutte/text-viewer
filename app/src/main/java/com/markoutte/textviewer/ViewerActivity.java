@@ -134,6 +134,7 @@ public class ViewerActivity extends Activity {
     private String displayName;
     private Uri uri;
     private File openedLocalFile;
+    private volatile File resolvedDocumentFile;
     private TextLoader.Result loaded;
     private float fontSize;
     private boolean wrap;
@@ -361,6 +362,7 @@ public class ViewerActivity extends Activity {
 
         displayName = intent.getStringExtra(EXTRA_NAME);
         openedLocalFile = null;
+        resolvedDocumentFile = null;
         if (uri == null) {
             uri = intent.getData();
         }
@@ -440,18 +442,26 @@ public class ViewerActivity extends Activity {
         new Thread(() -> {
             Prepared prepared = null;
             Exception failure = null;
+            File resolvedPath = localTarget;
             if (target != null) {
                 try {
                     boolean raster = DocumentKind.isRasterImageName(name);
                     TextLoader.Result result = TextLoader.load(appContext, target,
                             raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
+                    resolvedPath = Util.documentFile(appContext, target);
+                    if ((resolvedPath == null || !resolvedPath.isFile())
+                            && StorageAccess.hasAccess(appContext)) {
+                        File found = Util.searchExternalStorageForDocument(name,
+                                result.truncated ? -1 : result.bytesRead, result.truncated);
+                        if (found != null) resolvedPath = found;
+                    }
                     prepared = prepare(name, result, allowMarkdownPreview, canEdit(result));
                 } catch (Exception e) {
                     failure = e;
                 }
             } else if (localTarget != null) {
                 try {
-                    boolean raster = DocumentKind.isRasterImageName(name);
+                    boolean raster = DocumentKind.isRasterImageName(localTarget.getName());
                     TextLoader.Result result = TextLoader.loadFile(localTarget,
                             raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
                     prepared = prepare(name, result, allowMarkdownPreview, false);
@@ -460,6 +470,7 @@ public class ViewerActivity extends Activity {
                 }
             }
             final Prepared finalPrepared = prepared;
+            final File finalResolvedPath = resolvedPath;
             final SyntaxHighlighter.Language finalLanguage = prepared != null
                     && !prepared.result.isBinary()
                     ? SyntaxHighlighter.detect(name) : SyntaxHighlighter.Language.PLAIN;
@@ -471,6 +482,7 @@ public class ViewerActivity extends Activity {
                 if (destroyed || isFinishing() || token != loadToken) {
                     return;
                 }
+                resolvedDocumentFile = finalResolvedPath;
                 if (finalPrepared != null) {
                     bind(finalPrepared.result, finalLanguage, finalHighlighted,
                             finalPrepared.kind, finalPrepared.html);
@@ -1275,6 +1287,7 @@ public class ViewerActivity extends Activity {
 
     private void startLocalDocument(File file, File root) {
         openedLocalFile = file;
+        resolvedDocumentFile = null;
         uri = null;
         restoredDraft = null;
         restoredSourceHash = null;
@@ -1483,6 +1496,7 @@ public class ViewerActivity extends Activity {
                 } else {
                     if (saveAs) {
                         uri = target;
+                        resolvedDocumentFile = null;
                         displayName = Util.queryDisplayName(this, target);
                         restoredConflict = false;
                         if (webView != null) configureRelatedImages(webView);
@@ -1509,6 +1523,7 @@ public class ViewerActivity extends Activity {
 
     private File currentDocumentFile() {
         if (openedLocalFile != null) return openedLocalFile;
+        if (resolvedDocumentFile != null) return resolvedDocumentFile;
         if (uri != null) return Util.documentFile(this, uri);
         return null;
     }

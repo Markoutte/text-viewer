@@ -10,7 +10,12 @@ import android.webkit.MimeTypeMap;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** Formatting and ContentResolver helpers. */
 final class Util {
@@ -160,6 +165,104 @@ final class Util {
             }
         }
         return new File(Environment.getExternalStorageDirectory(), value);
+    }
+
+    /**
+     * Finds a shared-storage document by its display name and size when a
+     * vendor provider (for example Samsung My Files) uses a URI that does not
+     * expose a real filesystem path. Runs on a loader thread.
+     */
+    static File searchExternalStorageForDocument(String displayName, long expectedSize,
+                                                 boolean truncated) {
+        if (displayName == null || displayName.isEmpty()) return null;
+        List<File> roots = storageRoots();
+        if (roots.isEmpty()) return null;
+        ArrayDeque<File> queue = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        for (File root : roots) {
+            String canonical = canonicalPath(root);
+            if (canonical != null && visited.add(canonical)) queue.add(root);
+        }
+        File firstNameMatch = null;
+        int visitedDirs = 0;
+        long deadline = System.currentTimeMillis() + 4000L;
+        while (!queue.isEmpty() && visitedDirs < 30000
+                && System.currentTimeMillis() < deadline) {
+            File dir = queue.removeFirst();
+            visitedDirs++;
+            File[] children = dir.listFiles();
+            if (children == null) continue;
+            for (File child : children) {
+                String name = child.getName();
+                if (child.isDirectory()) {
+                    if (shouldSkipSearchDirectory(name)) continue;
+                    if (visitedDirs < 30000) {
+                        String canonical = canonicalPath(child);
+                        if (canonical != null && visited.add(canonical)) {
+                            queue.addLast(child);
+                        }
+                    }
+                } else if (child.isFile() && (displayName.equals(name)
+                        || displayName.equalsIgnoreCase(name))) {
+                    if (firstNameMatch == null) firstNameMatch = child;
+                    if (truncated || expectedSize < 0 || child.length() == expectedSize) {
+                        return child;
+                    }
+                }
+            }
+        }
+        return firstNameMatch;
+    }
+
+    private static List<File> storageRoots() {
+        List<File> roots = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        addRoot(roots, seen, Environment.getExternalStorageDirectory());
+        File storage = new File("/storage");
+        File[] volumes = storage.listFiles();
+        if (volumes != null) {
+            for (File volume : volumes) {
+                String name = volume.getName();
+                if (volume.isDirectory() && volume.canRead()
+                        && (name.matches("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")
+                        || name.matches("\\d+"))) {
+                    addRoot(roots, seen, volume);
+                }
+            }
+        }
+        File emulated = new File("/storage/emulated");
+        File[] users = emulated.listFiles();
+        if (users != null) {
+            for (File user : users) {
+                if (user.isDirectory() && user.canRead() && user.getName().matches("\\d+")) {
+                    addRoot(roots, seen, user);
+                }
+            }
+        }
+        return roots;
+    }
+
+    private static void addRoot(List<File> roots, Set<String> seen, File root) {
+        if (root == null || !root.isDirectory() || !root.canRead()) return;
+        String canonical = canonicalPath(root);
+        String key = canonical != null ? canonical : root.getAbsolutePath();
+        if (seen.add(key)) roots.add(root);
+    }
+
+    private static String canonicalPath(File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static boolean shouldSkipSearchDirectory(String name) {
+        return name.equals("Android") || name.equals(".thumbnails")
+                || name.equals(".trash") || name.equals(".cache")
+                || name.equals(".android_secure") || name.equals(".git")
+                || name.equals("LOST.DIR") || name.equals("$RECYCLE.BIN")
+                || name.equals("node_modules");
     }
 
     static File pathFromDocumentId(String id) {
