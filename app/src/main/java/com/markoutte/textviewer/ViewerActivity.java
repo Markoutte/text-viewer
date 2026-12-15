@@ -711,8 +711,7 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean showsTextEditor() {
-        return loaded != null && !loaded.isBinary() && savedEditorText != null
-                && (editing || previewHtml == null);
+        return loaded != null && !loaded.isBinary() && savedEditorText != null && editing;
     }
 
     private boolean isImagePreview() {
@@ -1104,7 +1103,8 @@ public class ViewerActivity extends Activity {
     private void updateEditorControls() {
         if (editButton == null) return;
         editButton.setVisibility(loaded != null && uri != null
-                && (loaded.isBinary() || previewHtml != null || editing) ? View.VISIBLE : View.GONE);
+                && (loaded.isBinary() || previewHtml != null || editing
+                || savedEditorText != null) ? View.VISIBLE : View.GONE);
         editButton.setEnabled(!saving && !loading);
         editButton.setImageResource(editing ? R.drawable.ic_preview : R.drawable.ic_edit);
         editButton.setContentDescription(getString(editing ? R.string.preview_mode : R.string.edit));

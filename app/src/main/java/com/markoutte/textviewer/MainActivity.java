@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.TextView;
 
 /** Launcher screen: a single "Open file" action. */
 public class MainActivity extends Activity {
@@ -20,6 +21,9 @@ public class MainActivity extends Activity {
 
         View openButton = findViewById(R.id.open_file_button);
         openButton.setOnClickListener(v -> pickFile());
+        TextView appInfo = findViewById(R.id.app_info);
+        appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
+                BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
         StorageAccess.requestOnFirstStart(this);
     }
 

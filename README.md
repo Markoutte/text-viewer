@@ -13,8 +13,8 @@ Android's document picker.
   preview and hex view. `application/octet-stream` is deliberately not claimed, so the
   app is not offered for arbitrary unknown files. Pick **Text Viewer** in the "Open with"
   chooser, or set it as the default for text files.
-- **Simple home screen.** Launching the app shows a single **Open a file** action.
-  The recent-files list has been removed.
+- **Simple home screen.** Launching the app shows a single **Open a file** action and
+  the app version and build timestamp. The recent-files list has been removed.
 - **Reads with a sensible character set.** UTF-8 (with or without BOM), UTF-16 with BOM,
   and Windows-1252 fallback. CRLF line endings are normalized.
 - **Minimal, typography-first design** in light and dark themes: paper-white or near-black
@@ -32,9 +32,9 @@ Android's document picker.
   bundled assets. Links are clickable and relative images next to a Markdown document
   load when storage access is available (each image is limited to 6 MB). Network
   loading is disabled.
-- **Editing.** Ordinary text and source files open directly in an editable view
-  with syntax highlighting. Files with a rich preview open in preview mode; use
-  the button beside settings to switch to their editor. The binary editor keeps
+- **Editing.** Ordinary text and source files open in a smooth scrolling read view
+  with syntax highlighting; use the edit button to switch to the editor. Files with a
+  rich preview open in preview mode and use the same button to switch to their source. The binary editor keeps
   the hex view's offsets, byte colours and ASCII column: tap a byte in either
   column to edit or delete it, or use **Insert byte** / **Append byte**. Save writes to the original document
   when the provider grants write access; otherwise Android offers **Save as**.
