@@ -138,6 +138,18 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private static final class ScrollState {
+        final int mode;
+        final int x;
+        final int y;
+
+        ScrollState(int mode, int x, int y) {
+            this.mode = mode;
+            this.x = x;
+            this.y = y;
+        }
+    }
+
     private static final class HistoryEntry {
         final Uri uri;
         final File openedLocalFile;
@@ -864,6 +876,11 @@ public class ViewerActivity extends Activity {
                 editing = restoredEditing;
                 restoredDraft = null;
             }
+            // Non-image binary files have a single hex editing mode: open them
+            // directly in it instead of starting in a separate read-only view.
+            if (editable && result.isBinary() && newKind == Kind.HEX) {
+                editing = true;
+            }
             if (!preserve && editorInitialized && isDirty() && !editing
                     && !refreshDraftPreview()) {
                 editing = true;
@@ -915,6 +932,50 @@ public class ViewerActivity extends Activity {
         pendingHistoryBefore = null;
     }
 
+    private ScrollState captureScrollState() {
+        if (webView != null && webView.getVisibility() == View.VISIBLE
+                && (isPreviewActive() || isHexEditing())) {
+            return new ScrollState(1, webView.getScrollX(), webView.getScrollY());
+        }
+        if (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE
+                && showsTextEditor()) {
+            return new ScrollState(2, editor.getScrollX(), editor.getScrollY());
+        }
+        return new ScrollState(0, horizontalScroll.getScrollX(), verticalScroll.getScrollY());
+    }
+
+    private void restoreScrollState(final ScrollState state) {
+        if (state == null) return;
+        if (state.mode == 1) {
+            if (webView == null) return;
+            pendingWebScrollX = state.x;
+            pendingWebScrollY = state.y;
+            pendingWebScroll = true;
+            webView.post(this::applyPendingWebScroll);
+            webView.postDelayed(this::applyPendingWebScroll, 80L);
+            webView.postDelayed(this::applyPendingWebScroll, 250L);
+            webView.postDelayed(() -> {
+                applyPendingWebScroll();
+                pendingWebScroll = false;
+            }, 800L);
+        } else if (state.mode == 2) {
+            Runnable apply = () -> {
+                if (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE) {
+                    editor.scrollTo(state.x, state.y);
+                }
+            };
+            editor.post(apply);
+            editor.postDelayed(apply, 120L);
+        } else {
+            Runnable apply = () -> {
+                horizontalScroll.scrollTo(state.x, 0);
+                verticalScroll.scrollTo(0, state.y);
+            };
+            verticalScroll.post(apply);
+            verticalScroll.postDelayed(apply, 120L);
+        }
+    }
+
     private boolean canUndo() {
         if (loaded == null) return false;
         return loaded.isBinary() ? !hexUndoStack.isEmpty() : !textUndoStack.isEmpty();
@@ -938,6 +999,7 @@ public class ViewerActivity extends Activity {
         List<TextEdit> from = undo ? textUndoStack : textRedoStack;
         if (from.isEmpty()) return;
         TextEdit edit = from.remove(from.size() - 1);
+        final ScrollState scrollState = captureScrollState();
         applyingHistory = true;
         settingEditor = true;
         try {
@@ -965,12 +1027,14 @@ public class ViewerActivity extends Activity {
         applyEditorHighlight(null);
         scheduleEditorHighlight();
         updateEditorControls();
+        restoreScrollState(scrollState);
     }
 
     private void applyHexHistory(boolean undo) {
         List<HexEdit> from = undo ? hexUndoStack : hexRedoStack;
         if (from.isEmpty()) return;
         HexEdit edit = from.remove(from.size() - 1);
+        final ScrollState scrollState = captureScrollState();
         try {
             if (undo) {
                 if (edit.newValue >= 0) {
@@ -1000,6 +1064,7 @@ public class ViewerActivity extends Activity {
         previewLoaded = false;
         renderContent(false);
         updateEditorControls();
+        restoreScrollState(scrollState);
     }
 
     private void syncTextHistoryToPreview() {
@@ -1030,6 +1095,7 @@ public class ViewerActivity extends Activity {
 
     private void revertChanges() {
         if (loaded == null || saving || loading) return;
+        final ScrollState scrollState = captureScrollState();
         clearHistory();
         if (loaded.isBinary()) {
             draftBytes = loaded.data.clone();
@@ -1039,8 +1105,12 @@ public class ViewerActivity extends Activity {
             previewHtml = prepared.html;
             previewText = "";
             previewLoaded = false;
-            renderContent(true);
+            if (loadedEditable && kind == Kind.HEX) {
+                editing = true;
+            }
+            renderContent(false);
             updateEditorControls();
+            restoreScrollState(scrollState);
             return;
         }
         ensureEditorInitialized();
@@ -1053,8 +1123,9 @@ public class ViewerActivity extends Activity {
         hasExternalReferences = containsExternalReferences(previewText);
         refreshDraftPreview();
         previewLoaded = false;
-        renderContent(true);
+        renderContent(false);
         updateEditorControls();
+        restoreScrollState(scrollState);
     }
 
     private void renderContent(boolean resetScroll) {
@@ -1209,9 +1280,11 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean canToggleMode() {
-        return loaded != null && uri != null
-                && (loaded.isBinary() || previewHtml != null || editing
-                || savedEditorText != null);
+        if (loaded == null || uri == null) return false;
+        if (loaded.isBinary()) {
+            return loadedEditable && kind == Kind.IMAGE;
+        }
+        return previewHtml != null || editing || savedEditorText != null;
     }
 
     private CharSequence buildSubtitle(TextLoader.Result result) {
@@ -1239,6 +1312,11 @@ public class ViewerActivity extends Activity {
                 subtitle.append(" · ").append(result.note);
             }
             if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
+        }
+        if (!loading && result.isBinary() && loadedEditable && kind == Kind.HEX) {
+            if (subtitle.length() > 0) subtitle.append(" · ");
+            subtitle.append(getString(R.string.edit));
+            return subtitle.toString();
         }
         if (!canToggleMode() || loading) {
             return subtitle.toString();
@@ -1707,6 +1785,9 @@ public class ViewerActivity extends Activity {
 
     private void toggleEditor() {
         if (loaded == null || saving) return;
+        if (!canToggleMode()) {
+            return;
+        }
         if (!editing && !loadedEditable) {
             Toast.makeText(this, R.string.edit_unavailable, Toast.LENGTH_LONG).show();
             return;
@@ -2137,10 +2218,6 @@ public class ViewerActivity extends Activity {
         final int selectionEnd = editor.getSelectionEnd();
         final int editorScrollX = editor.getScrollX();
         final int editorScrollY = editor.getScrollY();
-        final boolean hadWebPreview = webView != null && webView.getVisibility() == View.VISIBLE
-                && (isPreviewActive() || isHexEditing());
-        final int previewScrollX = hadWebPreview ? webView.getScrollX() : 0;
-        final int previewScrollY = hadWebPreview ? webView.getScrollY() : 0;
         final TextLoader.Result original = loaded;
         final Uri source = uri;
         final File directTarget;
@@ -2234,6 +2311,7 @@ public class ViewerActivity extends Activity {
                             configureRelatedImages(webView);
                         }
                     }
+                    final ScrollState scrollState = captureScrollState();
                     TextLoader.Result saved = TextLoader.fromBytes(finalBytes, original.isBinary());
                     Prepared prepared = prepare(displayName, saved, allowMarkdownPreview,
                             editableSaved, allowExternalResources);
@@ -2245,16 +2323,8 @@ public class ViewerActivity extends Activity {
                     if (!saved.isBinary() && selectionStart >= 0 && selectionEnd >= 0) {
                         editor.setSelection(Math.min(selectionStart, editor.length()),
                                 Math.min(selectionEnd, editor.length()));
-                        editor.post(() -> editor.scrollTo(editorScrollX, editorScrollY));
                     }
-                    if (hadWebPreview && webView != null) {
-                        webView.postDelayed(() -> {
-                            if (webView != null) webView.scrollTo(previewScrollX, previewScrollY);
-                        }, 150L);
-                        webView.postDelayed(() -> {
-                            if (webView != null) webView.scrollTo(previewScrollX, previewScrollY);
-                        }, 450L);
-                    }
+                    restoreScrollState(scrollState);
                     Toast.makeText(this, R.string.save_success, Toast.LENGTH_SHORT).show();
                 }
                 updateEditorControls();
