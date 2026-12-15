@@ -20,22 +20,25 @@ access on devices where the document tree picker is unavailable or unreliable.
 - **Minimal, typography-first design** in light and dark themes: paper-white or near-black
   backgrounds, neutral chrome, no coloured action bar, generous margins and a slim
   two-line document header inspired by writing apps such as iA Writer.
+- **HTML preview.** `.html`, `.htm` and `.xhtml` files open in a WebView preview with
+  JavaScript disabled until Interactive mode is enabled; use the edit button to view
+  or edit the source.
 - **Markdown preview.** `.md` files open in a rendered preview with headings, emphasis,
   inline and fenced code (highlighted with highlight.js), lists, task lists, quotes,
   rules, links, **tables**, **KaTeX math** (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`),
   front matter stripping, sanitized inline HTML such as `<details>` and `<kbd>`, and
-  **Mermaid diagrams**. Use the edit button to switch to the raw Markdown. The
+  **Mermaid diagrams**. GFM task-list checkboxes can be toggled directly in editable
+  Markdown files and are saved with the document when you use Save. Use the edit
+  button to switch to the raw Markdown. The
   preview runs in an offline WebView with bundled assets. Embedded `data:` images
   work by default; local images require the per-document folder access described
   below. Network loading is disabled.
-- **Nearby images.** In a Markdown document's menu, enable **Allow access to nearby
-  images** and choose the folder containing that document. Relative
-  image paths within that folder and its subfolders can then be shown, including
-  images in sanitized HTML. Access is off by default for each document and can be
-  disabled from the same menu. On devices where the document tree picker does not
-  return usable access (notably some Samsung builds), the menu also offers **Use all
-  files access** to grant direct folder access instead. Paths outside the selected
-  folder and network URLs are never loaded, and each image is limited to 6 MB.
+- **Interactive mode.** In a Markdown or HTML document's menu, enable **Interactive**
+  to open links, load relative images next to a Markdown document, and allow
+  JavaScript to run in HTML page previews. The first time it is enabled the app
+  requests full storage access. Interactive mode is off by default for newly opened
+  files and is inherited when following a local link from Markdown; access is limited
+  to the document's folder and each image is limited to 6 MB.
 - **Editing.** Ordinary text and source files open directly in an editable view
   with syntax highlighting. Files with a rich preview open in preview mode; use
   the button beside settings to switch to their editor. The binary editor keeps

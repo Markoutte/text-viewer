@@ -56,6 +56,24 @@ public class DocumentEncodingTest {
     }
 
     @Test
+    public void markdownTaskLinesAreFoundForToggling() {
+        String source = "# Tasks\n- [ ] first\n  - [x] nested\n1. [ ] ordered\nnot a task\n> - [ ] quoted\n";
+        int first = MarkdownTasks.stateOffset(source, 1);
+        assertTrue(first >= 0);
+        assertEquals(' ', source.charAt(first));
+        int nested = MarkdownTasks.stateOffset(source, 2);
+        assertTrue(nested >= 0);
+        assertTrue(MarkdownTasks.isChecked(source, nested));
+        int ordered = MarkdownTasks.stateOffset(source, 3);
+        assertTrue(ordered >= 0);
+        assertEquals(' ', source.charAt(ordered));
+        assertEquals(-1, MarkdownTasks.stateOffset(source, 4));
+        int quoted = MarkdownTasks.stateOffset(source, 5);
+        assertTrue(quoted >= 0);
+        assertEquals(-1, MarkdownTasks.stateOffset(source, 99));
+    }
+
+    @Test
     public void editBytesReplacesInsertsAndDeletesWithoutChangingOriginal() {
         byte[] original = {0, 1, (byte) 255};
         assertArrayEquals(new byte[]{0, 2, (byte) 255},

@@ -2,6 +2,8 @@
     'use strict';
 
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    var interactive = document.documentElement.getAttribute('data-interactive') === 'true';
+    var tasksEditable = document.documentElement.getAttribute('data-tasks-editable') === 'true';
     var content = document.getElementById('content');
 
     if (!window.marked || !window.DOMPurify) {
@@ -225,6 +227,9 @@
             return '<img src="' + escapeHtml(href) + '" alt="' + escapeHtml(text) + '"'
                 + titleAttribute + '>';
         }
+        if (!interactive) {
+            return '<span class="image-alt">' + escapeHtml(text || href) + '</span>';
+        }
         return '<img data-local-image="' + escapeHtml(href || '') + '" alt="'
             + escapeHtml(text || href) + '">';
     };
@@ -285,6 +290,9 @@
             return;
         }
         event.preventDefault();
+        if (!interactive) {
+            return;
+        }
         if (window.PreviewLinks && window.PreviewLinks.open) {
             window.PreviewLinks.open(href);
         } else if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {
@@ -292,11 +300,68 @@
         }
     });
 
+    function findTaskLines(source, lineOffset) {
+        var lines = source.split('\n');
+        var result = [];
+        var fence = null;
+        var taskPattern = /^\s*(?:>\s*)*(?:[-+*]|\d+[.)])\s+\[[ xX]\]/;
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            if (fence) {
+                var closing = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+                if (closing && closing[1][0] === fence.ch
+                        && closing[1].length >= fence.len) {
+                    fence = null;
+                }
+                continue;
+            }
+            var open = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+            if (open) {
+                fence = { ch: open[1][0], len: open[1].length };
+                continue;
+            }
+            if (taskPattern.test(line)) {
+                result.push(lineOffset + i);
+            }
+        }
+        return result;
+    }
+
+    var previewSource = document.getElementById('markdown-source').value;
+    var frontRemoved = previewSource.length - raw.length;
+    var frontLineOffset = 0;
+    for (var fi = 0; fi < frontRemoved; fi++) {
+        if (previewSource.charAt(fi) === '\n') frontLineOffset++;
+    }
+    var taskLines = findTaskLines(raw, frontLineOffset);
+    var taskIndex = 0;
+    Array.prototype.slice.call(content.querySelectorAll('input[type="checkbox"]'))
+        .forEach(function (box) {
+            var parent = box.parentNode;
+            if (!parent || parent.nodeName !== 'LI' || !box.hasAttribute('disabled')) {
+                return;
+            }
+            var line = taskLines[taskIndex++];
+            if (line === undefined || !tasksEditable) {
+                return;
+            }
+            box.removeAttribute('disabled');
+            box.disabled = false;
+            box.classList.add('md-task');
+            box.addEventListener('change', function () {
+                if (window.MarkdownTasks && window.MarkdownTasks.toggle) {
+                    window.MarkdownTasks.toggle(line, box.checked);
+                } else {
+                    box.checked = !box.checked;
+                }
+            });
+        });
+
     Array.prototype.slice.call(content.querySelectorAll('img')).forEach(function (img) {
         var src = img.getAttribute('src') || '';
         var local = img.getAttribute('data-local-image') || '';
         img.removeAttribute('data-local-image');
-        if (!EMBEDDED_IMAGE.test(src) && local && window.RelatedImages) {
+        if (!EMBEDDED_IMAGE.test(src) && local && interactive && window.RelatedImages) {
             src = window.RelatedImages.image(local);
             if (EMBEDDED_IMAGE.test(src)) img.setAttribute('src', src);
         }

@@ -67,6 +67,16 @@ final class DocumentKind {
         return null;
     }
 
+    /** HTML documents open in the WebView preview. */
+    static boolean isHtmlName(String name) {
+        if (name == null) {
+            return false;
+        }
+        String lower = name.toLowerCase(Locale.US);
+        return lower.endsWith(".html") || lower.endsWith(".htm")
+                || lower.endsWith(".xhtml");
+    }
+
     /** todo.txt, done.txt, *.todo.txt, *.todotxt and *.todo open as task lists. */
     static boolean isTodoName(String name) {
         if (name == null) {

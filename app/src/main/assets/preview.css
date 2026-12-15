@@ -206,6 +206,11 @@ input[type="checkbox"] {
     margin-right: 0.4em;
 }
 
+input[type="checkbox"].md-task {
+    cursor: pointer;
+    accent-color: var(--link);
+}
+
 pre code.hljs {
     padding: 0;
     background: transparent;
