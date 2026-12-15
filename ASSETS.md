@@ -22,4 +22,4 @@ project; only the WOFF2 KaTeX fonts are bundled. The vis-network and Viz.js file
 copied from the markoutte/markdown-viewer project for the DOT graph preview. Their
 licenses are in `licenses/`.
 
-`preview.js`, `todo.js`, `dot.js`, `hex.js` and `preview.css` are first-party and are not listed here.
+`preview.js`, `todo.js`, `dot.js`, `csv.js`, `hex.js` and `preview.css` are first-party and are not listed here.

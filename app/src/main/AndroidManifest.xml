@@ -118,6 +118,7 @@
                 <data android:pathPattern=".*\\.properties" />
                 <data android:pathPattern=".*\\.csv" />
                 <data android:pathPattern=".*\\.tsv" />
+                <data android:pathPattern=".*\\.tab" />
                 <data android:pathPattern=".*\\.java" />
                 <data android:pathPattern=".*\\.kt" />
                 <data android:pathPattern=".*\\.kts" />
@@ -228,6 +229,7 @@
                 <data android:pathPattern=".*\\.properties" />
                 <data android:pathPattern=".*\\.csv" />
                 <data android:pathPattern=".*\\.tsv" />
+                <data android:pathPattern=".*\\.tab" />
                 <data android:pathPattern=".*\\.java" />
                 <data android:pathPattern=".*\\.kt" />
                 <data android:pathPattern=".*\\.kts" />

@@ -67,6 +67,22 @@ final class DocumentKind {
         return null;
     }
 
+    /** Delimited spreadsheet files open in the interactive table/chart preview. */
+    static boolean isCsvName(String name) {
+        if (name == null) {
+            return false;
+        }
+        String lower = name.toLowerCase(Locale.US);
+        return lower.endsWith(".csv") || lower.endsWith(".tsv")
+                || lower.endsWith(".tab");
+    }
+
+    static boolean isTsvName(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(Locale.US);
+        return lower.endsWith(".tsv") || lower.endsWith(".tab");
+    }
+
     /** Graphviz DOT graph sources open in the interactive Vis.js preview. */
     static boolean isDotName(String name) {
         if (name == null) {

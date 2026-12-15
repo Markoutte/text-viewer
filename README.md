@@ -23,6 +23,11 @@ Android's document picker.
 - **HTML preview.** `.html`, `.htm` and `.xhtml` files open in a WebView preview with
   JavaScript enabled; use the preview/edit word in the document info to view or edit
   the source.
+- **CSV / TSV preview.** `.csv`, `.tsv` and `.tab` files open as an interactive table
+  with automatic separator detection (comma, semicolon, tab, pipe or custom), configurable
+  quotes, header row, trimming and empty-row skipping. Click column headers to sort
+  ascending/descending, filter columns, select one or more columns for charts, and open
+  line or frequency bar charts with multi-column comparison and X-axis selection.
 - **Graphviz DOT preview.** `.dot` and `.gv` files render as interactive graphs with
   Graphviz layout and Vis.js pan, zoom, drag and layout switching (Graphviz,
   hierarchical, force-directed, circular). Edit the DOT source with the same

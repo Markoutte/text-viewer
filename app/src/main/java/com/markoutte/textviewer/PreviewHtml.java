@@ -34,6 +34,20 @@ final class PreviewHtml {
         return html.toString();
     }
 
+    static String csv(String source, boolean dark, boolean tsvPreferred) {
+        StringBuilder html = new StringBuilder(source.length() + 2048);
+        head(html, dark, "mode-csv");
+        html.append("<main id=\"csv-root\" data-tsv=\"")
+                .append(tsvPreferred)
+                .append("\"></main>")
+                .append("<textarea hidden id=\"csv-source\">\n");
+        escapeHtml(html, source);
+        html.append("</textarea>")
+                .append("<script src=\"csv.js\"></script>")
+                .append("</body></html>");
+        return html.toString();
+    }
+
     static String dot(String source, boolean dark) {
         StringBuilder html = new StringBuilder(source.length() + 2048);
         head(html, dark, "mode-dot");

@@ -80,7 +80,7 @@ public class ViewerActivity extends Activity {
     private static final int HEX_MAX_BYTES = 1024 * 1024;
     private static final int REQUEST_SAVE_AS = 2002;
 
-    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX, HTML, DOT }
+    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX, HTML, DOT, CSV }
 
     /** The outcome of classifying a loaded file. */
     private static final class Prepared {
@@ -551,6 +551,8 @@ public class ViewerActivity extends Activity {
                 || lower.endsWith(".mdown") || lower.endsWith(".html")
                 || lower.endsWith(".htm") || lower.endsWith(".xhtml")
                 || lower.endsWith(".dot") || lower.endsWith(".gv")
+                || lower.endsWith(".csv") || lower.endsWith(".tsv")
+                || lower.endsWith(".tab")
                 || lower.endsWith(".svg") || lower.equals("todo.txt")
                 || lower.equals("done.txt") || lower.endsWith(".todotxt")
                 || lower.endsWith(".todo") || DocumentKind.isRasterImageName(name);
@@ -621,6 +623,11 @@ public class ViewerActivity extends Activity {
             if (DocumentKind.isDotName(name) && !result.truncated) {
                 return new Prepared(result, Kind.DOT,
                         PreviewHtml.dot(result.text, darkTheme), editable);
+            }
+            if (DocumentKind.isCsvName(name) && !result.truncated) {
+                return new Prepared(result, Kind.CSV,
+                        PreviewHtml.csv(result.text, darkTheme,
+                                DocumentKind.isTsvName(name)), editable);
             }
             if (SyntaxHighlighter.detect(name) == SyntaxHighlighter.Language.MARKDOWN) {
                 return new Prepared(result, Kind.MARKDOWN,

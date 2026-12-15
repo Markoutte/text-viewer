@@ -475,6 +475,470 @@ html[data-theme="dark"] .image-stage img {
         linear-gradient(45deg, #3a3a3c 25%, transparent 25%, transparent 75%, #3a3a3c 75%);
 }
 
+/* ---- CSV table + chart ---- */
+
+body.mode-csv {
+    padding: 8px 14px 48px;
+}
+
+#csv-root {
+    min-height: 100%;
+}
+
+.csv-top {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 0;
+    margin-bottom: 6px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+}
+
+.csv-summary {
+    flex: 1 1 150px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.csv-btn {
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 5px 10px;
+    cursor: pointer;
+}
+
+.csv-btn.active {
+    color: var(--link);
+    border-color: var(--link);
+}
+
+.csv-btn[hidden] {
+    display: none;
+}
+
+.csv-settings-panel {
+    margin: 4px 0 12px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--code-bg);
+}
+
+.csv-settings-panel[hidden] {
+    display: none;
+}
+
+.csv-settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    font-size: 13px;
+}
+
+.csv-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 7px 0;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.csv-field-label {
+    flex: 0 0 110px;
+}
+
+.csv-select,
+.csv-custom-delimiter {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 7px;
+}
+
+.csv-custom-delimiter[hidden],
+.csv-field[hidden] {
+    display: none;
+}
+
+.csv-check {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 7px 0;
+    font-size: 12px;
+    color: var(--text);
+}
+
+.csv-check input {
+    margin: 0;
+    accent-color: var(--link);
+}
+
+.csv-detected-note {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.csv-notice {
+    margin: 8px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--code-bg);
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.csv-notice[hidden] {
+    display: none;
+}
+
+.csv-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--bg);
+}
+
+.csv-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+.csv-table th,
+.csv-table td {
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.csv-table th:last-child,
+.csv-table td:last-child {
+    border-right: 0;
+}
+
+.csv-table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--table-head);
+    font-weight: 600;
+}
+
+.csv-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.csv-table tbody tr:nth-child(even) td {
+    background: rgba(127, 127, 127, 0.035);
+}
+
+.csv-table tbody tr:hover td {
+    background: rgba(127, 127, 127, 0.08);
+}
+
+.csv-table th.selected,
+.csv-table td.col-selected {
+    background: rgba(47, 111, 235, 0.08);
+}
+
+.csv-table.no-wrap th,
+.csv-table.no-wrap td {
+    white-space: nowrap;
+    overflow-wrap: normal;
+}
+
+.csv-table .rownum {
+    width: 1%;
+    color: var(--muted);
+    text-align: right;
+    white-space: nowrap;
+}
+
+.csv-table td.numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.csv-th-inner {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: -4px -5px;
+}
+
+.csv-sort {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    min-width: 0;
+    padding: 4px 5px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.csv-sort:hover {
+    background: var(--code-bg);
+}
+
+.csv-sort-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.csv-sort-indicator {
+    flex: none;
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.csv-sort-indicator.active {
+    color: var(--link);
+}
+
+.csv-pick {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 20px;
+    cursor: pointer;
+}
+
+.csv-pick:hover {
+    background: var(--code-bg);
+}
+
+.csv-pick.active {
+    color: var(--link);
+    background: rgba(47, 111, 235, 0.12);
+}
+
+.csv-filter-wrap {
+    padding: 0 4px 5px;
+}
+
+.csv-filter {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 80px;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 6px;
+}
+
+.csv-filter:focus {
+    outline: 2px solid var(--link);
+    outline-offset: -1px;
+}
+
+.csv-empty {
+    padding: 24px 10px;
+    color: var(--muted);
+    text-align: center;
+    font-size: 13px;
+}
+
+.chart-overlay {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.chart-overlay[hidden] {
+    display: none;
+}
+
+.chart-card {
+    width: 100%;
+    max-width: 780px;
+    max-height: 92vh;
+    overflow: auto;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--bg);
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3);
+}
+
+.chart-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.chart-title-wrap {
+    flex: 1;
+    min-width: 0;
+}
+
+.chart-title {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.3;
+}
+
+.chart-subtitle {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.chart-close {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--code-bg);
+    color: var(--text);
+    font-size: 20px;
+    line-height: 30px;
+    cursor: pointer;
+}
+
+.chart-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.chart-controls[hidden] {
+    display: none;
+}
+
+.chart-controls-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.chart-select {
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 7px;
+}
+
+.chart-body {
+    position: relative;
+    margin-top: 14px;
+}
+
+.chart-body svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-axis { stroke: var(--muted); stroke-width: 1; }
+.chart-line { fill: none; stroke: var(--link); stroke-width: 2; }
+.chart-area { fill: var(--link); opacity: 0.1; }
+.chart-point { fill: var(--link); }
+.chart-bar { fill: var(--link); }
+.chart-bar.other { opacity: 0.55; }
+.chart-label { fill: var(--muted); font-size: 10px; }
+.chart-label-strong { fill: var(--text); font-size: 11px; }
+.chart-value { fill: var(--muted); font-size: 10px; }
+
+.chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.chart-legend[hidden] {
+    display: none;
+}
+
+.chart-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.chart-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+}
+
+.chart-note {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.chart-empty {
+    padding: 24px 8px;
+    color: var(--muted);
+    text-align: center;
+    font-size: 13px;
+}
+
 /* ---- Graphviz DOT ---- */
 
 html, body.mode-dot {
