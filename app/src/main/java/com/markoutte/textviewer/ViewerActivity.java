@@ -543,14 +543,21 @@ public class ViewerActivity extends Activity {
         super.onResume();
         boolean access = StorageAccess.hasAccess(this);
         StorageAccess.rememberAccess(this);
-        if (access && !hadStorageAccess && loaded != null && webView != null) {
-            if (kind == Kind.MARKDOWN && isPreviewActive()) {
-                configureRelatedImages(webView);
-                webView.evaluateJavascript(
-                        "window.retryRelatedImages && window.retryRelatedImages()", null);
-            } else if (kind == Kind.HTML && isPreviewActive()) {
-                previewLoaded = false;
-                renderContent(false);
+        if (access && !hadStorageAccess && loaded != null) {
+            if (webView != null) {
+                if (kind == Kind.MARKDOWN && isPreviewActive()) {
+                    configureRelatedImages(webView);
+                    webView.evaluateJavascript(
+                            "window.retryRelatedImages && window.retryRelatedImages()", null);
+                } else if (kind == Kind.HTML && isPreviewActive()) {
+                    previewLoaded = false;
+                    renderContent(false);
+                }
+            }
+            if (uri != null && loaded.originalBytes != null
+                    && (resolvedDocumentFile == null || !resolvedDocumentFile.isFile())
+                    && kind != Kind.IMAGE) {
+                startDocumentPathSearch(loaded, displayName, uri, loadToken);
             }
         }
         hadStorageAccess = access;
@@ -731,8 +738,7 @@ public class ViewerActivity extends Activity {
                             false);
                     if (target != null
                             && (finalResolvedPath == null || !finalResolvedPath.isFile())
-                            && (finalPrepared.kind == Kind.MARKDOWN
-                            || finalPrepared.kind == Kind.HTML)
+                            && finalPrepared.kind != Kind.IMAGE
                             && StorageAccess.hasAccess(appContext)) {
                         startDocumentPathSearch(finalPrepared.result, name, target, token);
                     }
@@ -2019,6 +2025,7 @@ public class ViewerActivity extends Activity {
         ensureEditorInitialized();
         if (text.equals(editor.getText().toString())) {
             previewText = text;
+            notifyTodoInteractionFinished();
             return;
         }
         settingEditor = true;
@@ -2494,6 +2501,7 @@ public class ViewerActivity extends Activity {
                     if (!keepPreview) {
                         restoreScrollState(scrollState);
                     }
+                    notifyTodoInteractionFinished();
                     Toast.makeText(this, R.string.save_success, Toast.LENGTH_SHORT).show();
                 }
                 updateEditorControls();

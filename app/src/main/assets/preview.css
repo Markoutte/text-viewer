@@ -441,6 +441,205 @@ html[data-theme="dark"] .todo-context-chip { color: #ce93d8; }
     margin-top: 2em;
 }
 
+.todo-clickable {
+    cursor: pointer;
+}
+
+.todo-clickable:active {
+    filter: brightness(0.94);
+}
+
+.todo-add-button,
+.todo-btn {
+    font: inherit;
+    font-size: 0.88em;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 7px 11px;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.todo-btn.primary,
+.todo-add-button.primary {
+    color: #fff;
+    background: var(--link);
+    border-color: var(--link);
+}
+
+.todo-btn.danger {
+    color: #b3261e;
+    border-color: #e3b4ae;
+    background: transparent;
+}
+
+html[data-theme="dark"] .todo-btn.danger {
+    color: #ffb4ab;
+    border-color: #6b302b;
+}
+
+.todo-btn:disabled {
+    opacity: 0.42;
+    cursor: default;
+}
+
+.todo-overlay {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.48);
+}
+
+.todo-overlay[hidden] {
+    display: none;
+}
+
+.todo-modal {
+    width: min(440px, 100%);
+    max-height: 86vh;
+    overflow: auto;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 14px 44px rgba(0, 0, 0, 0.34);
+    padding: 18px;
+}
+
+.todo-modal-title {
+    margin: 0 0 12px;
+    font-size: 1.15em;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.todo-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 10px 0;
+}
+
+.todo-field-label {
+    color: var(--muted);
+    font-size: 0.8em;
+}
+
+.todo-field-input {
+    width: 100%;
+    font: inherit;
+    font-size: 0.95em;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 10px;
+}
+
+.todo-field-input:focus {
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+}
+
+.todo-field-input.todo-invalid {
+    border-color: #b3261e;
+    outline-color: #b3261e;
+}
+
+.todo-field-row {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.todo-field-row .todo-field {
+    flex: 1 1 130px;
+}
+
+.todo-checkbox-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 0;
+    font-size: 0.92em;
+    cursor: pointer;
+}
+
+.todo-checkbox-field input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--link);
+}
+
+.todo-modal-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.todo-modal-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.todo-spacer {
+    flex: 1 1 auto;
+}
+
+.todo-modal-current {
+    color: var(--muted);
+    font-size: 0.85em;
+    margin: 0 0 8px;
+}
+
+.todo-modal-hint {
+    color: var(--muted);
+    font-size: 0.85em;
+    margin: 6px 0;
+}
+
+.todo-picker-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 210px;
+    overflow: auto;
+    margin: 10px 0;
+}
+
+.todo-picker-item {
+    width: 100%;
+    text-align: left;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 8px 10px;
+    font: inherit;
+    font-size: 0.9em;
+    cursor: pointer;
+}
+
+.todo-picker-item:active {
+    filter: brightness(0.94);
+}
+
+
+
 /* ---- image ---- */
 
 body.mode-image {
