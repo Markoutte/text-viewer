@@ -29,8 +29,8 @@ android {
         applicationId 'com.markoutte.textviewer'
         minSdk 21
         targetSdk 34
-        versionCode 9
-        versionName '1.8'
+        versionCode 10
+        versionName '1.9'
         def buildTime = java.time.Instant.now()
                 .truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
         buildConfigField "String", "BUILD_TIME", "\"${buildTime}\""

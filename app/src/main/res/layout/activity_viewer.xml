@@ -332,6 +332,17 @@
                 android:src="@drawable/ic_save"
                 android:tint="@color/accent"
                 android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/viewer_reload"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/reload_changed"
+                android:padding="10dp"
+                android:src="@drawable/ic_reload"
+                android:tint="@color/accent"
+                android:visibility="gone" />
         </LinearLayout>
     </FrameLayout>
 

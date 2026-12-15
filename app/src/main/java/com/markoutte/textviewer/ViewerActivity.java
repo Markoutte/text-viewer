@@ -10,11 +10,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
+import android.os.SystemClock;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.content.pm.PackageManager;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -67,8 +73,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 import org.json.JSONObject;
 
@@ -91,6 +101,12 @@ public class ViewerActivity extends Activity {
     private static final int HEX_MAX_BYTES = 1024 * 1024;
     private static final int MAX_SEARCH_MATCHES = 2000;
     private static final int REQUEST_SAVE_AS = 2002;
+    private static final long DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000L;
+    private static final long LEGACY_GESTURE_WINDOW_MS = 1000L;
+    private static final int MAX_PREVIEW_IMAGE_SRC_CHARS = 12 * 1024 * 1024;
+    private static final long DOCUMENT_WATCH_INTERVAL_MS = 2500L;
+    private static final long MAX_WATCH_HASH_BYTES = 8L * 1024 * 1024;
+    private static final Set<String> ACTIVE_DRAFTS = Collections.synchronizedSet(new HashSet<>());
 
     private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX, HTML, DOT, CSV }
 
@@ -156,6 +172,25 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    /** Lightweight snapshot of a document's on-disk/provider state. */
+    private static final class DocumentState {
+        final boolean exists;
+        final long lastModified;
+        final long size;
+        final byte[] contentHash;
+
+        DocumentState(boolean exists, long lastModified, long size, byte[] contentHash) {
+            this.exists = exists;
+            this.lastModified = lastModified;
+            this.size = size;
+            this.contentHash = contentHash;
+        }
+
+        boolean hasMetadata() {
+            return lastModified >= 0 || size >= 0;
+        }
+    }
+
     private static final class HistoryEntry {
         final Uri uri;
         final File openedLocalFile;
@@ -189,11 +224,14 @@ public class ViewerActivity extends Activity {
     private WrapHorizontalScrollView editorScroll;
     private FrameLayout contentArea;
     private ObservableWebView webView;
+    private ObservableWebView imagePreviewWebView;
+    private String imagePreviewTitle;
     private ProgressBar progress;
     private View errorBox;
     private View retryButton;
     private View overflowButton;
     private ImageButton saveButton;
+    private ImageButton reloadButton;
     private ImageButton externalWarningButton;
     private View bubbleContainer;
     private ImageButton undoButton;
@@ -274,6 +312,17 @@ public class ViewerActivity extends Activity {
     private float windowOffsetX;
     private float windowOffsetY;
     private boolean suppressChildTouches;
+    private long lastUserGestureTime;
+    private float legacyTouchDownX;
+    private float legacyTouchDownY;
+    private long legacyTouchDownTime;
+    private Handler documentWatchHandler;
+    private boolean activityResumed;
+    private boolean documentCheckRunning;
+    private int documentWatchGeneration;
+    private DocumentState documentBaseline;
+    private boolean documentChangeDetected;
+    private final Runnable documentWatchRunnable = this::checkDocumentForChanges;
     private int headerFullHeight;
     private boolean headerHidden;
     private ValueAnimator headerAnimator;
@@ -337,6 +386,9 @@ public class ViewerActivity extends Activity {
         redoButton.setOnClickListener(v -> applyTextOrHexHistory(false));
         saveButton = findViewById(R.id.viewer_save);
         saveButton.setOnClickListener(v -> showFileChangedDialog());
+        reloadButton = findViewById(R.id.viewer_reload);
+        reloadButton.setOnClickListener(v -> requestReload());
+        documentWatchHandler = new Handler(Looper.getMainLooper());
         searchBar = findViewById(R.id.viewer_search_bar);
         searchInput = findViewById(R.id.viewer_search_input);
         searchCount = findViewById(R.id.viewer_search_count);
@@ -420,6 +472,7 @@ public class ViewerActivity extends Activity {
             String path = savedInstanceState.getString("draft_file");
             if (path != null) {
                 draftFile = new File(path);
+                ACTIVE_DRAFTS.add(draftFile.getAbsolutePath());
                 try (InputStream input = new FileInputStream(draftFile)) {
                     restoredDraft = new String(readAll(input, 16 * 1024 * 1024),
                             StandardCharsets.UTF_8);
@@ -530,9 +583,17 @@ public class ViewerActivity extends Activity {
         if (draftFile != null) return;
         File[] files = getCacheDir().listFiles();
         if (files == null) return;
+        long now = System.currentTimeMillis();
         for (File file : files) {
-            if (file.isFile() && file.getName().startsWith("draft-")
-                    && file.getName().endsWith(".txt")) {
+            if (!file.isFile() || !file.getName().startsWith("draft-")
+                    || !file.getName().endsWith(".txt")
+                    || ACTIVE_DRAFTS.contains(file.getAbsolutePath())) {
+                continue;
+            }
+            // Other ViewerActivity instances may own drafts in the same cache
+            // directory. Skip active ones and only remove sufficiently old files.
+            long modified = file.lastModified();
+            if (modified > 0 && now - modified > DRAFT_MAX_AGE_MS) {
                 //noinspection ResultOfMethodCallIgnored
                 file.delete();
             }
@@ -542,6 +603,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
         boolean access = StorageAccess.hasAccess(this);
         StorageAccess.rememberAccess(this);
         if (access && !hadStorageAccess && loaded != null) {
@@ -562,6 +624,16 @@ public class ViewerActivity extends Activity {
             }
         }
         hadStorageAccess = access;
+        scheduleDocumentWatch(400L);
+    }
+
+    @Override
+    protected void onPause() {
+        activityResumed = false;
+        if (documentWatchHandler != null) {
+            documentWatchHandler.removeCallbacks(documentWatchRunnable);
+        }
+        super.onPause();
     }
 
     private void handleIntent(Intent intent) {
@@ -658,11 +730,213 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private void clearDocumentWatch() {
+        documentWatchGeneration++;
+        documentBaseline = null;
+        documentChangeDetected = false;
+        documentCheckRunning = false;
+        if (documentWatchHandler != null) {
+            documentWatchHandler.removeCallbacks(documentWatchRunnable);
+        }
+    }
+
+    private void resetDocumentWatchBaseline() {
+        final int generation = ++documentWatchGeneration;
+        documentBaseline = null;
+        documentChangeDetected = false;
+        documentCheckRunning = false;
+        if (documentWatchHandler != null) {
+            documentWatchHandler.removeCallbacks(documentWatchRunnable);
+        }
+        if (loaded == null || (uri == null && openedLocalFile == null)) {
+            updateEditorControls();
+            return;
+        }
+        final Uri sourceUri = uri;
+        final File sourceFile = openedLocalFile != null ? openedLocalFile : resolvedDocumentFile;
+        byte[] snapshot = null;
+        if (!loaded.truncated) {
+            snapshot = loaded.originalBytes;
+            if (snapshot == null && loaded.isBinary()) snapshot = loaded.data;
+        }
+        final byte[] snapshotHash = snapshot == null ? null : sha256(snapshot);
+        final Context appContext = getApplicationContext();
+        new Thread(() -> {
+            DocumentState state = captureDocumentState(appContext, sourceUri, sourceFile);
+            if (state != null && state.exists && snapshotHash != null
+                    && (!state.hasMetadata() || state.lastModified < 0)) {
+                state = new DocumentState(true, state.lastModified, state.size, snapshotHash);
+            }
+            final DocumentState baseline = state;
+            runOnUiThread(() -> {
+                if (destroyed || generation != documentWatchGeneration) return;
+                documentBaseline = baseline;
+                updateEditorControls();
+                scheduleDocumentWatch(DOCUMENT_WATCH_INTERVAL_MS);
+            });
+        }, "document-watch-baseline").start();
+    }
+
+    private void scheduleDocumentWatch(long delayMs) {
+        if (documentWatchHandler == null) return;
+        documentWatchHandler.removeCallbacks(documentWatchRunnable);
+        if (!activityResumed || destroyed || loaded == null || loading || saving
+                || documentChangeDetected || documentBaseline == null
+                || (uri == null && openedLocalFile == null)) {
+            return;
+        }
+        documentWatchHandler.postDelayed(documentWatchRunnable, Math.max(0L, delayMs));
+    }
+
+    private void checkDocumentForChanges() {
+        if (!activityResumed || destroyed || loaded == null || loading || saving
+                || documentChangeDetected || documentBaseline == null
+                || documentCheckRunning || (uri == null && openedLocalFile == null)) {
+            return;
+        }
+        final int generation = documentWatchGeneration;
+        final Uri sourceUri = uri;
+        final File sourceFile = openedLocalFile != null ? openedLocalFile : resolvedDocumentFile;
+        final DocumentState baseline = documentBaseline;
+        final Context appContext = getApplicationContext();
+        documentCheckRunning = true;
+        new Thread(() -> {
+            DocumentState current = captureDocumentState(appContext, sourceUri, sourceFile);
+            boolean changed = documentStateChanged(baseline, current);
+            runOnUiThread(() -> {
+                if (destroyed || generation != documentWatchGeneration) return;
+                documentCheckRunning = false;
+                if (changed && !loading && !saving && loaded != null) {
+                    if (!documentChangeDetected) {
+                        documentChangeDetected = true;
+                        updateEditorControls();
+                    }
+                } else if (!documentChangeDetected) {
+                    scheduleDocumentWatch(DOCUMENT_WATCH_INTERVAL_MS);
+                }
+            });
+        }, "document-watch-check").start();
+    }
+
+    private DocumentState captureDocumentState(Context appContext, Uri sourceUri, File localFile) {
+        File file = localFile;
+        if (file != null && !file.exists() && sourceUri != null) {
+            file = null;
+        }
+        if (file == null && sourceUri != null) {
+            try {
+                file = Util.documentFile(appContext, sourceUri);
+            } catch (Exception ignored) {
+                file = null;
+            }
+        }
+        if (file != null) {
+            if (!file.exists()) {
+                return new DocumentState(false, -1, -1, null);
+            }
+            return new DocumentState(true, file.lastModified(), file.length(), null);
+        }
+        if (sourceUri == null) {
+            return new DocumentState(false, -1, -1, null);
+        }
+        long modified = -1;
+        long size = -1;
+        try (Cursor cursor = appContext.getContentResolver().query(sourceUri,
+                new String[]{DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                        OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                if (!cursor.isNull(0)) modified = cursor.getLong(0);
+                if (!cursor.isNull(1)) size = cursor.getLong(1);
+            }
+        } catch (Exception ignored) {
+            modified = queryDocumentLong(appContext, sourceUri,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+            size = queryDocumentLong(appContext, sourceUri, OpenableColumns.SIZE);
+        }
+        if (modified >= 0 || size >= 0) {
+            byte[] metadataHash = modified < 0
+                    ? hashDocumentContent(appContext, sourceUri, null) : null;
+            return new DocumentState(true, modified, size, metadataHash);
+        }
+        byte[] hash = hashDocumentContent(appContext, sourceUri, null);
+        if (hash != null) {
+            return new DocumentState(true, -1, -1, hash);
+        }
+        try (InputStream probe = appContext.getContentResolver().openInputStream(sourceUri)) {
+            return new DocumentState(probe != null, -1, -1, null);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static long queryDocumentLong(Context context, Uri uri, String column) {
+        try (Cursor cursor = context.getContentResolver().query(
+                uri, new String[]{column}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return cursor.getLong(0);
+            }
+        } catch (Exception ignored) {
+            // Provider does not expose this metadata column.
+        }
+        return -1;
+    }
+
+    private static byte[] hashDocumentContent(Context context, Uri uri, File file) {
+        try (InputStream input = file != null
+                ? new FileInputStream(file)
+                : context.getContentResolver().openInputStream(uri)) {
+            if (input == null) return null;
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[16 * 1024];
+            long total = 0;
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                long remaining = MAX_WATCH_HASH_BYTES - total;
+                if (remaining <= 0) break;
+                int take = (int) Math.min(read, remaining);
+                digest.update(buffer, 0, take);
+                total += take;
+            }
+            return digest.digest();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static boolean documentStateChanged(DocumentState baseline, DocumentState current) {
+        if (baseline == null || current == null) return false;
+        if (baseline.exists != current.exists) return true;
+        if (!baseline.exists) return false;
+        if (baseline.lastModified >= 0 && current.lastModified >= 0
+                && baseline.lastModified != current.lastModified) {
+            return true;
+        }
+        if (baseline.size >= 0 && current.size >= 0
+                && baseline.size != current.size) {
+            return true;
+        }
+        if (baseline.contentHash != null && current.contentHash != null
+                && !Arrays.equals(baseline.contentHash, current.contentHash)) {
+            return true;
+        }
+        return false;
+    }
+
+    private void requestReload() {
+        if (loading || saving) return;
+        confirmDiscard(() -> {
+            restoredConflict = false;
+            loadFile();
+        });
+    }
+
     private void loadFile() {
         if ((uri == null && openedLocalFile == null)
                 || (uri != null && "file".equalsIgnoreCase(uri.getScheme()))) {
             return;
         }
+        closeImagePreview();
+        clearDocumentWatch();
         if (isSearchVisible()) {
             closeSearch();
         }
@@ -794,6 +1068,7 @@ public class ViewerActivity extends Activity {
                 }
                 if (resolvedDocumentFile != null && resolvedDocumentFile.isFile()) return;
                 resolvedDocumentFile = found;
+                resetDocumentWatchBaseline();
                 if (webView == null) return;
                 if (kind == Kind.MARKDOWN) {
                     configureRelatedImages(webView);
@@ -930,9 +1205,19 @@ public class ViewerActivity extends Activity {
                 savedEditorText = null;
                 if (preserve && draftBytes != null) {
                     draftBytes = result.data.clone();
+                } else if (restoredDraft != null) {
+                    try {
+                        draftBytes = DocumentEncoding.parseHex(restoredDraft);
+                    } catch (IllegalArgumentException damagedDraft) {
+                        draftBytes = result.data.clone();
+                        restoredDraft = null;
+                        restoredSourceHash = null;
+                        restoredConflict = false;
+                        Toast.makeText(this, R.string.draft_restore_failed,
+                                Toast.LENGTH_LONG).show();
+                    }
                 } else {
-                    draftBytes = restoredDraft != null
-                            ? DocumentEncoding.parseHex(restoredDraft) : result.data.clone();
+                    draftBytes = result.data.clone();
                 }
             } else {
                 draftBytes = null;
@@ -987,6 +1272,7 @@ public class ViewerActivity extends Activity {
                     "window.hexCommitData && window.hexCommitData()", null);
         }
         schedulePendingScrollRestore();
+        resetDocumentWatchBaseline();
     }
 
     private void ensureEditorInitialized() {
@@ -1296,9 +1582,7 @@ public class ViewerActivity extends Activity {
             webSettings.setAllowContentAccess(false);
             webSettings.setAllowFileAccessFromFileURLs(false);
             webSettings.setAllowUniversalAccessFromFileURLs(false);
-            boolean networkAllowed = allowExternalResources
-                    && checkPermission(Manifest.permission.INTERNET,
-                    Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED;
+            boolean networkAllowed = isNetworkAllowed();
             webSettings.setBlockNetworkLoads(!networkAllowed);
             webSettings.setBlockNetworkImage(!(htmlPage || networkAllowed));
             webSettings.setSupportZoom(zoomable);
@@ -1379,6 +1663,12 @@ public class ViewerActivity extends Activity {
         updateHeader();
     }
 
+    private boolean isNetworkAllowed() {
+        return allowExternalResources
+                && checkPermission(Manifest.permission.INTERNET,
+                Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private boolean isPreviewActive() {
         if (editing || previewHtml == null || loaded == null) {
             return false;
@@ -1395,7 +1685,136 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean isImagePreview() {
-        return kind == Kind.IMAGE && isPreviewActive();
+        return (kind == Kind.IMAGE && isPreviewActive()) || imagePreviewWebView != null;
+    }
+
+    private void closeImagePreview() {
+        if (imagePreviewWebView == null) return;
+        ObservableWebView view = imagePreviewWebView;
+        imagePreviewWebView = null;
+        imagePreviewTitle = null;
+        view.stopLoading();
+        if (view.getParent() instanceof ViewGroup) {
+            ((ViewGroup) view.getParent()).removeView(view);
+        }
+        view.destroy();
+        resetHeader();
+        updateHeader();
+    }
+
+    private void openMarkdownImagePreview(String src, String title) {
+        if (loaded == null || loading || kind != Kind.MARKDOWN || !isPreviewActive()) {
+            return;
+        }
+        if (!isAllowedPreviewImageSource(src)) return;
+        if (isSearchVisible()) closeSearch();
+        showImagePreviewOverlay(src, sanitizeDisplayName(title));
+    }
+
+    private boolean isAllowedPreviewImageSource(String src) {
+        if (src == null) return false;
+        if (src.length() > MAX_PREVIEW_IMAGE_SRC_CHARS) return false;
+        String value = src.trim();
+        if (value.isEmpty()) return false;
+        String lower = value.toLowerCase(Locale.US);
+        if (lower.startsWith("data:image/")) {
+            int comma = value.indexOf(',');
+            if (comma < 0) return false;
+            String metadata = lower.substring("data:".length(), comma);
+            if (!metadata.endsWith(";base64")) return false;
+            String mime = metadata.substring(0, metadata.length() - ";base64".length());
+            if (!mime.equals("image/png")
+                    && !mime.equals("image/jpeg")
+                    && !mime.equals("image/jpg")
+                    && !mime.equals("image/gif")
+                    && !mime.equals("image/webp")
+                    && !mime.equals("image/bmp")
+                    && !mime.equals("image/svg+xml")
+                    && !mime.equals("image/x-icon")) {
+                return false;
+            }
+            int dataStart = comma + 1;
+            if (dataStart >= value.length()) return false;
+            for (int i = dataStart; i < value.length(); i++) {
+                char c = value.charAt(i);
+                boolean base64 = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                        || (c >= '0' && c <= '9') || c == '+' || c == '/'
+                        || c == '=' || c == '\r' || c == '\n' || c == ' ' || c == '\t';
+                if (!base64) return false;
+            }
+            return true;
+        }
+        if (allowExternalResources && (lower.startsWith("http://")
+                || lower.startsWith("https://"))) {
+            return value.indexOf('\n') < 0 && value.indexOf('\r') < 0;
+        }
+        return false;
+    }
+
+    private void showImagePreviewOverlay(String src, String title) {
+        if (destroyed) return;
+        closeImagePreview();
+        final ObservableWebView view = new ObservableWebView(this);
+        view.setBackgroundColor(color(R.color.background));
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(false);
+        settings.setAllowFileAccess(true);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        boolean networkAllowed = isNetworkAllowed();
+        settings.setBlockNetworkLoads(!networkAllowed);
+        settings.setBlockNetworkImage(!networkAllowed);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setSupportZoom(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(false);
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        view.setVerticalScrollBarEnabled(false);
+        view.setHorizontalScrollBarEnabled(false);
+        view.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        view.setOnScrollListener(scrollY -> {
+            if (imagePreviewWebView == view && !pinching) {
+                handleDocumentScroll(scrollY);
+            }
+        });
+        view.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView webView, String url) {
+                return true;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView webView,
+                                                    WebResourceRequest request) {
+                return true;
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView webView,
+                                                              WebResourceRequest request) {
+                return interceptHtmlResource(request);
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView webView,
+                                                              String url) {
+                return interceptHtmlResource(url == null ? null : Uri.parse(url), null);
+            }
+        });
+        imagePreviewWebView = view;
+        imagePreviewTitle = title;
+        contentArea.addView(view, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        view.bringToFront();
+        view.loadDataWithBaseURL("file:///android_asset/",
+                PreviewHtml.imageSrc(src.trim(), title == null ? "" : title, darkTheme),
+                "text/html", "UTF-8", null);
+        resetHeader();
+        updateHeader();
     }
 
     private boolean isDotPreview() {
@@ -1404,6 +1823,15 @@ public class ViewerActivity extends Activity {
 
     private void updateHeader() {
         titleView.setText(displayName != null ? displayName : getString(R.string.app_name));
+        if (imagePreviewWebView != null) {
+            String label = getString(R.string.image_preview);
+            if (imagePreviewTitle != null && !imagePreviewTitle.isEmpty()) {
+                label += " · " + imagePreviewTitle;
+            }
+            subtitleView.setText(label);
+            subtitleView.setVisibility(View.VISIBLE);
+            return;
+        }
         if (loaded != null) {
             subtitleView.setText(buildSubtitle(loaded));
             subtitleView.setVisibility(View.VISIBLE);
@@ -1477,6 +1905,8 @@ public class ViewerActivity extends Activity {
     }
 
     private void showError(String message) {
+        closeImagePreview();
+        clearDocumentWatch();
         if (isSearchVisible()) closeSearch();
         todoSubpageOpen = false;
         loading = false;
@@ -1824,14 +2254,20 @@ public class ViewerActivity extends Activity {
         boolean dirty = isDirty();
         boolean canUndoNow = canUndo();
         boolean canRedoNow = canRedo();
+        boolean showReload = documentChangeDetected && loaded != null && !loading;
         if (bubbleContainer != null) {
             boolean showBubble = loaded != null && !loading
-                    && (dirty || canUndoNow || canRedoNow);
+                    && (dirty || canUndoNow || canRedoNow || showReload);
             bubbleContainer.setVisibility(showBubble ? View.VISIBLE : View.GONE);
         }
         if (saveButton != null) {
             saveButton.setVisibility(dirty ? View.VISIBLE : View.GONE);
             saveButton.setEnabled(!saving && !loading);
+        }
+        if (reloadButton != null) {
+            reloadButton.setVisibility(showReload ? View.VISIBLE : View.GONE);
+            reloadButton.setEnabled(showReload && !saving && !loading);
+            reloadButton.setAlpha(showReload && !saving && !loading ? 1f : 0.35f);
         }
         if (undoButton != null) {
             undoButton.setEnabled(canUndoNow && !saving && !loading);
@@ -1954,6 +2390,7 @@ public class ViewerActivity extends Activity {
 
     private void toggleEditor() {
         if (loaded == null || saving) return;
+        closeImagePreview();
         if (!canToggleMode()) {
             return;
         }
@@ -1984,6 +2421,11 @@ public class ViewerActivity extends Activity {
         @JavascriptInterface
         public void open(String href) {
             runOnUiThread(() -> openMarkdownLink(href));
+        }
+
+        @JavascriptInterface
+        public void openImage(String src, String title) {
+            runOnUiThread(() -> openMarkdownImagePreview(src, title));
         }
     }
 
@@ -2026,15 +2468,22 @@ public class ViewerActivity extends Activity {
 
     private void updateTodoText(String text) {
         if (loaded == null || kind != Kind.TODO || savedEditorText == null
-                || saving || loading || !isPreviewActive() || text == null) {
-            notifyTodoInteractionFinished();
+                || loading || !isPreviewActive() || text == null) {
+            if (!saving) notifyTodoInteractionFinished();
             return;
         }
         ensureEditorInitialized();
         if (text.equals(editor.getText().toString())) {
             previewText = text;
-            notifyTodoInteractionFinished();
+            if (!saving) notifyTodoInteractionFinished();
             return;
+        }
+        // settingEditor only suppresses the extra highlight/search updates below;
+        // the TextWatcher still records this replacement in the undo history.
+        // Keep the history state consistent even if it was disabled earlier.
+        if (!historyEnabled) {
+            clearHistory();
+            historyEnabled = true;
         }
         settingEditor = true;
         editor.setText(text);
@@ -2044,8 +2493,8 @@ public class ViewerActivity extends Activity {
         updateEditorControls();
         refreshSearchIfVisible();
         if (hasWritePermission() && !restoredConflict) {
-            save(false);
-        } else {
+            if (!saving) save(false);
+        } else if (!saving) {
             notifyTodoInteractionFinished();
         }
     }
@@ -2059,7 +2508,7 @@ public class ViewerActivity extends Activity {
 
     private void toggleMarkdownTask(int line, boolean checked) {
         if (loaded == null || kind != Kind.MARKDOWN || savedEditorText == null
-                || saving || loading || !isPreviewActive()) {
+                || loading || !isPreviewActive()) {
             return;
         }
         ensureEditorInitialized();
@@ -2082,7 +2531,7 @@ public class ViewerActivity extends Activity {
                     allowExternalResources);
         }
         if (canWriteDocument(uri) && !restoredConflict) {
-            save(false);
+            if (!saving) save(false);
         } else {
             updateEditorControls();
         }
@@ -2318,6 +2767,10 @@ public class ViewerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (imagePreviewWebView != null) {
+            closeImagePreview();
+            return;
+        }
         if (isSearchVisible()) {
             closeSearch();
             return;
@@ -2489,6 +2942,10 @@ public class ViewerActivity extends Activity {
                             Toast.LENGTH_LONG).show();
                     notifyTodoInteractionFinished();
                 } else {
+                    final boolean changedSinceSnapshot = original.isBinary()
+                            ? !Arrays.equals(draftBytes, binaryDraft)
+                            : editorInitialized && draft != null
+                                    && !draft.equals(editor.getText().toString());
                     if (saveAs) {
                         uri = target;
                         resolvedDocumentFile = null;
@@ -2514,6 +2971,20 @@ public class ViewerActivity extends Activity {
                     }
                     if (!keepPreview) {
                         restoreScrollState(scrollState);
+                    }
+                    if (changedSinceSnapshot) {
+                        // A preview action changed the draft while this save was in
+                        // flight. Keep that newer state and persist it next instead of
+                        // overwriting it with the completed snapshot.
+                        refreshDraftPreview();
+                        if (!keepPreview) renderContent(false);
+                        updateEditorControls();
+                        if (canWriteDocument(uri) && !restoredConflict) {
+                            save(false);
+                            return;
+                        }
+                        notifyTodoInteractionFinished();
+                        return;
                     }
                     notifyTodoInteractionFinished();
                     Toast.makeText(this, R.string.save_success, Toast.LENGTH_SHORT).show();
@@ -2593,7 +3064,11 @@ public class ViewerActivity extends Activity {
                 .setVisible(loaded != null && !loaded.isBinary()
                         && language != SyntaxHighlighter.Language.PLAIN && !previewActive);
         popup.getMenu().findItem(R.id.action_reload)
-                .setVisible(uri != null);
+                .setVisible(loaded != null && !loading
+                        && (uri != null || openedLocalFile != null))
+                .setEnabled(loaded != null && !loading && !saving)
+                .setTitle(documentChangeDetected
+                        ? R.string.menu_reload_changed : R.string.menu_reload);
         popup.getMenu().findItem(R.id.action_storage_access)
                 .setVisible(loaded != null && (!StorageAccess.hasAccess(this)
                         || (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
@@ -2637,10 +3112,7 @@ public class ViewerActivity extends Activity {
             return true;
         }
         if (id == R.id.action_reload) {
-            confirmDiscard(() -> {
-                restoredConflict = false;
-                loadFile();
-            });
+            requestReload();
             return true;
         }
         if (id == R.id.action_storage_access) {
@@ -3126,7 +3598,10 @@ public class ViewerActivity extends Activity {
         view.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView, String url) {
-                return handleWebViewNavigation(url, true);
+                // On API < 24 this legacy callback has no gesture flag. Do not
+                // treat automatic redirects (meta refresh, location.href) as a
+                // user-initiated navigation.
+                return handleWebViewNavigation(url, hasRecentUserGesture());
             }
 
             @Override
@@ -3139,13 +3614,13 @@ public class ViewerActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView webView,
                                                               WebResourceRequest request) {
-                return interceptHtmlResource(request.getUrl());
+                return interceptHtmlResource(request);
             }
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView webView,
                                                               String url) {
-                return interceptHtmlResource(url == null ? null : Uri.parse(url));
+                return interceptHtmlResource(url == null ? null : Uri.parse(url), null);
             }
 
             @Override
@@ -3218,7 +3693,12 @@ public class ViewerActivity extends Activity {
                 new ByteArrayInputStream(new byte[0]));
     }
 
-    private WebResourceResponse interceptHtmlResource(Uri uri) {
+    private WebResourceResponse interceptHtmlResource(WebResourceRequest request) {
+        if (request == null) return null;
+        return interceptHtmlResource(request.getUrl(), request);
+    }
+
+    private WebResourceResponse interceptHtmlResource(Uri uri, WebResourceRequest request) {
         if (uri == null) return null;
         String scheme = uri.getScheme();
         if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
@@ -3230,15 +3710,100 @@ public class ViewerActivity extends Activity {
             if (allowExternalResources) return null;
             return blockedResourceResponse();
         }
+        if (request != null) {
+            if (request.isForMainFrame() || !isAllowedHtmlResourceRequest(request)) {
+                return blockedResourceResponse();
+            }
+        }
         File root = htmlResourceRoot;
         if (root == null) return blockedResourceResponse();
         File file = resolveHtmlResource(root, uri.getPath());
-        if (file == null) return blockedResourceResponse();
+        if (file == null || !isAllowedHtmlResourceName(file.getName())) {
+            return blockedResourceResponse();
+        }
         try {
             return new WebResourceResponse(mimeTypeForName(file.getName()), "UTF-8",
                     new FileInputStream(file));
         } catch (Exception e) {
             return blockedResourceResponse();
+        }
+    }
+
+    /** Only ordinary page subresources may be loaded from the document folder. */
+    private static boolean isAllowedHtmlResourceRequest(WebResourceRequest request) {
+        String destination = requestHeader(request, "Sec-Fetch-Dest");
+        if (destination != null && !destination.trim().isEmpty()) {
+            switch (destination.trim().toLowerCase(Locale.US)) {
+                case "image":
+                case "script":
+                case "style":
+                case "font":
+                case "audio":
+                case "video":
+                case "track":
+                    return true;
+                default:
+                    // Blocks fetch()/XHR ("empty"), documents, frames, workers,
+                    // embeds and other ways to read local files as data.
+                    return false;
+            }
+        }
+        // XHR requests from WebView carry this header. Older WebViews may not
+        // send Sec-Fetch-Dest, so reject them explicitly as well.
+        return requestHeader(request, "X-Requested-With") == null;
+    }
+
+    private static String requestHeader(WebResourceRequest request, String name) {
+        try {
+            Map<String, String> headers = request.getRequestHeaders();
+            if (headers == null) return null;
+            for (Map.Entry<String, String> entry : headers.entrySet()) {
+                if (name.equalsIgnoreCase(entry.getKey())) {
+                    return entry.getValue();
+                }
+            }
+        } catch (Exception ignored) {
+            // Fall back to the extension allowlist below.
+        }
+        return null;
+    }
+
+    /** Allowlist of static subresource types that a local HTML page may use. */
+    private static boolean isAllowedHtmlResourceName(String name) {
+        if (name == null) return false;
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) return false;
+        String extension = name.substring(dot + 1).toLowerCase(Locale.US);
+        switch (extension) {
+            case "css":
+            case "js":
+            case "mjs":
+            case "wasm":
+            case "png":
+            case "jpg":
+            case "jpeg":
+            case "gif":
+            case "webp":
+            case "bmp":
+            case "svg":
+            case "ico":
+            case "avif":
+            case "woff":
+            case "woff2":
+            case "ttf":
+            case "otf":
+            case "eot":
+            case "mp4":
+            case "webm":
+            case "ogg":
+            case "oga":
+            case "mp3":
+            case "wav":
+            case "m4a":
+            case "vtt":
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -3450,8 +4015,29 @@ public class ViewerActivity extends Activity {
         resetHeader();
     }
 
+    private boolean hasRecentUserGesture() {
+        return lastUserGestureTime > 0
+                && SystemClock.uptimeMillis() - lastUserGestureTime <= LEGACY_GESTURE_WINDOW_MS;
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        int touchAction = event.getActionMasked();
+        if (touchAction == MotionEvent.ACTION_DOWN) {
+            legacyTouchDownX = event.getX();
+            legacyTouchDownY = event.getY();
+            legacyTouchDownTime = SystemClock.uptimeMillis();
+        } else if (touchAction == MotionEvent.ACTION_UP && event.getPointerCount() == 1) {
+            long now = SystemClock.uptimeMillis();
+            int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+            if (now - legacyTouchDownTime <= 800L
+                    && Math.abs(event.getX() - legacyTouchDownX) <= slop
+                    && Math.abs(event.getY() - legacyTouchDownY) <= slop) {
+                // A short stationary tap, as opposed to a scroll/fling or an
+                // automatic redirect while the page is idle.
+                lastUserGestureTime = now;
+            }
+        }
         if (event.getPointerCount() > 0) {
             // Detector coordinates are window-local; remember the window offset
             // so the focal point can be mapped to screen and viewport space.
@@ -3507,8 +4093,13 @@ public class ViewerActivity extends Activity {
                         : editor.getText().toString();
                 out.write(draft.getBytes(StandardCharsets.UTF_8));
             }
-            if (draftFile != null && !draftFile.equals(next)) draftFile.delete();
+            if (draftFile != null && !draftFile.equals(next)) {
+                //noinspection ResultOfMethodCallIgnored
+                draftFile.delete();
+                ACTIVE_DRAFTS.remove(draftFile.getAbsolutePath());
+            }
             draftFile = next;
+            ACTIVE_DRAFTS.add(draftFile.getAbsolutePath());
             outState.putString("draft_file", next.getAbsolutePath());
             outState.putBoolean("draft_editing", editing);
             outState.putByteArray("draft_source_hash", sha256(loaded.originalBytes));
@@ -3522,12 +4113,31 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        documentWatchGeneration++;
+        if (documentWatchHandler != null) {
+            documentWatchHandler.removeCallbacks(documentWatchRunnable);
+            documentWatchHandler = null;
+        }
         cancelPendingSearch();
         if (relatedImages != null) relatedImages.disable();
-        if (isFinishing() && draftFile != null) draftFile.delete();
+        if (isFinishing() && draftFile != null) {
+            //noinspection ResultOfMethodCallIgnored
+            draftFile.delete();
+            ACTIVE_DRAFTS.remove(draftFile.getAbsolutePath());
+        }
         if (headerAnimator != null) {
             headerAnimator.cancel();
             headerAnimator = null;
+        }
+        if (imagePreviewWebView != null) {
+            ObservableWebView overlay = imagePreviewWebView;
+            imagePreviewWebView = null;
+            imagePreviewTitle = null;
+            overlay.stopLoading();
+            if (overlay.getParent() instanceof ViewGroup) {
+                ((ViewGroup) overlay.getParent()).removeView(overlay);
+            }
+            overlay.destroy();
         }
         if (webView != null) {
             webView.stopLoading();

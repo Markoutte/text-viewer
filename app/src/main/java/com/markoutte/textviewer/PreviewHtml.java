@@ -77,7 +77,13 @@ final class PreviewHtml {
     }
 
     static String image(byte[] data, String mime, boolean dark) {
-        StringBuilder html = new StringBuilder(data.length * 4 / 3 + 1024);
+        return imageSrc("data:" + mime + ";base64,"
+                + Base64.encodeToString(data, Base64.NO_WRAP), "", dark);
+    }
+
+    /** Image preview for an already encoded data: URL or an allowed external URL. */
+    static String imageSrc(String src, String alt, boolean dark) {
+        StringBuilder html = new StringBuilder(src.length() + 1024);
         html.append("<!doctype html><html data-theme=\"")
                 .append(dark ? "dark" : "light")
                 .append("\"><head><meta charset=\"utf-8\">")
@@ -85,10 +91,11 @@ final class PreviewHtml {
                 .append("initial-scale=1, minimum-scale=0.25, maximum-scale=10, ")
                 .append("user-scalable=yes\">")
                 .append("<link rel=\"stylesheet\" href=\"preview.css\"></head>")
-                .append("<body class=\"mode-image\"><div class=\"image-stage\"><img src=\"data:")
-                .append(mime).append(";base64,")
-                .append(Base64.encodeToString(data, Base64.NO_WRAP))
-                .append("\" alt=\"\"></div></body></html>");
+                .append("<body class=\"mode-image\"><div class=\"image-stage\"><img src=\"");
+        escapeHtml(html, src);
+        html.append("\" alt=\"");
+        escapeHtml(html, alt == null ? "" : alt);
+        html.append("\"></div></body></html>");
         return html.toString();
     }
 

@@ -171,6 +171,12 @@ img {
     font-style: italic;
 }
 
+body.mode-markdown #content img,
+body.mode-markdown #content .mermaid svg,
+body.mode-markdown #content .mermaid svg * {
+    cursor: zoom-in;
+}
+
 .mermaid {
     margin: 1.4em 0;
     text-align: center;

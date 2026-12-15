@@ -289,9 +289,9 @@
     });
     content.innerHTML = clean;
 
-    function closestLink(node) {
+    function closestNode(node, predicate) {
         while (node && node !== content) {
-            if (node.nodeType === 1 && node.nodeName === 'A') {
+            if (node.nodeType === 1 && predicate(node)) {
                 return node;
             }
             node = node.parentNode;
@@ -299,7 +299,92 @@
         return null;
     }
 
+    function closestLink(node) {
+        return closestNode(node, function (element) {
+            return element.nodeName === 'A';
+        });
+    }
+
+    function isPreviewableImageSrc(src) {
+        var value = src || '';
+        return EMBEDDED_IMAGE.test(value)
+            || (allowExternal && EXTERNAL_URL.test(value));
+    }
+
+    function openImagePreview(src, title) {
+        var bridge = window.PreviewLinks;
+        if (!bridge || typeof bridge.openImage !== 'function') {
+            return false;
+        }
+        try {
+            bridge.openImage(src, title || '');
+            return true;
+        } catch (error) {
+            return false;
+        }
+    }
+
+    function svgDataUrl(svg) {
+        try {
+            var copy = svg.cloneNode(true);
+            if (!copy.getAttribute('xmlns')) {
+                copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            }
+            var xml = new XMLSerializer().serializeToString(copy);
+            if (!xml || xml.length > 6 * 1024 * 1024) {
+                return '';
+            }
+            var bytes;
+            if (window.TextEncoder) {
+                bytes = new TextEncoder().encode(xml);
+            } else {
+                var encoded = unescape(encodeURIComponent(xml));
+                bytes = new Uint8Array(encoded.length);
+                for (var i = 0; i < encoded.length; i++) {
+                    bytes[i] = encoded.charCodeAt(i);
+                }
+            }
+            var binary = '';
+            var chunk = 0x8000;
+            for (var offset = 0; offset < bytes.length; offset += chunk) {
+                binary += String.fromCharCode.apply(null,
+                    bytes.subarray(offset, offset + chunk));
+            }
+            return 'data:image/svg+xml;base64,' + btoa(binary);
+        } catch (error) {
+            return '';
+        }
+    }
+
     content.addEventListener('click', function (event) {
+        var image = closestNode(event.target, function (element) {
+            return element.nodeName === 'IMG';
+        });
+        if (image) {
+            var src = image.currentSrc || image.getAttribute('src') || '';
+            if (isPreviewableImageSrc(src)) {
+                event.preventDefault();
+                openImagePreview(src, image.getAttribute('alt')
+                    || image.getAttribute('title') || '');
+            }
+            return;
+        }
+
+        var diagram = closestNode(event.target, function (element) {
+            return element.classList && element.classList.contains('mermaid');
+        });
+        if (diagram) {
+            var svg = diagram.querySelector('svg');
+            if (svg) {
+                var dataUrl = svgDataUrl(svg);
+                if (dataUrl) {
+                    event.preventDefault();
+                    openImagePreview(dataUrl, 'Mermaid diagram');
+                }
+            }
+            return;
+        }
+
         var link = closestLink(event.target);
         if (!link) {
             return;
