@@ -1,9 +1,9 @@
 # Text Viewer
 
 A small Android viewer and editor for `.txt`, `.md`, logs, JSON/XML, images and
-binary files. It contains no ads or network code. On the first launch the app requests
-full storage access once and remembers the result; files can otherwise be opened through
-Android's document picker.
+binary files. It contains no ads or network code. Files are opened through Android's
+document picker; local images, links and HTML resources require an explicit opt-in to
+local storage access from the viewer menu.
 
 ## What it does
 
@@ -21,8 +21,10 @@ Android's document picker.
   backgrounds, neutral chrome, no coloured action bar, generous margins and a slim
   two-line document header inspired by writing apps such as iA Writer.
 - **HTML preview.** `.html`, `.htm` and `.xhtml` files open in a WebView preview with
-  JavaScript enabled; use the preview/edit word in the document info to view or edit
-  the source.
+  JavaScript enabled in an isolated synthetic origin; relative CSS/JS/images are served
+  only from the document's folder after explicit local storage access, with no direct
+  `file://` access from page scripts. Use the preview/edit word in the document info
+  to view or edit the source.
 - **CSV / TSV preview.** `.csv`, `.tsv` and `.tab` files open as an interactive table
   with automatic separator detection (comma, semicolon, tab, pipe or custom), configurable
   quotes, header row, trimming and empty-row skipping. Click column headers to sort

@@ -16,6 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify bundled asset checksums
+        run: bash tools/verify-assets.sh
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

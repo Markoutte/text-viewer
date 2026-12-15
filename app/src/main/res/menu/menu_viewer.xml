@@ -21,6 +21,10 @@
         android:showAsAction="never"
         android:title="@string/menu_syntax" />
     <item
+        android:id="@+id/action_storage_access"
+        android:showAsAction="never"
+        android:title="@string/menu_storage_access" />
+    <item
         android:id="@+id/action_save"
         android:showAsAction="never"
         android:title="@string/save" />

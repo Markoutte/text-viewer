@@ -32,7 +32,9 @@ import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.webkit.MimeTypeMap;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -46,6 +48,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -61,12 +64,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import org.json.JSONObject;
+
 /** Full screen text reader. Also the entry point for ACTION_VIEW / ACTION_SEND intents. */
 public class ViewerActivity extends Activity {
 
-    public static final String EXTRA_NAME = "com.markoutte.textviewer.extra.NAME";
-
     private static final String PREFS = "viewer_settings";
+    private static final String HTML_BASE_URL = "https://document.local/__document.html";
+    private static final String HTML_DOCUMENT_HOST = "document.local";
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_WRAP = "wrap";
     private static final String KEY_WHITESPACE = "show_whitespace";
@@ -206,6 +211,9 @@ public class ViewerActivity extends Activity {
     private int pendingWebScrollX;
     private int pendingWebScrollY;
     private boolean pendingWebScroll;
+    private volatile File htmlResourceRoot;
+    private volatile boolean htmlPreviewActive;
+    private boolean hadStorageAccess;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -265,6 +273,7 @@ public class ViewerActivity extends Activity {
                 }
             }
         }
+        cleanupStaleDrafts();
         findViewById(R.id.viewer_back).setOnClickListener(v -> onBackPressed());
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -354,14 +363,39 @@ public class ViewerActivity extends Activity {
             }
         });
 
-        StorageAccess.requestOnFirstStart(this);
+        hadStorageAccess = StorageAccess.hasAccess(this);
         handleIntent(getIntent());
+    }
+
+    private void cleanupStaleDrafts() {
+        if (draftFile != null) return;
+        File[] files = getCacheDir().listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.isFile() && file.getName().startsWith("draft-")
+                    && file.getName().endsWith(".txt")) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        boolean access = StorageAccess.hasAccess(this);
         StorageAccess.rememberAccess(this);
+        if (access && !hadStorageAccess && loaded != null && webView != null) {
+            if (kind == Kind.MARKDOWN && isPreviewActive()) {
+                configureRelatedImages(webView);
+                webView.evaluateJavascript(
+                        "window.retryRelatedImages && window.retryRelatedImages()", null);
+            } else if (kind == Kind.HTML && isPreviewActive()) {
+                previewLoaded = false;
+                renderContent(false);
+            }
+        }
+        hadStorageAccess = access;
     }
 
     private void handleIntent(Intent intent) {
@@ -378,7 +412,7 @@ public class ViewerActivity extends Activity {
             String text = intent.getStringExtra(Intent.EXTRA_TEXT);
             Uri stream = getStreamExtra(intent);
             if (text != null) {
-                String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+                String subject = sanitizeDisplayName(intent.getStringExtra(Intent.EXTRA_SUBJECT));
                 displayName = subject != null && !subject.trim().isEmpty()
                         ? subject.trim() : getString(R.string.shared_text);
                 TextLoader.Result result = TextLoader.fromSharedText(text);
@@ -390,7 +424,7 @@ public class ViewerActivity extends Activity {
             }
         }
 
-        displayName = intent.getStringExtra(EXTRA_NAME);
+        displayName = null;
         openedLocalFile = null;
         resolvedDocumentFile = null;
         if (uri == null) {
@@ -418,10 +452,23 @@ public class ViewerActivity extends Activity {
         }
 
         if (displayName == null || displayName.trim().isEmpty()) {
-            displayName = Util.queryDisplayName(this, uri);
+            displayName = sanitizeDisplayName(Util.queryDisplayName(this, uri));
+        }
+        if (displayName == null || displayName.trim().isEmpty()) {
+            displayName = "Text file";
         }
         persistPermission(uri);
         loadFile();
+    }
+
+    private static String sanitizeDisplayName(String value) {
+        if (value == null) return null;
+        StringBuilder cleaned = new StringBuilder(Math.min(value.length(), 256));
+        for (int i = 0; i < value.length() && cleaned.length() < 255; i++) {
+            char c = value.charAt(i);
+            cleaned.append(c < 0x20 || c == 0x7f ? ' ' : c);
+        }
+        return cleaned.toString().trim();
     }
 
     @SuppressWarnings("deprecation")
@@ -561,10 +608,10 @@ public class ViewerActivity extends Activity {
     private void startDocumentPathSearch(final TextLoader.Result result,
                                          final String name, final Uri target,
                                          final int token) {
-        final long expectedSize = result.truncated ? -1 : result.bytesRead;
-        final boolean truncated = result.truncated;
+        final byte[] expected = result.originalBytes;
+        if (expected == null) return;
         new Thread(() -> {
-            File found = Util.searchExternalStorageForDocument(name, expectedSize, truncated);
+            File found = Util.searchExternalStorageForDocument(name, expected);
             if (found == null) return;
             runOnUiThread(() -> {
                 if (destroyed || token != loadToken || uri == null || !uri.equals(target)) {
@@ -573,8 +620,8 @@ public class ViewerActivity extends Activity {
                 if (resolvedDocumentFile != null && resolvedDocumentFile.isFile()) return;
                 resolvedDocumentFile = found;
                 if (webView == null) return;
-                configureRelatedImages(webView);
                 if (kind == Kind.MARKDOWN) {
+                    configureRelatedImages(webView);
                     webView.evaluateJavascript(
                             "window.retryRelatedImages && window.retryRelatedImages()", null);
                 } else if (kind == Kind.HTML) {
@@ -754,6 +801,8 @@ public class ViewerActivity extends Activity {
         updateEditorControls();
         if (showsTextEditor()) {
             progress.setVisibility(View.GONE);
+            htmlPreviewActive = false;
+            htmlResourceRoot = null;
             verticalScroll.setVisibility(View.GONE);
             if (webView != null) webView.setVisibility(View.GONE);
             editorLayout.setVisibility(View.VISIBLE);
@@ -764,14 +813,23 @@ public class ViewerActivity extends Activity {
         boolean preview = isPreviewActive() || isHexEditing();
         if (preview) {
             ensureWebView();
-            if (!isHexEditing()) configureRelatedImages(webView);
             WebSettings webSettings = webView.getSettings();
             boolean zoomable = kind == Kind.IMAGE && !isHexEditing();
             boolean htmlPage = kind == Kind.HTML && !isHexEditing();
+            htmlPreviewActive = htmlPage;
+            if (htmlPage) {
+                htmlResourceRoot = relatedLocalDir();
+            } else {
+                htmlResourceRoot = null;
+            }
             webSettings.setJavaScriptEnabled(true);
-            webSettings.setAllowFileAccess(true);
-            webSettings.setAllowFileAccessFromFileURLs(htmlPage);
-            webSettings.setAllowUniversalAccessFromFileURLs(htmlPage);
+            // HTML pages are rendered with a synthetic https origin and scoped
+            // resource interception. They must not have direct file:// access.
+            webSettings.setAllowFileAccess(!htmlPage);
+            webSettings.setAllowContentAccess(false);
+            webSettings.setAllowFileAccessFromFileURLs(false);
+            webSettings.setAllowUniversalAccessFromFileURLs(false);
+            webSettings.setBlockNetworkLoads(!htmlPage);
             webSettings.setBlockNetworkImage(!htmlPage);
             webSettings.setSupportZoom(zoomable);
             webSettings.setBuiltInZoomControls(zoomable);
@@ -794,6 +852,16 @@ public class ViewerActivity extends Activity {
                 if (isPreviewActive() && kind == Kind.TODO) {
                     webView.addJavascriptInterface(new TodoEditorBridge(), "TodoEditor");
                 }
+                webView.removeJavascriptInterface("PreviewLinks");
+                webView.removeJavascriptInterface("RelatedImages");
+                if (relatedImages != null) {
+                    relatedImages.disable();
+                    relatedImages = null;
+                }
+                if (isPreviewActive() && kind == Kind.MARKDOWN) {
+                    configureRelatedImages(webView);
+                    webView.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
+                }
                 String html;
                 String baseUrl;
                 if (isHexEditing()) {
@@ -803,14 +871,8 @@ public class ViewerActivity extends Activity {
                 } else if (htmlPage) {
                     html = previewHtml != null ? previewHtml
                             : (previewText != null ? previewText : loaded.text);
-                    File document = currentDocumentFile();
-                    if (!isDirty() && document != null && document.isFile()) {
-                        webView.loadUrl(Uri.fromFile(document).toString());
-                    } else {
-                        baseUrl = documentBaseUrl();
-                        webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8",
-                                null);
-                    }
+                    webView.loadDataWithBaseURL(HTML_BASE_URL, html, "text/html",
+                            "UTF-8", null);
                 } else {
                     html = previewHtml;
                     baseUrl = "file:///android_asset/";
@@ -822,6 +884,8 @@ public class ViewerActivity extends Activity {
             }
         } else {
             progress.setVisibility(View.GONE);
+            htmlPreviewActive = false;
+            htmlResourceRoot = null;
             if (webView != null) {
                 webView.setVisibility(View.GONE);
             }
@@ -1358,16 +1422,8 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean canWriteDocument(Uri target) {
-        if (target == null) return false;
-        if (checkUriPermission(target, Process.myPid(), Process.myUid(),
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
-            return true;
-        }
-        if (target.equals(uri)) {
-            File file = currentDocumentFile();
-            return file != null && file.isFile() && file.canWrite();
-        }
-        return false;
+        return target != null && checkUriPermission(target, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED;
     }
 
     private boolean hasWritePermission() {
@@ -1727,7 +1783,6 @@ public class ViewerActivity extends Activity {
         final int editorScrollY = editor.getScrollY();
         final TextLoader.Result original = loaded;
         final Uri source = uri;
-        final File directTarget = target.equals(source) ? currentDocumentFile() : null;
         saving = true;
         updateEditorControls();
         new Thread(() -> {
@@ -1751,29 +1806,12 @@ public class ViewerActivity extends Activity {
                     }
                 }
                 if (!conflict) {
-                    boolean resolverWrite = checkUriPermission(target, Process.myPid(),
-                            Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                            == PackageManager.PERMISSION_GRANTED;
-                    if (!resolverWrite && target.equals(source) && directTarget != null) {
-                        try (OutputStream output = new FileOutputStream(directTarget)) {
-                            output.write(bytes);
+                    try (OutputStream output = getContentResolver()
+                            .openOutputStream(target, "rwt")) {
+                        if (output == null) {
+                            throw new IOException("Provider did not open the file");
                         }
-                    } else {
-                        try (OutputStream output = getContentResolver()
-                                .openOutputStream(target, "rwt")) {
-                            if (output == null) {
-                                throw new IOException("Provider did not open the file");
-                            }
-                            output.write(bytes);
-                        } catch (Exception writeError) {
-                            if (target.equals(source) && directTarget != null) {
-                                try (OutputStream output = new FileOutputStream(directTarget)) {
-                                    output.write(bytes);
-                                }
-                            } else {
-                                throw writeError;
-                            }
-                        }
+                        output.write(bytes);
                     }
                 }
             } catch (Exception e) {
@@ -1796,9 +1834,11 @@ public class ViewerActivity extends Activity {
                     if (saveAs) {
                         uri = target;
                         resolvedDocumentFile = null;
-                        displayName = Util.queryDisplayName(this, target);
+                        displayName = sanitizeDisplayName(Util.queryDisplayName(this, target));
                         restoredConflict = false;
-                        if (webView != null) configureRelatedImages(webView);
+                        if (webView != null && kind == Kind.MARKDOWN) {
+                            configureRelatedImages(webView);
+                        }
                     }
                     TextLoader.Result saved = TextLoader.fromBytes(finalBytes, original.isBinary());
                     Prepared prepared = prepare(displayName, saved, allowMarkdownPreview,
@@ -1827,12 +1867,6 @@ public class ViewerActivity extends Activity {
         return null;
     }
 
-    private String documentBaseUrl() {
-        File document = currentDocumentFile();
-        if (document != null) return Uri.fromFile(document).toString();
-        return "file:///android_asset/";
-    }
-
     private File relatedLocalDir() {
         if (!StorageAccess.hasAccess(this)) return null;
         File document = currentDocumentFile();
@@ -1851,12 +1885,11 @@ public class ViewerActivity extends Activity {
             if (destroyed) return;
             runOnUiThread(() -> {
                 if (destroyed || webView == null) return;
-                String safeId = id == null ? "" : id
-                        .replace("\\", "\\\\").replace("'", "\\'");
+                String safeId = JSONObject.quote(id == null ? "" : id);
                 String data = dataUrl == null ? "" : dataUrl;
                 webView.evaluateJavascript(
-                        "window.onRelatedImage && window.onRelatedImage('"
-                                + safeId + "','" + data + "')", null);
+                        "window.onRelatedImage && window.onRelatedImage("
+                                + safeId + ",'" + data + "')", null);
             });
         });
         if (relatedImages != null) view.addJavascriptInterface(relatedImages, "RelatedImages");
@@ -1895,6 +1928,9 @@ public class ViewerActivity extends Activity {
                         && language != SyntaxHighlighter.Language.PLAIN && !previewActive);
         popup.getMenu().findItem(R.id.action_reload)
                 .setVisible(uri != null);
+        popup.getMenu().findItem(R.id.action_storage_access)
+                .setVisible(!StorageAccess.hasAccess(this)
+                        && (kind == Kind.MARKDOWN || kind == Kind.HTML));
         boolean canSave = (savedEditorText != null || draftBytes != null) && !saving;
         popup.getMenu().findItem(R.id.action_save)
                 .setVisible(canSave)
@@ -1934,6 +1970,16 @@ public class ViewerActivity extends Activity {
                 restoredConflict = false;
                 loadFile();
             });
+            return true;
+        }
+        if (id == R.id.action_storage_access) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.menu_storage_access)
+                    .setMessage(R.string.storage_access_help)
+                    .setPositiveButton(R.string.storage_access_confirm,
+                            (dialog, which) -> StorageAccess.requestAccess(this))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
             return true;
         }
         if (id == R.id.action_save) {
@@ -2022,17 +2068,29 @@ public class ViewerActivity extends Activity {
                 handleDocumentScroll(scrollY);
             }
         });
-        view.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
         view.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView, String url) {
-                return handleWebViewNavigation(url);
+                return handleWebViewNavigation(url, true);
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView,
                                                     WebResourceRequest request) {
-                return handleWebViewNavigation(request.getUrl().toString());
+                return handleWebViewNavigation(request.getUrl().toString(),
+                        request.hasGesture());
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView webView,
+                                                              WebResourceRequest request) {
+                return interceptHtmlResource(request.getUrl());
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView webView,
+                                                              String url) {
+                return interceptHtmlResource(Uri.parse(url));
             }
 
             @Override
@@ -2049,7 +2107,7 @@ public class ViewerActivity extends Activity {
         applyWebTextZoom();
     }
 
-    private boolean handleWebViewNavigation(String url) {
+    private boolean handleWebViewNavigation(String url, boolean hasGesture) {
         if (url == null) {
             return true;
         }
@@ -2060,34 +2118,93 @@ public class ViewerActivity extends Activity {
             return true;
         }
         String scheme = target.getScheme();
-        if ("file".equalsIgnoreCase(scheme)) {
-            String path = target.getPath();
-            if (path == null) return true;
-            final File file = new File(path);
-            File current = currentDocumentFile();
-            if (current != null && current.getAbsolutePath().equals(file.getAbsolutePath())) {
-                // Same document: allow in-page anchors and reloads inside WebView.
-                return false;
+        if (scheme == null) return true;
+        if (("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                && HTML_DOCUMENT_HOST.equalsIgnoreCase(target.getHost())) {
+            if (!htmlPreviewActive || !"https".equalsIgnoreCase(scheme)
+                    || !hasGesture) {
+                return true;
             }
-            File foundRoot = relatedLocalDir();
-            if (foundRoot == null) foundRoot = file.getParentFile();
-            final File root = foundRoot;
-            if (root != null && isInside(root, file) && file.isFile()) {
+            File root = htmlResourceRoot;
+            if (root == null) return true;
+            String path = target.getPath();
+            if (path == null || path.isEmpty() || path.equals("/")
+                    || path.equals("/__document.html")) {
+                return true;
+            }
+            File file = resolveHtmlResource(root, path);
+            if (file != null) {
                 openLinkedLocalDocument(file, root);
             }
             return true;
         }
-        openExternalLink(url);
+        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)
+                || "mailto".equalsIgnoreCase(scheme) || "tel".equalsIgnoreCase(scheme)) {
+            if (!hasGesture) return true;
+            openExternalLink(url);
+        }
         return true;
     }
 
-    private static boolean isInside(File root, File file) {
+    private static WebResourceResponse blockedResourceResponse() {
+        return new WebResourceResponse("text/plain", "utf-8",
+                new ByteArrayInputStream(new byte[0]));
+    }
+
+    private WebResourceResponse interceptHtmlResource(Uri uri) {
+        if (uri == null) return null;
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            return null;
+        }
+        if (!htmlPreviewActive || !"https".equalsIgnoreCase(scheme)
+                || !HTML_DOCUMENT_HOST.equalsIgnoreCase(uri.getHost())) {
+            return blockedResourceResponse();
+        }
+        File root = htmlResourceRoot;
+        if (root == null) return blockedResourceResponse();
+        File file = resolveHtmlResource(root, uri.getPath());
+        if (file == null) return blockedResourceResponse();
         try {
-            String rootPath = root.getCanonicalPath();
-            String filePath = file.getCanonicalPath();
-            return filePath.startsWith(rootPath + File.separator);
+            return new WebResourceResponse(mimeTypeForName(file.getName()), null,
+                    new FileInputStream(file));
         } catch (IOException e) {
-            return false;
+            return blockedResourceResponse();
+        }
+    }
+
+    private static String mimeTypeForName(String name) {
+        if (name != null) {
+            int dot = name.lastIndexOf('.');
+            if (dot >= 0 && dot < name.length() - 1) {
+                String ext = name.substring(dot + 1).toLowerCase(Locale.US);
+                if ("css".equals(ext)) return "text/css";
+                if ("js".equals(ext) || "mjs".equals(ext)) return "application/javascript";
+                if ("svg".equals(ext)) return "image/svg+xml";
+                if ("json".equals(ext)) return "application/json";
+                if ("wasm".equals(ext)) return "application/wasm";
+                String detected = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                if (detected != null) return detected;
+            }
+        }
+        return "application/octet-stream";
+    }
+
+    private static File resolveHtmlResource(File root, String path) {
+        if (root == null || path == null) return null;
+        String relative = path;
+        while (relative.startsWith("/")) relative = relative.substring(1);
+        if (relative.isEmpty() || relative.indexOf('\0') >= 0) return null;
+        try {
+            File rootCanonical = root.getCanonicalFile();
+            File candidate = new File(rootCanonical, relative);
+            String candidateCanonical = candidate.getCanonicalPath();
+            if (!candidateCanonical.startsWith(rootCanonical.getPath() + File.separator)) {
+                return null;
+            }
+            return candidate.isFile() ? candidate : null;
+        } catch (IOException e) {
+            return null;
         }
     }
 

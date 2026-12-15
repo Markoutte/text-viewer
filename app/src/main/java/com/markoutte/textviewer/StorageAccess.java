@@ -15,7 +15,6 @@ import android.provider.Settings;
 final class StorageAccess {
 
     private static final String PREFS = "app_permissions";
-    private static final String KEY_REQUESTED = "full_access_requested";
     private static final String KEY_GRANTED = "full_access_granted";
     private static final int REQUEST_STORAGE = 3001;
 
@@ -42,20 +41,13 @@ final class StorageAccess {
         }
     }
 
-    /** Called from every entry activity; only the first launch requests access. */
-    static void requestOnFirstStart(Activity activity) {
-        SharedPreferences prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        boolean granted = hasAccess(activity);
-        if (granted) {
-            prefs.edit().putBoolean(KEY_GRANTED, true).apply();
-        }
-        if (prefs.getBoolean(KEY_REQUESTED, false)) {
-            return;
-        }
-        prefs.edit().putBoolean(KEY_REQUESTED, true).apply();
-        if (granted) {
-            return;
-        }
+    /**
+     * Explicit user action only. The caller must have already explained that the
+     * permission grants broad storage access.
+     */
+    static void requestAccess(Activity activity) {
+        rememberAccess(activity);
+        if (hasAccess(activity)) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
                 activity.startActivity(new Intent(

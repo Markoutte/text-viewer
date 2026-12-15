@@ -9,7 +9,9 @@ import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -95,13 +97,13 @@ final class Util {
      * null result falls back to asking for the folder manually.
      */
     static File documentFile(Context context, Uri uri) {
-        if (uri == null) {
+        if (uri == null || !isTrustedPathProvider(uri)) {
             return null;
         }
         String path = uri.getPath();
         if (path != null) {
             File fromPath = fileFromUriPath(Uri.decode(path));
-            if (fromPath != null && fromPath.exists()) {
+            if (isAllowedStorageFile(fromPath)) {
                 return fromPath;
             }
         }
@@ -123,16 +125,34 @@ final class Util {
             }
         }
         File fromId = pathFromDocumentId(docId);
-        if (fromId != null && fromId.exists()) {
+        if (isAllowedStorageFile(fromId)) {
             return fromId;
         }
-        if (path != null) {
-            File fromPath = fileFromUriPath(Uri.decode(path));
-            if (fromPath != null) {
-                return fromPath;
+        return null;
+    }
+
+    private static boolean isTrustedPathProvider(Uri uri) {
+        String authority = uri.getAuthority();
+        if (authority == null) return false;
+        String lower = authority.toLowerCase(Locale.US);
+        return lower.equals("com.android.externalstorage.documents")
+                || lower.equals("com.sec.android.app.myfiles.fileprovider")
+                || lower.equals("com.sec.android.app.myfiles.external.providers.myfilesfileprovider")
+                || lower.equals("com.sec.android.app.myfiles");
+    }
+
+    private static boolean isAllowedStorageFile(File file) {
+        if (file == null) return false;
+        String canonical = canonicalPath(file);
+        if (canonical == null) return false;
+        for (File root : storageRoots()) {
+            String rootPath = canonicalPath(root);
+            if (rootPath != null && (canonical.equals(rootPath)
+                    || canonical.startsWith(rootPath + File.separator))) {
+                return true;
             }
         }
-        return fromId;
+        return false;
     }
 
     private static File fileFromUriPath(String decoded) {
@@ -186,9 +206,11 @@ final class Util {
      * vendor provider (for example Samsung My Files) uses a URI that does not
      * expose a real filesystem path. Runs on a loader thread.
      */
-    static File searchExternalStorageForDocument(String displayName, long expectedSize,
-                                                 boolean truncated) {
-        if (displayName == null || displayName.isEmpty()) return null;
+    static File searchExternalStorageForDocument(String displayName,
+                                                 byte[] expectedContent) {
+        if (displayName == null || displayName.isEmpty() || expectedContent == null) {
+            return null;
+        }
         List<File> roots = storageRoots();
         if (roots.isEmpty()) return null;
         ArrayDeque<File> queue = new ArrayDeque<>();
@@ -197,10 +219,9 @@ final class Util {
             String canonical = canonicalPath(root);
             if (canonical != null && visited.add(canonical)) queue.add(root);
         }
-        File firstNameMatch = null;
         int visitedDirs = 0;
-        long deadline = System.currentTimeMillis() + 4000L;
-        while (!queue.isEmpty() && visitedDirs < 30000
+        long deadline = System.currentTimeMillis() + 2500L;
+        while (!queue.isEmpty() && visitedDirs < 12000
                 && System.currentTimeMillis() < deadline) {
             File dir = queue.removeFirst();
             visitedDirs++;
@@ -210,22 +231,39 @@ final class Util {
                 String name = child.getName();
                 if (child.isDirectory()) {
                     if (shouldSkipSearchDirectory(name)) continue;
-                    if (visitedDirs < 30000) {
+                    if (visitedDirs < 12000) {
                         String canonical = canonicalPath(child);
                         if (canonical != null && visited.add(canonical)) {
                             queue.addLast(child);
                         }
                     }
                 } else if (child.isFile() && (displayName.equals(name)
-                        || displayName.equalsIgnoreCase(name))) {
-                    if (firstNameMatch == null) firstNameMatch = child;
-                    if (truncated || expectedSize < 0 || child.length() == expectedSize) {
-                        return child;
-                    }
+                        || displayName.equalsIgnoreCase(name))
+                        && fileContentEquals(child, expectedContent)) {
+                    return child;
                 }
             }
         }
-        return firstNameMatch;
+        return null;
+    }
+
+    private static boolean fileContentEquals(File file, byte[] expected) {
+        if (file.length() != expected.length) return false;
+        try (InputStream input = new FileInputStream(file)) {
+            byte[] buffer = new byte[8192];
+            int offset = 0;
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                if (offset + read > expected.length) return false;
+                for (int i = 0; i < read; i++) {
+                    if (buffer[i] != expected[offset + i]) return false;
+                }
+                offset += read;
+            }
+            return offset == expected.length;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static List<File> storageRoots() {
@@ -288,7 +326,8 @@ final class Util {
             value = value.substring(4);
         }
         if (value.startsWith("/")) {
-            return new File(value);
+            File absolute = new File(value);
+            return isAllowedStorageFile(absolute) ? absolute : null;
         }
         int colon = value.indexOf(':');
         if (colon <= 0 || colon == value.length() - 1) {
@@ -316,7 +355,7 @@ final class Util {
             if (!path.equals(root) && !path.startsWith(root + File.separator)) {
                 return null;
             }
-            return file;
+            return isAllowedStorageFile(file) ? file : null;
         } catch (IOException e) {
             return null;
         }

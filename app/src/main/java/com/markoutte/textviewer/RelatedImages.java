@@ -16,6 +16,7 @@ import java.io.InputStream;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Resolves image paths only inside the folder explicitly selected for this document.
@@ -37,7 +38,9 @@ public final class RelatedImages {
     private final Uri tree;
     private final File rootDir;
     private final Callback callback;
+    private static final int MAX_PENDING_REQUESTS = 64;
     private final Object executorLock = new Object();
+    private final AtomicInteger pendingRequests = new AtomicInteger();
     private ExecutorService executor;
     private volatile boolean enabled = true;
 
@@ -77,9 +80,17 @@ public final class RelatedImages {
     @JavascriptInterface
     public void loadAsync(final String path, final String requestId) {
         if (!enabled || callback == null) return;
+        if (requestId == null || !requestId.matches("img[0-9]{1,12}")) return;
+        if (pendingRequests.incrementAndGet() > MAX_PENDING_REQUESTS) {
+            pendingRequests.decrementAndGet();
+            return;
+        }
         ExecutorService pool;
         synchronized (executorLock) {
-            if (!enabled) return;
+            if (!enabled) {
+                pendingRequests.decrementAndGet();
+                return;
+            }
             if (executor == null) {
                 executor = Executors.newFixedThreadPool(3);
             }
@@ -87,11 +98,16 @@ public final class RelatedImages {
         }
         try {
             pool.execute(() -> {
-                if (!enabled) return;
-                String data = loadImage(path);
-                if (enabled) callback.onImage(requestId, data);
+                try {
+                    if (!enabled) return;
+                    String data = loadImage(path);
+                    if (enabled) callback.onImage(requestId, data);
+                } finally {
+                    pendingRequests.decrementAndGet();
+                }
             });
         } catch (RuntimeException rejected) {
+            pendingRequests.decrementAndGet();
             // The document was closed while an image request was being queued.
         }
     }

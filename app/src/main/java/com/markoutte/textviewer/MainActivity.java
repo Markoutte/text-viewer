@@ -24,7 +24,6 @@ public class MainActivity extends Activity {
         TextView appInfo = findViewById(R.id.app_info);
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
-        StorageAccess.requestOnFirstStart(this);
     }
 
     @Override
@@ -99,7 +98,6 @@ public class MainActivity extends Activity {
         intent.setAction(Intent.ACTION_VIEW);
         intent.setDataAndType(uri, Util.guessMimeType(this, uri, name));
         intent.addFlags(flags);
-        intent.putExtra(ViewerActivity.EXTRA_NAME, name);
         startActivity(intent);
     }
 }
