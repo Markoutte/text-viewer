@@ -3,6 +3,7 @@ package com.markoutte.textviewer;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -13,7 +14,9 @@ import android.content.UriPermission;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Process;
+import android.provider.Settings;
 import android.content.pm.PackageManager;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -54,6 +57,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -66,6 +70,7 @@ public class ViewerActivity extends Activity {
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_WRAP = "wrap";
     private static final String KEY_WHITESPACE = "show_whitespace";
+    private static final String KEY_LINE_NUMBERS = "line_numbers";
     private static final String KEY_SYNTAX = "syntax_highlighting";
     private static final int DEFAULT_FONT_SIZE = 15;
     private static final int MIN_FONT_SIZE = 9;
@@ -75,7 +80,10 @@ public class ViewerActivity extends Activity {
     private static final int HEX_MAX_BYTES = 1024 * 1024;
     private static final int REQUEST_RELATED_FOLDER = 2001;
     private static final int REQUEST_SAVE_AS = 2002;
+    private static final int REQUEST_ALL_FILES_ACCESS = 2003;
+    private static final int REQUEST_STORAGE_PERMISSION = 2004;
     private static final String RELATED_PREFS = "related_folders";
+    private static final String RELATED_LOCAL_PREFIX = "dir:";
 
     private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX }
 
@@ -134,6 +142,7 @@ public class ViewerActivity extends Activity {
     private float fontSize;
     private boolean wrap;
     private boolean showWhitespace;
+    private boolean showLineNumbers;
     private boolean syntaxEnabled;
     // Set to false for content pushed by another app via ACTION_SEND. The
     // JavaScript preview is only auto-loaded for files the user opened.
@@ -234,6 +243,7 @@ public class ViewerActivity extends Activity {
         fontSize = prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE);
         wrap = prefs.getBoolean(KEY_WRAP, true);
         showWhitespace = prefs.getBoolean(KEY_WHITESPACE, false);
+        showLineNumbers = prefs.getBoolean(KEY_LINE_NUMBERS, false);
         syntaxEnabled = prefs.getBoolean(KEY_SYNTAX, true);
         darkTheme = ThemeUtil.isNight(this);
         palette = new SyntaxHighlighter.Palette(
@@ -297,6 +307,7 @@ public class ViewerActivity extends Activity {
         applyFontSize();
         applyWrap();
         applyWhitespace();
+        applyLineNumbers();
 
         headerView.post(() -> headerFullHeight = headerView.getHeight());
         contentView.addOnLayoutChangeListener((view, left, top, right, bottom,
@@ -744,6 +755,8 @@ public class ViewerActivity extends Activity {
     private void applyFontSize() {
         contentView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
         editor.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
+        if (whitespaceLayout != null) whitespaceLayout.refreshLineNumberGutter();
+        if (editorLayout != null) editorLayout.refreshLineNumberGutter();
         applyWebTextZoom();
         if (pinching && loaded != null) {
             if (isPreviewActive() || isHexEditing()) schedulePreviewScrollRestore();
@@ -971,6 +984,11 @@ public class ViewerActivity extends Activity {
     private void applyWhitespace() {
         whitespaceLayout.setShowWhitespace(showWhitespace);
         editorLayout.setShowWhitespace(showWhitespace);
+    }
+
+    private void applyLineNumbers() {
+        whitespaceLayout.setShowLineNumbers(showLineNumbers);
+        editorLayout.setShowLineNumbers(showLineNumbers);
     }
 
     private boolean isDirty() {
@@ -1310,79 +1328,288 @@ public class ViewerActivity extends Activity {
         }, "document-save").start();
     }
 
+    private String relatedLocalKey() {
+        return uri == null ? null : RELATED_LOCAL_PREFIX + uri;
+    }
+
     private Uri relatedFolder() {
         if (uri == null) return null;
-        String value = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE).getString(uri.toString(), null);
+        SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
+        String value = prefs.getString(uri.toString(), null);
         if (value == null) return null;
         Uri folder = Uri.parse(value);
+        boolean granted = false;
         for (UriPermission grant : getContentResolver().getPersistedUriPermissions()) {
-            if (grant.getUri().equals(folder) && grant.isReadPermission()) return folder;
+            if (grant.getUri().equals(folder) && grant.isReadPermission()) {
+                granted = true;
+                break;
+            }
         }
-        getSharedPreferences(RELATED_PREFS, MODE_PRIVATE).edit().remove(uri.toString()).apply();
-        return null;
+        if (!granted) {
+            granted = checkUriPermission(folder, Process.myPid(), Process.myUid(),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED;
+        }
+        if (!granted) {
+            prefs.edit().remove(uri.toString()).apply();
+            return null;
+        }
+        return folder;
+    }
+
+    private boolean hasLegacyReadPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+        return getPackageManager().checkPermission(Manifest.permission.READ_EXTERNAL_STORAGE,
+                getPackageName()) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean hasLocalStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        return hasLegacyReadPermission();
+    }
+
+    private File relatedLocalDir() {
+        if (uri == null) return null;
+        SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
+        String key = relatedLocalKey();
+        String path = prefs.getString(key, null);
+        if (path == null) return null;
+        if (!hasLocalStorageAccess()) {
+            prefs.edit().remove(key).apply();
+            return null;
+        }
+        File folder = new File(path);
+        if (!folder.isDirectory() || !folder.canRead()) {
+            prefs.edit().remove(key).apply();
+            return null;
+        }
+        return folder;
+    }
+
+    private boolean hasRelatedAccess() {
+        return relatedFolder() != null || relatedLocalDir() != null;
+    }
+
+    private void releaseTreeFolder(SharedPreferences prefs, Uri folder) {
+        if (folder == null) return;
+        if (!prefs.getAll().containsValue(folder.toString())) {
+            try {
+                getContentResolver().releasePersistableUriPermission(
+                        folder, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException e) {
+                android.util.Log.w("ViewerActivity", "Unable to release folder access", e);
+            }
+        }
+    }
+
+    private void applyRelatedChange() {
+        if (webView != null) configureRelatedImages(webView);
+        previewLoaded = false;
+        renderContent(false);
     }
 
     private void toggleRelatedFiles() {
-        Uri folder = relatedFolder();
-        if (folder != null) {
+        if (hasRelatedAccess()) {
             SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
-            prefs.edit().remove(uri.toString()).apply();
-            if (!prefs.getAll().containsValue(folder.toString())) {
-                try {
-                    getContentResolver().releasePersistableUriPermission(
-                            folder, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                } catch (SecurityException e) {
-                    android.util.Log.w("ViewerActivity", "Unable to release folder access", e);
-                }
-            }
-            if (webView != null) configureRelatedImages(webView);
-            previewLoaded = false;
-            renderContent(false);
+            Uri folder = relatedFolder();
+            prefs.edit().remove(uri.toString()).remove(relatedLocalKey()).apply();
+            releaseTreeFolder(prefs, folder);
+            applyRelatedChange();
             return;
         }
-        new AlertDialog.Builder(this).setMessage(R.string.select_related_folder)
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    try {
-                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),
-                                REQUEST_RELATED_FOLDER);
-                    } catch (android.content.ActivityNotFoundException e) {
-                        Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show();
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.menu_related_files)
+                .setMessage(R.string.select_related_folder)
+                .setItems(new String[]{getString(R.string.related_choose_folder),
+                        getString(R.string.related_use_all_files)}, (dialog, which) -> {
+                    if (which == 0) {
+                        pickRelatedFolder();
+                    } else {
+                        requestStorageForRelated();
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null).show();
     }
 
+    private void pickRelatedFolder() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),
+                    REQUEST_RELATED_FOLDER);
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.no_folder_picker_using_storage, Toast.LENGTH_LONG).show();
+            requestStorageForRelated();
+        }
+    }
+
+    private void requestStorageForRelated() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (Environment.isExternalStorageManager()) {
+                enableLocalRelatedFolder();
+                return;
+            }
+            try {
+                startActivityForResult(new Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName())),
+                        REQUEST_ALL_FILES_ACCESS);
+            } catch (Exception e) {
+                try {
+                    startActivityForResult(new Intent(
+                            Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                            REQUEST_ALL_FILES_ACCESS);
+                } catch (Exception fallback) {
+                    Toast.makeText(this, R.string.related_access_failed, Toast.LENGTH_LONG).show();
+                }
+            }
+            return;
+        }
+        if (hasLegacyReadPermission()) {
+            enableLocalRelatedFolder();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},
+                    REQUEST_STORAGE_PERMISSION);
+        } else {
+            Toast.makeText(this, R.string.related_access_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void enableLocalRelatedFolder() {
+        File document = Util.documentFile(this, uri);
+        File folder = document != null ? document.getParentFile() : null;
+        if (folder != null && folder.isDirectory() && folder.canRead()) {
+            setLocalRelatedFolder(folder);
+            return;
+        }
+        showLocalFolderDialog(Environment.getExternalStorageDirectory());
+    }
+
+    private void setLocalRelatedFolder(File folder) {
+        if (uri == null || folder == null) return;
+        String path;
+        try {
+            path = folder.getCanonicalPath();
+        } catch (IOException e) {
+            path = folder.getAbsolutePath();
+        }
+        SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
+        Uri previous = relatedFolder();
+        prefs.edit()
+                .putString(relatedLocalKey(), path)
+                .remove(uri.toString())
+                .apply();
+        releaseTreeFolder(prefs, previous);
+        applyRelatedChange();
+        Toast.makeText(this, R.string.related_access_enabled, Toast.LENGTH_SHORT).show();
+    }
+
+    private void showLocalFolderDialog(final File current) {
+        if (current == null || !current.isDirectory() || !current.canRead()) {
+            Toast.makeText(this, R.string.related_access_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        File[] children = current.listFiles();
+        final List<File> dirs = new ArrayList<>();
+        if (children != null) {
+            for (File child : children) {
+                if (child.isDirectory() && child.canRead() && !child.getName().startsWith(".")) {
+                    dirs.add(child);
+                }
+            }
+        }
+        Collections.sort(dirs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        final boolean hasParent = current.getParentFile() != null;
+        final int offset = 1 + (hasParent ? 1 : 0);
+        String[] items = new String[offset + dirs.size()];
+        items[0] = getString(R.string.use_this_folder);
+        if (hasParent) {
+            items[1] = getString(R.string.parent_folder);
+        }
+        for (int i = 0; i < dirs.size(); i++) {
+            items[offset + i] = dirs.get(i).getName() + "/";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(current.getAbsolutePath())
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0) {
+                        setLocalRelatedFolder(current);
+                    } else if (hasParent && which == 1) {
+                        showLocalFolderDialog(current.getParentFile());
+                    } else {
+                        showLocalFolderDialog(dirs.get(which - offset));
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
     private void configureRelatedImages(WebView view) {
         if (relatedImages != null) relatedImages.disable();
         view.removeJavascriptInterface("RelatedImages");
-        Uri folder = relatedFolder();
-        relatedImages = folder == null ? null : new RelatedImages(getContentResolver(), folder);
+        File local = relatedLocalDir();
+        Uri folder = local == null ? relatedFolder() : null;
+        if (local != null) {
+            relatedImages = new RelatedImages(local);
+        } else if (folder != null) {
+            relatedImages = new RelatedImages(getContentResolver(), folder);
+        } else {
+            relatedImages = null;
+        }
         if (relatedImages != null) view.addJavascriptInterface(relatedImages, "RelatedImages");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_STORAGE_PERMISSION) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            enableLocalRelatedFolder();
+        } else {
+            Toast.makeText(this, R.string.related_access_failed, Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_ALL_FILES_ACCESS) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    && Environment.isExternalStorageManager()) {
+                enableLocalRelatedFolder();
+            } else {
+                Toast.makeText(this, R.string.related_access_failed, Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri selected = data.getData();
         if (requestCode == REQUEST_RELATED_FOLDER) {
-            if (!RelatedImages.containsDocument(getContentResolver(), selected, uri)) {
-                Toast.makeText(this, R.string.wrong_related_folder, Toast.LENGTH_LONG).show();
-                return;
-            }
+            if (uri == null) return;
             try {
                 getContentResolver().takePersistableUriPermission(
                         selected, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                getSharedPreferences(RELATED_PREFS, MODE_PRIVATE).edit()
-                        .putString(uri.toString(), selected.toString()).apply();
-                if (webView != null) configureRelatedImages(webView);
-                previewLoaded = false;
-                renderContent(false);
             } catch (SecurityException e) {
-                Toast.makeText(this, R.string.related_access_failed, Toast.LENGTH_LONG).show();
+                android.util.Log.w("ViewerActivity", "Folder grant is temporary", e);
             }
+            if (checkUriPermission(selected, Process.myPid(), Process.myUid(),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, R.string.related_access_failed, Toast.LENGTH_LONG).show();
+                return;
+            }
+            SharedPreferences prefs = getSharedPreferences(RELATED_PREFS, MODE_PRIVATE);
+            prefs.edit()
+                    .putString(uri.toString(), selected.toString())
+                    .remove(relatedLocalKey())
+                    .apply();
+            applyRelatedChange();
         } else if (requestCode == REQUEST_SAVE_AS) {
             int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
@@ -1403,6 +1630,8 @@ public class ViewerActivity extends Activity {
         popup.getMenu().findItem(R.id.action_wrap).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_whitespace).setChecked(showWhitespace);
         popup.getMenu().findItem(R.id.action_whitespace).setVisible(!previewActive);
+        popup.getMenu().findItem(R.id.action_line_numbers).setChecked(showLineNumbers);
+        popup.getMenu().findItem(R.id.action_line_numbers).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_syntax).setChecked(syntaxEnabled);
         popup.getMenu().findItem(R.id.action_syntax)
                 .setVisible(loaded != null && !loaded.isBinary()
@@ -1411,7 +1640,7 @@ public class ViewerActivity extends Activity {
                 .setVisible(uri != null);
         popup.getMenu().findItem(R.id.action_related_files)
                 .setVisible(uri != null && kind == Kind.MARKDOWN)
-                .setChecked(relatedFolder() != null);
+                .setChecked(hasRelatedAccess());
         popup.getMenu().findItem(R.id.action_save_as)
                 .setVisible((savedEditorText != null || draftBytes != null) && !saving);
         popup.getMenu().findItem(R.id.action_share)
@@ -1433,6 +1662,13 @@ public class ViewerActivity extends Activity {
             getSharedPreferences(PREFS, MODE_PRIVATE)
                     .edit().putBoolean(KEY_WHITESPACE, showWhitespace).apply();
             applyWhitespace();
+            return true;
+        }
+        if (id == R.id.action_line_numbers) {
+            showLineNumbers = !showLineNumbers;
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(KEY_LINE_NUMBERS, showLineNumbers).apply();
+            applyLineNumbers();
             return true;
         }
         if (id == R.id.action_reload) {

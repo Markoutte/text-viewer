@@ -200,11 +200,24 @@
     var renderer = new marked.Renderer();
 
     renderer.link = function (href, title, text) {
-        if (!/^(https?:\/\/|mailto:)/i.test(href)) {
+        var value = String(href == null ? '' : href).trim();
+        if (!value) {
+            return text;
+        }
+        var external = /^(https?:\/\/|mailto:)/i.test(value);
+        // Relative links cannot be opened by the offline preview, but they must
+        // still be rendered as links instead of disappearing from the document.
+        var relative = !/^[a-z][a-z0-9+.-]*:/i.test(value);
+        if (!external && !relative) {
             return text;
         }
         var titleAttribute = title ? ' title="' + escapeHtml(title) + '"' : '';
-        return '<a href="' + escapeHtml(href) + '"' + titleAttribute + '>' + text + '</a>';
+        var hrefAttribute = ' href="' + escapeHtml(value) + '"';
+        if (!external) {
+            return '<a class="local-link" data-local-link="' + escapeHtml(value)
+                + '"' + titleAttribute + '>' + text + '</a>';
+        }
+        return '<a' + hrefAttribute + titleAttribute + '>' + text + '</a>';
     };
 
     var EMBEDDED_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml|x-icon);base64,[a-z0-9+\/=\s]+$/i;
@@ -262,6 +275,22 @@
         FORBID_ATTR: ['style']
     });
     content.innerHTML = clean;
+
+    content.addEventListener('click', function (event) {
+        var target = event.target;
+        var link = target && target.closest ? target.closest('a') : null;
+        if (!link) {
+            return;
+        }
+        var href = link.getAttribute('href') || '';
+        if (!href || href.charAt(0) === '#') {
+            return;
+        }
+        if (!/^(https?:\/\/|mailto:)/i.test(href)) {
+            // Local/relative links have no file access in the preview.
+            event.preventDefault();
+        }
+    });
 
     Array.prototype.slice.call(content.querySelectorAll('img')).forEach(function (img) {
         var src = img.getAttribute('src') || '';

@@ -2,7 +2,8 @@
 
 A small Android viewer and editor for `.txt`, `.md`, logs, JSON/XML, images and
 binary files. It contains no ads or network code. File and folder access is granted
-through Android's document picker, rather than a broad storage permission.
+through Android's document picker; an optional direct-folder fallback can use all-files
+access on devices where the document tree picker is unavailable or unreliable.
 
 ## What it does
 
@@ -28,12 +29,13 @@ through Android's document picker, rather than a broad storage permission.
   work by default; local images require the per-document folder access described
   below. Network loading is disabled.
 - **Nearby images.** In a Markdown document's menu, enable **Allow access to nearby
-  images** and choose the folder directly containing that document. Relative
+  images** and choose the folder containing that document. Relative
   image paths within that folder and its subfolders can then be shown, including
   images in sanitized HTML. Access is off by default for each document and can be
-  disabled from the same menu. Paths outside the selected folder and network URLs
-  are never loaded. The document provider must support Android document-tree
-  access, and each image is limited to 6 MB.
+  disabled from the same menu. On devices where the document tree picker does not
+  return usable access (notably some Samsung builds), the menu also offers **Use all
+  files access** to grant direct folder access instead. Paths outside the selected
+  folder and network URLs are never loaded, and each image is limited to 6 MB.
 - **Editing.** Ordinary text and source files open directly in an editable view
   with syntax highlighting. Files with a rich preview open in preview mode; use
   the button beside settings to switch to their editor. The binary editor keeps
@@ -62,8 +64,9 @@ through Android's document picker, rather than a broad storage permission.
   when you scroll up, anywhere in the document. Pinch zoom scales around the gesture's
   focal point, so the text under your fingers stays in place instead of the viewport
   staying pinned to the top edge.
-- **Viewer controls**: pinch to zoom (remembered), word wrap for raw text, reload,
-  share the text, selectable text, monospace font, light/dark theme following the system.
+- **Viewer controls**: pinch to zoom (remembered), word wrap for raw text, optional
+  line numbers, reload, share the text, selectable text, monospace font, light/dark
+  theme following the system.
 - **Show whitespace.** An optional viewer mode draws spaces as centred dots, tabs as
   arrows and hard line endings as pilcrows, without changing the underlying text or its
   selection. Handy for spotting mixed indentation and trailing spaces.

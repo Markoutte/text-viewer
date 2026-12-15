@@ -3,10 +3,13 @@ package com.markoutte.textviewer;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Locale;
 
 /** Formatting and ContentResolver helpers. */
@@ -79,6 +82,99 @@ final class Util {
             type = "text/plain";
         }
         return type;
+    }
+
+    /**
+     * Best-effort mapping of an opened document URI to a real filesystem path.
+     * Used only as a convenience when the user grants direct storage access; a
+     * null result falls back to asking for the folder manually.
+     */
+    static File documentFile(Context context, Uri uri) {
+        if (uri == null) {
+            return null;
+        }
+        String docId = null;
+        try {
+            docId = DocumentsContract.getDocumentId(uri);
+        } catch (Exception ignored) {
+            // Not every provider is a DocumentsProvider or exposes a document id.
+        }
+        if (docId == null) {
+            try (Cursor cursor = context.getContentResolver().query(uri,
+                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID},
+                    null, null, null)) {
+                if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                    docId = cursor.getString(0);
+                }
+            } catch (Exception ignored) {
+                // Fall through to inspecting the URI path.
+            }
+        }
+        File fromId = pathFromDocumentId(docId);
+        if (fromId != null) {
+            return fromId;
+        }
+        String path = uri.getPath();
+        if (path != null) {
+            String decoded = Uri.decode(path);
+            int storage = decoded.indexOf("/storage/");
+            if (storage >= 0) {
+                String candidate = decoded.substring(storage);
+                int document = candidate.indexOf("/document/");
+                if (document > 0) {
+                    candidate = candidate.substring(0, document);
+                }
+                return new File(candidate);
+            }
+            int sdcard = decoded.indexOf("/sdcard/");
+            if (sdcard >= 0) {
+                return new File("/storage/emulated/0/" + decoded.substring(sdcard + 8));
+            }
+        }
+        return null;
+    }
+
+    static File pathFromDocumentId(String id) {
+        if (id == null || id.isEmpty()) {
+            return null;
+        }
+        String value = id;
+        if (value.startsWith("raw:")) {
+            value = value.substring(4);
+        }
+        if (value.startsWith("/")) {
+            return new File(value);
+        }
+        int colon = value.indexOf(':');
+        if (colon <= 0 || colon == value.length() - 1) {
+            return null;
+        }
+        String volume = value.substring(0, colon);
+        String relative = value.substring(colon + 1);
+        File base;
+        if ("primary".equalsIgnoreCase(volume)) {
+            base = Environment.getExternalStorageDirectory();
+        } else if ("home".equalsIgnoreCase(volume)) {
+            base = new File(Environment.getExternalStorageDirectory(), "Documents");
+        } else if (volume.matches("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) {
+            base = new File("/storage", volume);
+        } else {
+            return null;
+        }
+        if (relative.startsWith("/")) {
+            relative = relative.substring(1);
+        }
+        try {
+            File file = new File(base, relative);
+            String root = base.getCanonicalPath();
+            String path = file.getCanonicalPath();
+            if (!path.equals(root) && !path.startsWith(root + File.separator)) {
+                return null;
+            }
+            return file;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     static String formatBytes(long bytes) {
