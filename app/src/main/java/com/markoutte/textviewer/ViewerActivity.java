@@ -2166,9 +2166,9 @@ public class ViewerActivity extends Activity {
         File file = resolveHtmlResource(root, uri.getPath());
         if (file == null) return blockedResourceResponse();
         try {
-            return new WebResourceResponse(mimeTypeForName(file.getName()), null,
+            return new WebResourceResponse(mimeTypeForName(file.getName()), "UTF-8",
                     new FileInputStream(file));
-        } catch (IOException e) {
+        } catch (Exception e) {
             return blockedResourceResponse();
         }
     }
