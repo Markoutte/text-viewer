@@ -96,6 +96,27 @@ public class ViewerActivity extends Activity {
 
     }
 
+    private static final class HistoryEntry {
+        final Uri uri;
+        final File openedLocalFile;
+        final File resolvedDocumentFile;
+        final String displayName;
+        final int scrollX;
+        final int scrollY;
+        final int mode;
+
+        HistoryEntry(Uri uri, File openedLocalFile, File resolvedDocumentFile,
+                     String displayName, int scrollX, int scrollY, int mode) {
+            this.uri = uri;
+            this.openedLocalFile = openedLocalFile;
+            this.resolvedDocumentFile = resolvedDocumentFile;
+            this.displayName = displayName;
+            this.scrollX = scrollX;
+            this.scrollY = scrollY;
+            this.mode = mode;
+        }
+    }
+
     private TextView contentView;
     private WhitespaceLayout whitespaceLayout;
     private TextView banner;
@@ -176,6 +197,11 @@ public class ViewerActivity extends Activity {
     private int scrollUpAmount;
     private volatile boolean destroyed;
     private int loadToken;
+    private final List<HistoryEntry> history = new ArrayList<>();
+    private HistoryEntry pendingRestore;
+    private int pendingWebScrollX;
+    private int pendingWebScrollY;
+    private boolean pendingWebScroll;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -637,6 +663,7 @@ public class ViewerActivity extends Activity {
             banner.setVisibility(View.GONE);
         }
         renderContent(true);
+        schedulePendingScrollRestore();
     }
 
     private void renderContent(boolean resetScroll) {
@@ -1341,15 +1368,95 @@ public class ViewerActivity extends Activity {
         if (root != null) {
             File file = RelatedImages.resolveDirectoryFile(root, value);
             if (file != null) {
-                if (isDirty()) {
-                    confirmDiscard(() -> startLocalDocument(file, root));
-                } else {
-                    startLocalDocument(file, root);
-                }
+                openLinkedLocalDocument(file, root);
                 return;
             }
         }
         Toast.makeText(this, R.string.link_not_available, Toast.LENGTH_SHORT).show();
+    }
+
+    private void openLinkedLocalDocument(File file, File root) {
+        if (saving || loading) return;
+        Runnable navigate = () -> {
+            if (loaded != null) {
+                history.add(captureHistoryEntry());
+            }
+            startLocalDocument(file, root);
+        };
+        if (isDirty()) {
+            confirmDiscard(navigate);
+        } else {
+            navigate.run();
+        }
+    }
+
+    private HistoryEntry captureHistoryEntry() {
+        int mode = 0;
+        int scrollX = 0;
+        int scrollY = 0;
+        if (webView != null && webView.getVisibility() == View.VISIBLE
+                && (isPreviewActive() || isHexEditing())) {
+            mode = 1;
+            scrollX = webView.getScrollX();
+            scrollY = webView.getScrollY();
+        } else if (editorLayout.getVisibility() == View.VISIBLE && showsTextEditor()) {
+            mode = 2;
+            scrollX = editor.getScrollX();
+            scrollY = editor.getScrollY();
+        } else {
+            scrollX = horizontalScroll.getScrollX();
+            scrollY = verticalScroll.getScrollY();
+        }
+        return new HistoryEntry(uri, openedLocalFile, resolvedDocumentFile, displayName,
+                scrollX, scrollY, mode);
+    }
+
+    private void schedulePendingScrollRestore() {
+        final HistoryEntry restore = pendingRestore;
+        if (restore == null) return;
+        pendingRestore = null;
+        if (restore.mode == 1 && webView != null) {
+            pendingWebScrollX = restore.scrollX;
+            pendingWebScrollY = restore.scrollY;
+            pendingWebScroll = true;
+            webView.postDelayed(this::applyPendingWebScroll, 120L);
+            webView.postDelayed(this::applyPendingWebScroll, 450L);
+            webView.postDelayed(() -> {
+                applyPendingWebScroll();
+                pendingWebScroll = false;
+            }, 900L);
+        } else if (restore.mode == 2) {
+            editor.post(() -> editor.scrollTo(restore.scrollX, restore.scrollY));
+            editor.postDelayed(() -> editor.scrollTo(restore.scrollX, restore.scrollY), 120L);
+        } else {
+            Runnable apply = () -> {
+                horizontalScroll.scrollTo(restore.scrollX, 0);
+                verticalScroll.scrollTo(0, restore.scrollY);
+            };
+            verticalScroll.post(apply);
+            verticalScroll.postDelayed(apply, 120L);
+        }
+    }
+
+    private void applyPendingWebScroll() {
+        if (!pendingWebScroll || webView == null || loaded == null) return;
+        webView.scrollTo(pendingWebScrollX, pendingWebScrollY);
+    }
+
+    private void navigateBackInHistory() {
+        if (history.isEmpty()) return;
+        HistoryEntry entry = history.remove(history.size() - 1);
+        pendingRestore = entry;
+        uri = entry.uri;
+        openedLocalFile = entry.openedLocalFile;
+        resolvedDocumentFile = entry.resolvedDocumentFile;
+        displayName = entry.displayName;
+        restoredDraft = null;
+        restoredSourceHash = null;
+        restoredConflict = false;
+        editing = false;
+        resetHeader();
+        loadFile();
     }
 
     private void startLocalDocument(File file, File root) {
@@ -1381,6 +1488,11 @@ public class ViewerActivity extends Activity {
     private void showByteEditor(int offset, boolean ascii, boolean insert) {
         EditText value = new EditText(this);
         value.setSingleLine(true);
+        value.setBackgroundResource(R.drawable.dialog_input_background);
+        int inputPadding = dp(12);
+        value.setPadding(inputPadding, inputPadding, inputPadding, inputPadding);
+        value.setTextColor(color(R.color.text_primary));
+        value.setHintTextColor(color(R.color.text_secondary));
         value.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         value.setFilters(new InputFilter[]{new InputFilter.LengthFilter(ascii ? 1 : 2)});
         value.setHint(ascii ? R.string.ascii_byte : R.string.hex_byte);
@@ -1446,6 +1558,10 @@ public class ViewerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (!history.isEmpty()) {
+            confirmDiscard(this::navigateBackInHistory);
+            return;
+        }
         confirmDiscard(super::onBackPressed);
     }
 
@@ -1813,6 +1929,13 @@ public class ViewerActivity extends Activity {
                                                     WebResourceRequest request) {
                 return handleWebViewNavigation(request.getUrl().toString());
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (pendingWebScroll) {
+                    view.postDelayed(() -> applyPendingWebScroll(), 60L);
+                }
+            }
         });
         webView = view;
         contentArea.addView(view, 1, new FrameLayout.LayoutParams(
@@ -1844,11 +1967,7 @@ public class ViewerActivity extends Activity {
             if (foundRoot == null) foundRoot = file.getParentFile();
             final File root = foundRoot;
             if (root != null && isInside(root, file) && file.isFile()) {
-                if (isDirty()) {
-                    confirmDiscard(() -> startLocalDocument(file, root));
-                } else {
-                    startLocalDocument(file, root);
-                }
+                openLinkedLocalDocument(file, root);
             }
             return true;
         }
