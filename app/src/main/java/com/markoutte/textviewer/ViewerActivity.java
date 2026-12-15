@@ -87,11 +87,13 @@ public class ViewerActivity extends Activity {
         final TextLoader.Result result;
         final Kind kind;
         final String html;
+        final boolean editable;
 
-        Prepared(TextLoader.Result result, Kind kind, String html) {
+        Prepared(TextLoader.Result result, Kind kind, String html, boolean editable) {
             this.result = result;
             this.kind = kind;
             this.html = html;
+            this.editable = editable;
         }
 
     }
@@ -144,6 +146,8 @@ public class ViewerActivity extends Activity {
     private boolean saving;
     private boolean loading;
     private boolean settingEditor;
+    private boolean editorInitialized;
+    private boolean loadedEditable;
     private String savedEditorText;
     private String restoredDraft;
     private boolean restoredEditing;
@@ -465,6 +469,11 @@ public class ViewerActivity extends Activity {
         final File localTarget = openedLocalFile;
         final android.content.Context appContext = getApplicationContext();
         final String name = displayName;
+        if (mightUsePreview(name)) {
+            contentArea.post(() -> {
+                if (!destroyed && webView == null) ensureWebView();
+            });
+        }
         new Thread(() -> {
             Prepared prepared = null;
             Exception failure = null;
@@ -475,12 +484,6 @@ public class ViewerActivity extends Activity {
                     TextLoader.Result result = TextLoader.load(appContext, target,
                             raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
                     resolvedPath = Util.documentFile(appContext, target);
-                    if ((resolvedPath == null || !resolvedPath.isFile())
-                            && StorageAccess.hasAccess(appContext)) {
-                        File found = Util.searchExternalStorageForDocument(name,
-                                result.truncated ? -1 : result.bytesRead, result.truncated);
-                        if (found != null) resolvedPath = found;
-                    }
                     prepared = prepare(name, result, allowMarkdownPreview, canEdit(result));
                 } catch (Exception e) {
                     failure = e;
@@ -501,7 +504,7 @@ public class ViewerActivity extends Activity {
                     && !prepared.result.isBinary()
                     ? SyntaxHighlighter.detect(name) : SyntaxHighlighter.Language.PLAIN;
             final CharSequence finalHighlighted = prepared != null
-                    && !prepared.result.isBinary()
+                    && !prepared.result.isBinary() && prepared.kind == Kind.TEXT
                     ? makeHighlightedText(finalLanguage, prepared.result.text) : null;
             final Exception finalFailure = failure;
             runOnUiThread(() -> {
@@ -511,7 +514,14 @@ public class ViewerActivity extends Activity {
                 resolvedDocumentFile = finalResolvedPath;
                 if (finalPrepared != null) {
                     bind(finalPrepared.result, finalLanguage, finalHighlighted,
-                            finalPrepared.kind, finalPrepared.html);
+                            finalPrepared.kind, finalPrepared.html, finalPrepared.editable);
+                    if (target != null
+                            && (finalResolvedPath == null || !finalResolvedPath.isFile())
+                            && (finalPrepared.kind == Kind.MARKDOWN
+                            || finalPrepared.kind == Kind.HTML)
+                            && StorageAccess.hasAccess(appContext)) {
+                        startDocumentPathSearch(finalPrepared.result, name, target, token);
+                    }
                 } else {
                     showError(describeFailure(finalFailure));
                 }
@@ -530,7 +540,47 @@ public class ViewerActivity extends Activity {
         if (detected == SyntaxHighlighter.Language.MARKDOWN) {
             detected = SyntaxHighlighter.Language.PLAIN;
         }
-        bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT, null);
+        bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT,
+                null, canEdit(result));
+    }
+
+    private static boolean mightUsePreview(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(Locale.US);
+        return lower.endsWith(".md") || lower.endsWith(".markdown")
+                || lower.endsWith(".mdown") || lower.endsWith(".html")
+                || lower.endsWith(".htm") || lower.endsWith(".xhtml")
+                || lower.endsWith(".dot") || lower.endsWith(".gv")
+                || lower.endsWith(".svg") || lower.equals("todo.txt")
+                || lower.equals("done.txt") || lower.endsWith(".todotxt")
+                || lower.endsWith(".todo") || DocumentKind.isRasterImageName(name);
+    }
+
+    private void startDocumentPathSearch(final TextLoader.Result result,
+                                         final String name, final Uri target,
+                                         final int token) {
+        final long expectedSize = result.truncated ? -1 : result.bytesRead;
+        final boolean truncated = result.truncated;
+        new Thread(() -> {
+            File found = Util.searchExternalStorageForDocument(name, expectedSize, truncated);
+            if (found == null) return;
+            runOnUiThread(() -> {
+                if (destroyed || token != loadToken || uri == null || !uri.equals(target)) {
+                    return;
+                }
+                if (resolvedDocumentFile != null && resolvedDocumentFile.isFile()) return;
+                resolvedDocumentFile = found;
+                if (webView == null) return;
+                configureRelatedImages(webView);
+                if (kind == Kind.MARKDOWN) {
+                    webView.evaluateJavascript(
+                            "window.retryRelatedImages && window.retryRelatedImages()", null);
+                } else if (kind == Kind.HTML) {
+                    previewLoaded = false;
+                    renderContent(false);
+                }
+            });
+        }, "document-path-search").start();
     }
 
     private CharSequence makeHighlightedText(SyntaxHighlighter.Language target,
@@ -548,41 +598,41 @@ public class ViewerActivity extends Activity {
 
     /** Picks the preview for a loaded file. Runs on the loader thread. */
     private Prepared prepare(String name, TextLoader.Result result, boolean allowPreview,
-                             boolean tasksEditable) {
+                             boolean editable) {
         try {
             if (result.isBinary()) {
-                return prepareBinary(name, result);
+                return prepareBinary(name, result, editable);
             }
             if (!allowPreview || result.text.length() > SyntaxHighlighter.MAX_HIGHLIGHT_CHARS) {
-                return new Prepared(result, Kind.TEXT, null);
+                return new Prepared(result, Kind.TEXT, null, editable);
             }
             if (DocumentKind.isSvgName(name) && !result.truncated) {
                 byte[] svg = result.text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 return new Prepared(result, Kind.IMAGE,
-                        PreviewHtml.image(svg, "image/svg+xml", darkTheme));
+                        PreviewHtml.image(svg, "image/svg+xml", darkTheme), editable);
             }
             if (DocumentKind.isTodoName(name)) {
                 return new Prepared(result, Kind.TODO,
-                        PreviewHtml.todo(result.text, darkTheme, tasksEditable));
+                        PreviewHtml.todo(result.text, darkTheme, editable), editable);
             }
             if (DocumentKind.isHtmlName(name) && !result.truncated) {
-                return new Prepared(result, Kind.HTML, result.text);
+                return new Prepared(result, Kind.HTML, result.text, editable);
             }
             if (DocumentKind.isDotName(name) && !result.truncated) {
                 return new Prepared(result, Kind.DOT,
-                        PreviewHtml.dot(result.text, darkTheme));
+                        PreviewHtml.dot(result.text, darkTheme), editable);
             }
             if (SyntaxHighlighter.detect(name) == SyntaxHighlighter.Language.MARKDOWN) {
                 return new Prepared(result, Kind.MARKDOWN,
-                        PreviewHtml.markdown(result.text, darkTheme, tasksEditable));
+                        PreviewHtml.markdown(result.text, darkTheme, editable), editable);
             }
         } catch (Exception ignored) {
             // Fall back to the plain text view below.
         }
-        return new Prepared(result, Kind.TEXT, null);
+        return new Prepared(result, Kind.TEXT, null, editable);
     }
 
-    private Prepared prepareBinary(String name, TextLoader.Result result) {
+    private Prepared prepareBinary(String name, TextLoader.Result result, boolean editable) {
         byte[] data = result.data;
         if (!result.truncated) {
             String mime = DocumentKind.sniffImageMime(data);
@@ -591,7 +641,8 @@ public class ViewerActivity extends Activity {
                 mime = "image/x-icon";
             }
             if (mime != null) {
-                return new Prepared(result, Kind.IMAGE, PreviewHtml.image(data, mime, darkTheme));
+                return new Prepared(result, Kind.IMAGE,
+                        PreviewHtml.image(data, mime, darkTheme), editable);
             }
         }
         boolean truncated = result.truncated || data.length > HEX_MAX_BYTES;
@@ -599,7 +650,8 @@ public class ViewerActivity extends Activity {
             data = java.util.Arrays.copyOf(data, HEX_MAX_BYTES);
         }
         TextLoader.Result capped = TextLoader.binaryResult(data, truncated);
-        return new Prepared(capped, Kind.HEX, PreviewHtml.hex(data, data.length, darkTheme));
+        return new Prepared(capped, Kind.HEX, PreviewHtml.hex(data, data.length, darkTheme),
+                editable);
     }
 
     private String describeFailure(Exception failure) {
@@ -612,17 +664,19 @@ public class ViewerActivity extends Activity {
     }
 
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
-                      CharSequence highlighted, Kind newKind, String html) {
+                      CharSequence highlighted, Kind newKind, String html, boolean editable) {
         loading = false;
         loaded = result;
+        loadedEditable = editable;
         language = detected;
         highlightedText = highlighted;
         kind = newKind;
         previewHtml = html;
         previewLoaded = false;
         previewText = result.text;
+        editorInitialized = false;
         highlightGeneration++;
-        if (canEdit(result)) {
+        if (editable) {
             if (restoredDraft != null && restoredSourceHash != null
                     && !Arrays.equals(restoredSourceHash, sha256(result.originalBytes))) {
                 restoredConflict = true;
@@ -635,25 +689,32 @@ public class ViewerActivity extends Activity {
             } else {
                 draftBytes = null;
                 savedEditorText = result.text;
-                settingEditor = true;
-                editor.setText(restoredDraft != null ? restoredDraft : savedEditorText);
-                settingEditor = false;
-                applyEditorHighlight(isDirty() ? makeHighlightedText(language, editor.getText().toString())
-                        : highlightedText);
+                if (restoredDraft != null) {
+                    editorInitialized = true;
+                    settingEditor = true;
+                    editor.setText(restoredDraft);
+                    settingEditor = false;
+                    applyEditorHighlight(null);
+                }
             }
             if (restoredDraft != null) {
                 editing = restoredEditing;
                 restoredDraft = null;
             }
-            if (isDirty() && !editing && !refreshDraftPreview()) {
+            if (editorInitialized && isDirty() && !editing && !refreshDraftPreview()) {
                 editing = true;
+            }
+            if (editing && savedEditorText != null) {
+                ensureEditorInitialized();
+            }
+            if (editorInitialized) {
+                scheduleEditorHighlight();
             }
         } else {
             savedEditorText = null;
             draftBytes = null;
             editing = false;
         }
-        progress.setVisibility(View.GONE);
         errorBox.setVisibility(View.GONE);
         if (result.truncated) {
             banner.setText(getString(R.string.large_file_notice,
@@ -666,6 +727,17 @@ public class ViewerActivity extends Activity {
         schedulePendingScrollRestore();
     }
 
+    private void ensureEditorInitialized() {
+        if (editorInitialized) return;
+        editorInitialized = true;
+        if (savedEditorText == null) return;
+        settingEditor = true;
+        editor.setText(savedEditorText);
+        settingEditor = false;
+        applyEditorHighlight(null);
+        scheduleEditorHighlight();
+    }
+
     private void renderContent(boolean resetScroll) {
         if (loaded == null) {
             return;
@@ -674,6 +746,7 @@ public class ViewerActivity extends Activity {
         previewAnchorValid = false;
         updateEditorControls();
         if (showsTextEditor()) {
+            progress.setVisibility(View.GONE);
             verticalScroll.setVisibility(View.GONE);
             if (webView != null) webView.setVisibility(View.GONE);
             editorLayout.setVisibility(View.VISIBLE);
@@ -684,6 +757,7 @@ public class ViewerActivity extends Activity {
         boolean preview = isPreviewActive() || isHexEditing();
         if (preview) {
             ensureWebView();
+            if (!isHexEditing()) configureRelatedImages(webView);
             WebSettings webSettings = webView.getSettings();
             boolean zoomable = kind == Kind.IMAGE && !isHexEditing();
             boolean htmlPage = kind == Kind.HTML && !isHexEditing();
@@ -740,6 +814,7 @@ public class ViewerActivity extends Activity {
                 webView.scrollTo(0, 0);
             }
         } else {
+            progress.setVisibility(View.GONE);
             if (webView != null) {
                 webView.setVisibility(View.GONE);
             }
@@ -816,8 +891,9 @@ public class ViewerActivity extends Activity {
             if (result.charset != null) {
                 subtitle.append(" · ").append(result.charset);
             }
-            if (syntaxEnabled && highlightedText != null
-                    && language != SyntaxHighlighter.Language.PLAIN) {
+            if (syntaxEnabled && language != SyntaxHighlighter.Language.PLAIN
+                    && (highlightedText != null || kind == Kind.MARKDOWN
+                    || kind == Kind.HTML || kind == Kind.DOT)) {
                 subtitle.append(" · ").append(language.label);
             }
             if (result.note != null) {
@@ -1135,7 +1211,8 @@ public class ViewerActivity extends Activity {
         if (loaded != null && loaded.isBinary()) {
             return draftBytes != null && !Arrays.equals(draftBytes, loaded.data);
         }
-        return savedEditorText != null && !savedEditorText.contentEquals(editor.getText());
+        return editorInitialized && savedEditorText != null
+                && !savedEditorText.contentEquals(editor.getText());
     }
 
     private void scheduleEditorHighlight() {
@@ -1206,9 +1283,11 @@ public class ViewerActivity extends Activity {
             kind = prepared.kind;
             previewHtml = prepared.html;
             previewText = loaded.text;
-            highlightedText = loaded.isBinary() ? null : makeHighlightedText(language, loaded.text);
+            highlightedText = loaded.isBinary() || prepared.html != null ? null
+                    : makeHighlightedText(language, loaded.text);
         } else if (loaded.isBinary()) {
-            Prepared prepared = prepareBinary(displayName, TextLoader.fromBytes(draftBytes, true));
+            Prepared prepared = prepareBinary(displayName,
+                    TextLoader.fromBytes(draftBytes, true), loadedEditable);
             kind = prepared.kind;
             previewHtml = prepared.html;
             previewText = "";
@@ -1219,7 +1298,8 @@ public class ViewerActivity extends Activity {
                     savedEditorText != null);
             kind = prepared.kind;
             previewHtml = prepared.html;
-            highlightedText = makeHighlightedText(language, previewText);
+            highlightedText = prepared.html != null ? null
+                    : makeHighlightedText(language, previewText);
         }
         previewLoaded = false;
         return true;
@@ -1227,10 +1307,11 @@ public class ViewerActivity extends Activity {
 
     private void toggleEditor() {
         if (loaded == null || saving) return;
-        if (!editing && !canEdit(loaded)) {
+        if (!editing && !loadedEditable) {
             Toast.makeText(this, R.string.edit_unavailable, Toast.LENGTH_LONG).show();
             return;
         }
+        if (!editing) ensureEditorInitialized();
         if (editing && !refreshDraftPreview()) return;
         editing = !editing;
         previewLoaded = false;
@@ -1292,6 +1373,7 @@ public class ViewerActivity extends Activity {
             notifyTodoInteractionFinished();
             return;
         }
+        ensureEditorInitialized();
         if (text.equals(editor.getText().toString())) {
             previewText = text;
             return;
@@ -1321,6 +1403,7 @@ public class ViewerActivity extends Activity {
                 || saving || loading || !isPreviewActive()) {
             return;
         }
+        ensureEditorInitialized();
         Editable editable = editor.getText();
         String current = editable.toString();
         int offset = MarkdownTasks.stateOffset(current, line);
@@ -1567,6 +1650,7 @@ public class ViewerActivity extends Activity {
 
     private void save(boolean saveAs) {
         if (saving || (savedEditorText == null && draftBytes == null)) return;
+        if (savedEditorText != null) ensureEditorInitialized();
         if (restoredConflict && !saveAs) {
             Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
             notifyTodoInteractionFinished();
@@ -1626,6 +1710,8 @@ public class ViewerActivity extends Activity {
             Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
             return;
         }
+        if (!loaded.isBinary()) ensureEditorInitialized();
+        final boolean editableSaved = loadedEditable;
         final String draft = loaded.isBinary() ? null : editor.getText().toString();
         final byte[] binaryDraft = loaded.isBinary() ? draftBytes.clone() : null;
         final int selectionStart = editor.getSelectionStart();
@@ -1709,12 +1795,12 @@ public class ViewerActivity extends Activity {
                     }
                     TextLoader.Result saved = TextLoader.fromBytes(finalBytes, original.isBinary());
                     Prepared prepared = prepare(displayName, saved, allowMarkdownPreview,
-                            canEdit(saved));
+                            editableSaved);
                     SyntaxHighlighter.Language detected = saved.isBinary()
                             ? SyntaxHighlighter.Language.PLAIN : SyntaxHighlighter.detect(displayName);
                     bind(saved, detected, saved.isBinary() ? null
                                     : makeHighlightedText(detected, saved.text),
-                            prepared.kind, prepared.html);
+                            prepared.kind, prepared.html, editableSaved);
                     if (!saved.isBinary() && selectionStart >= 0 && selectionEnd >= 0) {
                         editor.setSelection(Math.min(selectionStart, editor.length()),
                                 Math.min(selectionEnd, editor.length()));
@@ -1754,7 +1840,18 @@ public class ViewerActivity extends Activity {
         if (relatedImages != null) relatedImages.disable();
         view.removeJavascriptInterface("RelatedImages");
         File local = relatedLocalDir();
-        relatedImages = local == null ? null : new RelatedImages(local);
+        relatedImages = local == null ? null : new RelatedImages(local, (id, dataUrl) -> {
+            if (destroyed) return;
+            runOnUiThread(() -> {
+                if (destroyed || webView == null) return;
+                String safeId = id == null ? "" : id
+                        .replace("\\", "\\\\").replace("'", "\\'");
+                String data = dataUrl == null ? "" : dataUrl;
+                webView.evaluateJavascript(
+                        "window.onRelatedImage && window.onRelatedImage('"
+                                + safeId + "','" + data + "')", null);
+            });
+        });
         if (relatedImages != null) view.addJavascriptInterface(relatedImages, "RelatedImages");
     }
 
@@ -1859,7 +1956,9 @@ public class ViewerActivity extends Activity {
         if (loaded == null) {
             return;
         }
-        String text = savedEditorText != null ? editor.getText().toString() : loaded.text;
+        String text = savedEditorText != null && editorInitialized
+                ? editor.getText().toString()
+                : (previewText != null ? previewText : loaded.text);
         if (text.length() > 100_000) {
             text = text.substring(0, 100_000) + "\n\n[...]";
         }
@@ -1901,7 +2000,7 @@ public class ViewerActivity extends Activity {
         settings.setLoadWithOverviewMode(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMediaPlaybackRequiresUserGesture(true);
-        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             settings.setAlgorithmicDarkeningAllowed(false);
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -1916,7 +2015,6 @@ public class ViewerActivity extends Activity {
                 handleDocumentScroll(scrollY);
             }
         });
-        configureRelatedImages(view);
         view.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
         view.setWebViewClient(new WebViewClient() {
             @Override
@@ -1932,6 +2030,7 @@ public class ViewerActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                progress.setVisibility(View.GONE);
                 if (pendingWebScroll) {
                     view.postDelayed(() -> applyPendingWebScroll(), 60L);
                 }

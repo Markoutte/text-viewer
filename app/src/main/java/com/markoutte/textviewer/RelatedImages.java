@@ -14,6 +14,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Resolves image paths only inside the folder explicitly selected for this document.
@@ -27,29 +29,74 @@ public final class RelatedImages {
     private static final String TAG = "RelatedImages";
     private static final int MAX_BYTES = 6 * 1024 * 1024;
 
+    public interface Callback {
+        void onImage(String requestId, String dataUrl);
+    }
+
     private final ContentResolver resolver;
     private final Uri tree;
     private final File rootDir;
+    private final Callback callback;
+    private final Object executorLock = new Object();
+    private ExecutorService executor;
     private volatile boolean enabled = true;
 
     RelatedImages(ContentResolver resolver, Uri tree) {
         this.resolver = resolver;
         this.tree = tree;
         this.rootDir = null;
+        this.callback = null;
     }
 
     RelatedImages(File rootDir) {
+        this(rootDir, null);
+    }
+
+    RelatedImages(File rootDir, Callback callback) {
         this.resolver = null;
         this.tree = null;
         this.rootDir = rootDir;
+        this.callback = callback;
     }
 
     void disable() {
         enabled = false;
+        synchronized (executorLock) {
+            if (executor != null) {
+                executor.shutdownNow();
+                executor = null;
+            }
+        }
     }
 
     @JavascriptInterface
     public String image(String path) {
+        return loadImage(path);
+    }
+
+    @JavascriptInterface
+    public void loadAsync(final String path, final String requestId) {
+        if (!enabled || callback == null) return;
+        ExecutorService pool;
+        synchronized (executorLock) {
+            if (!enabled) return;
+            if (executor == null) {
+                executor = Executors.newFixedThreadPool(3);
+            }
+            pool = executor;
+        }
+        try {
+            pool.execute(() -> {
+                if (!enabled) return;
+                String data = loadImage(path);
+                if (enabled) callback.onImage(requestId, data);
+            });
+        } catch (RuntimeException rejected) {
+            // The document was closed while an image request was being queued.
+        }
+    }
+
+    private String loadImage(String path) {
         if (!enabled) {
             return "";
         }

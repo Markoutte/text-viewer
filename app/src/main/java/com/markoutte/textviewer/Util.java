@@ -98,6 +98,13 @@ final class Util {
         if (uri == null) {
             return null;
         }
+        String path = uri.getPath();
+        if (path != null) {
+            File fromPath = fileFromUriPath(Uri.decode(path));
+            if (fromPath != null && fromPath.exists()) {
+                return fromPath;
+            }
+        }
         String docId = null;
         try {
             docId = DocumentsContract.getDocumentId(uri);
@@ -119,35 +126,42 @@ final class Util {
         if (fromId != null && fromId.exists()) {
             return fromId;
         }
-        String path = uri.getPath();
         if (path != null) {
-            String decoded = Uri.decode(path);
-            int deviceStorage = decoded.indexOf("/device_storage/");
-            if (deviceStorage < 0) {
-                deviceStorage = decoded.indexOf("/external_storage/");
-                if (deviceStorage >= 0) {
-                    return fromSamsungStoragePath(
-                            decoded.substring(deviceStorage + "/external_storage/".length()));
-                }
-            } else {
-                return fromSamsungStoragePath(
-                        decoded.substring(deviceStorage + "/device_storage/".length()));
-            }
-            int storage = decoded.indexOf("/storage/");
-            if (storage >= 0) {
-                String candidate = decoded.substring(storage);
-                int document = candidate.indexOf("/document/");
-                if (document > 0) {
-                    candidate = candidate.substring(0, document);
-                }
-                return new File(candidate);
-            }
-            int sdcard = decoded.indexOf("/sdcard/");
-            if (sdcard >= 0) {
-                return new File("/storage/emulated/0/" + decoded.substring(sdcard + 8));
+            File fromPath = fileFromUriPath(Uri.decode(path));
+            if (fromPath != null) {
+                return fromPath;
             }
         }
         return fromId;
+    }
+
+    private static File fileFromUriPath(String decoded) {
+        if (decoded == null) return null;
+        int deviceStorage = decoded.indexOf("/device_storage/");
+        if (deviceStorage < 0) {
+            deviceStorage = decoded.indexOf("/external_storage/");
+            if (deviceStorage >= 0) {
+                return fromSamsungStoragePath(
+                        decoded.substring(deviceStorage + "/external_storage/".length()));
+            }
+        } else {
+            return fromSamsungStoragePath(
+                    decoded.substring(deviceStorage + "/device_storage/".length()));
+        }
+        int storage = decoded.indexOf("/storage/");
+        if (storage >= 0) {
+            String candidate = decoded.substring(storage);
+            int document = candidate.indexOf("/document/");
+            if (document > 0) {
+                candidate = candidate.substring(0, document);
+            }
+            return new File(candidate);
+        }
+        int sdcard = decoded.indexOf("/sdcard/");
+        if (sdcard >= 0) {
+            return new File("/storage/emulated/0/" + decoded.substring(sdcard + 8));
+        }
+        return null;
     }
 
     private static File fromSamsungStoragePath(String relative) {

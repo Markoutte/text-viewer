@@ -249,7 +249,9 @@
     });
 
     var raw = stripFrontmatter(document.getElementById('markdown-source').value);
-    var extracted = extractMath(raw);
+    var hasMathSyntax = raw.indexOf('$') !== -1 || raw.indexOf('\\(') !== -1
+        || raw.indexOf('\\[') !== -1;
+    var extracted = hasMathSyntax ? extractMath(raw) : { text: raw, chunks: [] };
     var html;
     try {
         html = marked.parse(extracted.text);
@@ -367,58 +369,137 @@
             });
         });
 
+    var ASSET_BASE = 'file:///android_asset/';
+    var scriptPromises = {};
+
+    function loadScript(src) {
+        if (scriptPromises[src]) return scriptPromises[src];
+        scriptPromises[src] = new Promise(function (resolve, reject) {
+            var script = document.createElement('script');
+            script.src = ASSET_BASE + src;
+            script.onload = function () { resolve(); };
+            script.onerror = function () { reject(new Error('Could not load ' + src)); };
+            document.head.appendChild(script);
+        });
+        return scriptPromises[src];
+    }
+
+    function loadStyle(href) {
+        if (document.querySelector('link[data-dynamic-style="' + href + '"]')) return;
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = ASSET_BASE + href;
+        link.setAttribute('data-dynamic-style', href);
+        document.head.appendChild(link);
+    }
+
+    var pendingImageRequests = {};
+    var imageRequestCounter = 0;
+    var imageObserver = null;
+
+    function replaceImagePlaceholder(placeholder, src) {
+        var img = document.createElement('img');
+        img.removeAttribute('data-local-image');
+        img.src = src;
+        img.alt = placeholder.getAttribute('data-image-alt') || '';
+        var title = placeholder.getAttribute('data-image-title');
+        if (title) img.title = title;
+        if (placeholder.parentNode) placeholder.parentNode.replaceChild(img, placeholder);
+    }
+
+    function loadLocalImage(placeholder, path) {
+        if (!placeholder || !placeholder.parentNode) return;
+        if (placeholder.getAttribute('data-image-loading') === '1') return;
+        var bridge = window.RelatedImages;
+        if (!bridge) return;
+        if (bridge.loadAsync) {
+            placeholder.setAttribute('data-image-loading', '1');
+            var id = 'img' + (++imageRequestCounter);
+            pendingImageRequests[id] = placeholder;
+            try {
+                bridge.loadAsync(path, id);
+            } catch (error) {
+                delete pendingImageRequests[id];
+                placeholder.removeAttribute('data-image-loading');
+            }
+        } else if (bridge.image) {
+            placeholder.setAttribute('data-image-loading', '1');
+            var src = '';
+            try {
+                src = bridge.image(path) || '';
+            } catch (error) {
+                src = '';
+            }
+            placeholder.removeAttribute('data-image-loading');
+            if (EMBEDDED_IMAGE.test(src)) {
+                replaceImagePlaceholder(placeholder, src);
+            }
+        }
+    }
+
+    window.onRelatedImage = function (id, src) {
+        var placeholder = pendingImageRequests[id];
+        if (!placeholder) return;
+        delete pendingImageRequests[id];
+        placeholder.removeAttribute('data-image-loading');
+        if (EMBEDDED_IMAGE.test(src)) {
+            replaceImagePlaceholder(placeholder, src);
+        }
+    };
+
+    function observeImage(placeholder) {
+        var path = placeholder.getAttribute('data-local-image') || '';
+        if (!path) return;
+        if (!('IntersectionObserver' in window)) {
+            loadLocalImage(placeholder, path);
+            return;
+        }
+        if (!imageObserver) {
+            imageObserver = new IntersectionObserver(function (entries, observer) {
+                entries.forEach(function (entry) {
+                    if (!entry.isIntersecting) return;
+                    observer.unobserve(entry.target);
+                    loadLocalImage(entry.target,
+                        entry.target.getAttribute('data-local-image') || '');
+                });
+            }, { root: null, rootMargin: '350px 0px' });
+        }
+        imageObserver.observe(placeholder);
+    }
+
+    window.retryRelatedImages = function () {
+        Array.prototype.slice.call(
+                content.querySelectorAll('.image-alt[data-local-image]'))
+            .forEach(function (placeholder) {
+                placeholder.removeAttribute('data-image-loading');
+                loadLocalImage(placeholder,
+                    placeholder.getAttribute('data-local-image') || '');
+            });
+    };
+
     Array.prototype.slice.call(content.querySelectorAll('img')).forEach(function (img) {
         var src = img.getAttribute('src') || '';
         var local = img.getAttribute('data-local-image') || '';
         img.removeAttribute('data-local-image');
-        if (!EMBEDDED_IMAGE.test(src) && local && window.RelatedImages) {
-            src = window.RelatedImages.image(local);
-            if (EMBEDDED_IMAGE.test(src)) img.setAttribute('src', src);
+        if (EMBEDDED_IMAGE.test(src)) {
+            return;
         }
-        if (!EMBEDDED_IMAGE.test(src)) {
-            var span = document.createElement('span');
-            span.className = 'image-alt';
-            span.textContent = img.getAttribute('alt') || local || src;
-            img.parentNode.replaceChild(span, img);
+        var span = document.createElement('span');
+        span.className = 'image-alt';
+        span.textContent = img.getAttribute('alt') || local || src;
+        span.setAttribute('data-image-alt', img.getAttribute('alt') || '');
+        var title = img.getAttribute('title');
+        if (title) span.setAttribute('data-image-title', title);
+        if (local) {
+            span.setAttribute('data-local-image', local);
         }
+        img.parentNode.replaceChild(span, img);
+        if (local) observeImage(span);
     });
 
     /* ---------------------------------------------------------------- *
-     * Math, code highlighting, diagrams
+     * Math, code highlighting, diagrams (loaded on demand)
      * ---------------------------------------------------------------- */
-    Array.prototype.forEach.call(content.querySelectorAll('.math-tex'), function (el) {
-        var math = extracted.chunks[Number(el.getAttribute('data-math-index'))];
-        if (!math) {
-            return;
-        }
-        if (!window.katex) {
-            el.classList.add('math-error');
-            return;
-        }
-        try {
-            window.katex.render(math.tex, el, {
-                displayMode: math.display,
-                throwOnError: false,
-                strict: 'ignore',
-                trust: false,
-                output: 'htmlAndMathml'
-            });
-        } catch (error) {
-            el.textContent = math.tex;
-            el.classList.add('math-error');
-        }
-    });
-
-    if (window.hljs) {
-        Array.prototype.forEach.call(content.querySelectorAll('pre code'), function (code) {
-            try {
-                window.hljs.highlightElement(code);
-            } catch (error) {
-                // Unknown language: leave the block as plain text.
-            }
-        });
-    }
-
     function failMermaid(blocks, error) {
         blocks.forEach(function (block) {
             block.classList.remove('mermaid-pending');
@@ -428,27 +509,80 @@
         });
     }
 
-    var blocks = Array.prototype.slice.call(document.querySelectorAll('.mermaid'));
-    if (blocks.length && window.mermaid) {
-        blocks.forEach(function (block) {
-            block.classList.add('mermaid-pending');
-        });
-        try {
-            mermaid.initialize({
-                startOnLoad: false,
-                securityLevel: 'strict',
-                theme: dark ? 'dark' : 'neutral',
-                fontFamily: '-apple-system, Roboto, sans-serif'
+    function runEnhancements() {
+        var mathNodes = Array.prototype.slice.call(content.querySelectorAll('.math-tex'));
+        if (mathNodes.length) {
+            loadStyle('katex/katex.min.css');
+            loadScript('katex/katex.min.js').then(function () {
+                mathNodes.forEach(function (el) {
+                    var math = extracted.chunks[Number(el.getAttribute('data-math-index'))];
+                    if (!math) return;
+                    if (!window.katex) {
+                        el.classList.add('math-error');
+                        return;
+                    }
+                    try {
+                        window.katex.render(math.tex, el, {
+                            displayMode: math.display,
+                            throwOnError: false,
+                            strict: 'ignore',
+                            trust: false,
+                            output: 'htmlAndMathml'
+                        });
+                    } catch (error) {
+                        el.textContent = math.tex;
+                        el.classList.add('math-error');
+                    }
+                });
+            }).catch(function () {
+                mathNodes.forEach(function (el) {
+                    el.classList.add('math-error');
+                });
             });
-            mermaid.run({ querySelector: '.mermaid' }).then(function () {
-                blocks.forEach(function (block) {
-                    block.classList.remove('mermaid-pending');
+        }
+
+        var codeNodes = Array.prototype.slice.call(content.querySelectorAll('pre code'));
+        if (codeNodes.length) {
+            loadStyle(dark ? 'hljs/github-dark.min.css' : 'hljs/github.min.css');
+            loadScript('hljs/highlight.min.js').then(function () {
+                if (!window.hljs) return;
+                codeNodes.forEach(function (code) {
+                    try {
+                        window.hljs.highlightElement(code);
+                    } catch (error) {
+                        // Unknown language: leave the block as plain text.
+                    }
+                });
+            }).catch(function () {
+                // Leave code blocks plain if highlight.js cannot be loaded.
+            });
+        }
+
+        var blocks = Array.prototype.slice.call(content.querySelectorAll('.mermaid'));
+        if (blocks.length) {
+            blocks.forEach(function (block) {
+                block.classList.add('mermaid-pending');
+            });
+            loadScript('mermaid.min.js').then(function () {
+                if (!window.mermaid) throw new Error('Mermaid could not be loaded');
+                mermaid.initialize({
+                    startOnLoad: false,
+                    securityLevel: 'strict',
+                    theme: dark ? 'dark' : 'neutral',
+                    fontFamily: '-apple-system, Roboto, sans-serif'
+                });
+                mermaid.run({ querySelector: '.mermaid' }).then(function () {
+                    blocks.forEach(function (block) {
+                        block.classList.remove('mermaid-pending');
+                    });
+                }).catch(function (error) {
+                    failMermaid(blocks, error);
                 });
             }).catch(function (error) {
                 failMermaid(blocks, error);
             });
-        } catch (error) {
-            failMermaid(blocks, error);
         }
     }
+
+    window.setTimeout(runEnhancements, 0);
 })();

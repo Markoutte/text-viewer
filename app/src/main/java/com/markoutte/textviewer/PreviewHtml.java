@@ -10,18 +10,13 @@ final class PreviewHtml {
 
     static String markdown(String markdown, boolean dark, boolean tasksEditable) {
         StringBuilder html = new StringBuilder(markdown.length() + 2048);
-        head(html, dark, "mode-markdown", tasksEditable,
-                "katex/katex.min.css",
-                dark ? "hljs/github-dark.min.css" : "hljs/github.min.css");
+        head(html, dark, "mode-markdown", tasksEditable);
         html.append("<main id=\"content\"><p class=\"loading\">Rendering preview…</p></main>")
                 .append("<textarea hidden id=\"markdown-source\">\n");
         escapeHtml(html, markdown);
         html.append("</textarea>")
                 .append("<script src=\"marked.min.js\"></script>")
                 .append("<script src=\"purify.min.js\"></script>")
-                .append("<script src=\"katex/katex.min.js\"></script>")
-                .append("<script src=\"hljs/highlight.min.js\"></script>")
-                .append("<script src=\"mermaid.min.js\"></script>")
                 .append("<script src=\"preview.js\"></script>")
                 .append("</body></html>");
         return html.toString();
