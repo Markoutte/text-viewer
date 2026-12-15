@@ -162,8 +162,8 @@ public class WhitespaceLayout extends FrameLayout {
         if (layoutHeight <= 0) {
             return;
         }
-        int textTop = textView.getTop() + textView.getExtendedPaddingTop();
-        int textLeft = textView.getLeft() + textView.getCompoundPaddingLeft();
+        int textTop = textView.getTop() + textView.getExtendedPaddingTop() - textView.getScrollY();
+        int textLeft = textView.getLeft() + textView.getCompoundPaddingLeft() - textView.getScrollX();
         int firstLine = layout.getLineForVertical(
                 clamp(visibleRect.top - textTop, 0, layoutHeight - 1));
         int lastLine = layout.getLineForVertical(

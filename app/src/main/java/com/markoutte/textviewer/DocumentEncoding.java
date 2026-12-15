@@ -74,6 +74,20 @@ final class DocumentEncoding {
         return out.toString();
     }
 
+    static byte[] editByte(byte[] bytes, int offset, int removeCount, int value) {
+        if (offset < 0 || offset > bytes.length || removeCount < 0 || removeCount > 1
+                || offset + removeCount > bytes.length || value < -1 || value > 255) {
+            throw new IllegalArgumentException("Invalid byte edit");
+        }
+        int added = value >= 0 ? 1 : 0;
+        byte[] result = new byte[bytes.length - removeCount + added];
+        System.arraycopy(bytes, 0, result, 0, offset);
+        if (added != 0) result[offset] = (byte) value;
+        System.arraycopy(bytes, offset + removeCount, result, offset + added,
+                bytes.length - offset - removeCount);
+        return result;
+    }
+
     static byte[] parseHex(String text) {
         String compact = text.replaceAll("\\s+", "");
         if ((compact.length() & 1) != 0) throw new IllegalArgumentException("Odd number of hex digits");

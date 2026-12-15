@@ -455,6 +455,14 @@ body.mode-hex {
     padding: 0 12px;
 }
 
+.hex-insert {
+    align-self: flex-start;
+}
+
+.mode-hex [data-index] {
+    cursor: pointer;
+}
+
 .hex-status {
     color: var(--muted);
     font-size: 0.8em;

@@ -23,7 +23,7 @@ through Android's document picker, rather than a broad storage permission.
   inline and fenced code (highlighted with highlight.js), lists, task lists, quotes,
   rules, links, **tables**, **KaTeX math** (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`),
   front matter stripping, sanitized inline HTML such as `<details>` and `<kbd>`, and
-  **Mermaid diagrams**. Switch back to the raw Markdown from the overflow menu. The
+  **Mermaid diagrams**. Use the edit button to switch to the raw Markdown. The
   preview runs in an offline WebView with bundled assets. Embedded `data:` images
   work by default; local images require the per-document folder access described
   below. Network loading is disabled.
@@ -34,9 +34,11 @@ through Android's document picker, rather than a broad storage permission.
   disabled from the same menu. Paths outside the selected folder and network URLs
   are never loaded. The document provider must support Android document-tree
   access, and each image is limited to 6 MB.
-- **Editing.** The button beside the settings menu switches between preview and a
-  text editor, or a hex-byte editor for binary files and raster images. Edit hex
-  as pairs of digits separated by whitespace. Save writes to the original document
+- **Editing.** Ordinary text and source files open directly in an editable view
+  with syntax highlighting. Files with a rich preview open in preview mode; use
+  the button beside settings to switch to their editor. The binary editor keeps
+  the hex view's offsets, byte colours and ASCII column: tap a byte in either
+  column to edit or delete it, or use **Insert byte** / **Append byte**. Save writes to the original document
   when the provider grants write access; otherwise Android offers **Save as**.
   The menu also provides **Save as** explicitly. Unsaved changes are confirmed
   before closing or reloading, and preview reflects the current edits. Text saves
@@ -50,9 +52,9 @@ through Android's document picker, rather than a broad storage permission.
   filter (open/all/due today/done), sorting and search. Edit the underlying text
   using the edit button.
 - **Image preview.** PNG, JPEG, GIF, WebP, BMP, ICO and SVG files open as an image with
-  pinch zoom and panning; SVG can be switched to its source from the overflow menu.
+  pinch zoom and panning; SVG can be switched to its source with the edit button.
   Images up to 6 MB are shown.
-- **Binary hex view.** Files that are not text open in a read-only hex view with an
+- **Binary hex view.** Files that are not text open in a hex preview with an
   offset column, hex bytes, an ASCII panel, colours for null, whitespace, printable,
   control and non-ASCII bytes, **go to offset** (`4096`, `0x1f0`, `2KiB`) and
   text/hex search. The first 1 MB is shown.
@@ -142,6 +144,8 @@ Open the project folder in Android Studio (Gradle wrapper included), or run:
 ```
 
 Requirements: JDK 17+, Android SDK Platform 34, Build Tools 34.0.0.
+
+Run the hex view tests with `node --test app/src/test/js/hex.test.js`.
 
 ### Signing a release
 

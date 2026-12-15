@@ -7,6 +7,13 @@
     <string name="back">Back</string>
     <string name="more_options">More options</string>
     <string name="edit">Edit</string>
+    <string name="edit_byte">Edit byte</string>
+    <string name="insert_byte">Insert byte</string>
+    <string name="delete_byte">Delete byte</string>
+    <string name="hex_byte">Hex byte (00–FF)</string>
+    <string name="ascii_byte">Printable ASCII character</string>
+    <string name="invalid_hex_byte">Enter exactly two hexadecimal digits.</string>
+    <string name="invalid_ascii">Enter one printable ASCII character.</string>
     <string name="save">Save</string>
     <string name="save_as">Save as…</string>
     <string name="menu_related_files">Allow access to nearby images</string>
@@ -16,7 +23,6 @@
     <string name="discard_changes">Discard unsaved changes?</string>
     <string name="discard">Discard</string>
     <string name="unsaved">Unsaved</string>
-    <string name="invalid_hex">Enter hexadecimal bytes (two digits per byte).</string>
     <string name="save_failed">Could not save: %1$s</string>
     <string name="save_success">Saved</string>
     <string name="save_conflict">The file changed outside the app. Save a copy or reload before saving.</string>
@@ -26,7 +32,6 @@
 
     <string name="menu_wrap">Word wrap</string>
     <string name="menu_whitespace">Show whitespace</string>
-    <string name="menu_markdown_preview">Preview</string>
     <string name="menu_syntax">Syntax highlighting</string>
     <string name="menu_reload">Reload</string>
     <string name="menu_share">Share</string>

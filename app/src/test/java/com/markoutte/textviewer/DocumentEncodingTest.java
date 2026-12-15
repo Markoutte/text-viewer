@@ -54,4 +54,24 @@ public class DocumentEncodingTest {
             assertNull(path, RelativeImagePath.parse(path));
         }
     }
+
+    @Test
+    public void editBytesReplacesInsertsAndDeletesWithoutChangingOriginal() {
+        byte[] original = {0, 1, (byte) 255};
+        assertArrayEquals(new byte[]{0, 2, (byte) 255},
+                DocumentEncoding.editByte(original, 1, 1, 2));
+        assertArrayEquals(new byte[]{0, 9, 1, (byte) 255},
+                DocumentEncoding.editByte(original, 1, 0, 9));
+        assertArrayEquals(new byte[]{0, 1, (byte) 255, 7},
+                DocumentEncoding.editByte(original, 3, 0, 7));
+        assertArrayEquals(new byte[]{0, (byte) 255},
+                DocumentEncoding.editByte(original, 1, 1, -1));
+        assertArrayEquals(new byte[]{0, 1, (byte) 255}, original);
+        try {
+            DocumentEncoding.editByte(original, 3, 1, 0);
+            fail("Expected an invalid offset error");
+        } catch (IllegalArgumentException expected) {
+            // Reject edits outside the loaded bytes.
+        }
+    }
 }

@@ -53,9 +53,14 @@ final class PreviewHtml {
     }
 
     static String hex(byte[] data, long totalSize, boolean dark) {
+        return hex(data, totalSize, dark, false);
+    }
+
+    static String hex(byte[] data, long totalSize, boolean dark, boolean editable) {
         StringBuilder html = new StringBuilder(data.length * 4 / 3 + 1024);
         head(html, dark, "mode-hex");
-        html.append("<div id=\"hex\" data-size=\"").append(totalSize).append("\"></div>")
+        html.append("<div id=\"hex\" data-size=\"").append(totalSize)
+                .append("\" data-editable=\"").append(editable).append("\"></div>")
                 .append("<script type=\"text/plain\" id=\"hex-data\">")
                 .append(Base64.encodeToString(data, Base64.NO_WRAP))
                 .append("</script><script src=\"hex.js\"></script></body></html>");

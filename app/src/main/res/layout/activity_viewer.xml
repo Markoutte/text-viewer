@@ -115,19 +115,25 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <EditText
-            android:id="@+id/viewer_editor"
+        <com.markoutte.textviewer.WhitespaceLayout
+            android:id="@+id/viewer_editor_layout"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/background"
-            android:fontFamily="monospace"
-            android:gravity="top|start"
-            android:inputType="textMultiLine|textNoSuggestions"
-            android:padding="24dp"
-            android:saveEnabled="false"
-            android:textColor="@color/text_primary"
-            android:textSize="15sp"
-            android:visibility="gone" />
+            android:visibility="gone">
+
+            <EditText
+                android:id="@+id/viewer_editor"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/background"
+                android:fontFamily="monospace"
+                android:gravity="top|start"
+                android:inputType="textMultiLine|textNoSuggestions"
+                android:padding="24dp"
+                android:saveEnabled="false"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp" />
+        </com.markoutte.textviewer.WhitespaceLayout>
 
         <ScrollView
             android:id="@+id/viewer_scroll"
