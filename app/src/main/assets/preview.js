@@ -275,20 +275,37 @@
     });
     content.innerHTML = clean;
 
+    function closestLink(node) {
+        while (node && node !== content) {
+            if (node.nodeType === 1 && node.nodeName === 'A') {
+                return node;
+            }
+            node = node.parentNode;
+        }
+        return null;
+    }
+
     content.addEventListener('click', function (event) {
-        var target = event.target;
-        var link = target && target.closest ? target.closest('a') : null;
+        var link = closestLink(event.target);
         if (!link) {
             return;
         }
-        var href = link.getAttribute('href') || '';
+        var href = link.getAttribute('href') || link.getAttribute('data-local-link') || '';
         if (!href) {
             return;
         }
         event.preventDefault();
-        if (window.PreviewLinks && window.PreviewLinks.open) {
-            window.PreviewLinks.open(href);
-        } else if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {
+        var bridge = window.PreviewLinks;
+        var open = bridge && (bridge.openLink || bridge.open);
+        if (open) {
+            try {
+                open.call(bridge, href);
+                return;
+            } catch (error) {
+                // Fall through to the normal external-link handling below.
+            }
+        }
+        if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {
             window.location.href = href;
         }
     });

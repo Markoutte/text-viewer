@@ -107,7 +107,7 @@ public class ViewerActivity extends Activity {
     private View errorBox;
     private View retryButton;
     private View overflowButton;
-    private ImageButton editButton;
+    private TextView editButton;
     private ImageButton saveButton;
     private EditText editor;
     private WhitespaceLayout editorLayout;
@@ -1106,7 +1106,7 @@ public class ViewerActivity extends Activity {
                 && (loaded.isBinary() || previewHtml != null || editing
                 || savedEditorText != null) ? View.VISIBLE : View.GONE);
         editButton.setEnabled(!saving && !loading);
-        editButton.setImageResource(editing ? R.drawable.ic_preview : R.drawable.ic_edit);
+        editButton.setText(editing ? R.string.preview_mode : R.string.edit);
         editButton.setContentDescription(getString(editing ? R.string.preview_mode : R.string.edit));
         saveButton.setVisibility(isDirty() ? View.VISIBLE : View.GONE);
         saveButton.setEnabled(!saving && !loading);
@@ -1160,6 +1160,11 @@ public class ViewerActivity extends Activity {
     }
 
     public final class PreviewLinksBridge {
+        @JavascriptInterface
+        public void openLink(String href) {
+            runOnUiThread(() -> openMarkdownLink(href));
+        }
+
         @JavascriptInterface
         public void open(String href) {
             runOnUiThread(() -> openMarkdownLink(href));

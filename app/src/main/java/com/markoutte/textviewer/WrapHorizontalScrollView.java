@@ -2,6 +2,7 @@ package com.markoutte.textviewer;
 
 import android.content.Context;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.HorizontalScrollView;
@@ -36,6 +37,16 @@ public class WrapHorizontalScrollView extends HorizontalScrollView {
             requestLayout();
             scrollTo(0, 0);
         }
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent ev) {
+        return !wrapContent && super.onInterceptTouchEvent(ev);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        return !wrapContent && super.onTouchEvent(ev);
     }
 
     @Override

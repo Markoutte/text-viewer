@@ -23,7 +23,7 @@ import java.util.Locale;
  * fallback for devices whose document picker cannot return a usable tree grant
  * (notably some Samsung builds).</p>
  */
-final class RelatedImages {
+public final class RelatedImages {
     private static final String TAG = "RelatedImages";
     private static final int MAX_BYTES = 6 * 1024 * 1024;
 

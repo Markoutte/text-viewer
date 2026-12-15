@@ -111,12 +111,23 @@ final class Util {
             }
         }
         File fromId = pathFromDocumentId(docId);
-        if (fromId != null) {
+        if (fromId != null && fromId.exists()) {
             return fromId;
         }
         String path = uri.getPath();
         if (path != null) {
             String decoded = Uri.decode(path);
+            int deviceStorage = decoded.indexOf("/device_storage/");
+            if (deviceStorage < 0) {
+                deviceStorage = decoded.indexOf("/external_storage/");
+                if (deviceStorage >= 0) {
+                    return fromSamsungStoragePath(
+                            decoded.substring(deviceStorage + "/external_storage/".length()));
+                }
+            } else {
+                return fromSamsungStoragePath(
+                        decoded.substring(deviceStorage + "/device_storage/".length()));
+            }
             int storage = decoded.indexOf("/storage/");
             if (storage >= 0) {
                 String candidate = decoded.substring(storage);
@@ -131,7 +142,24 @@ final class Util {
                 return new File("/storage/emulated/0/" + decoded.substring(sdcard + 8));
             }
         }
-        return null;
+        return fromId;
+    }
+
+    private static File fromSamsungStoragePath(String relative) {
+        String value = relative;
+        if (value.startsWith("/")) value = value.substring(1);
+        if (value.startsWith("storage/")) return new File("/" + value);
+        if (value.startsWith("emulated/")) return new File("/storage/" + value);
+        if (value.equals("0")) value = "";
+        else if (value.startsWith("0/")) value = value.substring(2);
+        int slash = value.indexOf('/');
+        if (slash > 0) {
+            String volume = value.substring(0, slash);
+            if (volume.matches("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) {
+                return new File("/storage/" + value);
+            }
+        }
+        return new File(Environment.getExternalStorageDirectory(), value);
     }
 
     static File pathFromDocumentId(String id) {
