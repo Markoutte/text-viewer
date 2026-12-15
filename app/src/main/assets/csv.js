@@ -860,6 +860,7 @@
         chartLegend.hidden = true;
     }
 
+    chartButton.addEventListener('click', openChart);
     chartClose.addEventListener('click', closeChart);
     overlay.addEventListener('click', function (event) {
         if (event.target === overlay) closeChart();
