@@ -97,13 +97,11 @@ final class Util {
      * null result falls back to asking for the folder manually.
      */
     static File documentFile(Context context, Uri uri) {
-        if (uri == null || !isTrustedPathProvider(uri)) {
-            return null;
-        }
+        if (uri == null) return null;
         String path = uri.getPath();
         if (path != null) {
             File fromPath = fileFromUriPath(Uri.decode(path));
-            if (isAllowedStorageFile(fromPath)) {
+            if (fromPath != null && fromPath.isFile() && isAllowedStorageFile(fromPath)) {
                 return fromPath;
             }
         }
@@ -125,20 +123,10 @@ final class Util {
             }
         }
         File fromId = pathFromDocumentId(docId);
-        if (isAllowedStorageFile(fromId)) {
+        if (fromId != null && fromId.isFile() && isAllowedStorageFile(fromId)) {
             return fromId;
         }
         return null;
-    }
-
-    private static boolean isTrustedPathProvider(Uri uri) {
-        String authority = uri.getAuthority();
-        if (authority == null) return false;
-        String lower = authority.toLowerCase(Locale.US);
-        return lower.equals("com.android.externalstorage.documents")
-                || lower.equals("com.sec.android.app.myfiles.fileprovider")
-                || lower.equals("com.sec.android.app.myfiles.external.providers.myfilesfileprovider")
-                || lower.equals("com.sec.android.app.myfiles");
     }
 
     static boolean isAllowedStorageFile(File file) {
@@ -220,8 +208,8 @@ final class Util {
             if (canonical != null && visited.add(canonical)) queue.add(root);
         }
         int visitedDirs = 0;
-        long deadline = System.currentTimeMillis() + 2500L;
-        while (!queue.isEmpty() && visitedDirs < 12000
+        long deadline = System.currentTimeMillis() + 4000L;
+        while (!queue.isEmpty() && visitedDirs < 20000
                 && System.currentTimeMillis() < deadline) {
             File dir = queue.removeFirst();
             visitedDirs++;
@@ -231,7 +219,7 @@ final class Util {
                 String name = child.getName();
                 if (child.isDirectory()) {
                     if (shouldSkipSearchDirectory(name)) continue;
-                    if (visitedDirs < 12000) {
+                    if (visitedDirs < 20000) {
                         String canonical = canonicalPath(child);
                         if (canonical != null && visited.add(canonical)) {
                             queue.addLast(child);

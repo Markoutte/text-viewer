@@ -676,9 +676,7 @@ public class ViewerActivity extends Activity {
         if (access && !hadStorageAccess && loaded != null) {
             if (webView != null) {
                 if (kind == Kind.MARKDOWN && isPreviewActive()) {
-                    configureRelatedImages(webView);
-                    webView.evaluateJavascript(
-                            "window.retryRelatedImages && window.retryRelatedImages()", null);
+                    refreshRelatedImages(webView);
                 } else if (kind == Kind.HTML && isPreviewActive()) {
                     previewLoaded = false;
                     renderContent(false);
@@ -1460,9 +1458,7 @@ public class ViewerActivity extends Activity {
                 rebaseDocumentWatchOnResolvedFile(found);
                 if (webView == null) return;
                 if (kind == Kind.MARKDOWN) {
-                    configureRelatedImages(webView);
-                    webView.evaluateJavascript(
-                            "window.retryRelatedImages && window.retryRelatedImages()", null);
+                    refreshRelatedImages(webView);
                 } else if (kind == Kind.HTML) {
                     previewLoaded = false;
                     renderContent(false);
@@ -3873,6 +3869,24 @@ public class ViewerActivity extends Activity {
             return parent;
         }
         return null;
+    }
+
+    private void refreshRelatedImages(WebView view) {
+        if (view == null || kind != Kind.MARKDOWN || !isPreviewActive()) return;
+        boolean hadBridge = relatedImages != null;
+        configureRelatedImages(view);
+        if (relatedImages != null && !hadBridge) {
+            // Adding the JavaScript interface after the page has loaded is not
+            // reliable in all WebViews. Reload the preview with the bridge
+            // already installed, preserving the approximate reading position.
+            ScrollState scrollState = captureScrollState();
+            previewLoaded = false;
+            renderContent(false);
+            restoreScrollState(scrollState);
+        } else {
+            view.evaluateJavascript(
+                    "window.retryRelatedImages && window.retryRelatedImages()", null);
+        }
     }
 
     private void configureRelatedImages(WebView view) {
