@@ -2887,6 +2887,7 @@ public class ViewerActivity extends Activity {
                 entry.put("id", audio.id);
                 entry.put("duration", audio.duration);
                 entry.put("durationLabel", CommentStore.formatAudioDuration(audio.duration));
+                entry.put("waveform", audio.waveform == null ? "" : audio.waveform);
                 audios.put(entry);
                 totalDuration += Math.max(0L, audio.duration);
             }
@@ -2915,6 +2916,9 @@ public class ViewerActivity extends Activity {
                 item.put("quote", comment.quote);
                 item.put("comment", comment.comment);
                 item.put("occurrence", comment.occurrence);
+                item.put("anchorBefore", comment.anchorBefore == null ? "" : comment.anchorBefore);
+                item.put("anchorAfter", comment.anchorAfter == null ? "" : comment.anchorAfter);
+                item.put("anchorRatio", comment.anchorRatio);
                 item.put("date", CommentStore.formatTimestamp(this,
                         comment.createdAt > 0 ? comment.createdAt : comment.updatedAt));
                 item.put("bookmark", getString(R.string.comment_bookmark));
@@ -2937,6 +2941,9 @@ public class ViewerActivity extends Activity {
                 item.put("id", comment.id);
                 item.put("quote", comment.quote == null ? "" : comment.quote);
                 item.put("occurrence", comment.occurrence);
+                item.put("anchorBefore", comment.anchorBefore == null ? "" : comment.anchorBefore);
+                item.put("anchorAfter", comment.anchorAfter == null ? "" : comment.anchorAfter);
+                item.put("anchorRatio", comment.anchorRatio);
                 item.put("comment", comment.comment == null ? "" : comment.comment);
                 item.put("anchorPage", comment.anchorPage);
                 item.put("anchorX", comment.anchorX);
@@ -3344,11 +3351,11 @@ public class ViewerActivity extends Activity {
                 comment.active = true;
                 continue;
             }
-            int found = findTextOccurrence(text, comment.quote,
-                    Math.max(0, comment.start));
+            int found = findBestCommentOccurrence(text, comment);
             if (found >= 0) {
                 comment.start = found;
                 comment.end = found + comment.quote.length();
+                comment.occurrence = countOccurrencesBefore(text, comment.quote, found);
                 comment.active = true;
             } else {
                 comment.start = -1;
@@ -3358,6 +3365,121 @@ public class ViewerActivity extends Activity {
         }
         if (changed && !comments.isEmpty()) persistComments();
         updateCommentOverlays();
+    }
+
+    private static int countOccurrencesBefore(String text, String quote, int position) {
+        if (text == null || quote == null || quote.isEmpty() || position <= 0) return 0;
+        int count = 0;
+        int from = 0;
+        while (from < position) {
+            int index = text.indexOf(quote, from);
+            if (index < 0 || index >= position) break;
+            count++;
+            from = index + Math.max(1, quote.length());
+        }
+        return count;
+    }
+
+    private static int commonPrefixLength(String left, String right) {
+        int max = Math.min(left.length(), right.length());
+        int i = 0;
+        while (i < max && left.charAt(i) == right.charAt(i)) i++;
+        return i;
+    }
+
+    private static int commonSuffixLength(String left, String right) {
+        int max = Math.min(left.length(), right.length());
+        int i = 0;
+        while (i < max && left.charAt(left.length() - 1 - i)
+                == right.charAt(right.length() - 1 - i)) i++;
+        return i;
+    }
+
+    private int findBestCommentOccurrence(String text, DocumentComment comment) {
+        String quote = comment.quote;
+        if (text == null || quote == null || quote.isEmpty()) return -1;
+        java.util.List<Integer> matches = new ArrayList<>();
+        int from = 0;
+        while (matches.size() < 1000) {
+            int index = text.indexOf(quote, from);
+            if (index < 0) break;
+            matches.add(index);
+            from = index + Math.max(1, quote.length());
+        }
+        if (matches.isEmpty()) return -1;
+        int chosenOccurrence = Math.max(0, comment.occurrence);
+        if (chosenOccurrence >= matches.size()) chosenOccurrence = matches.size() - 1;
+        String before = comment.anchorBefore;
+        String after = comment.anchorAfter;
+        boolean hasBefore = before != null && !before.isEmpty();
+        boolean hasAfter = after != null && !after.isEmpty();
+        if (!hasBefore && !hasAfter && comment.anchorRatio <= 0f) {
+            return matches.get(chosenOccurrence);
+        }
+        if (matches.size() == 1) return matches.get(0);
+        int best = matches.get(0);
+        double bestScore = -Double.MAX_VALUE;
+        for (int i = 0; i < matches.size(); i++) {
+            int pos = matches.get(i);
+            double score = i == chosenOccurrence ? 3.0 : 0.0;
+            if (hasBefore) {
+                int take = Math.min(before.length(), pos);
+                if (take > 0) {
+                    String actual = text.substring(pos - take, pos);
+                    score += 70.0 * commonSuffixLength(actual, before) / before.length();
+                }
+            }
+            if (hasAfter) {
+                int start = pos + quote.length();
+                int take = Math.min(after.length(), text.length() - start);
+                if (take > 0) {
+                    String actual = text.substring(start, start + take);
+                    score += 70.0 * commonPrefixLength(actual, after) / after.length();
+                }
+            }
+            if (comment.anchorRatio > 0f && text.length() > 0) {
+                double expected = comment.anchorRatio * text.length();
+                double distance = Math.abs(pos - expected) / text.length();
+                score += 25.0 * Math.max(0.0, 1.0 - Math.min(1.0, distance / 0.25));
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = pos;
+            }
+        }
+        return best;
+    }
+
+    private String commentAnchorSourceText() {
+        if (editorInitialized && editor != null && editor.getText() != null) {
+            return editor.getText().toString();
+        }
+        if (previewText != null && !previewText.isEmpty()) return previewText;
+        if (contentView != null && contentView.getText() != null) {
+            return contentView.getText().toString();
+        }
+        if (loaded != null && !loaded.isBinary() && loaded.text != null) return loaded.text;
+        return null;
+    }
+
+    private void updateCommentAnchorContextFromText(DocumentComment comment,
+                                                    int start, int end) {
+        if (comment == null || comment.quote == null || comment.quote.isEmpty()
+                || start < 0 || end < start) {
+            return;
+        }
+        String source = commentAnchorSourceText();
+        if (source == null || end > source.length()
+                || !source.regionMatches(start, comment.quote, 0,
+                Math.min(comment.quote.length(), end - start))) {
+            return;
+        }
+        int beforeStart = Math.max(0, start - 96);
+        int afterEnd = Math.min(source.length(), end + 96);
+        String before = source.substring(beforeStart, start);
+        String after = source.substring(end, afterEnd);
+        float ratio = source.isEmpty() ? 0f : (float) start / source.length();
+        CommentStore.updateCommentAnchorContext(this, comment, before, after, ratio);
     }
 
     private void applyCommentEdit(int changeStart, int removed, int added, String newText) {
@@ -3681,12 +3803,12 @@ public class ViewerActivity extends Activity {
         recordButton.setImageResource(R.drawable.ic_mic);
         recordButton.setContentDescription(getString(R.string.comment_audio_record));
         recordButton.setBackgroundResource(R.drawable.mic_button_background);
-        int micPadding = dp(12);
+        int micPadding = dp(14);
         recordButton.setPadding(micPadding, micPadding, micPadding, micPadding);
         recordButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         recordButton.setClickable(true);
         recordButton.setElevation(dp(3));
-        int micSize = dp(48);
+        int micSize = dp(56);
         LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(micSize, micSize);
         micParams.leftMargin = dp(6);
         audioHeaderRow.addView(audioLink, new LinearLayout.LayoutParams(
@@ -4005,6 +4127,9 @@ public class ViewerActivity extends Activity {
             }
             if (target != null) {
                 target.audios = new ArrayList<>(workingAudios);
+                int anchorStart = editIndex >= 0 ? target.start : start;
+                int anchorEnd = editIndex >= 0 ? target.end : end;
+                updateCommentAnchorContextFromText(target, anchorStart, anchorEnd);
             }
             committed[0] = true;
             updateCommentOverlays();

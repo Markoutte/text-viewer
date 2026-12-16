@@ -396,6 +396,8 @@ public class WhitespaceLayout extends FrameLayout {
             }
             float flagCX = x + density * 6f;
             float flagCY = baseline - textSize * 0.35f;
+            boolean hasAudio = comment.audios != null && !comment.audios.isEmpty();
+            commentFlagPaint.setColor(hasAudio ? 0x8C2F6FEB : 0x8CFFD54F);
             commentFlagPaint.setStyle(Paint.Style.FILL);
             canvas.drawCircle(flagCX, flagCY, flagRadius, commentFlagPaint);
             canvas.drawCircle(flagCX, flagCY, innerRadius, commentFlagPaint);

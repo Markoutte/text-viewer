@@ -57,6 +57,11 @@
             'padding-left:8px;border-left:2px solid currentColor;opacity:0.75;}' +
             '.app-comment-popup-text a{color:#2f6feb;}' +
             'html[data-theme="dark"] .app-comment-popup-text a{color:#7aa7ff;}' +
+            '.app-comment-popup-waveform{margin-top:8px;width:100%;height:32px;' +
+            'color:#2f6feb;cursor:pointer;touch-action:manipulation;}' +
+            '.app-comment-popup-waveform svg{width:100%;height:32px;display:block;}' +
+            '.app-comment-popup-waveform.playing{opacity:0.65;}' +
+            'html[data-theme="dark"] .app-comment-popup-waveform{color:#7aa7ff;}' +
             '.app-comment-popup-audio-row{margin-top:8px;display:flex;flex-wrap:wrap;' +
             'gap:6px;}' +
             '.app-comment-popup-audio{display:inline-flex;align-items:center;gap:5px;' +
@@ -79,6 +84,8 @@
             '.pdf-comment-flag:before,.image-comment-flag:before{left:50%;top:50%;' +
             'width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;' +
             'background:rgba(255,213,79,0.55);}' +
+            '.app-comment-flag.comment-has-audio{background:rgba(47,111,235,0.55);}' +
+            '.app-comment-flag.comment-has-audio:before{background:rgba(47,111,235,0.55);}' +
             '.pdf-text-layer{position:absolute;left:0;top:0;width:100%;height:100%;' +
             'color:transparent;-webkit-text-fill-color:transparent;user-select:text;' +
             '-webkit-user-select:text;z-index:2;line-height:1;' +
@@ -197,12 +204,80 @@
         }
     }
 
+    function commonPrefixLength(left, right) {
+        var max = Math.min(left.length, right.length);
+        var i = 0;
+        while (i < max && left.charAt(i) === right.charAt(i)) i++;
+        return i;
+    }
+
+    function commonSuffixLength(left, right) {
+        var max = Math.min(left.length, right.length);
+        var i = 0;
+        while (i < max && left.charAt(left.length - 1 - i) === right.charAt(right.length - 1 - i)) i++;
+        return i;
+    }
+
+    function findAnchoredOccurrence(text, quote, occurrence, before, after, ratio) {
+        if (!quote) return -1;
+        var matches = [];
+        var from = 0;
+        while (matches.length < 1000) {
+            var found = text.indexOf(quote, from);
+            if (found < 0) break;
+            matches.push(found);
+            from = found + Math.max(1, quote.length);
+        }
+        if (!matches.length) return -1;
+        var chosen = Math.max(0, Number(occurrence) || 0);
+        if (chosen >= matches.length) chosen = matches.length - 1;
+        before = String(before == null ? '' : before);
+        after = String(after == null ? '' : after);
+        ratio = Number(ratio) || 0;
+        if (!before && !after && ratio <= 0) return matches[chosen];
+        if (matches.length === 1) return matches[0];
+        var best = matches[0];
+        var bestScore = -1e9;
+        for (var i = 0; i < matches.length; i++) {
+            var pos = matches[i];
+            var score = i === chosen ? 3 : 0;
+            if (before) {
+                var takeBefore = Math.min(before.length, pos);
+                if (takeBefore > 0) {
+                    var actualBefore = text.slice(pos - takeBefore, pos);
+                    score += 70 * commonSuffixLength(actualBefore, before) / before.length;
+                }
+            }
+            if (after) {
+                var startAfter = pos + quote.length;
+                var takeAfter = Math.min(after.length, text.length - startAfter);
+                if (takeAfter > 0) {
+                    var actualAfter = text.slice(startAfter, startAfter + takeAfter);
+                    score += 70 * commonPrefixLength(actualAfter, after) / after.length;
+                }
+            }
+            if (ratio > 0 && text.length > 0) {
+                var expected = ratio * text.length;
+                var distance = Math.abs(pos - expected) / text.length;
+                score += 25 * Math.max(0, 1 - Math.min(1, distance / 0.25));
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = pos;
+            }
+        }
+        return best;
+    }
+
     function applyOne(root, comment) {
         var quote = String(comment.quote == null ? '' : comment.quote);
         if (!quote) return;
         var nodes = collectTextNodes(root);
         var full = buildFullText(nodes);
-        var start = findOccurrence(full.text, quote, Number(comment.occurrence) || 0);
+        var start = findAnchoredOccurrence(full.text, quote,
+                Number(comment.occurrence) || 0,
+                comment.anchorBefore, comment.anchorAfter,
+                Number(comment.anchorRatio) || 0);
         if (start < 0) return;
         var end = start + quote.length;
         var affected = [];
@@ -232,7 +307,8 @@
         }
         var flag = document.createElement('button');
         flag.type = 'button';
-        flag.className = 'app-comment-flag app-comment-flag-overlay';
+        flag.className = 'app-comment-flag app-comment-flag-overlay'
+                + (comment.hasAudio ? ' comment-has-audio' : '');
         flag.setAttribute('data-app-comment-id', String(comment.id));
         flag.setAttribute('aria-label', 'Comment');
         flag._commentRange = range;
@@ -399,43 +475,56 @@
             body.innerHTML = renderSimpleMarkdown(bodyText);
         }
         popup.appendChild(body);
-        if (comment.audios && comment.audios.length) {
-            var audioRow = document.createElement('div');
-            audioRow.className = 'app-comment-popup-audio-row';
-            var audioPlayLabel = String(comment.audioPlayLabel || 'Play');
-            var audioStopLabel = String(comment.audioStopLabel || 'Stop');
-            var audioVoiceLabel = String(comment.audioVoiceLabel || 'Voice note');
-            for (var audioIndex = 0; audioIndex < comment.audios.length; audioIndex++) {
-                (function (audioEntry) {
-                    var audioButton = document.createElement('button');
-                    audioButton.type = 'button';
-                    audioButton.className = 'app-comment-popup-audio';
-                    audioButton.setAttribute('data-app-audio-id', String(audioEntry.id));
-                    var audioDurationLabel = String(audioEntry.durationLabel || '');
-                    var updateAudioLabel = function (playing) {
-                        var parts = [playing ? '■' : '▶', audioVoiceLabel];
-                        if (audioDurationLabel) parts.push(audioDurationLabel);
-                        parts.push(playing ? audioStopLabel : audioPlayLabel);
-                        audioButton.textContent = parts.join(' · ');
-                    };
-                    updateAudioLabel(false);
-                    audioButton.__updateAudioLabel = updateAudioLabel;
-                    audioButton.addEventListener('click', function (event) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        var bridge = window.PreviewComments;
-                        if (bridge && bridge.playAudio) {
-                            try {
-                                bridge.playAudio(String(audioEntry.id));
-                            } catch (error) {
-                                // Native audio playback is unavailable.
-                            }
-                        }
-                    });
-                    audioRow.appendChild(audioButton);
-                })(comment.audios[audioIndex]);
+        if (comment.audios && comment.audios.length === 1) {
+            var singleAudio = comment.audios[0];
+            var waveformWrap = document.createElement('div');
+            waveformWrap.className = 'app-comment-popup-waveform';
+            waveformWrap.setAttribute('data-app-audio-id', String(singleAudio.id));
+            var svgNS = 'http://www.w3.org/2000/svg';
+            var svg = document.createElementNS(svgNS, 'svg');
+            svg.setAttribute('viewBox', '0 0 100 28');
+            svg.setAttribute('preserveAspectRatio', 'none');
+            svg.setAttribute('aria-hidden', 'true');
+            var rawSamples = String(singleAudio.waveform || '').split(',');
+            var samples = [];
+            for (var sampleIndex = 0; sampleIndex < rawSamples.length; sampleIndex++) {
+                var parsed = parseFloat(rawSamples[sampleIndex]);
+                if (!isNaN(parsed)) samples.push(Math.max(0.08, Math.min(1, parsed / 100)));
             }
-            popup.appendChild(audioRow);
+            if (samples.length < 4) {
+                var seed = String(singleAudio.id || 7);
+                var seedValue = 0;
+                for (var seedIndex = 0; seedIndex < seed.length; seedIndex++) {
+                    seedValue = (seedValue * 31 + seed.charCodeAt(seedIndex)) | 0;
+                }
+                samples = [];
+                for (var fallbackIndex = 0; fallbackIndex < 32; fallbackIndex++) {
+                    var phase = fallbackIndex * 0.55 + Math.abs(seedValue % 31);
+                    samples.push(0.28 + 0.44 * Math.abs(Math.sin(phase)));
+                }
+            }
+            var barCount = 32;
+            for (var barIndex = 0; barIndex < barCount; barIndex++) {
+                var samplePos = (samples.length === 1) ? 0
+                        : Math.floor(barIndex * (samples.length - 1) / (barCount - 1));
+                var value = samples[samplePos] || 0.2;
+                var height = Math.max(3, value * 24);
+                var rect = document.createElementNS(svgNS, 'rect');
+                rect.setAttribute('x', (barIndex * (100 / barCount) + 0.58).toFixed(2));
+                rect.setAttribute('y', (14 - height / 2).toFixed(2));
+                rect.setAttribute('width', '1.9');
+                rect.setAttribute('height', height.toFixed(2));
+                rect.setAttribute('rx', '0.9');
+                rect.setAttribute('fill', 'currentColor');
+                svg.appendChild(rect);
+            }
+            waveformWrap.appendChild(svg);
+            waveformWrap.addEventListener('click', function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                handleWaveformTap(comment.id, singleAudio.id, waveformWrap);
+            });
+            popup.appendChild(waveformWrap);
         }
         if (comment.date) {
             var footer = document.createElement('div');
@@ -459,6 +548,29 @@
     var lastPopupTapId = null;
     var lastPopupTapTime = 0;
     var suppressPopupClickUntil = 0;
+    var lastWaveformTapId = null;
+    var lastWaveformTapTime = 0;
+
+    function handleWaveformTap(commentId, audioId, waveformElement) {
+        var now = Date.now();
+        if (lastWaveformTapId === audioId && now - lastWaveformTapTime <= 450) {
+            lastWaveformTapId = null;
+            lastWaveformTapTime = 0;
+            stopCommentAudioPlayback();
+            editCommentFromMarker(commentId);
+            return;
+        }
+        lastWaveformTapId = audioId;
+        lastWaveformTapTime = now;
+        var bridge = window.PreviewComments;
+        if (bridge && bridge.playAudio) {
+            try {
+                bridge.playAudio(String(audioId));
+            } catch (error) {
+                // Native audio playback is unavailable.
+            }
+        }
+    }
 
     function stopCommentAudioPlayback() {
         var bridge = window.PreviewComments;
@@ -477,6 +589,13 @@
             if (String(buttons[i].getAttribute('data-app-audio-id')) === String(id)
                     && typeof buttons[i].__updateAudioLabel === 'function') {
                 buttons[i].__updateAudioLabel(!!playing);
+            }
+        }
+        var waveforms = document.querySelectorAll('.app-comment-popup-waveform');
+        for (var j = 0; j < waveforms.length; j++) {
+            if (String(waveforms[j].getAttribute('data-app-audio-id')) === String(id)) {
+                if (playing) waveforms[j].classList.add('playing');
+                else waveforms[j].classList.remove('playing');
             }
         }
     };
@@ -556,7 +675,7 @@
         popup.addEventListener('touchstart', function (event) {
             if (popup.__dismissing) return;
             if (event.target && event.target.closest
-                    && event.target.closest('.app-comment-popup-audio, a')) {
+                    && event.target.closest('.app-comment-popup-audio, .app-comment-popup-waveform, a')) {
                 tracking = false;
                 return;
             }
@@ -915,19 +1034,10 @@
             text += String(lines[i].textContent || '');
             if (i < lines.length - 1) text += '\n';
         }
-        var occurrence = Number(comment.occurrence) || 0;
-        var from = 0;
-        var index = -1;
-        while (true) {
-            var found = text.indexOf(quote, from);
-            if (found < 0) break;
-            if (occurrence <= 0) {
-                index = found;
-                break;
-            }
-            occurrence--;
-            from = found + Math.max(1, quote.length);
-        }
+        var index = findAnchoredOccurrence(text, quote,
+                Number(comment.occurrence) || 0,
+                comment.anchorBefore, comment.anchorAfter,
+                Number(comment.anchorRatio) || 0);
         if (index < 0) return;
         var end = index + quote.length;
         for (var li = 0; li < lines.length; li++) {
@@ -998,7 +1108,8 @@
             if (!wrap) continue;
             var flag = document.createElement('button');
             flag.type = 'button';
-            flag.className = 'app-comment-flag pdf-comment-flag';
+            flag.className = 'app-comment-flag pdf-comment-flag'
+                    + (comment.hasAudio ? ' comment-has-audio' : '');
             flag.setAttribute('data-app-comment-id', String(comment.id));
             flag.setAttribute('aria-label', 'Footnote');
             flag.style.left = (Math.max(0, Math.min(1, Number(comment.anchorX) || 0)) * 100) + '%';
@@ -1039,7 +1150,8 @@
             if (!comment || !comment.anchorPage) continue;
             var flag = document.createElement('button');
             flag.type = 'button';
-            flag.className = 'app-comment-flag image-comment-flag';
+            flag.className = 'app-comment-flag image-comment-flag'
+                    + (comment.hasAudio ? ' comment-has-audio' : '');
             flag.setAttribute('data-app-comment-id', String(comment.id));
             flag.setAttribute('aria-label', 'Footnote');
             flag.style.left = (Math.max(0, Math.min(1, Number(comment.anchorX) || 0)) * 100) + '%';

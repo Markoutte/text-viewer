@@ -8,6 +8,9 @@ final class DocumentComment {
     String quote;
     String comment;
     int occurrence;
+    String anchorBefore;
+    String anchorAfter;
+    float anchorRatio;
     int anchorPage;
     float anchorX;
     float anchorY;

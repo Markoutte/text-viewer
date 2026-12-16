@@ -192,7 +192,6 @@ final class AudioNoteView extends View {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float textBaseline = centerY - (fm.ascent + fm.descent) / 2f;
         canvas.drawText(duration, width - padding, textBaseline, textPaint);
-        canvas.drawRoundRect(cardRect, radius, radius, borderPaint);
     }
 
     private boolean isPlayButtonTap(float x, float y) {

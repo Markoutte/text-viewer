@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 final class CommentDatabase extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "document_comments.db";
-    private static final int DB_VERSION = 4;
+    private static final int DB_VERSION = 5;
 
     CommentDatabase(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -28,6 +28,9 @@ final class CommentDatabase extends SQLiteOpenHelper {
                 + "quote TEXT,"
                 + "comment TEXT NOT NULL,"
                 + "occurrence INTEGER NOT NULL DEFAULT 0,"
+                + "anchor_before TEXT,"
+                + "anchor_after TEXT,"
+                + "anchor_ratio REAL NOT NULL DEFAULT 0,"
                 + "anchor_page INTEGER NOT NULL DEFAULT 0,"
                 + "anchor_x REAL NOT NULL DEFAULT 0,"
                 + "anchor_y REAL NOT NULL DEFAULT 0,"
@@ -68,6 +71,11 @@ final class CommentDatabase extends SQLiteOpenHelper {
             db.execSQL("INSERT INTO comment_audio(comment_id,path,duration,waveform,created_at) "
                     + "SELECT id,audio_path,audio_duration,'',created_at FROM comments "
                     + "WHERE audio_path IS NOT NULL AND audio_path != ''");
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE comments ADD COLUMN anchor_before TEXT");
+            db.execSQL("ALTER TABLE comments ADD COLUMN anchor_after TEXT");
+            db.execSQL("ALTER TABLE comments ADD COLUMN anchor_ratio REAL NOT NULL DEFAULT 0");
         }
     }
 

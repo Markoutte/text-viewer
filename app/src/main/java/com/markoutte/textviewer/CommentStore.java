@@ -93,7 +93,8 @@ final class CommentStore {
         try (Cursor cursor = sql.query("comments",
                 new String[]{"id", "start_offset", "end_offset", "quote", "comment",
                         "occurrence", "created_at", "updated_at",
-                        "anchor_page", "anchor_x", "anchor_y"},
+                        "anchor_page", "anchor_x", "anchor_y",
+                        "anchor_before", "anchor_after", "anchor_ratio"},
                 "document_key=?", new String[]{documentKey},
                 null, null, "start_offset ASC, id ASC")) {
             while (cursor.moveToNext()) {
@@ -106,6 +107,9 @@ final class CommentStore {
                 comment.anchorPage = cursor.getInt(8);
                 comment.anchorX = cursor.getFloat(9);
                 comment.anchorY = cursor.getFloat(10);
+                comment.anchorBefore = cursor.getString(11);
+                comment.anchorAfter = cursor.getString(12);
+                comment.anchorRatio = cursor.getFloat(13);
                 result.add(comment);
             }
         } catch (Exception ignored) {
@@ -183,6 +187,23 @@ final class CommentStore {
         } finally {
             sql.endTransaction();
         }
+    }
+
+    static synchronized void updateCommentAnchorContext(Context context,
+                                                        DocumentComment comment,
+                                                        String before, String after,
+                                                        float ratio) {
+        if (comment == null || comment.id <= 0) return;
+        comment.anchorBefore = before;
+        comment.anchorAfter = after;
+        comment.anchorRatio = ratio;
+        SQLiteDatabase sql = db(context);
+        ContentValues values = new ContentValues();
+        values.put("anchor_before", before);
+        values.put("anchor_after", after);
+        values.put("anchor_ratio", ratio);
+        sql.update("comments", values, "id=?",
+                new String[]{String.valueOf(comment.id)});
     }
 
     private static void attachAudioForDocument(SQLiteDatabase sql, String documentKey,
@@ -430,7 +451,8 @@ final class CommentStore {
         try (Cursor cursor = sql.query("comments",
                 new String[]{"id", "document_key", "start_offset", "end_offset",
                         "quote", "comment", "occurrence", "created_at", "updated_at",
-                        "anchor_page", "anchor_x", "anchor_y"},
+                        "anchor_page", "anchor_x", "anchor_y",
+                        "anchor_before", "anchor_after", "anchor_ratio"},
                 null, null, null, null, "id ASC")) {
             while (cursor.moveToNext()) {
                 String documentKey = cursor.getString(1);
@@ -443,6 +465,9 @@ final class CommentStore {
                 comment.anchorPage = cursor.getInt(9);
                 comment.anchorX = cursor.getFloat(10);
                 comment.anchorY = cursor.getFloat(11);
+                comment.anchorBefore = cursor.getString(12);
+                comment.anchorAfter = cursor.getString(13);
+                comment.anchorRatio = cursor.getFloat(14);
                 List<DocumentComment> list = grouped.get(documentKey);
                 if (list == null) {
                     list = new ArrayList<>();
