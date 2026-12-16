@@ -107,7 +107,7 @@ public class ViewerActivity extends Activity {
     private static final long LEGACY_GESTURE_WINDOW_MS = 1000L;
     private static final int MAX_PREVIEW_IMAGE_SRC_CHARS = 12 * 1024 * 1024;
     private static final long DOCUMENT_WATCH_INTERVAL_MS = 2500L;
-    private static final long MAX_WATCH_HASH_BYTES = 8L * 1024 * 1024;
+    private static final long MAX_WATCH_HASH_BYTES = TextLoader.MAX_BYTES;
     private static final Set<String> ACTIVE_DRAFTS = Collections.synchronizedSet(new HashSet<>());
 
     private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX, HTML, DOT, CSV }
@@ -190,6 +190,31 @@ public class ViewerActivity extends Activity {
 
         boolean hasMetadata() {
             return lastModified >= 0 || size >= 0;
+        }
+    }
+
+    /** Captured reading position plus content anchors for a reload. */
+    private static final class ReloadPosition {
+        final ScrollState fallback;
+        final String textSnippet;
+        final int oldTextOffset;
+        final int oldTextLength;
+        final int lineDelta;
+        final String webAnchorJson;
+
+        ReloadPosition(ScrollState fallback, String textSnippet, int oldTextOffset,
+                       int oldTextLength, int lineDelta, String webAnchorJson) {
+            this.fallback = fallback;
+            this.textSnippet = textSnippet;
+            this.oldTextOffset = oldTextOffset;
+            this.oldTextLength = oldTextLength;
+            this.lineDelta = lineDelta;
+            this.webAnchorJson = webAnchorJson;
+        }
+
+        ReloadPosition withWebAnchor(String anchorJson) {
+            return new ReloadPosition(fallback, textSnippet, oldTextOffset,
+                    oldTextLength, lineDelta, anchorJson);
         }
     }
 
@@ -336,11 +361,12 @@ public class ViewerActivity extends Activity {
     private int loadToken;
     private final List<HistoryEntry> history = new ArrayList<>();
     private HistoryEntry pendingRestore;
-    private ScrollState pendingReloadScroll;
+    private ReloadPosition pendingReloadPosition;
     private Kind pendingReloadKind;
     private int pendingWebScrollX;
     private int pendingWebScrollY;
     private boolean pendingWebScroll;
+    private String pendingWebAnchorScript;
     private volatile File htmlResourceRoot;
     private volatile boolean htmlPreviewActive;
     private boolean hadStorageAccess;
@@ -761,17 +787,21 @@ public class ViewerActivity extends Activity {
         }
         final Uri sourceUri = uri;
         final File sourceFile = openedLocalFile != null ? openedLocalFile : resolvedDocumentFile;
-        byte[] snapshot = null;
+        byte[] snapshotBytes = null;
         if (!loaded.truncated) {
-            snapshot = loaded.originalBytes;
-            if (snapshot == null && loaded.isBinary()) snapshot = loaded.data;
+            snapshotBytes = loaded.originalBytes;
+            if (snapshotBytes == null && loaded.isBinary()) snapshotBytes = loaded.data;
         }
-        final byte[] snapshotHash = snapshot == null ? null : sha256(snapshot);
+        if (snapshotBytes != null && snapshotBytes.length > MAX_WATCH_HASH_BYTES) {
+            snapshotBytes = null;
+        }
+        final byte[] snapshot = snapshotBytes;
         final Context appContext = getApplicationContext();
         new Thread(() -> {
-            DocumentState state = captureDocumentState(appContext, sourceUri, sourceFile);
-            if (state != null && state.exists && snapshotHash != null
-                    && (!state.hasMetadata() || state.lastModified < 0)) {
+            final byte[] snapshotHash = snapshot == null ? null : sha256(snapshot);
+            DocumentState state = captureDocumentState(
+                    appContext, sourceUri, sourceFile, snapshotHash == null);
+            if (state != null && state.exists && snapshotHash != null) {
                 state = new DocumentState(true, state.lastModified, state.size, snapshotHash);
             }
             final DocumentState baseline = state;
@@ -782,6 +812,55 @@ public class ViewerActivity extends Activity {
                 scheduleDocumentWatch(DOCUMENT_WATCH_INTERVAL_MS);
             });
         }, "document-watch-baseline").start();
+    }
+
+    /**
+     * Path resolution can switch the watched source from a content URI to a
+     * real file. Rebase metadata for that file without forgetting that the
+     * document may already have changed while the lookup was running.
+     */
+    private void rebaseDocumentWatchOnResolvedFile(final File resolvedFile) {
+        if (loaded == null || resolvedFile == null) return;
+        final int generation = ++documentWatchGeneration;
+        documentCheckRunning = false;
+        if (documentWatchHandler != null) {
+            documentWatchHandler.removeCallbacks(documentWatchRunnable);
+        }
+        byte[] snapshotBytes = !loaded.truncated ? loaded.originalBytes : null;
+        if (snapshotBytes != null && snapshotBytes.length > MAX_WATCH_HASH_BYTES) {
+            snapshotBytes = null;
+        }
+        final byte[] snapshot = snapshotBytes;
+        final DocumentState oldBaseline = documentBaseline;
+        final boolean alreadyDetected = documentChangeDetected;
+        final Context appContext = getApplicationContext();
+        new Thread(() -> {
+            final byte[] snapshotHash = snapshot == null ? null : sha256(snapshot);
+            DocumentState current = captureDocumentState(appContext, null, resolvedFile, true);
+            boolean changed = alreadyDetected;
+            if (!changed && current != null && current.exists) {
+                if (snapshotHash != null) {
+                    changed = current.contentHash == null
+                            || !Arrays.equals(snapshotHash, current.contentHash);
+                } else if (oldBaseline != null) {
+                    changed = documentStateChanged(oldBaseline, current);
+                }
+            }
+            DocumentState baseline = current;
+            if (baseline != null && baseline.exists && snapshotHash != null) {
+                baseline = new DocumentState(true, baseline.lastModified,
+                        baseline.size, snapshotHash);
+            }
+            final DocumentState finalBaseline = baseline;
+            final boolean finalChanged = changed;
+            runOnUiThread(() -> {
+                if (destroyed || generation != documentWatchGeneration) return;
+                documentBaseline = finalBaseline;
+                documentChangeDetected = finalChanged;
+                updateEditorControls();
+                if (!finalChanged) scheduleDocumentWatch(DOCUMENT_WATCH_INTERVAL_MS);
+            });
+        }, "document-watch-rebase").start();
     }
 
     private void scheduleDocumentWatch(long delayMs) {
@@ -808,7 +887,8 @@ public class ViewerActivity extends Activity {
         final Context appContext = getApplicationContext();
         documentCheckRunning = true;
         new Thread(() -> {
-            DocumentState current = captureDocumentState(appContext, sourceUri, sourceFile);
+            DocumentState current = captureDocumentState(
+                    appContext, sourceUri, sourceFile, baseline.contentHash != null);
             boolean changed = documentStateChanged(baseline, current);
             runOnUiThread(() -> {
                 if (destroyed || generation != documentWatchGeneration) return;
@@ -825,7 +905,8 @@ public class ViewerActivity extends Activity {
         }, "document-watch-check").start();
     }
 
-    private DocumentState captureDocumentState(Context appContext, Uri sourceUri, File localFile) {
+    private DocumentState captureDocumentState(Context appContext, Uri sourceUri,
+                                               File localFile, boolean includeHash) {
         File file = localFile;
         if (file != null && !file.exists() && sourceUri != null) {
             file = null;
@@ -841,7 +922,9 @@ public class ViewerActivity extends Activity {
             if (!file.exists()) {
                 return new DocumentState(false, -1, -1, null);
             }
-            return new DocumentState(true, file.lastModified(), file.length(), null);
+            byte[] hash = includeHash
+                    ? hashDocumentContent(appContext, null, file) : null;
+            return new DocumentState(true, file.lastModified(), file.length(), hash);
         }
         if (sourceUri == null) {
             return new DocumentState(false, -1, -1, null);
@@ -861,7 +944,7 @@ public class ViewerActivity extends Activity {
             size = queryDocumentLong(appContext, sourceUri, OpenableColumns.SIZE);
         }
         if (modified >= 0 || size >= 0) {
-            byte[] metadataHash = modified < 0
+            byte[] metadataHash = (includeHash || modified < 0)
                     ? hashDocumentContent(appContext, sourceUri, null) : null;
             return new DocumentState(true, modified, size, metadataHash);
         }
@@ -931,12 +1014,32 @@ public class ViewerActivity extends Activity {
 
     private void requestReload() {
         if (loading || saving) return;
-        confirmDiscard(() -> {
-            pendingReloadKind = kind;
-            pendingReloadScroll = captureReloadScrollState();
-            restoredConflict = false;
-            loadFile(true);
-        });
+        final ScrollState fallback = captureReloadScrollState();
+        final ReloadPosition basePosition = captureReloadPosition(fallback, null);
+        final boolean captureWebAnchor = fallback != null && fallback.mode == 1
+                && webView != null && (isPreviewActive() || isHexEditing());
+        final int capturedLoadToken = loadToken;
+        final String[] capturedAnchor = {null};
+        final Runnable proceed = () -> {
+            if (destroyed) return;
+            final ReloadPosition position = basePosition == null ? null
+                    : basePosition.withWebAnchor(capturedAnchor[0]);
+            confirmDiscard(() -> {
+                pendingReloadKind = kind;
+                pendingReloadPosition = position;
+                restoredConflict = false;
+                loadFile(true);
+            });
+        };
+        if (captureWebAnchor) {
+            webView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
+                if (destroyed || capturedLoadToken != loadToken) return;
+                capturedAnchor[0] = decodeEvaluateString(value);
+                proceed.run();
+            });
+        } else {
+            proceed.run();
+        }
     }
 
     private ScrollState captureReloadScrollState() {
@@ -950,14 +1053,80 @@ public class ViewerActivity extends Activity {
         return state;
     }
 
+    private ReloadPosition captureReloadPosition(ScrollState fallback,
+                                                 String webAnchorJson) {
+        if (fallback == null) return null;
+        String snippet = null;
+        int oldOffset = 0;
+        int oldLength = 0;
+        int lineDelta = 0;
+        if (fallback.mode == 0 || fallback.mode == 2) {
+            TextView view = fallback.mode == 2 ? editor : contentView;
+            Layout layout = view.getLayout();
+            CharSequence content = view.getText();
+            if (layout != null && content != null && content.length() > 0) {
+                int textTop = fallback.mode == 2
+                        ? view.getTotalPaddingTop()
+                        : horizontalScroll.getTop() + contentView.getTop()
+                                + contentView.getTotalPaddingTop();
+                int layoutY = fallback.y - textTop;
+                int layoutHeight = Math.max(1, layout.getHeight());
+                int line = layout.getLineForVertical(
+                        Math.max(0, Math.min(layoutHeight - 1, layoutY)));
+                int lineCount = layout.getLineCount();
+                for (int candidateLine = line;
+                     candidateLine < Math.min(lineCount, line + 6); candidateLine++) {
+                    int start = layout.getLineStart(candidateLine);
+                    int end = layout.getLineEnd(candidateLine);
+                    if (end <= start) continue;
+                    String raw = content.subSequence(start, end).toString();
+                    int lead = 0;
+                    while (lead < raw.length() && Character.isWhitespace(raw.charAt(lead))) {
+                        lead++;
+                    }
+                    String trimmed = raw.trim();
+                    if (trimmed.length() < 2) continue;
+                    if (trimmed.length() > 240) trimmed = trimmed.substring(0, 240);
+                    snippet = trimmed;
+                    oldOffset = start + lead;
+                    oldLength = content.length();
+                    lineDelta = layoutY - layout.getLineTop(candidateLine);
+                    break;
+                }
+            }
+        }
+        return new ReloadPosition(fallback, snippet, oldOffset, oldLength,
+                lineDelta, webAnchorJson);
+    }
+
+    private static String decodeEvaluateString(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        if (trimmed.isEmpty() || "null".equals(trimmed)) return null;
+        try {
+            if (trimmed.startsWith("\"")) {
+                Object decoded = new JSONTokener(trimmed).nextValue();
+                if (decoded instanceof String) {
+                    String text = ((String) decoded).trim();
+                    return text.isEmpty() || "null".equals(text) ? null : text;
+                }
+            }
+            if (trimmed.startsWith("{")) return trimmed;
+        } catch (Exception ignored) {
+            // Not a usable JavaScript anchor payload.
+        }
+        return null;
+    }
+
     private void loadFile() {
         loadFile(false);
     }
 
     private void loadFile(boolean keepReloadScroll) {
         if (!keepReloadScroll) {
-            pendingReloadScroll = null;
+            pendingReloadPosition = null;
             pendingReloadKind = null;
+            pendingWebAnchorScript = null;
         }
         if ((uri == null && openedLocalFile == null)
                 || (uri != null && "file".equalsIgnoreCase(uri.getScheme()))) {
@@ -1096,7 +1265,7 @@ public class ViewerActivity extends Activity {
                 }
                 if (resolvedDocumentFile != null && resolvedDocumentFile.isFile()) return;
                 resolvedDocumentFile = found;
-                resetDocumentWatchBaseline();
+                rebaseDocumentWatchOnResolvedFile(found);
                 if (webView == null) return;
                 if (kind == Kind.MARKDOWN) {
                     configureRelatedImages(webView);
@@ -1935,8 +2104,9 @@ public class ViewerActivity extends Activity {
     private void showError(String message) {
         closeImagePreview();
         clearDocumentWatch();
-        pendingReloadScroll = null;
+        pendingReloadPosition = null;
         pendingReloadKind = null;
+        pendingWebAnchorScript = null;
         if (isSearchVisible()) closeSearch();
         todoSubpageOpen = false;
         loading = false;
@@ -2748,13 +2918,23 @@ public class ViewerActivity extends Activity {
                 verticalScroll.postDelayed(apply, 120L);
             }
         }
-        final ScrollState reloadState = pendingReloadScroll;
+        final ReloadPosition reloadPosition = pendingReloadPosition;
         final Kind reloadKind = pendingReloadKind;
-        pendingReloadScroll = null;
+        pendingReloadPosition = null;
         pendingReloadKind = null;
-        if (reloadState != null && reloadKind == kind
-                && isReloadScrollStateApplicable(reloadState)) {
-            restoreScrollState(reloadState);
+        if (reloadPosition != null && reloadKind == kind
+                && isReloadScrollStateApplicable(reloadPosition.fallback)) {
+            if (reloadPosition.fallback.mode == 1) {
+                if (reloadPosition.webAnchorJson != null) {
+                    applyReloadWebAnchor(reloadPosition);
+                } else {
+                    restoreScrollState(reloadPosition.fallback);
+                }
+            } else if (reloadPosition.textSnippet != null) {
+                applyReloadTextAnchor(reloadPosition);
+            } else {
+                restoreScrollState(reloadPosition.fallback);
+            }
         }
     }
 
@@ -2770,6 +2950,115 @@ public class ViewerActivity extends Activity {
                     && showsTextEditor();
         }
         return !showsTextEditor() && !isPreviewActive() && !isHexEditing();
+    }
+
+    private void applyReloadWebAnchor(final ReloadPosition position) {
+        if (webView == null || position == null || position.webAnchorJson == null) {
+            if (position != null) restoreScrollState(position.fallback);
+            return;
+        }
+        final String script = ReloadAnchorScripts.apply(position.webAnchorJson);
+        pendingWebAnchorScript = script;
+        final Runnable apply = () -> {
+            if (destroyed || webView == null || pendingWebAnchorScript != script) return;
+            if (!(isPreviewActive() || isHexEditing())) return;
+            webView.evaluateJavascript(script, null);
+        };
+        webView.post(apply);
+        webView.postDelayed(apply, 120L);
+        webView.postDelayed(apply, 350L);
+        webView.postDelayed(apply, 700L);
+        webView.postDelayed(apply, 1200L);
+        webView.postDelayed(() -> {
+            if (pendingWebAnchorScript == script) {
+                apply.run();
+                pendingWebAnchorScript = null;
+            }
+        }, 1800L);
+    }
+
+    private void applyReloadTextAnchor(final ReloadPosition position) {
+        if (position == null || position.fallback == null) return;
+        final int mode = position.fallback.mode;
+        final TextView view = mode == 2 ? editor : contentView;
+        final Runnable apply = () -> applyReloadTextAnchorNow(position, view);
+        view.post(apply);
+        view.postDelayed(apply, 120L);
+        view.postDelayed(apply, 350L);
+    }
+
+    private void applyReloadTextAnchorNow(ReloadPosition position, TextView view) {
+        if (destroyed || loaded == null) return;
+        final int mode = position.fallback.mode;
+        if (mode == 2 && !showsTextEditor()) return;
+        if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
+        Layout layout = view.getLayout();
+        CharSequence content = view.getText();
+        if (layout == null || content == null) return;
+        int targetY = -1;
+        if (position.textSnippet != null && !position.textSnippet.isEmpty()) {
+            int newOffset = findReloadTextMatch(content.toString(), position.textSnippet,
+                    position.oldTextOffset, position.oldTextLength);
+            if (newOffset >= 0) {
+                int safeOffset = Math.min(newOffset, Math.max(0, content.length() - 1));
+                int line = layout.getLineForOffset(safeOffset);
+                int textTop = mode == 2
+                        ? view.getTotalPaddingTop()
+                        : horizontalScroll.getTop() + contentView.getTop()
+                                + contentView.getTotalPaddingTop();
+                targetY = layout.getLineTop(line) + position.lineDelta + textTop;
+            }
+        }
+        if (targetY < 0) targetY = position.fallback.y;
+        if (mode == 2) {
+            int maxY = Math.max(0, layout.getHeight() + view.getTotalPaddingTop()
+                    + view.getTotalPaddingBottom() - view.getHeight());
+            editor.scrollTo(position.fallback.x, Math.max(0, Math.min(maxY, targetY)));
+        } else {
+            horizontalScroll.scrollTo(position.fallback.x, 0);
+            verticalScroll.scrollTo(0, targetY);
+        }
+    }
+
+    private static int findReloadTextMatch(String newText, String snippet,
+                                           int oldOffset, int oldLength) {
+        if (newText == null || snippet == null || snippet.isEmpty()) return -1;
+        double expected = oldLength > 0
+                ? oldOffset * (double) newText.length() / oldLength : oldOffset;
+        int found = findTextOccurrence(newText, snippet, expected);
+        if (found >= 0) return found;
+        String lowerNew = newText.toLowerCase(Locale.ROOT);
+        String lowerNeedle = snippet.toLowerCase(Locale.ROOT);
+        if (lowerNew.length() == newText.length()
+                && lowerNeedle.length() == snippet.length()) {
+            found = findTextOccurrence(lowerNew, lowerNeedle, expected);
+            if (found >= 0) return found;
+        }
+        if (snippet.length() > 16) {
+            String prefix = snippet.substring(0, Math.min(48, snippet.length()));
+            found = findTextOccurrence(newText, prefix, expected);
+            if (found >= 0) return found;
+        }
+        return -1;
+    }
+
+    private static int findTextOccurrence(String text, String needle, double expected) {
+        int best = -1;
+        double bestDistance = Double.MAX_VALUE;
+        int from = 0;
+        int matches = 0;
+        while (from <= text.length() - needle.length()) {
+            int index = text.indexOf(needle, from);
+            if (index < 0) break;
+            double distance = Math.abs(index - expected);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = index;
+            }
+            from = index + Math.max(1, needle.length());
+            if (++matches >= 100) break;
+        }
+        return best;
     }
 
     private void applyPendingWebScroll() {
@@ -3763,6 +4052,16 @@ public class ViewerActivity extends Activity {
                 if (pendingWebScroll) {
                     view.postDelayed(() -> applyPendingWebScroll(), 60L);
                 }
+                final String anchorScript = pendingWebAnchorScript;
+                if (anchorScript != null) {
+                    Runnable applyAnchor = () -> {
+                        if (webView != null && pendingWebAnchorScript == anchorScript) {
+                            webView.evaluateJavascript(anchorScript, null);
+                        }
+                    };
+                    view.postDelayed(applyAnchor, 80L);
+                    view.postDelayed(applyAnchor, 350L);
+                }
                 if (isSearchVisible() && isWebSearchMode() && searchInput != null) {
                     String query = searchInput.getText().toString();
                     if (!query.isEmpty()) {
@@ -4158,6 +4457,7 @@ public class ViewerActivity extends Activity {
     public boolean dispatchTouchEvent(MotionEvent event) {
         int touchAction = event.getActionMasked();
         if (touchAction == MotionEvent.ACTION_DOWN) {
+            pendingWebAnchorScript = null;
             legacyTouchDownX = event.getX();
             legacyTouchDownY = event.getY();
             legacyTouchDownTime = SystemClock.uptimeMillis();
@@ -4247,6 +4547,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        pendingWebAnchorScript = null;
         documentWatchGeneration++;
         if (documentWatchHandler != null) {
             documentWatchHandler.removeCallbacks(documentWatchRunnable);
