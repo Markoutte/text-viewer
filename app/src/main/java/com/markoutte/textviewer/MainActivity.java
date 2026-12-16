@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
                 "application/x-yaml",
                 "application/x-markdown",
                 "text/vnd.graphviz",
+                "application/pdf",
                 "application/x-java-source",
                 "application/x-httpd-php",
                 "application/x-php",

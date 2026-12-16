@@ -67,6 +67,11 @@ final class DocumentKind {
         return null;
     }
 
+    /** PDF documents open in the built-in page-image preview. */
+    static boolean isPdfName(String name) {
+        return name != null && name.toLowerCase(Locale.US).endsWith(".pdf");
+    }
+
     /** Delimited spreadsheet files open in the interactive table/chart preview. */
     static boolean isCsvName(String name) {
         if (name == null) {

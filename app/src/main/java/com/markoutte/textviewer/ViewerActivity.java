@@ -110,7 +110,7 @@ public class ViewerActivity extends Activity {
     private static final long MAX_WATCH_HASH_BYTES = TextLoader.MAX_BYTES;
     private static final Set<String> ACTIVE_DRAFTS = Collections.synchronizedSet(new HashSet<>());
 
-    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, HEX, HTML, DOT, CSV }
+    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV }
 
     /** The outcome of classifying a loaded file. */
     private static final class Prepared {
@@ -1172,21 +1172,37 @@ public class ViewerActivity extends Activity {
             if (target != null) {
                 try {
                     boolean raster = DocumentKind.isRasterImageName(name);
+                    boolean pdf = isPdfDocument(appContext, name, target);
+                    int maxBytes = pdf ? HEX_MAX_BYTES
+                            : (raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES);
                     TextLoader.Result result = TextLoader.load(appContext, target,
-                            raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
+                            maxBytes, raster || pdf);
                     resolvedPath = Util.documentFile(appContext, target);
-                    prepared = prepare(name, result, allowMarkdownPreview, canEdit(result),
-                            allowExternalAtLoad);
+                    boolean editable = canEdit(result);
+                    if (pdf) {
+                        prepared = preparePdf(name, result, target, resolvedPath, editable);
+                    } else {
+                        prepared = prepare(name, result, allowMarkdownPreview, editable,
+                                allowExternalAtLoad);
+                    }
                 } catch (Exception e) {
                     failure = e;
                 }
             } else if (localTarget != null) {
                 try {
                     boolean raster = DocumentKind.isRasterImageName(localTarget.getName());
+                    boolean pdf = DocumentKind.isPdfName(localTarget.getName())
+                            || DocumentKind.isPdfName(name);
+                    int maxBytes = pdf ? HEX_MAX_BYTES
+                            : (raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES);
                     TextLoader.Result result = TextLoader.loadFile(localTarget,
-                            raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES, raster);
-                    prepared = prepare(name, result, allowMarkdownPreview, false,
-                            allowExternalAtLoad);
+                            maxBytes, raster || pdf);
+                    if (pdf) {
+                        prepared = preparePdf(name, result, null, localTarget, false);
+                    } else {
+                        prepared = prepare(name, result, allowMarkdownPreview, false,
+                                allowExternalAtLoad);
+                    }
                 } catch (Exception e) {
                     failure = e;
                 }
@@ -1248,7 +1264,19 @@ public class ViewerActivity extends Activity {
                 || lower.endsWith(".tab")
                 || lower.endsWith(".svg") || lower.equals("todo.txt")
                 || lower.equals("done.txt") || lower.endsWith(".todotxt")
-                || lower.endsWith(".todo") || DocumentKind.isRasterImageName(name);
+                || lower.endsWith(".todo") || DocumentKind.isRasterImageName(name)
+                || DocumentKind.isPdfName(name);
+    }
+
+    private static boolean isPdfDocument(Context context, String name, Uri target) {
+        if (DocumentKind.isPdfName(name)) return true;
+        if (target == null) return false;
+        try {
+            return "application/pdf".equalsIgnoreCase(
+                    context.getContentResolver().getType(target));
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private void startDocumentPathSearch(final TextLoader.Result result,
@@ -1334,7 +1362,31 @@ public class ViewerActivity extends Activity {
         return new Prepared(result, Kind.TEXT, null, editable);
     }
 
+    private Prepared preparePdf(String name, TextLoader.Result result, Uri sourceUri,
+                                File sourceFile, boolean editable) {
+        try {
+            byte[] data = null;
+            if (!result.truncated && result.data != null
+                    && result.data.length <= HEX_MAX_BYTES) {
+                data = result.data;
+            }
+            String html = PdfPreview.renderHtml(getApplicationContext(), data,
+                    sourceUri, sourceFile, darkTheme);
+            return new Prepared(result, Kind.PDF, html, editable);
+        } catch (Exception failure) {
+            String message = failure.getMessage();
+            if (message == null || message.trim().isEmpty()) {
+                message = failure.getClass().getSimpleName();
+            }
+            return new Prepared(result, Kind.PDF,
+                    PreviewHtml.pdfError(message, darkTheme), editable);
+        }
+    }
+
     private Prepared prepareBinary(String name, TextLoader.Result result, boolean editable) {
+        if (DocumentKind.isPdfName(name)) {
+            return preparePdf(name, result, null, null, editable);
+        }
         byte[] data = result.data;
         if (!result.truncated) {
             String mime = DocumentKind.sniffImageMime(data);
@@ -1456,7 +1508,7 @@ public class ViewerActivity extends Activity {
             editing = false;
         }
         errorBox.setVisibility(View.GONE);
-        if (result.truncated) {
+        if (result.truncated && kind != Kind.PDF) {
             banner.setText(getString(R.string.large_file_notice,
                     Util.formatBytes(result.bytesRead)));
             banner.setVisibility(View.VISIBLE);
@@ -1764,7 +1816,8 @@ public class ViewerActivity extends Activity {
         if (preview) {
             ensureWebView();
             WebSettings webSettings = webView.getSettings();
-            boolean zoomable = kind == Kind.IMAGE && !isHexEditing();
+            boolean zoomable = (kind == Kind.IMAGE || kind == Kind.PDF)
+                    && !isHexEditing();
             boolean htmlPage = kind == Kind.HTML && !isHexEditing();
             htmlPreviewActive = htmlPage;
             if (htmlPage) {
@@ -1882,7 +1935,8 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean isImagePreview() {
-        return (kind == Kind.IMAGE && isPreviewActive()) || imagePreviewWebView != null;
+        return ((kind == Kind.IMAGE || kind == Kind.PDF) && isPreviewActive())
+                || imagePreviewWebView != null;
     }
 
     private void closeImagePreview() {
@@ -2040,7 +2094,7 @@ public class ViewerActivity extends Activity {
     private boolean canToggleMode() {
         if (loaded == null || uri == null) return false;
         if (loaded.isBinary()) {
-            return loadedEditable && kind == Kind.IMAGE;
+            return loadedEditable && (kind == Kind.IMAGE || kind == Kind.PDF);
         }
         return previewHtml != null || editing || savedEditorText != null;
     }
@@ -2048,9 +2102,12 @@ public class ViewerActivity extends Activity {
     private CharSequence buildSubtitle(TextLoader.Result result) {
         StringBuilder subtitle = new StringBuilder();
         if (result.isBinary()) {
+            String binaryLabel = kind == Kind.IMAGE && !isHexEditing()
+                    ? getString(R.string.image)
+                    : kind == Kind.PDF && !isHexEditing()
+                            ? getString(R.string.pdf) : getString(R.string.binary);
             subtitle.append(Util.formatBytes(result.bytesRead)).append(" · ")
-                    .append(getString(kind == Kind.IMAGE && !isHexEditing()
-                            ? R.string.image : R.string.binary));
+                    .append(binaryLabel);
             if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
         } else {
             subtitle.append(result.lines).append(' ')
@@ -3475,7 +3532,7 @@ public class ViewerActivity extends Activity {
         popup.getMenuInflater().inflate(R.menu.menu_viewer, popup.getMenu());
         popup.getMenu().findItem(R.id.action_find)
                 .setVisible(loaded != null && !loading
-                        && (kind != Kind.IMAGE || isHexEditing()));
+                        && ((kind != Kind.IMAGE && kind != Kind.PDF) || isHexEditing()));
         popup.getMenu().findItem(R.id.action_wrap).setChecked(wrap);
         popup.getMenu().findItem(R.id.action_wrap).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_whitespace).setChecked(showWhitespace);

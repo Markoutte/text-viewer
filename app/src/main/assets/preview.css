@@ -844,6 +844,35 @@ html[data-theme="dark"] .image-stage img {
         linear-gradient(45deg, #3a3a3c 25%, transparent 25%, transparent 75%, #3a3a3c 75%);
 }
 
+/* ---- PDF pages ---- */
+
+body.mode-pdf {
+    padding: 8px 8px 48px;
+    text-align: center;
+}
+
+.pdf-pages {
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+.pdf-page {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto 14px;
+    background: #ffffff;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.pdf-note {
+    margin: 14px 0;
+    color: var(--muted);
+    font-size: 12px;
+    text-align: center;
+}
+
 /* ---- CSV table + chart ---- */
 
 body.mode-csv {

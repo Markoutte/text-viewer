@@ -32,6 +32,7 @@
     <string name="edit_unavailable">This file cannot be edited safely: it is too large, only partially loaded, or has an unsupported encoding.</string>
     <string name="preview_mode">Preview</string>
     <string name="image_preview">Image preview</string>
+    <string name="pdf">PDF</string>
     <string name="loading">Loading…</string>
 
     <string name="menu_wrap">Word wrap</string>

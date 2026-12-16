@@ -99,6 +99,39 @@ final class PreviewHtml {
         return html.toString();
     }
 
+    static String pdf(java.util.List<byte[]> pages, int totalPages, boolean dark,
+                      boolean truncated) {
+        StringBuilder html = new StringBuilder(4096);
+        head(html, dark, "mode-pdf");
+        html.append("<main class=\"pdf-pages\">");
+        for (int i = 0; i < pages.size(); i++) {
+            html.append("<img class=\"pdf-page\" src=\"data:image/jpeg;base64,")
+                    .append(Base64.encodeToString(pages.get(i), Base64.NO_WRAP))
+                    .append("\" alt=\"Page ").append(i + 1).append("\">");
+        }
+        if (pages.isEmpty()) {
+            html.append("<p class=\"pdf-note\">No pages to display.</p>");
+        } else if (truncated) {
+            html.append("<p class=\"pdf-note\">Showing first ")
+                    .append(pages.size()).append(" of ").append(totalPages)
+                    .append(" pages.</p>");
+        }
+        html.append("</main></body></html>");
+        return html.toString();
+    }
+
+    static String pdfError(String message, boolean dark) {
+        StringBuilder html = new StringBuilder(1024);
+        head(html, dark, "mode-pdf");
+        html.append("<main class=\"pdf-pages\"><p class=\"error\">Could not render PDF");
+        if (message != null && !message.trim().isEmpty()) {
+            html.append(": ");
+            escapeHtml(html, message);
+        }
+        html.append("</p></main></body></html>");
+        return html.toString();
+    }
+
     static String hex(byte[] data, long totalSize, boolean dark) {
         return hex(data, totalSize, dark, false);
     }
