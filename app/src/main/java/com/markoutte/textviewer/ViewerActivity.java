@@ -3014,6 +3014,28 @@ public class ViewerActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void deleteComment(String idText) {
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                try {
+                    long id = Long.parseLong(idText);
+                    int index = -1;
+                    for (int i = 0; i < comments.size(); i++) {
+                        DocumentComment comment = comments.get(i);
+                        if (comment != null && comment.id == id) {
+                            index = i;
+                            break;
+                        }
+                    }
+                    if (index < 0) return;
+                    deleteCommentAt(index);
+                } catch (Exception ignored) {
+                    // Invalid comment id from the page.
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void addImage(String xText, String yText) {
             runOnUiThread(() -> {
                 if (loaded == null || kind != Kind.IMAGE || !isPreviewActive()
