@@ -1324,10 +1324,11 @@ public class ViewerActivity extends Activity {
                             : (raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES);
                     TextLoader.Result result = TextLoader.loadFile(localTarget,
                             maxBytes, raster || pdf);
+                    boolean editable = canEdit(result);
                     if (pdf) {
-                        prepared = preparePdf(name, result, null, localTarget, false);
+                        prepared = preparePdf(name, result, null, localTarget, editable);
                     } else {
-                        prepared = prepare(name, result, allowMarkdownPreview, false,
+                        prepared = prepare(name, result, allowMarkdownPreview, editable,
                                 allowExternalAtLoad);
                     }
                 } catch (Exception e) {
@@ -2219,7 +2220,7 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean canToggleMode() {
-        if (loaded == null || uri == null) return false;
+        if (loaded == null || (uri == null && openedLocalFile == null)) return false;
         if (loaded.isBinary()) {
             return loadedEditable && (kind == Kind.IMAGE || kind == Kind.PDF);
         }
@@ -2622,7 +2623,8 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean canEdit(TextLoader.Result result) {
-        if (uri == null || result == null || result.truncated || result.originalBytes == null) {
+        if ((uri == null && openedLocalFile == null)
+                || result == null || result.truncated || result.originalBytes == null) {
             return false;
         }
         if (result.isBinary()) return result.data.length <= HEX_MAX_BYTES;
@@ -3555,6 +3557,7 @@ public class ViewerActivity extends Activity {
                                     && !draft.equals(editor.getText().toString());
                     if (saveAs) {
                         uri = target;
+                        openedLocalFile = null;
                         resolvedDocumentFile = null;
                         displayName = sanitizeDisplayName(Util.queryDisplayName(this, target));
                         restoredConflict = false;
