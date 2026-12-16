@@ -333,6 +333,8 @@ public class ViewerActivity extends Activity {
     private int loadToken;
     private final List<HistoryEntry> history = new ArrayList<>();
     private HistoryEntry pendingRestore;
+    private ScrollState pendingReloadScroll;
+    private Kind pendingReloadKind;
     private int pendingWebScrollX;
     private int pendingWebScrollY;
     private boolean pendingWebScroll;
@@ -925,12 +927,33 @@ public class ViewerActivity extends Activity {
     private void requestReload() {
         if (loading || saving) return;
         confirmDiscard(() -> {
+            pendingReloadKind = kind;
+            pendingReloadScroll = captureReloadScrollState();
             restoredConflict = false;
-            loadFile();
+            loadFile(true);
         });
     }
 
+    private ScrollState captureReloadScrollState() {
+        if (loaded == null) return null;
+        // A standalone image preview uses WebView zoom/pan state that is not
+        // preserved across a reload, so restoring pixel offsets is misleading.
+        if (kind == Kind.IMAGE && !isHexEditing()) return null;
+        ScrollState state = captureScrollState();
+        if (state.mode == 2 && !showsTextEditor()) return null;
+        if (state.mode == 1 && !(isPreviewActive() || isHexEditing())) return null;
+        return state;
+    }
+
     private void loadFile() {
+        loadFile(false);
+    }
+
+    private void loadFile(boolean keepReloadScroll) {
+        if (!keepReloadScroll) {
+            pendingReloadScroll = null;
+            pendingReloadKind = null;
+        }
         if ((uri == null && openedLocalFile == null)
                 || (uri != null && "file".equalsIgnoreCase(uri.getScheme()))) {
             return;
@@ -1907,6 +1930,8 @@ public class ViewerActivity extends Activity {
     private void showError(String message) {
         closeImagePreview();
         clearDocumentWatch();
+        pendingReloadScroll = null;
+        pendingReloadKind = null;
         if (isSearchVisible()) closeSearch();
         todoSubpageOpen = false;
         loading = false;
@@ -2615,29 +2640,52 @@ public class ViewerActivity extends Activity {
 
     private void schedulePendingScrollRestore() {
         final HistoryEntry restore = pendingRestore;
-        if (restore == null) return;
-        pendingRestore = null;
-        if (restore.mode == 1 && webView != null) {
-            pendingWebScrollX = restore.scrollX;
-            pendingWebScrollY = restore.scrollY;
-            pendingWebScroll = true;
-            webView.postDelayed(this::applyPendingWebScroll, 120L);
-            webView.postDelayed(this::applyPendingWebScroll, 450L);
-            webView.postDelayed(() -> {
-                applyPendingWebScroll();
-                pendingWebScroll = false;
-            }, 900L);
-        } else if (restore.mode == 2) {
-            editor.post(() -> editor.scrollTo(restore.scrollX, restore.scrollY));
-            editor.postDelayed(() -> editor.scrollTo(restore.scrollX, restore.scrollY), 120L);
-        } else {
-            Runnable apply = () -> {
-                horizontalScroll.scrollTo(restore.scrollX, 0);
-                verticalScroll.scrollTo(0, restore.scrollY);
-            };
-            verticalScroll.post(apply);
-            verticalScroll.postDelayed(apply, 120L);
+        if (restore != null) {
+            pendingRestore = null;
+            if (restore.mode == 1 && webView != null) {
+                pendingWebScrollX = restore.scrollX;
+                pendingWebScrollY = restore.scrollY;
+                pendingWebScroll = true;
+                webView.postDelayed(this::applyPendingWebScroll, 120L);
+                webView.postDelayed(this::applyPendingWebScroll, 450L);
+                webView.postDelayed(() -> {
+                    applyPendingWebScroll();
+                    pendingWebScroll = false;
+                }, 900L);
+            } else if (restore.mode == 2) {
+                editor.post(() -> editor.scrollTo(restore.scrollX, restore.scrollY));
+                editor.postDelayed(() -> editor.scrollTo(restore.scrollX, restore.scrollY), 120L);
+            } else {
+                Runnable apply = () -> {
+                    horizontalScroll.scrollTo(restore.scrollX, 0);
+                    verticalScroll.scrollTo(0, restore.scrollY);
+                };
+                verticalScroll.post(apply);
+                verticalScroll.postDelayed(apply, 120L);
+            }
         }
+        final ScrollState reloadState = pendingReloadScroll;
+        final Kind reloadKind = pendingReloadKind;
+        pendingReloadScroll = null;
+        pendingReloadKind = null;
+        if (reloadState != null && reloadKind == kind
+                && isReloadScrollStateApplicable(reloadState)) {
+            restoreScrollState(reloadState);
+        }
+    }
+
+    private boolean isReloadScrollStateApplicable(ScrollState state) {
+        if (state == null) return false;
+        if (state.mode == 1) {
+            return previewLoaded && webView != null
+                    && webView.getVisibility() == View.VISIBLE
+                    && (isPreviewActive() || isHexEditing());
+        }
+        if (state.mode == 2) {
+            return editorLayout != null && editorLayout.getVisibility() == View.VISIBLE
+                    && showsTextEditor();
+        }
+        return !showsTextEditor() && !isPreviewActive() && !isHexEditing();
     }
 
     private void applyPendingWebScroll() {
