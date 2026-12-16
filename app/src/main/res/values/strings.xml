@@ -45,6 +45,8 @@
     <string name="storage_access_confirm">Open settings</string>
     <string name="menu_syntax">Syntax highlighting</string>
     <string name="menu_find">Find</string>
+    <string name="markdown_headings">Chapters</string>
+    <string name="markdown_no_headings">This document has no headings.</string>
     <string name="search_hint">Find in text</string>
     <string name="search_previous">Previous match</string>
     <string name="search_next">Next match</string>

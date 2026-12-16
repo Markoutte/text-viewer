@@ -80,7 +80,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 /** Full screen text reader. Also the entry point for ACTION_VIEW / ACTION_SEND intents. */
 public class ViewerActivity extends Activity {
@@ -232,6 +234,7 @@ public class ViewerActivity extends Activity {
     private View overflowButton;
     private ImageButton saveButton;
     private ImageButton reloadButton;
+    private ImageButton headingButton;
     private ImageButton externalWarningButton;
     private View bubbleContainer;
     private ImageButton undoButton;
@@ -379,6 +382,8 @@ public class ViewerActivity extends Activity {
         retryButton.setOnClickListener(v -> loadFile());
         overflowButton = findViewById(R.id.viewer_more);
         overflowButton.setOnClickListener(this::showViewerMenu);
+        headingButton = findViewById(R.id.viewer_headings);
+        headingButton.setOnClickListener(v -> showMarkdownHeadings());
         externalWarningButton = findViewById(R.id.viewer_external_warning);
         externalWarningButton.setOnClickListener(v -> confirmEnableExternalResources());
         bubbleContainer = findViewById(R.id.viewer_bubble);
@@ -1722,7 +1727,7 @@ public class ViewerActivity extends Activity {
         }
         view.destroy();
         resetHeader();
-        updateHeader();
+        updateEditorControls();
     }
 
     private void openMarkdownImagePreview(String src, String title) {
@@ -1837,7 +1842,7 @@ public class ViewerActivity extends Activity {
                 PreviewHtml.imageSrc(src.trim(), title == null ? "" : title, darkTheme),
                 "text/html", "UTF-8", null);
         resetHeader();
-        updateHeader();
+        updateEditorControls();
     }
 
     private boolean isDotPreview() {
@@ -2306,6 +2311,12 @@ public class ViewerActivity extends Activity {
         }
         editor.setEnabled(!saving && !loading);
         overflowButton.setEnabled(!loading);
+        if (headingButton != null) {
+            boolean showHeadings = loaded != null && !loading && kind == Kind.MARKDOWN
+                    && isPreviewActive() && imagePreviewWebView == null;
+            headingButton.setVisibility(showHeadings ? View.VISIBLE : View.GONE);
+            headingButton.setEnabled(showHeadings && !saving);
+        }
         if (externalWarningButton != null) {
             boolean showWarning = hasExternalReferences && !allowExternalResources
                     && (kind == Kind.MARKDOWN || kind == Kind.HTML)
@@ -2413,6 +2424,79 @@ public class ViewerActivity extends Activity {
         webView.evaluateJavascript("window.todoApplySource && window.todoApplySource("
                 + JSONObject.quote(text) + ")", null);
         return true;
+    }
+
+    private void showMarkdownHeadings() {
+        if (loaded == null || loading || kind != Kind.MARKDOWN
+                || !isPreviewActive() || webView == null) {
+            return;
+        }
+        webView.evaluateJavascript(
+                "(function(){return window.markdownGetHeadings ? window.markdownGetHeadings() : [];})()",
+                value -> {
+                    if (destroyed || kind != Kind.MARKDOWN || !isPreviewActive()) return;
+                    final List<String[]> headings = parseMarkdownHeadings(value);
+                    if (headings.isEmpty()) {
+                        Toast.makeText(this, R.string.markdown_no_headings,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    CharSequence[] labels = new CharSequence[headings.size()];
+                    for (int i = 0; i < headings.size(); i++) {
+                        String[] heading = headings.get(i);
+                        int level = 1;
+                        try {
+                            level = Math.max(1, Math.min(6, Integer.parseInt(heading[2])));
+                        } catch (Exception ignored) {
+                            level = 1;
+                        }
+                        StringBuilder label = new StringBuilder();
+                        for (int indent = 1; indent < level; indent++) {
+                            label.append("    ");
+                        }
+                        label.append(heading[1]);
+                        labels[i] = label.toString();
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle(R.string.markdown_headings)
+                            .setItems(labels, (dialog, which) ->
+                                    jumpToMarkdownHeading(headings.get(which)[0]))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                });
+    }
+
+    private static List<String[]> parseMarkdownHeadings(String json) {
+        List<String[]> headings = new ArrayList<>();
+        if (json == null) return headings;
+        try {
+            String value = json.trim();
+            if (value.startsWith("\"")) {
+                Object decoded = new JSONTokener(value).nextValue();
+                if (decoded instanceof String) value = ((String) decoded).trim();
+            }
+            if (!value.startsWith("[")) return headings;
+            JSONArray array = new JSONArray(value);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject item = array.optJSONObject(i);
+                if (item == null) continue;
+                String id = item.optString("id", "");
+                String text = item.optString("text", "").trim();
+                if (id == null || id.isEmpty() || text.isEmpty()) continue;
+                int level = item.optInt("level", 1);
+                headings.add(new String[]{id, text, String.valueOf(level)});
+            }
+        } catch (Exception ignored) {
+            // Invalid heading payload: behave as if the document has no headings.
+        }
+        return headings;
+    }
+
+    private void jumpToMarkdownHeading(String id) {
+        if (webView == null || id == null) return;
+        webView.evaluateJavascript(
+                "(function(){return window.markdownJumpToHeading && window.markdownJumpToHeading("
+                        + JSONObject.quote(id) + ");})()", null);
     }
 
     private void toggleEditor() {

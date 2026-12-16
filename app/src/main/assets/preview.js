@@ -289,6 +289,42 @@
     });
     content.innerHTML = clean;
 
+    var headingItems = [];
+    (function collectHeadings() {
+        var used = {};
+        var nodes = content.querySelectorAll('h1, h2, h3, h4, h5, h6');
+        for (var i = 0; i < nodes.length; i++) {
+            var node = nodes[i];
+            var text = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+            if (!text) continue;
+            var id = node.getAttribute('id') || '';
+            if (!id || used[id] || (document.getElementById(id)
+                    && document.getElementById(id) !== node)) {
+                id = 'preview-heading-' + i;
+                while (used[id]) id += '-x';
+                node.setAttribute('id', id);
+            }
+            used[id] = true;
+            headingItems.push({
+                id: id,
+                text: text,
+                level: Number(node.tagName.charAt(1)) || 1
+            });
+        }
+    })();
+
+    window.markdownGetHeadings = function () {
+        return headingItems;
+    };
+
+    window.markdownJumpToHeading = function (id) {
+        var target = document.getElementById(id);
+        if (!target) return false;
+        var top = target.getBoundingClientRect().top + window.pageYOffset - 8;
+        window.scrollTo(0, Math.max(0, top));
+        return true;
+    };
+
     function closestNode(node, predicate) {
         while (node && node !== content) {
             if (node.nodeType === 1 && predicate(node)) {
