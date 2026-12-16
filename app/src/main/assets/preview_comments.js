@@ -19,6 +19,8 @@
             '.app-comment-flag:before{content:"";position:absolute;left:50%;top:50%;' +
             'width:6.5px;height:6.5px;margin:-3.25px 0 0 -3.25px;border-radius:50%;' +
             'background:rgba(255,213,79,0.55);}' +
+            '.app-comment-flag:after{content:"";position:absolute;left:-10px;top:-10px;' +
+            'right:-10px;bottom:-10px;border-radius:50%;background:transparent;}' +
             '.app-comment-flag-overlay{position:absolute;display:block;z-index:20;' +
             'margin:0;vertical-align:baseline;transform:translate(-50%,-50%);}' +
             '.app-comment-popup{position:absolute;z-index:2147483647;box-sizing:border-box;' +

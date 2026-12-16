@@ -371,7 +371,7 @@ public class WhitespaceLayout extends FrameLayout {
         float textSize = textPaint.getTextSize();
         float flagRadius = density * 5f;
         float innerRadius = density * 3.2f;
-        float hitPadding = density * 4f;
+        float hitPadding = density * 12f;
         for (DocumentComment comment : comments) {
             if (comment == null || !comment.active) continue;
             int start = comment.start;

@@ -12,6 +12,8 @@ import android.net.Uri;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.ViewGroup;
+import android.view.Gravity;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -361,7 +363,7 @@ final class CommentStore {
         float density = activity.getResources().getDisplayMetrics().density;
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(Math.round(16 * density), Math.round(4 * density),
+        content.setPadding(Math.round(16 * density), Math.round(12 * density),
                 Math.round(16 * density), 0);
 
         ScrollView scroll = new ScrollView(activity);
@@ -369,43 +371,20 @@ final class CommentStore {
         list.setOrientation(LinearLayout.VERTICAL);
         int textPrimary = activity.getResources().getColor(R.color.text_primary);
         int textSecondary = activity.getResources().getColor(R.color.text_secondary);
-        int accent = activity.getResources().getColor(R.color.accent);
-        int danger = 0xFFB3261E;
         int rowBackground = selectableBackground(activity);
 
         for (final DocumentComments document : documents) {
-            TextView header = new TextView(activity);
-            header.setText(document.name);
-            header.setTextColor(accent);
-            header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            header.setTypeface(Typeface.DEFAULT_BOLD);
-            LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            headerParams.topMargin = Math.round(14 * density);
-            headerParams.bottomMargin = Math.round(4 * density);
-            list.addView(header, headerParams);
-
             for (final DocumentComment comment : document.comments) {
-                LinearLayout row = new LinearLayout(activity);
-                row.setOrientation(LinearLayout.VERTICAL);
-                row.setPadding(Math.round(8 * density), Math.round(6 * density),
-                        Math.round(8 * density), Math.round(6 * density));
-                if (rowBackground != 0) row.setBackgroundResource(rowBackground);
-                row.setClickable(true);
-                row.setOnClickListener(v -> {
+                LinearLayout card = new LinearLayout(activity);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(Math.round(12 * density), Math.round(10 * density),
+                        Math.round(8 * density), Math.round(10 * density));
+                card.setBackgroundResource(R.drawable.dialog_input_background);
+                card.setClickable(true);
+                card.setOnClickListener(v -> {
                     if (dialogHolder[0] != null) dialogHolder[0].dismiss();
                     openComment(activity, document.key, comment.id);
                 });
-
-                TextView quoteView = new TextView(activity);
-                String quoteText = comment.quote == null ? "" : comment.quote.trim();
-                if (quoteText.length() > 160) quoteText = quoteText.substring(0, 160) + "…";
-                quoteView.setText("“" + quoteText + "”");
-                quoteView.setTextColor(textSecondary);
-                quoteView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-                quoteView.setMaxLines(3);
-                quoteView.setEllipsize(TextUtils.TruncateAt.END);
-                row.addView(quoteView);
 
                 TextView body = new TextView(activity);
                 String bodyText = comment.comment == null ? "" : comment.comment;
@@ -418,7 +397,35 @@ final class CommentStore {
                     body.setTextColor(textPrimary);
                 }
                 body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-                row.addView(body);
+                card.addView(body);
+
+                String quoteText = comment.quote == null ? "" : comment.quote.trim();
+                if (!quoteText.isEmpty()) {
+                    if (quoteText.length() > 160) quoteText = quoteText.substring(0, 160) + "…";
+                    TextView quoteView = new TextView(activity);
+                    quoteView.setText("“" + quoteText + "”");
+                    quoteView.setTextColor(textSecondary);
+                    quoteView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                    quoteView.setMaxLines(3);
+                    quoteView.setEllipsize(TextUtils.TruncateAt.END);
+                    LinearLayout.LayoutParams quoteParams = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    quoteParams.topMargin = Math.round(4 * density);
+                    card.addView(quoteView, quoteParams);
+                }
+
+                TextView fileView = new TextView(activity);
+                fileView.setText(document.name);
+                fileView.setTextColor(textSecondary);
+                fileView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                fileView.setMaxLines(1);
+                fileView.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams fileParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                fileParams.topMargin = Math.round(4 * density);
+                card.addView(fileView, fileParams);
 
                 StringBuilder meta = new StringBuilder();
                 meta.append(activity.getString(R.string.comment_created,
@@ -427,20 +434,28 @@ final class CommentStore {
                     meta.append(" · ").append(activity.getString(R.string.comment_updated,
                             formatTimestamp(activity, comment.updatedAt)));
                 }
+                LinearLayout footer = new LinearLayout(activity);
+                footer.setOrientation(LinearLayout.HORIZONTAL);
+                footer.setGravity(Gravity.CENTER_VERTICAL);
                 TextView metaView = new TextView(activity);
                 metaView.setText(meta);
                 metaView.setTextColor(textSecondary);
-                metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-                row.addView(metaView);
+                metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                metaView.setMaxLines(1);
+                metaView.setEllipsize(TextUtils.TruncateAt.END);
+                footer.addView(metaView, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                TextView delete = new TextView(activity);
-                delete.setText(R.string.delete_comment);
-                delete.setTextColor(danger);
-                delete.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-                delete.setPadding(0, Math.round(6 * density), 0, 0);
-                if (rowBackground != 0) delete.setBackgroundResource(rowBackground);
-                delete.setClickable(true);
-                delete.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                ImageButton deleteButton = new ImageButton(activity);
+                deleteButton.setImageResource(R.drawable.ic_delete);
+                deleteButton.setContentDescription(activity.getString(R.string.delete_comment));
+                deleteButton.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+                int deletePadding = Math.round(8 * density);
+                deleteButton.setPadding(deletePadding, deletePadding,
+                        deletePadding, deletePadding);
+                if (rowBackground != 0) deleteButton.setBackgroundResource(rowBackground);
+                deleteButton.setClickable(true);
+                deleteButton.setOnClickListener(v -> new AlertDialog.Builder(activity)
                         .setMessage(R.string.delete_comment_confirm)
                         .setPositiveButton(R.string.delete_comment, (dialog, which) -> {
                             deleteComment(activity, comment.id);
@@ -449,8 +464,20 @@ final class CommentStore {
                         })
                         .setNegativeButton(android.R.string.cancel, null)
                         .show());
-                row.addView(delete);
-                list.addView(row);
+                int deleteSize = Math.round(36 * density);
+                footer.addView(deleteButton, new LinearLayout.LayoutParams(
+                        deleteSize, deleteSize));
+                LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                footerParams.topMargin = Math.round(2 * density);
+                card.addView(footer, footerParams);
+
+                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                cardParams.bottomMargin = Math.round(10 * density);
+                list.addView(card, cardParams);
             }
         }
         scroll.addView(list);
@@ -458,7 +485,6 @@ final class CommentStore {
         content.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, maxHeight));
         AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle(R.string.all_comments_title)
                 .setView(content)
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
