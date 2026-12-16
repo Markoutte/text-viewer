@@ -3868,36 +3868,39 @@ public class ViewerActivity extends Activity {
         if (view == null || kind != Kind.MARKDOWN || !isPreviewActive()) return;
         boolean hadBridge = relatedImages != null;
         configureRelatedImages(view);
-        if (relatedImages != null && !hadBridge) {
-            // Adding the JavaScript interface after the page has loaded is not
-            // reliable in all WebViews. Reload the preview with the bridge
-            // already installed, preserving the approximate reading position.
+        if (hadBridge) {
+            // The bridge already exists in the loaded page. Only its folder
+            // changed, so ask the page to retry placeholders without reloading
+            // the preview (which could disturb the user's scroll position).
+            view.evaluateJavascript(
+                    "window.retryRelatedImages && window.retryRelatedImages()", null);
+        } else {
+            // Fallback for a page that was loaded before any bridge existed.
             ScrollState scrollState = captureScrollState();
             previewLoaded = false;
             renderContent(false);
             restoreScrollState(scrollState);
-        } else {
-            view.evaluateJavascript(
-                    "window.retryRelatedImages && window.retryRelatedImages()", null);
         }
     }
 
     private void configureRelatedImages(WebView view) {
-        if (relatedImages != null) relatedImages.disable();
-        view.removeJavascriptInterface("RelatedImages");
         File local = relatedLocalDir();
-        relatedImages = local == null ? null : new RelatedImages(local, (id, dataUrl) -> {
-            if (destroyed) return;
-            runOnUiThread(() -> {
-                if (destroyed || webView == null) return;
-                String safeId = JSONObject.quote(id == null ? "" : id);
-                String data = dataUrl == null ? "" : dataUrl;
-                webView.evaluateJavascript(
-                        "window.onRelatedImage && window.onRelatedImage("
-                                + safeId + ",'" + data + "')", null);
+        if (relatedImages == null) {
+            relatedImages = new RelatedImages(local, (id, dataUrl) -> {
+                if (destroyed) return;
+                runOnUiThread(() -> {
+                    if (destroyed || webView == null) return;
+                    String safeId = JSONObject.quote(id == null ? "" : id);
+                    String data = dataUrl == null ? "" : dataUrl;
+                    webView.evaluateJavascript(
+                            "window.onRelatedImage && window.onRelatedImage("
+                                    + safeId + ",'" + data + "')", null);
+                });
             });
-        });
-        if (relatedImages != null) view.addJavascriptInterface(relatedImages, "RelatedImages");
+            view.addJavascriptInterface(relatedImages, "RelatedImages");
+        } else {
+            relatedImages.setRootDir(local);
+        }
     }
 
     @Override

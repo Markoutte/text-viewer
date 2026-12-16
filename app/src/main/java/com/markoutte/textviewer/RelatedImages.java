@@ -36,7 +36,7 @@ public final class RelatedImages {
 
     private final ContentResolver resolver;
     private final Uri tree;
-    private final File rootDir;
+    private volatile File rootDir;
     private final Callback callback;
     private static final int MAX_PENDING_REQUESTS = 64;
     private final Object executorLock = new Object();
@@ -60,6 +60,10 @@ public final class RelatedImages {
         this.tree = null;
         this.rootDir = rootDir;
         this.callback = callback;
+    }
+
+    void setRootDir(File rootDir) {
+        this.rootDir = rootDir;
     }
 
     void disable() {
@@ -182,6 +186,7 @@ public final class RelatedImages {
     }
 
     private static File resolveDirectoryFile(File rootDir, String[] parts) {
+        if (rootDir == null || parts == null) return null;
         try {
             File root = rootDir.getCanonicalFile();
             File current = root;
