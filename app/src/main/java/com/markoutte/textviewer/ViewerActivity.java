@@ -55,6 +55,7 @@ import android.webkit.JavascriptInterface;
 import android.widget.FrameLayout;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -75,11 +76,14 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -89,6 +93,35 @@ import org.json.JSONTokener;
 public class ViewerActivity extends Activity {
 
     private static final String PREFS = "viewer_settings";
+    private static final String DOCUMENT_PERMISSIONS_PREFS = "document_permissions";
+    private static final String KEY_ALLOW_EXTERNAL_RESOURCES = "allowed_external_resources";
+    private static final int MAX_LISTED_EXTERNAL_RESOURCES = 200;
+    private static final Pattern RESOURCE_SRC_PATTERN = Pattern.compile(
+            "(?is)<\\s*[a-z][a-z0-9:-]*\\b[^>]*?\\bsrc\\s*=\\s*"
+                    + "(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))");
+    private static final Pattern RESOURCE_LINK_HREF_PATTERN = Pattern.compile(
+            "(?is)<\\s*link\\b[^>]*?\\bhref\\s*=\\s*"
+                    + "(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))");
+    private static final Pattern RESOURCE_SRCSET_PATTERN = Pattern.compile(
+            "(?is)<\\s*[a-z][a-z0-9:-]*\\b[^>]*?\\bsrcset\\s*=\\s*"
+                    + "(?:\"([^\"]*)\"|'([^']*)')");
+    private static final Pattern RESOURCE_POSTER_DATA_PATTERN = Pattern.compile(
+            "(?is)<\\s*(?:video|object)\\b[^>]*?\\b(?:poster|data)\\s*=\\s*"
+                    + "(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))");
+    private static final Pattern SRCSET_URL_PATTERN = Pattern.compile(
+            "(?i)(?:https?:)?//[^\\s,'\"]+");
+    private static final Pattern MARKDOWN_IMAGE_PATTERN = Pattern.compile(
+            "!\\[[^\\]]*\\]\\(\\s*<?\\s*((?:https?:)?//[^\\s)>'\"`]+)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern MARKDOWN_REF_DEFINITION_PATTERN = Pattern.compile(
+            "(?im)^\\s*\\[([^\\]\\r\\n]+)\\]:\\s*<?\\s*((?:https?:)?//[^\\s>]+)");
+    private static final Pattern MARKDOWN_IMAGE_REF_PATTERN = Pattern.compile(
+            "(?i)!\\[[^\\]]*\\]\\[([^\\]]*)\\]");
+    private static final Pattern CSS_URL_PATTERN = Pattern.compile(
+            "(?i)url\\(\\s*['\"]?\\s*((?:https?:)?//[^\\s)'\"`]+)");
+    private static final Pattern CSS_IMPORT_STRING_PATTERN = Pattern.compile(
+            "(?i)@import\\s+(?:\"((?:https?:)?//[^\"\\s]+)\""
+                    + "|'((?:https?:)?//[^'\\s]+)')");
     private static final String HTML_BASE_URL = "https://document.local/__document.html";
     private static final String HTML_DOCUMENT_HOST = "document.local";
     private static final String KEY_FONT_SIZE = "font_size";
@@ -412,7 +445,7 @@ public class ViewerActivity extends Activity {
         headingButton = findViewById(R.id.viewer_headings);
         headingButton.setOnClickListener(v -> showMarkdownHeadings());
         externalWarningButton = findViewById(R.id.viewer_external_warning);
-        externalWarningButton.setOnClickListener(v -> confirmEnableExternalResources());
+        externalWarningButton.setOnClickListener(v -> showExternalResourcesDialog());
         bubbleContainer = findViewById(R.id.viewer_bubble);
         undoButton = findViewById(R.id.viewer_undo);
         redoButton = findViewById(R.id.viewer_redo);
@@ -732,6 +765,7 @@ public class ViewerActivity extends Activity {
             displayName = "Text file";
         }
         persistPermission(uri);
+        allowExternalResources = isExternalResourcesPersisted();
         loadFile();
     }
 
@@ -2684,28 +2718,224 @@ public class ViewerActivity extends Activity {
     }
 
     private static boolean containsExternalReferences(String text) {
-        if (text == null || text.isEmpty()) return false;
+        return !extractExternalResourceReferences(text).isEmpty();
+    }
+
+    private String documentPermissionKey() {
+        if (uri != null) return "uri:" + uri.toString();
+        if (openedLocalFile != null) {
+            try {
+                return "file:" + openedLocalFile.getCanonicalPath();
+            } catch (IOException ignored) {
+                return "file:" + openedLocalFile.getAbsolutePath();
+            }
+        }
+        return null;
+    }
+
+    private boolean isExternalResourcesPersisted() {
+        String key = documentPermissionKey();
+        if (key == null) return false;
+        Set<String> allowed = getSharedPreferences(DOCUMENT_PERMISSIONS_PREFS, MODE_PRIVATE)
+                .getStringSet(KEY_ALLOW_EXTERNAL_RESOURCES, Collections.emptySet());
+        return allowed != null && allowed.contains(key);
+    }
+
+    private void persistExternalResourcesPermission() {
+        String key = documentPermissionKey();
+        if (key == null) return;
+        SharedPreferences preferences = getSharedPreferences(
+                DOCUMENT_PERMISSIONS_PREFS, MODE_PRIVATE);
+        Set<String> allowed = new HashSet<>(preferences.getStringSet(
+                KEY_ALLOW_EXTERNAL_RESOURCES, Collections.emptySet()));
+        if (allowed.add(key)) {
+            preferences.edit()
+                    .putStringSet(KEY_ALLOW_EXTERNAL_RESOURCES, allowed)
+                    .apply();
+        }
+    }
+
+    private static void addExternalReference(List<String> references, Set<String> seen,
+                                             String rawValue) {
+        if (rawValue == null) return;
+        String value = rawValue.trim();
+        String lower = value.toLowerCase(Locale.US);
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")
+                && !value.startsWith("//")) {
+            return;
+        }
+        while (value.endsWith(".") || value.endsWith(",") || value.endsWith(";")) {
+            value = value.substring(0, value.length() - 1);
+        }
+        if (!value.isEmpty() && seen.add(value)) {
+            references.add(value);
+        }
+    }
+
+    private static String firstMatchedGroup(Matcher matcher) {
+        for (int i = 1; i <= matcher.groupCount(); i++) {
+            String value = matcher.group(i);
+            if (value != null && !value.trim().isEmpty()) return value;
+        }
+        return null;
+    }
+
+    private static List<String> extractExternalResourceReferences(String text) {
+        List<String> references = new ArrayList<>();
+        if (text == null || text.isEmpty()) return references;
         String lower = text.toLowerCase(Locale.US);
-        if (lower.contains("http://") || lower.contains("https://")) return true;
-        return lower.contains("src=\"//") || lower.contains("src='//")
-                || lower.contains("href=\"//") || lower.contains("href='//")
-                || lower.contains("url(//") || lower.contains("url('//")
-                || lower.contains("url(\"//") || lower.contains("](//");
+        if (!lower.contains("http://") && !lower.contains("https://")
+                && !text.contains("//")) {
+            return references;
+        }
+        Set<String> seen = new HashSet<>();
+        Matcher matcher = RESOURCE_SRC_PATTERN.matcher(text);
+        while (matcher.find()) {
+            addExternalReference(references, seen, firstMatchedGroup(matcher));
+        }
+        matcher = RESOURCE_LINK_HREF_PATTERN.matcher(text);
+        while (matcher.find()) {
+            addExternalReference(references, seen, firstMatchedGroup(matcher));
+        }
+        matcher = RESOURCE_POSTER_DATA_PATTERN.matcher(text);
+        while (matcher.find()) {
+            addExternalReference(references, seen, firstMatchedGroup(matcher));
+        }
+        matcher = RESOURCE_SRCSET_PATTERN.matcher(text);
+        while (matcher.find()) {
+            String srcset = firstMatchedGroup(matcher);
+            if (srcset == null) continue;
+            Matcher urlMatcher = SRCSET_URL_PATTERN.matcher(srcset);
+            while (urlMatcher.find()) {
+                addExternalReference(references, seen, urlMatcher.group());
+            }
+        }
+        matcher = MARKDOWN_IMAGE_PATTERN.matcher(text);
+        while (matcher.find()) {
+            addExternalReference(references, seen, matcher.group(1));
+        }
+        matcher = CSS_URL_PATTERN.matcher(text);
+        while (matcher.find()) {
+            addExternalReference(references, seen, matcher.group(1));
+        }
+        matcher = CSS_IMPORT_STRING_PATTERN.matcher(text);
+        while (matcher.find()) {
+            addExternalReference(references, seen, firstMatchedGroup(matcher));
+        }
+        Map<String, String> definitions = new HashMap<>();
+        matcher = MARKDOWN_REF_DEFINITION_PATTERN.matcher(text);
+        while (matcher.find()) {
+            definitions.put(matcher.group(1).trim().toLowerCase(Locale.US),
+                    matcher.group(2));
+        }
+        if (!definitions.isEmpty()) {
+            matcher = MARKDOWN_IMAGE_REF_PATTERN.matcher(text);
+            while (matcher.find()) {
+                String id = matcher.group(1) == null
+                        ? "" : matcher.group(1).trim().toLowerCase(Locale.US);
+                if (!id.isEmpty()) {
+                    addExternalReference(references, seen, definitions.get(id));
+                }
+            }
+        }
+        return references;
     }
 
-    private void confirmEnableExternalResources() {
-        if (!hasExternalReferences || allowExternalResources) return;
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.allow_external_resources)
-                .setMessage(R.string.allow_external_resources_help)
-                .setPositiveButton(android.R.string.ok,
-                        (dialog, which) -> enableExternalResources())
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+    private static String normalizeExternalReferenceUrl(String reference) {
+        if (reference.startsWith("//")) return "https:" + reference;
+        return reference;
     }
 
-    private void enableExternalResources() {
+    private void showExternalResourcesDialog() {
+        if (loaded == null) return;
+        String source = previewText != null ? previewText : loaded.text;
+        final List<String> references = extractExternalResourceReferences(source);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(4), dp(20), 0);
+
+        TextView help = new TextView(this);
+        help.setText(R.string.allow_external_resources_help);
+        help.setTextColor(color(R.color.text_primary));
+        help.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
+        content.addView(help);
+
+        final AlertDialog[] dialogHolder = new AlertDialog[1];
+        if (!references.isEmpty()) {
+            TextView header = new TextView(this);
+            header.setText(R.string.external_resources_list_header);
+            header.setTextColor(color(R.color.text_secondary));
+            header.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f);
+            LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            headerParams.topMargin = dp(12);
+            headerParams.bottomMargin = dp(4);
+            content.addView(header, headerParams);
+
+            ScrollView scroll = new ScrollView(this);
+            scroll.setVerticalScrollBarEnabled(true);
+            scroll.setFillViewport(false);
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            int shown = 0;
+            for (final String reference : references) {
+                if (shown >= MAX_LISTED_EXTERNAL_RESOURCES) {
+                    TextView more = new TextView(this);
+                    more.setText("…");
+                    more.setTextColor(color(R.color.text_secondary));
+                    list.addView(more);
+                    break;
+                }
+                TextView link = new TextView(this);
+                link.setText(reference);
+                link.setTextColor(color(R.color.accent));
+                link.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f);
+                link.setPaintFlags(link.getPaintFlags()
+                        | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+                android.util.TypedValue ripple = new android.util.TypedValue();
+                if (getTheme().resolveAttribute(
+                        android.R.attr.selectableItemBackground, ripple, true)
+                        && ripple.resourceId != 0) {
+                    link.setBackgroundResource(ripple.resourceId);
+                }
+                link.setClickable(true);
+                link.setPadding(0, dp(10), 0, dp(10));
+                link.setOnClickListener(v -> {
+                    if (dialogHolder[0] != null) dialogHolder[0].dismiss();
+                    openExternalLink(normalizeExternalReferenceUrl(reference));
+                });
+                list.addView(link);
+                shown++;
+            }
+            scroll.addView(list);
+            int desired = references.size() * dp(42) + dp(8);
+            int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.38f);
+            maxHeight = Math.max(dp(120), Math.min(dp(320), maxHeight));
+            LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.min(maxHeight, desired));
+            content.addView(scroll, scrollParams);
+        }
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(R.string.external_resources_title)
+                .setView(content)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (allowExternalResources) {
+            builder.setPositiveButton(android.R.string.ok, null);
+        } else {
+            builder.setPositiveButton(R.string.allow_once,
+                    (dialog, which) -> enableExternalResources(false));
+            builder.setNeutralButton(R.string.allow_always,
+                    (dialog, which) -> enableExternalResources(true));
+        }
+        AlertDialog dialog = builder.create();
+        dialogHolder[0] = dialog;
+        dialog.show();
+    }
+
+    private void enableExternalResources(boolean remember) {
         if (!hasExternalReferences || allowExternalResources) return;
+        if (remember) persistExternalResourcesPermission();
         allowExternalResources = true;
         if (kind == Kind.MARKDOWN && loaded != null) {
             String source = previewText != null ? previewText : loaded.text;
@@ -3042,19 +3272,26 @@ public class ViewerActivity extends Activity {
         Toast.makeText(this, R.string.link_not_available, Toast.LENGTH_SHORT).show();
     }
 
-    private void openLinkedLocalDocument(File file, File root) {
+    private void openLinkedLocalDocument(final File file, final File root) {
         if (saving || loading) return;
-        Runnable navigate = () -> {
-            if (loaded != null) {
-                history.add(captureHistoryEntry());
-            }
-            startLocalDocument(file, root);
-        };
-        if (isDirty()) {
-            confirmDiscard(navigate);
-        } else {
-            navigate.run();
-        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.open_link_title)
+                .setMessage(getString(R.string.open_link_local_message, file.getName()))
+                .setPositiveButton(R.string.open_link_confirm, (dialog, which) -> {
+                    Runnable navigate = () -> {
+                        if (loaded != null) {
+                            history.add(captureHistoryEntry());
+                        }
+                        startLocalDocument(file, root);
+                    };
+                    if (isDirty()) {
+                        confirmDiscard(navigate);
+                    } else {
+                        navigate.run();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private HistoryEntry captureHistoryEntry() {
@@ -3254,7 +3491,6 @@ public class ViewerActivity extends Activity {
 
     private void navigateBackInHistory() {
         if (history.isEmpty()) return;
-        allowExternalResources = false;
         hasExternalReferences = false;
         HistoryEntry entry = history.remove(history.size() - 1);
         pendingRestore = entry;
@@ -3266,12 +3502,12 @@ public class ViewerActivity extends Activity {
         restoredSourceHash = null;
         restoredConflict = false;
         editing = false;
+        allowExternalResources = isExternalResourcesPersisted();
         resetHeader();
         loadFile();
     }
 
     private void startLocalDocument(File file, File root) {
-        allowExternalResources = false;
         hasExternalReferences = false;
         openedLocalFile = file;
         resolvedDocumentFile = null;
@@ -3281,6 +3517,7 @@ public class ViewerActivity extends Activity {
         restoredConflict = false;
         displayName = file.getName();
         allowMarkdownPreview = true;
+        allowExternalResources = isExternalResourcesPersisted();
         resetHeader();
         loadFile();
     }
@@ -3689,6 +3926,10 @@ public class ViewerActivity extends Activity {
                 .setEnabled(canSave && isDirty() && !loading);
         popup.getMenu().findItem(R.id.action_save_as)
                 .setVisible(canSave);
+        popup.getMenu().findItem(R.id.action_external_resources)
+                .setVisible(loaded != null && !loading && hasExternalReferences
+                        && (kind == Kind.MARKDOWN || kind == Kind.HTML)
+                        && isPreviewActive());
         popup.getMenu().findItem(R.id.action_location)
                 .setVisible(loaded != null && !loading
                         && (uri != null || openedLocalFile != null
@@ -3750,6 +3991,10 @@ public class ViewerActivity extends Activity {
         }
         if (id == R.id.action_location) {
             openFileLocation();
+            return true;
+        }
+        if (id == R.id.action_external_resources) {
+            showExternalResourcesDialog();
             return true;
         }
         if (id == R.id.action_syntax) {
@@ -4485,13 +4730,24 @@ public class ViewerActivity extends Activity {
         if (scheme == null) {
             return;
         }
-        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)
-                || "mailto".equalsIgnoreCase(scheme) || "tel".equalsIgnoreCase(scheme)) {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, target));
-            } catch (Exception ignored) {
-                // No browser or mail app available.
-            }
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)
+                && !"mailto".equalsIgnoreCase(scheme) && !"tel".equalsIgnoreCase(scheme)) {
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.open_link_title)
+                .setMessage(getString(R.string.open_link_external_message, url))
+                .setPositiveButton(R.string.open_link_confirm,
+                        (dialog, which) -> launchExternalLink(target))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void launchExternalLink(Uri target) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, target));
+        } catch (Exception ignored) {
+            // No browser or mail app available.
         }
     }
 
