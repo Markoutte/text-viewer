@@ -88,4 +88,24 @@
     <string name="pdf_no_pages">Нет страниц для отображения.</string>
     <string name="pdf_showing_pages">Показаны первые %1$d из %2$d страниц.</string>
     <string name="pdf_render_failed">Не удалось отобразить PDF</string>
+    <string name="add_comment">Добавить комментарий</string>
+    <string name="edit_comment">Изменить комментарий</string>
+    <string name="delete_comment">Удалить</string>
+    <string name="comment_hint">Комментарий</string>
+    <string name="comment_empty">Комментарий не может быть пустым.</string>
+    <string name="menu_all_comments">Все комментарии</string>
+    <string name="all_comments_title">Все комментарии</string>
+    <string name="no_comments">Комментариев пока нет.</string>
+    <string name="comment_quote_label">Выделенный текст</string>
+    <string name="comment_label">Комментарий</string>
+    <string name="menu_footnote">Сноска</string>
+    <string name="comment_bookmark">Закладка</string>
+    <string name="delete_comment_confirm">Удалить этот комментарий?</string>
+    <string name="comment_created">Создано: %1$s</string>
+    <string name="comment_updated">Изменено: %1$s</string>
+    <string name="comment_history_label">История</string>
+    <string name="comment_history_created">Создан</string>
+    <string name="comment_history_edited">Текст изменён</string>
+    <string name="comment_history_moved">Позиция обновлена</string>
+    <string name="menu_edit_footnote">Изменить сноску</string>
 </resources>

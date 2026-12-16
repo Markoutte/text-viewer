@@ -3,17 +3,23 @@ package com.markoutte.textviewer;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.text.Editable;
 import android.text.Layout;
 import android.text.TextPaint;
 import android.text.TextWatcher;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * A container for the reader's {@link TextView} that can make whitespace visible.
@@ -40,9 +46,36 @@ public class WhitespaceLayout extends FrameLayout {
     /** Arrow width used when the layout cannot provide the real tab advance. */
     private static final float FALLBACK_TAB_SPACES = 4f;
 
+    interface OnCommentClickListener {
+        void onCommentClick(DocumentComment comment);
+    }
+
+    private static final class CommentHit {
+        final float left;
+        final float top;
+        final float right;
+        final float bottom;
+        final DocumentComment comment;
+
+        CommentHit(float left, float top, float right, float bottom, DocumentComment comment) {
+            this.left = left;
+            this.top = top;
+            this.right = right;
+            this.bottom = bottom;
+            this.comment = comment;
+        }
+    }
+
     private final Paint markerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint lineNumberPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint commentHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint commentFlagPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path commentPath = new Path();
     private final Rect visibleRect = new Rect();
+    private List<DocumentComment> comments = Collections.emptyList();
+    private final List<CommentHit> commentHits = new ArrayList<>();
+    private OnCommentClickListener commentClickListener;
+    private boolean consumingCommentTap;
 
     /** Reused buffer of character advances for the current line. */
     private float[] lineWidths = new float[256];
@@ -62,8 +95,12 @@ public class WhitespaceLayout extends FrameLayout {
      * A ScrollView only translates a child's cached display list, so markers
      * painted for the previously visible region would otherwise stay stale.
      */
+    private boolean hasComments() {
+        return comments != null && !comments.isEmpty();
+    }
+
     private final ViewTreeObserver.OnScrollChangedListener scrollInvalidator = () -> {
-        if (showWhitespace || showLineNumbers) {
+        if (showWhitespace || showLineNumbers || hasComments()) {
             invalidate();
         }
     };
@@ -88,7 +125,7 @@ public class WhitespaceLayout extends FrameLayout {
         @Override
         public void afterTextChanged(Editable s) {
             lineNumbersDirty = true;
-            if (showWhitespace || showLineNumbers) {
+            if (showWhitespace || showLineNumbers || hasComments()) {
                 invalidate();
             }
         }
@@ -129,7 +166,7 @@ public class WhitespaceLayout extends FrameLayout {
             textView.addOnLayoutChangeListener((view, left, top, right, bottom,
                                                 oldLeft, oldTop, oldRight, oldBottom) -> {
                 lineNumbersDirty = true;
-                if (showWhitespace || showLineNumbers) {
+                if (showWhitespace || showLineNumbers || hasComments()) {
                     invalidate();
                 }
             });
@@ -159,6 +196,16 @@ public class WhitespaceLayout extends FrameLayout {
             }
         }
         return null;
+    }
+
+    public void setComments(List<DocumentComment> comments) {
+        this.comments = comments == null ? Collections.emptyList() : comments;
+        commentHits.clear();
+        invalidate();
+    }
+
+    public void setOnCommentClickListener(OnCommentClickListener listener) {
+        commentClickListener = listener;
     }
 
     public void setShowWhitespace(boolean show) {
@@ -233,20 +280,25 @@ public class WhitespaceLayout extends FrameLayout {
     protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
 
-        if ((!showWhitespace && !showLineNumbers) || textView == null) {
+        boolean hasComments = hasComments();
+        if ((!showWhitespace && !showLineNumbers && !hasComments) || textView == null) {
+            commentHits.clear();
             return;
         }
         Layout layout = textView.getLayout();
         CharSequence text = textView.getText();
         if (layout == null || text == null || text.length() == 0) {
+            commentHits.clear();
             return;
         }
         if (!getLocalVisibleRect(visibleRect) || visibleRect.isEmpty()) {
+            commentHits.clear();
             return;
         }
 
         int layoutHeight = layout.getHeight();
         if (layoutHeight <= 0) {
+            commentHits.clear();
             return;
         }
         int[] containerLocation = new int[2];
@@ -262,6 +314,7 @@ public class WhitespaceLayout extends FrameLayout {
         int lastLine = layout.getLineForVertical(
                 clamp(visibleRect.bottom - textTop, 0, layoutHeight - 1));
         if (lastLine < firstLine) {
+            commentHits.clear();
             return;
         }
 
@@ -275,6 +328,7 @@ public class WhitespaceLayout extends FrameLayout {
                 spaceWidth * FALLBACK_TAB_SPACES);
         float visibleLeft = visibleRect.left - textLeft;
         float visibleRight = visibleRect.right - textLeft;
+        commentHits.clear();
 
         if (showWhitespace) {
             markerPaint.setColor((textView.getCurrentTextColor() & 0x00FFFFFF)
@@ -290,6 +344,10 @@ public class WhitespaceLayout extends FrameLayout {
 
         canvas.save();
         canvas.translate(textLeft, textTop);
+        if (hasComments) {
+            drawCommentOverlays(canvas, layout, text, firstLine, lastLine,
+                    textLeft, textTop, density);
+        }
         if (showLineNumbers) {
             drawLineNumbers(canvas, layout, text, firstLine, lastLine);
         }
@@ -300,6 +358,92 @@ public class WhitespaceLayout extends FrameLayout {
             }
         }
         canvas.restore();
+    }
+
+    private void drawCommentOverlays(Canvas canvas, Layout layout, CharSequence text,
+                                     int firstLine, int lastLine, int textLeft, int textTop,
+                                     float density) {
+        commentHighlightPaint.setColor(0x55FFD54F);
+        commentHighlightPaint.setStyle(Paint.Style.FILL);
+        commentFlagPaint.setColor(0xFFE59A00);
+        commentFlagPaint.setStyle(Paint.Style.FILL);
+        commentFlagPaint.setStrokeWidth(Math.max(1f, density * 1.2f));
+        TextPaint textPaint = textView.getPaint();
+        float textSize = textPaint.getTextSize();
+        float flagWidth = density * 8f;
+        float flagHeight = density * 9f;
+        float poleHeight = density * 13f;
+        float hitPadding = density * 6f;
+        for (DocumentComment comment : comments) {
+            if (comment == null || !comment.active) continue;
+            int start = comment.start;
+            int end = comment.end;
+            if (start < 0 || end <= start || end > text.length()) continue;
+            String quote = comment.quote == null ? "" : comment.quote;
+            if (!text.subSequence(start, end).toString().equals(quote)) continue;
+            int startLine = layout.getLineForOffset(start);
+            int endLine = layout.getLineForOffset(Math.max(start, end - 1));
+            if (endLine < firstLine || startLine > lastLine) continue;
+            commentPath.reset();
+            layout.getSelectionPath(start, end, commentPath);
+            canvas.drawPath(commentPath, commentHighlightPaint);
+
+            int lastIndex = Math.max(start, end - 1);
+            int line = layout.getLineForOffset(lastIndex);
+            float baseline = layout.getLineBaseline(line);
+            float x;
+            if (end > 0 && text.charAt(end - 1) == '\n') {
+                x = layout.getLineRight(line);
+            } else {
+                int next = Math.min(end, lastIndex + 1);
+                x = layout.getPrimaryHorizontal(lastIndex)
+                        + textPaint.measureText(text, lastIndex, next);
+            }
+            float flagX = x + density * 2f;
+            float flagY = baseline - textSize * 0.95f;
+            commentFlagPaint.setStyle(Paint.Style.STROKE);
+            canvas.drawLine(flagX, flagY, flagX, flagY + poleHeight, commentFlagPaint);
+            commentPath.reset();
+            commentPath.moveTo(flagX, flagY);
+            commentPath.lineTo(flagX + flagWidth, flagY + flagHeight * 0.5f);
+            commentPath.lineTo(flagX, flagY + flagHeight);
+            commentPath.close();
+            commentFlagPaint.setStyle(Paint.Style.FILL);
+            canvas.drawPath(commentPath, commentFlagPaint);
+            commentHits.add(new CommentHit(
+                    textLeft + flagX - hitPadding,
+                    textTop + flagY - hitPadding,
+                    textLeft + flagX + flagWidth + hitPadding,
+                    textTop + flagY + flagHeight + hitPadding,
+                    comment));
+        }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            consumingCommentTap = false;
+            if (commentClickListener != null && !commentHits.isEmpty()) {
+                float x = event.getX();
+                float y = event.getY();
+                for (int i = commentHits.size() - 1; i >= 0; i--) {
+                    CommentHit hit = commentHits.get(i);
+                    if (x >= hit.left && x <= hit.right
+                            && y >= hit.top && y <= hit.bottom) {
+                        consumingCommentTap = true;
+                        commentClickListener.onCommentClick(hit.comment);
+                        return true;
+                    }
+                }
+            }
+        } else if (consumingCommentTap) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                consumingCommentTap = false;
+            }
+            return true;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     private void ensureVisualLineNumbers(Layout layout, CharSequence text) {

@@ -88,4 +88,24 @@
     <string name="pdf_no_pages">No pages to display.</string>
     <string name="pdf_showing_pages">Showing first %1$d of %2$d pages.</string>
     <string name="pdf_render_failed">Could not render PDF</string>
+    <string name="add_comment">Add comment</string>
+    <string name="edit_comment">Edit comment</string>
+    <string name="delete_comment">Delete</string>
+    <string name="comment_hint">Comment</string>
+    <string name="comment_empty">Comment cannot be empty.</string>
+    <string name="menu_all_comments">All comments</string>
+    <string name="all_comments_title">All comments</string>
+    <string name="no_comments">No comments yet.</string>
+    <string name="comment_quote_label">Selected text</string>
+    <string name="comment_label">Comment</string>
+    <string name="menu_footnote">Footnote</string>
+    <string name="comment_bookmark">Bookmark</string>
+    <string name="delete_comment_confirm">Delete this comment?</string>
+    <string name="comment_created">Created: %1$s</string>
+    <string name="comment_updated">Updated: %1$s</string>
+    <string name="comment_history_label">History</string>
+    <string name="comment_history_created">Created</string>
+    <string name="comment_history_edited">Text edited</string>
+    <string name="comment_history_moved">Position updated</string>
+    <string name="menu_edit_footnote">Edit footnote</string>
 </resources>

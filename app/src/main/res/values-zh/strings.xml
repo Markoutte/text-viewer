@@ -88,4 +88,24 @@
     <string name="pdf_no_pages">没有可显示的页面。</string>
     <string name="pdf_showing_pages">显示前 %1$d 页，共 %2$d 页。</string>
     <string name="pdf_render_failed">无法渲染 PDF</string>
+    <string name="add_comment">添加评论</string>
+    <string name="edit_comment">编辑评论</string>
+    <string name="delete_comment">删除</string>
+    <string name="comment_hint">评论</string>
+    <string name="comment_empty">评论不能为空。</string>
+    <string name="menu_all_comments">所有评论</string>
+    <string name="all_comments_title">所有评论</string>
+    <string name="no_comments">暂无评论。</string>
+    <string name="comment_quote_label">选中的文本</string>
+    <string name="comment_label">评论</string>
+    <string name="menu_footnote">脚注</string>
+    <string name="comment_bookmark">书签</string>
+    <string name="delete_comment_confirm">删除此评论？</string>
+    <string name="comment_created">创建于：%1$s</string>
+    <string name="comment_updated">更新于：%1$s</string>
+    <string name="comment_history_label">历史记录</string>
+    <string name="comment_history_created">创建</string>
+    <string name="comment_history_edited">已编辑文本</string>
+    <string name="comment_history_moved">已更新位置</string>
+    <string name="menu_edit_footnote">编辑脚注</string>
 </resources>

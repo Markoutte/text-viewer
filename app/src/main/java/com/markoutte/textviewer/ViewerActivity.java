@@ -6,6 +6,7 @@ import android.animation.ValueAnimator;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -37,11 +38,15 @@ import android.text.style.BackgroundColorSpan;
 import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
+import android.view.ActionMode;
 import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -137,6 +142,8 @@ public class ViewerActivity extends Activity {
     private static final int HEX_MAX_BYTES = 1024 * 1024;
     private static final int MAX_SEARCH_MATCHES = 2000;
     private static final int REQUEST_SAVE_AS = 2002;
+    static final String EXTRA_COMMENT_ID = "com.markoutte.textviewer.extra.COMMENT_ID";
+    static final String EXTRA_LOCAL_PATH = "com.markoutte.textviewer.extra.LOCAL_PATH";
     private static final long DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000L;
     private static final long LEGACY_GESTURE_WINDOW_MS = 1000L;
     private static final int MAX_PREVIEW_IMAGE_SRC_CHARS = 12 * 1024 * 1024;
@@ -394,6 +401,11 @@ public class ViewerActivity extends Activity {
     private volatile boolean destroyed;
     private int loadToken;
     private final List<HistoryEntry> history = new ArrayList<>();
+    private final List<DocumentComment> comments = new ArrayList<>();
+    private boolean previewCommentsReady;
+    private boolean previewCommentsScriptReady;
+    private String previewCommentsScript;
+    private long pendingCommentId = -1;
     private HistoryEntry pendingRestore;
     private ReloadPosition pendingReloadPosition;
     private Kind pendingReloadKind;
@@ -489,6 +501,12 @@ public class ViewerActivity extends Activity {
         });
         editor = findViewById(R.id.viewer_editor);
         editorLayout = findViewById(R.id.viewer_editor_layout);
+        whitespaceLayout.setOnCommentClickListener(this::showCommentDetails);
+        editorLayout.setOnCommentClickListener(this::showCommentDetails);
+        contentView.setCustomSelectionActionModeCallback(
+                createCommentActionModeCallback(contentView));
+        editor.setCustomSelectionActionModeCallback(
+                createCommentActionModeCallback(editor));
         contentArea.setFocusableInTouchMode(true);
         contentArea.requestFocus();
         subtitleView.setMovementMethod(LinkMovementMethod.getInstance());
@@ -525,6 +543,10 @@ public class ViewerActivity extends Activity {
                     pendingHistoryBefore = null;
                 }
                 if (!settingEditor) {
+                    if (!applyingHistory && loaded != null && !loaded.isBinary()
+                            && !comments.isEmpty()) {
+                        applyCommentEdit(start, before, count, s.toString());
+                    }
                     updateEditorControls();
                     scheduleEditorHighlight();
                     if (isSearchVisible() && showsTextEditor()) {
@@ -695,6 +717,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onPause() {
         activityResumed = false;
+        persistComments();
         if (documentWatchHandler != null) {
             documentWatchHandler.removeCallbacks(documentWatchRunnable);
         }
@@ -708,6 +731,7 @@ public class ViewerActivity extends Activity {
             showError(getString(R.string.error_no_file));
             return;
         }
+        pendingCommentId = intent.getLongExtra(EXTRA_COMMENT_ID, -1);
 
         String action = intent.getAction();
         if (Intent.ACTION_SEND.equals(action)
@@ -737,6 +761,18 @@ public class ViewerActivity extends Activity {
             uri = intent.getData();
         }
         if (uri == null) {
+            String localPath = intent.getStringExtra(EXTRA_LOCAL_PATH);
+            if (localPath != null) {
+                File localFile = new File(localPath);
+                if (StorageAccess.hasAccess(this) && localFile.isFile()
+                        && Util.isAllowedStorageFile(localFile)) {
+                    openedLocalFile = localFile;
+                    displayName = localFile.getName();
+                    allowExternalResources = isExternalResourcesPersisted();
+                    loadFile();
+                    return;
+                }
+            }
             if (intent.hasExtra(Intent.EXTRA_TEXT)) {
                 TextLoader.Result result =
                         TextLoader.fromSharedText(intent.getStringExtra(Intent.EXTRA_TEXT),
@@ -1617,6 +1653,13 @@ public class ViewerActivity extends Activity {
             clearHistory();
             editorInitialized = false;
             historyEnabled = false;
+            comments.clear();
+            if (!result.isBinary()) {
+                String commentKey = currentCommentKey();
+                if (commentKey != null) {
+                    comments.addAll(CommentStore.load(this, commentKey));
+                }
+            }
         }
         highlightGeneration++;
         if (editable) {
@@ -1695,6 +1738,13 @@ public class ViewerActivity extends Activity {
             webView.evaluateJavascript(
                     "window.hexCommitData && window.hexCommitData()", null);
         }
+        if (!result.isBinary()) {
+            String commentText = editorInitialized
+                    ? editor.getText().toString() : result.text;
+            reconcileComments(commentText);
+        }
+        updateCommentOverlays();
+        maybeOpenPendingComment();
         schedulePendingScrollRestore();
         resetDocumentWatchBaseline();
     }
@@ -1712,6 +1762,9 @@ public class ViewerActivity extends Activity {
         if (!previousHistory) clearHistory();
         applyEditorHighlight(null);
         scheduleEditorHighlight();
+        if (!comments.isEmpty()) {
+            reconcileComments(editor.getText().toString());
+        }
     }
 
     private void clearHistory() {
@@ -1810,6 +1863,13 @@ public class ViewerActivity extends Activity {
         } finally {
             applyingHistory = false;
             settingEditor = false;
+        }
+        if (!comments.isEmpty()) {
+            int redoStart = Math.max(0, Math.min(edit.start, editor.length()));
+            int redoRemoved = undo ? edit.after.length() : edit.before.length();
+            String redoInsert = undo ? edit.before : edit.after;
+            applyCommentEdit(redoStart, redoRemoved, redoInsert.length(),
+                    editor.getText().toString());
         }
         (undo ? textRedoStack : textUndoStack).add(edit);
         if (textUndoStack.size() > MAX_HISTORY) textUndoStack.remove(0);
@@ -1948,6 +2008,9 @@ public class ViewerActivity extends Activity {
         editor.setText(savedEditorText != null ? savedEditorText : loaded.text);
         settingEditor = false;
         historyEnabled = true;
+        if (!comments.isEmpty()) {
+            reconcileComments(editor.getText().toString());
+        }
         previewText = loaded.text;
         hasExternalReferences = containsExternalReferences(previewText);
         refreshDraftPreview();
@@ -1983,6 +2046,7 @@ public class ViewerActivity extends Activity {
             verticalScroll.setVisibility(View.GONE);
             if (webView != null) webView.setVisibility(View.GONE);
             editorLayout.setVisibility(View.VISIBLE);
+            updateCommentOverlays();
             updateHeader();
             return;
         }
@@ -2018,6 +2082,8 @@ public class ViewerActivity extends Activity {
             applyWebTextZoom();
             if (!previewLoaded) {
                 previewLoaded = true;
+                previewCommentsReady = false;
+                previewCommentsScriptReady = false;
                 webView.removeJavascriptInterface("HexEditor");
                 if (isHexEditing()) {
                     webView.addJavascriptInterface(new HexEditorBridge(), "HexEditor");
@@ -2033,6 +2099,7 @@ public class ViewerActivity extends Activity {
                 }
                 webView.removeJavascriptInterface("PreviewLinks");
                 webView.removeJavascriptInterface("RelatedImages");
+                webView.removeJavascriptInterface("PreviewComments");
                 if (relatedImages != null) {
                     relatedImages.disable();
                     relatedImages = null;
@@ -2040,6 +2107,9 @@ public class ViewerActivity extends Activity {
                 if (isPreviewActive() && kind == Kind.MARKDOWN) {
                     configureRelatedImages(webView);
                     webView.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
+                }
+                if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML)) {
+                    webView.addJavascriptInterface(new PreviewCommentsBridge(), "PreviewComments");
                 }
                 String html;
                 String baseUrl;
@@ -2085,6 +2155,7 @@ public class ViewerActivity extends Activity {
         if (resetScroll && headerHidden) {
             showHeader();
         }
+        updateCommentOverlays();
         updateHeader();
     }
 
@@ -2354,6 +2425,8 @@ public class ViewerActivity extends Activity {
         editing = false;
         highlightedText = null;
         previewHtml = null;
+        comments.clear();
+        updateCommentOverlays();
         kind = Kind.TEXT;
         previewLoaded = false;
         zoomAnchorValid = false;
@@ -2669,6 +2742,677 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private String currentCommentKey() {
+        String key = documentPermissionKey();
+        if (key != null) return key;
+        if (displayName != null && !displayName.isEmpty()) {
+            return "shared:" + displayName;
+        }
+        return null;
+    }
+
+    private void persistComments() {
+        if (loaded == null || loaded.isBinary()) return;
+        String key = currentCommentKey();
+        if (key == null) return;
+        CommentStore.syncAnchors(this, key, displayName, comments);
+    }
+
+    private void updateCommentOverlays() {
+        if (whitespaceLayout != null) whitespaceLayout.setComments(comments);
+        if (editorLayout != null) editorLayout.setComments(comments);
+        if (webView != null) {
+            webView.setSelectionEditEnabled(canCommentInPreview() && !comments.isEmpty());
+        }
+        if (previewCommentsReady) refreshPreviewComments();
+    }
+
+    private boolean canCommentInPreview() {
+        return loaded != null && !loaded.isBinary() && !loading && isPreviewActive()
+                && (kind == Kind.MARKDOWN || kind == Kind.HTML)
+                && imagePreviewWebView == null;
+    }
+
+    private String loadPreviewCommentsScript() {
+        if (previewCommentsScript != null) return previewCommentsScript;
+        try (InputStream input = getAssets().open("preview_comments.js")) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                output.write(buffer, 0, read);
+            }
+            previewCommentsScript = new String(output.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
+            previewCommentsScript = "";
+        }
+        return previewCommentsScript;
+    }
+
+    private String buildPreviewCommentsJson() {
+        JSONArray array = new JSONArray();
+        for (DocumentComment comment : comments) {
+            if (comment == null || comment.quote == null || comment.quote.isEmpty()) {
+                continue;
+            }
+            try {
+                JSONObject item = new JSONObject();
+                item.put("id", comment.id);
+                item.put("quote", comment.quote);
+                item.put("comment", comment.comment);
+                item.put("occurrence", comment.occurrence);
+                item.put("date", CommentStore.formatTimestamp(this,
+                        comment.createdAt > 0 ? comment.createdAt : comment.updatedAt));
+                item.put("bookmark", getString(R.string.comment_bookmark));
+                item.put("editLabel", getString(R.string.edit));
+                array.put(item);
+            } catch (Exception ignored) {
+                // Skip malformed comment entry.
+            }
+        }
+        return array.toString();
+    }
+
+    private void refreshPreviewComments() {
+        if (webView == null || !previewCommentsReady || !isPreviewActive()
+                || (kind != Kind.MARKDOWN && kind != Kind.HTML)
+                || imagePreviewWebView != null) {
+            return;
+        }
+        String json = buildPreviewCommentsJson();
+        String quoted = JSONObject.quote(json);
+        StringBuilder applyCall = new StringBuilder();
+        applyCall.append("window.__appApplyComments && window.__appApplyComments(")
+                .append(quoted).append(");");
+        if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
+            applyCall.append(" window.__appOpenComment && window.__appOpenComment(")
+                    .append(pendingCommentId).append(");");
+            pendingCommentId = -1;
+        }
+        if (!previewCommentsScriptReady) {
+            String script = loadPreviewCommentsScript();
+            if (script == null || script.isEmpty()) return;
+            previewCommentsScriptReady = true;
+            webView.evaluateJavascript(script + "\n;(function(){" + applyCall + "})()", null);
+        } else {
+            webView.evaluateJavascript(applyCall.toString(), null);
+        }
+    }
+
+    private DocumentComment findCommentById(long id) {
+        for (DocumentComment comment : comments) {
+            if (comment != null && comment.id == id) return comment;
+        }
+        return null;
+    }
+
+    boolean jumpToStoredComment(String documentKey, long commentId) {
+        if (loaded == null || documentKey == null || !documentKey.equals(currentCommentKey())) {
+            return false;
+        }
+        DocumentComment target = findCommentById(commentId);
+        if (target == null) return false;
+        scrollToComment(target);
+        return true;
+    }
+
+    private void scrollToComment(DocumentComment comment) {
+        if (comment == null) return;
+        if ((kind == Kind.MARKDOWN || kind == Kind.HTML) && isPreviewActive()) {
+            if (previewCommentsReady && webView != null) {
+                webView.evaluateJavascript(
+                        "window.__appOpenComment && window.__appOpenComment("
+                                + comment.id + ")", null);
+            } else {
+                pendingCommentId = comment.id;
+            }
+            return;
+        }
+        if (loaded == null || loaded.isBinary()) return;
+        if (showsTextEditor()) {
+            scrollEditorToMatch(Math.max(0, comment.start));
+        } else {
+            scrollTextViewToMatch(Math.max(0, comment.start));
+        }
+        showCommentDetails(comment);
+    }
+
+    private void maybeOpenPendingComment() {
+        if (pendingCommentId < 0 || loaded == null) return;
+        if ((kind == Kind.MARKDOWN || kind == Kind.HTML) && isPreviewActive()) {
+            if (previewCommentsReady) {
+                DocumentComment target = findCommentById(pendingCommentId);
+                pendingCommentId = -1;
+                scrollToComment(target);
+            }
+            return;
+        }
+        if (!loaded.isBinary()) {
+            DocumentComment target = findCommentById(pendingCommentId);
+            pendingCommentId = -1;
+            if (target != null && target.active) {
+                if (showsTextEditor()) scrollEditorToMatch(target.start);
+                else scrollTextViewToMatch(target.start);
+                showCommentDetails(target);
+            }
+        }
+    }
+
+    public final class PreviewCommentsBridge {
+        @JavascriptInterface
+        public void edit(String idText) {
+            runOnUiThread(() -> {
+                try {
+                    long id = Long.parseLong(idText);
+                    for (int i = 0; i < comments.size(); i++) {
+                        DocumentComment comment = comments.get(i);
+                        if (comment != null && comment.id == id) {
+                            showCommentEditorDialog(i, comment.start, comment.end,
+                                    comment.quote, comment.occurrence, comment.comment);
+                            return;
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Invalid comment id from the page.
+                }
+            });
+        }
+    }
+
+    private int findCommentIndexForPreviewSelection(String quote, int occurrence) {
+        if (quote == null || quote.isEmpty()) return -1;
+        int fallback = -1;
+        for (int i = 0; i < comments.size(); i++) {
+            DocumentComment comment = comments.get(i);
+            if (comment == null || comment.quote == null || comment.quote.isEmpty()) continue;
+            if (comment.quote.equals(quote)) {
+                if (comment.occurrence == occurrence) return i;
+                if (fallback < 0) fallback = i;
+            }
+        }
+        if (fallback >= 0) return fallback;
+        int best = -1;
+        int bestLength = 0;
+        for (int i = 0; i < comments.size(); i++) {
+            DocumentComment comment = comments.get(i);
+            if (comment == null || comment.quote == null || comment.quote.isEmpty()) continue;
+            if (comment.quote.contains(quote) || quote.contains(comment.quote)) {
+                if (comment.quote.length() > bestLength) {
+                    bestLength = comment.quote.length();
+                    best = i;
+                }
+            }
+        }
+        return best;
+    }
+
+    private void requestPreviewEditComment(final ObservableWebView view, final ActionMode mode) {
+        if (!canCommentInPreview() || view == null) {
+            if (mode != null) mode.finish();
+            return;
+        }
+        view.evaluateJavascript(
+                "(function(){return window.__appCaptureSelection ? "
+                        + "window.__appCaptureSelection() : '';})()",
+                value -> {
+                    String decoded = decodeEvaluateString(value);
+                    if (mode != null) mode.finish();
+                    if (destroyed || decoded == null || decoded.isEmpty()) return;
+                    try {
+                        JSONObject selection = new JSONObject(decoded);
+                        String quote = selection.optString("quote", "").trim();
+                        int occurrence = selection.optInt("occurrence", 0);
+                        int index = findCommentIndexForPreviewSelection(quote, occurrence);
+                        if (index >= 0 && index < comments.size()) {
+                            DocumentComment comment = comments.get(index);
+                            showCommentEditorDialog(index, comment.start, comment.end,
+                                    comment.quote, comment.occurrence, comment.comment);
+                        }
+                    } catch (Exception ignored) {
+                        // Invalid selection payload.
+                    }
+                });
+    }
+
+    private void requestPreviewComment(final ObservableWebView view, final ActionMode mode) {
+        if (!canCommentInPreview() || view == null) {
+            if (mode != null) mode.finish();
+            return;
+        }
+        view.evaluateJavascript(
+                "(function(){return window.__appCaptureSelection ? "
+                        + "window.__appCaptureSelection() : '';})()",
+                value -> {
+                    String decoded = decodeEvaluateString(value);
+                    if (mode != null) mode.finish();
+                    if (destroyed || decoded == null || decoded.isEmpty()) return;
+                    try {
+                        JSONObject selection = new JSONObject(decoded);
+                        String quote = selection.optString("quote", "").trim();
+                        int occurrence = selection.optInt("occurrence", 0);
+                        if (quote.isEmpty()) return;
+                        int start = -1;
+                        int end = -1;
+                        String source = previewText != null
+                                ? previewText : (loaded != null ? loaded.text : null);
+                        if (source != null) {
+                            int found = findTextOccurrence(source, quote, 0);
+                            if (found >= 0) {
+                                start = found;
+                                end = found + quote.length();
+                            }
+                        }
+                        showCommentEditorDialog(-1, start, end, quote, occurrence, null);
+                    } catch (Exception ignored) {
+                        // Invalid selection payload.
+                    }
+                });
+    }
+
+    private void reconcileComments(String text) {
+        if (text == null) return;
+        boolean changed = false;
+        for (DocumentComment comment : comments) {
+            comment.active = false;
+            if (comment.quote == null || comment.quote.isEmpty()) continue;
+            if (comment.start >= 0 && comment.end <= text.length()
+                    && comment.end - comment.start == comment.quote.length()
+                    && text.regionMatches(comment.start, comment.quote, 0,
+                    comment.quote.length())) {
+                comment.active = true;
+                continue;
+            }
+            int found = findTextOccurrence(text, comment.quote,
+                    Math.max(0, comment.start));
+            if (found >= 0) {
+                comment.start = found;
+                comment.end = found + comment.quote.length();
+                comment.active = true;
+            } else {
+                comment.start = -1;
+                comment.end = -1;
+            }
+            changed = true;
+        }
+        if (changed && !comments.isEmpty()) persistComments();
+        updateCommentOverlays();
+    }
+
+    private void applyCommentEdit(int changeStart, int removed, int added, String newText) {
+        if (newText == null) return;
+        int delta = added - removed;
+        int changeEnd = changeStart + removed;
+        boolean changed = false;
+        for (DocumentComment comment : comments) {
+            if (!comment.active || comment.start < 0 || comment.end <= comment.start) {
+                continue;
+            }
+            int newStart = comment.start;
+            int newEnd = comment.end;
+            if (changeEnd <= comment.start) {
+                newStart += delta;
+                newEnd += delta;
+            } else if (changeStart >= comment.end) {
+                // Edit is after this comment.
+            } else if (changeStart >= comment.start && changeEnd <= comment.end) {
+                newEnd += delta;
+            } else if (changeStart <= comment.start && changeEnd >= comment.end) {
+                newStart = changeStart;
+                newEnd = changeStart + added;
+            } else if (changeStart <= comment.start) {
+                newStart = changeStart;
+                newEnd = comment.end + delta;
+            } else {
+                newStart = comment.start;
+                newEnd = changeEnd + delta;
+            }
+            newStart = Math.max(0, Math.min(newStart, newText.length()));
+            newEnd = Math.max(newStart, Math.min(newEnd, newText.length()));
+            comment.start = newStart;
+            comment.end = newEnd;
+            if (newEnd > newStart) {
+                comment.quote = newText.substring(newStart, newEnd);
+                comment.active = true;
+            } else {
+                comment.active = false;
+            }
+            changed = true;
+        }
+        if (changed) updateCommentOverlays();
+    }
+
+    private ActionMode.Callback createCommentActionModeCallback(final TextView sourceView) {
+        return new ActionMode.Callback() {
+            @Override
+            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                MenuItem add = menu.add(Menu.NONE, R.id.action_add_comment,
+                        Menu.NONE, R.string.menu_footnote);
+                add.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
+                        | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
+                MenuItem edit = menu.add(Menu.NONE, R.id.action_edit_comment,
+                        Menu.NONE, R.string.menu_edit_footnote);
+                edit.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
+                        | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
+                return true;
+            }
+
+            @Override
+            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                MenuItem add = menu.findItem(R.id.action_add_comment);
+                if (add != null) add.setVisible(canAddCommentFrom(sourceView));
+                MenuItem edit = menu.findItem(R.id.action_edit_comment);
+                if (edit != null) {
+                    edit.setVisible(findCommentIndexForSelection(sourceView) >= 0);
+                }
+                return true;
+            }
+
+            @Override
+            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                if (item.getItemId() == R.id.action_add_comment) {
+                    addCommentFromSelection(sourceView);
+                    mode.finish();
+                    return true;
+                }
+                if (item.getItemId() == R.id.action_edit_comment) {
+                    int index = findCommentIndexForSelection(sourceView);
+                    mode.finish();
+                    if (index >= 0 && index < comments.size()) {
+                        DocumentComment comment = comments.get(index);
+                        showCommentEditorDialog(index, comment.start, comment.end,
+                                comment.quote, comment.occurrence, comment.comment);
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onDestroyActionMode(ActionMode mode) {
+            }
+        };
+    }
+
+    private int findCommentIndexForSelection(TextView sourceView) {
+        if (sourceView == null || loaded == null || loaded.isBinary()) return -1;
+        int selectionStart = sourceView.getSelectionStart();
+        int selectionEnd = sourceView.getSelectionEnd();
+        if (selectionStart < 0 || selectionEnd <= selectionStart) return -1;
+        if (selectionStart > selectionEnd) {
+            int swap = selectionStart;
+            selectionStart = selectionEnd;
+            selectionEnd = swap;
+        }
+        int bestIndex = -1;
+        int bestOverlap = 0;
+        for (int i = 0; i < comments.size(); i++) {
+            DocumentComment comment = comments.get(i);
+            if (comment == null || !comment.active || comment.start < 0
+                    || comment.end <= comment.start) {
+                continue;
+            }
+            int overlap = Math.min(selectionEnd, comment.end)
+                    - Math.max(selectionStart, comment.start);
+            if (overlap > bestOverlap) {
+                bestOverlap = overlap;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
+    }
+
+    private boolean canAddCommentFrom(TextView sourceView) {
+        if (sourceView == null || loaded == null || loaded.isBinary() || loading) return false;
+        if (currentCommentKey() == null) return false;
+        int start = sourceView.getSelectionStart();
+        int end = sourceView.getSelectionEnd();
+        return start >= 0 && end > start && end <= sourceView.length();
+    }
+
+    private void addCommentFromSelection(TextView sourceView) {
+        if (sourceView == null || loaded == null || loaded.isBinary()) return;
+        CharSequence content = sourceView.getText();
+        if (content == null || content.length() == 0) return;
+        int start = Math.max(0, Math.min(sourceView.getSelectionStart(), content.length()));
+        int end = Math.max(0, Math.min(sourceView.getSelectionEnd(), content.length()));
+        if (start > end) {
+            int swap = start;
+            start = end;
+            end = swap;
+        }
+        if (start >= end) return;
+        String quote = content.subSequence(start, end).toString();
+        if (quote.trim().isEmpty()) return;
+        showCommentEditorDialog(-1, start, end, quote, 0, null);
+    }
+
+    private TextView createCommentDialogButton(int textRes, int textColor) {
+        TextView button = new TextView(this);
+        button.setText(textRes);
+        button.setTextColor(textColor);
+        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f);
+        button.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        button.setGravity(android.view.Gravity.CENTER);
+        button.setPadding(dp(12), dp(12), dp(12), dp(12));
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(
+                android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                && ripple.resourceId != 0) {
+            button.setBackgroundResource(ripple.resourceId);
+        }
+        button.setClickable(true);
+        return button;
+    }
+
+    private void showCommentEditorDialog(final int editIndex, final int start, final int end,
+                                         final String quote, final int occurrence,
+                                         final String existing) {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(12), dp(20), 0);
+        content.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final EditText input = new EditText(this);
+        input.setHint(R.string.comment_hint);
+        input.setSingleLine(false);
+        input.setHorizontallyScrolling(false);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setBackground(null);
+        int inputPadding = dp(12);
+        input.setPadding(inputPadding, inputPadding, inputPadding, inputPadding);
+        input.setTextColor(color(R.color.text_primary));
+        input.setHintTextColor(color(R.color.text_secondary));
+        input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+        input.setTypeface(android.graphics.Typeface.MONOSPACE);
+        final java.util.List<Object> commentSpans = new java.util.ArrayList<>();
+        final boolean[] highlightingComment = {false};
+        final Runnable applyMarkdownHighlight = () -> {
+            if (highlightingComment[0] || palette == null) return;
+            Editable editable = input.getText();
+            if (editable == null) return;
+            highlightingComment[0] = true;
+            try {
+                for (Object span : commentSpans) {
+                    editable.removeSpan(span);
+                }
+                commentSpans.clear();
+                CharSequence highlighted = SyntaxHighlighter.highlight(
+                        editable.toString(), SyntaxHighlighter.Language.MARKDOWN, palette);
+                if (highlighted instanceof Spanned
+                        && highlighted.length() == editable.length()) {
+                    Spanned source = (Spanned) highlighted;
+                    for (Object span : source.getSpans(0, source.length(), Object.class)) {
+                        if (span instanceof ForegroundColorSpan || span instanceof StyleSpan) {
+                            editable.setSpan(span, source.getSpanStart(span),
+                                    source.getSpanEnd(span), source.getSpanFlags(span));
+                            commentSpans.add(span);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // Leave the comment as plain text if highlighting fails.
+            } finally {
+                highlightingComment[0] = false;
+            }
+        };
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                applyMarkdownHighlight.run();
+            }
+        });
+        if (existing != null) {
+            input.setText(existing);
+            input.setSelection(input.getText().length());
+        }
+        applyMarkdownHighlight.run();
+        content.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        actions.setPadding(0, dp(2), 0, dp(4));
+
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        if (editIndex >= 0) {
+            TextView delete = createCommentDialogButton(
+                    R.string.delete_comment, 0xFFB3261E);
+            delete.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            actions.addView(delete, deleteParams);
+            delete.setOnClickListener(v -> {
+                deleteCommentAt(editIndex);
+                dialog.dismiss();
+            });
+        } else {
+            actions.addView(new View(this), new LinearLayout.LayoutParams(
+                    0, 1, 1f));
+        }
+        TextView cancel = createCommentDialogButton(
+                android.R.string.cancel, color(R.color.accent));
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        actions.addView(cancel);
+        TextView save = createCommentDialogButton(
+                R.string.save, color(R.color.accent));
+        save.setOnClickListener(v -> {
+            String body = input.getText().toString().trim();
+            if (editIndex >= 0 && editIndex < comments.size()) {
+                DocumentComment comment = comments.get(editIndex);
+                CommentStore.updateCommentText(this, comment,
+                        comment.comment, body);
+            } else {
+                String key = currentCommentKey();
+                DocumentComment created = CommentStore.addComment(this, key,
+                        displayName, start, end, quote, body, occurrence);
+                if (created == null) {
+                    created = new DocumentComment(System.nanoTime(),
+                            start, end, quote, body);
+                    created.occurrence = occurrence;
+                    created.createdAt = System.currentTimeMillis();
+                    created.updatedAt = created.createdAt;
+                }
+                comments.add(created);
+                Collections.sort(comments, (left, right) ->
+                        Integer.compare(left.start, right.start));
+            }
+            updateCommentOverlays();
+            dialog.dismiss();
+        });
+        actions.addView(save);
+        content.addView(actions, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        dialog.setContentView(content, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    color(R.color.surface)));
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setSoftInputMode(
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+    }
+
+    private void showCommentDetails(final DocumentComment comment) {
+        if (comment == null) return;
+        final int index = comments.indexOf(comment);
+        if (index < 0) return;
+        StringBuilder message = new StringBuilder();
+        String quote = comment.quote == null ? "" : comment.quote;
+        if (!quote.isEmpty()) {
+            message.append("\u201C").append(quote).append("\u201D\n\n");
+        }
+        String body = comment.comment == null ? "" : comment.comment;
+        message.append(body.isEmpty() ? getString(R.string.comment_bookmark) : body);
+        if (comment.createdAt > 0) {
+            message.append("\n\n").append(getString(R.string.comment_created,
+                    CommentStore.formatTimestamp(this, comment.createdAt)));
+        }
+        if (comment.updatedAt > comment.createdAt) {
+            message.append("\n").append(getString(R.string.comment_updated,
+                    CommentStore.formatTimestamp(this, comment.updatedAt)));
+        }
+        java.util.List<CommentHistory> history = CommentStore.loadHistory(this, comment.id);
+        if (!history.isEmpty()) {
+            message.append("\n\n").append(getString(R.string.comment_history_label))
+                    .append(":\n");
+            for (CommentHistory item : history) {
+                message.append("\u2022 ")
+                        .append(CommentStore.formatTimestamp(this, item.changedAt))
+                        .append(" \u2014 ")
+                        .append(CommentStore.historyActionLabel(this, item.action));
+                if ("edited".equals(item.action) && item.oldText != null
+                        && item.newText != null) {
+                    String oldValue = item.oldText.isEmpty()
+                            ? getString(R.string.comment_bookmark) : item.oldText;
+                    String newValue = item.newText.isEmpty()
+                            ? getString(R.string.comment_bookmark) : item.newText;
+                    message.append(": ").append(oldValue)
+                            .append(" \u2192 ").append(newValue);
+                }
+                message.append('\n');
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.comment_label)
+                .setMessage(message.toString().trim())
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.edit_comment, (dialog, which) ->
+                        showCommentEditorDialog(index, comment.start, comment.end,
+                                comment.quote, comment.occurrence, comment.comment))
+                .setNegativeButton(R.string.delete_comment, (dialog, which) ->
+                        deleteCommentAt(index))
+                .show();
+    }
+
+    private void deleteCommentAt(int index) {
+        if (index < 0 || index >= comments.size()) return;
+        DocumentComment removed = comments.remove(index);
+        if (removed != null) CommentStore.deleteComment(this, removed.id);
+        updateCommentOverlays();
+    }
+
     private boolean canEdit(TextLoader.Result result) {
         if ((uri == null && openedLocalFile == null)
                 || result == null || result.truncated || result.originalBytes == null) {
@@ -2713,6 +3457,10 @@ public class ViewerActivity extends Activity {
             redoButton.setAlpha(canRedoNow ? 1f : 0.35f);
         }
         editor.setEnabled(!saving && !loading);
+        if (webView != null) {
+            webView.setSelectionCommentsEnabled(canCommentInPreview());
+            webView.setSelectionEditEnabled(canCommentInPreview() && !comments.isEmpty());
+        }
         overflowButton.setEnabled(!loading);
         if (headingButton != null) {
             boolean showHeadings = loaded != null && !loading && kind == Kind.MARKDOWN
@@ -3198,6 +3946,9 @@ public class ViewerActivity extends Activity {
         settingEditor = true;
         editor.setText(text);
         settingEditor = false;
+        if (!comments.isEmpty()) {
+            reconcileComments(text);
+        }
         previewText = text;
         applyEditorHighlight(makeHighlightedText(language, text));
         updateEditorControls();
@@ -3804,6 +4555,7 @@ public class ViewerActivity extends Activity {
                         resolvedDocumentFile = null;
                         displayName = sanitizeDisplayName(Util.queryDisplayName(this, target));
                         restoredConflict = false;
+                        if (!comments.isEmpty()) persistComments();
                         if (webView != null && kind == Kind.MARKDOWN) {
                             configureRelatedImages(webView);
                         }
@@ -3957,6 +4709,9 @@ public class ViewerActivity extends Activity {
                 .setVisible(loaded != null && !loading && hasExternalReferences
                         && (kind == Kind.MARKDOWN || kind == Kind.HTML)
                         && isPreviewActive());
+        popup.getMenu().findItem(R.id.action_all_comments)
+                .setVisible(true)
+                .setEnabled(!loading);
         popup.getMenu().findItem(R.id.action_location)
                 .setVisible(loaded != null && !loading
                         && (uri != null || openedLocalFile != null
@@ -4018,6 +4773,10 @@ public class ViewerActivity extends Activity {
         }
         if (id == R.id.action_location) {
             openFileLocation();
+            return true;
+        }
+        if (id == R.id.action_all_comments) {
+            CommentStore.showAllCommentsDialog(this);
             return true;
         }
         if (id == R.id.action_external_resources) {
@@ -4474,6 +5233,17 @@ public class ViewerActivity extends Activity {
                 handleDocumentScroll(scrollY);
             }
         });
+        view.setOnSelectionCommentListener(new ObservableWebView.OnSelectionCommentListener() {
+            @Override
+            public void onAddComment(ObservableWebView observableWebView, ActionMode mode) {
+                requestPreviewComment(observableWebView, mode);
+            }
+
+            @Override
+            public void onEditComment(ObservableWebView observableWebView, ActionMode mode) {
+                requestPreviewEditComment(observableWebView, mode);
+            }
+        });
         view.setFindListener((activeMatchOrdinal, numberOfMatches, isDoneCounting) -> {
             if (!isDoneCounting || !isSearchVisible() || !isWebSearchMode()) return;
             String query = searchInput == null ? "" : searchInput.getText().toString();
@@ -4517,6 +5287,12 @@ public class ViewerActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 progress.setVisibility(View.GONE);
+                if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML)
+                        && imagePreviewWebView == null) {
+                    previewCommentsReady = true;
+                    previewCommentsScriptReady = false;
+                    view.postDelayed(ViewerActivity.this::refreshPreviewComments, 80L);
+                }
                 if (pendingWebScroll) {
                     view.postDelayed(() -> applyPendingWebScroll(), 60L);
                 }

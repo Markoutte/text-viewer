@@ -1,0 +1,53 @@
+package com.markoutte.textviewer;
+
+import android.content.Context;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+/** SQLite storage for document comments and their change history. */
+final class CommentDatabase extends SQLiteOpenHelper {
+
+    private static final String DB_NAME = "document_comments.db";
+    private static final int DB_VERSION = 1;
+
+    CommentDatabase(Context context) {
+        super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE documents ("
+                + "document_key TEXT PRIMARY KEY,"
+                + "name TEXT,"
+                + "updated_at INTEGER NOT NULL)");
+        db.execSQL("CREATE TABLE comments ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "document_key TEXT NOT NULL,"
+                + "start_offset INTEGER NOT NULL,"
+                + "end_offset INTEGER NOT NULL,"
+                + "quote TEXT,"
+                + "comment TEXT NOT NULL,"
+                + "occurrence INTEGER NOT NULL DEFAULT 0,"
+                + "created_at INTEGER NOT NULL,"
+                + "updated_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX comments_document_idx ON comments(document_key)");
+        db.execSQL("CREATE TABLE comment_history ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "comment_id INTEGER NOT NULL,"
+                + "changed_at INTEGER NOT NULL,"
+                + "action TEXT NOT NULL,"
+                + "old_text TEXT,"
+                + "new_text TEXT,"
+                + "old_start INTEGER,"
+                + "old_end INTEGER,"
+                + "new_start INTEGER,"
+                + "new_end INTEGER)");
+        db.execSQL("CREATE INDEX comment_history_comment_idx "
+                + "ON comment_history(comment_id)");
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        // Version 1 is the initial schema.
+    }
+}

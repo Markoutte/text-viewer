@@ -21,6 +21,8 @@ public class MainActivity extends Activity {
 
         View openButton = findViewById(R.id.open_file_button);
         openButton.setOnClickListener(v -> pickFile());
+        View commentsButton = findViewById(R.id.all_comments_button);
+        commentsButton.setOnClickListener(v -> CommentStore.showAllCommentsDialog(this));
         TextView appInfo = findViewById(R.id.app_info);
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
