@@ -1,6 +1,16 @@
 (function () {
     'use strict';
 
+    var tr = window.appT || function (text, params) {
+        var value = String(text);
+        if (params) {
+            for (var i = 0; i < params.length; i++) {
+                value = value.split('{' + i + '}').join(String(params[i]));
+            }
+        }
+        return value;
+    };
+
     var ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
     var DATE_KEYS = {
         due: 1, start: 1, end: 1, scheduled: 1, defer: 1, remind: 1, created: 1, t: 1
@@ -8,8 +18,9 @@
     var MONTH_NAMES = [
         'January', 'February', 'March', 'April', 'May', 'June',
         'July', 'August', 'September', 'October', 'November', 'December'
-    ];
-    var WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    ].map(function (name) { return tr(name); });
+    var WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+        .map(function (name) { return tr(name); });
 
     var root = document.getElementById('todo');
     var editable = root.getAttribute('data-editable') === 'true';
@@ -373,8 +384,8 @@
         pageHost.textContent = '';
         var header = el('header', 'todo-page-header');
         var back = button('←', 'todo-page-back', goBack);
-        back.title = 'Back';
-        back.setAttribute('aria-label', 'Back');
+        back.title = tr('Back');
+        back.setAttribute('aria-label', tr('Back'));
         header.appendChild(back);
         header.appendChild(el('h2', 'todo-page-title', page.title));
         pageHost.appendChild(header);
@@ -450,7 +461,7 @@
         chip.appendChild(el('span', 'todo-date-label', label));
         chip.appendChild(el('span', 'todo-date-value', value));
         if (editable) {
-            chip.title = 'Change date';
+            chip.title = tr('Change date');
             chip.setAttribute('role', 'button');
             chip.addEventListener('click', function (event) {
                 event.stopPropagation();
@@ -467,7 +478,7 @@
         if (kind !== 'key') {
             chip.appendChild(el('span', 'todo-chip-label', token));
             if (editable) {
-                chip.title = kind === 'project' ? 'Change project' : 'Change context';
+                chip.title = kind === 'project' ? tr('Change project') : tr('Change context');
                 chip.setAttribute('role', 'button');
                 chip.addEventListener('click', function (event) {
                     event.stopPropagation();
@@ -488,14 +499,14 @@
         }
         if (editable) {
             if (isDateMetaToken(token)) {
-                chip.title = 'Change date';
+                chip.title = tr('Change date');
                 chip.setAttribute('role', 'button');
                 chip.addEventListener('click', function (event) {
                     event.stopPropagation();
                     openMetaDateChooser(entry.line, token);
                 });
             } else {
-                chip.title = 'Edit tag';
+                chip.title = tr('Edit tag');
                 chip.setAttribute('role', 'button');
                 chip.addEventListener('click', function (event) {
                     event.stopPropagation();
@@ -561,7 +572,7 @@
         if (value) {
             node.textContent = value;
         } else {
-            node.appendChild(el('span', 'todo-summary-empty', emptyText || 'Select date'));
+            node.appendChild(el('span', 'todo-summary-empty', emptyText || tr('Select date')));
         }
         node.addEventListener('click', function (event) {
             event.stopPropagation();
@@ -584,7 +595,7 @@
             return token.charAt(0) === prefix;
         });
         if (!selected.length) {
-            node.appendChild(el('span', 'todo-summary-empty', 'None'));
+            node.appendChild(el('span', 'todo-summary-empty', tr('None')));
         } else {
             selected.forEach(function (token) {
                 node.appendChild(staticChip(token));
@@ -619,7 +630,7 @@
             title: title,
             build: function (body) {
                 body.appendChild(el('p', 'todo-page-hint',
-                    initial ? 'Selected: ' + initial : 'No date selected'));
+                    initial ? tr('Selected: {0}', [initial]) : tr('No date selected')));
                 var nav = el('div', 'todo-calendar-nav');
                 nav.appendChild(button('‹', 'todo-calendar-nav-btn', function () {
                     shiftMonth(-1);
@@ -667,12 +678,12 @@
 
                 var actions = el('div', 'todo-page-actions');
                 if (initial) {
-                    actions.appendChild(button('Clear', 'danger', function () {
+                    actions.appendChild(button(tr('Clear'), 'danger', function () {
                         onPick('');
                         goBack();
                     }));
                 }
-                actions.appendChild(button('Today', '', function () {
+                actions.appendChild(button(tr('Today'), '', function () {
                     onPick(today());
                     goBack();
                 }));
@@ -685,13 +696,13 @@
         var task = parseTask(lines[lineIndex]);
         if (!task) return;
         if (kind === 'creation') {
-            openDatePage('Created date', task.creationDate || '', function (value) {
+            openDatePage(tr('Created date'), task.creationDate || '', function (value) {
                 task.creationDate = value || null;
                 lines[lineIndex] = serializeTask(task);
                 sendChange();
             });
         } else if (kind === 'completion') {
-            openDatePage('Completed date', task.completionDate || '', function (value) {
+            openDatePage(tr('Completed date'), task.completionDate || '', function (value) {
                 task.completionDate = value || null;
                 lines[lineIndex] = serializeTask(task);
                 sendChange();
@@ -703,7 +714,7 @@
         var kv = metaKeyValue(token);
         if (!kv) return;
         var key = kv.key;
-        var title = key.charAt(0).toUpperCase() + key.slice(1) + ' date';
+        var title = tr(key.charAt(0).toUpperCase() + key.slice(1) + ' date');
         openDatePage(title, kv.value, function (value) {
             lines[lineIndex] = replaceRawToken(
                 lines[lineIndex], token, value ? key + ':' + value : '');
@@ -728,12 +739,12 @@
             return a.toLowerCase().localeCompare(b.toLowerCase());
         });
         openPage({
-            title: prefix === '+' ? 'Projects' : 'Contexts',
+            title: prefix === '+' ? tr('Projects') : tr('Contexts'),
             build: function (body) {
                 body.appendChild(el('p', 'todo-page-hint',
                     prefix === '+'
-                        ? 'Tap a project to select or deselect it.'
-                        : 'Tap a context to select or deselect it.'));
+                        ? tr('Tap a project to select or deselect it.')
+                        : tr('Tap a context to select or deselect it.')));
                 var cloud = el('div', 'todo-chip-cloud');
                 body.appendChild(cloud);
                 var chipNodes = {};
@@ -761,12 +772,12 @@
 
                 var addRow = el('div', 'todo-inline-add');
                 var newInput = textInput('',
-                    prefix === '+' ? '+newproject' : '@newcontext');
+                    prefix === '+' ? tr('+newproject') : tr('@newcontext'));
                 newInput.addEventListener('input', function () {
                     newInput.classList.remove('todo-invalid');
                 });
                 addRow.appendChild(newInput);
-                var addButton = button('Add', '', function () {
+                var addButton = button(tr('Add'), '', function () {
                     var bodyText = newInput.value.trim().replace(/^[+@]+/, '');
                     if (!bodyText) {
                         markInvalid(newInput);
@@ -794,7 +805,7 @@
                 body.appendChild(addRow);
 
                 var actions = el('div', 'todo-page-actions');
-                actions.appendChild(button('Done', 'primary', goBack));
+                actions.appendChild(button(tr('Done'), 'primary', goBack));
                 body.appendChild(actions);
             },
             onLeave: function () {
@@ -820,12 +831,12 @@
         }
 
         openPage({
-            title: 'Edit tag',
+            title: tr('Edit tag'),
             build: function (body) {
                 var keyInput = textInput(kv.key, 'key');
                 var valueInput = textInput(kv.value, 'value');
-                body.appendChild(field('Name', keyInput));
-                body.appendChild(field('Value', valueInput));
+                body.appendChild(field(tr('Name'), keyInput));
+                body.appendChild(field(tr('Value'), valueInput));
 
                 function clearInvalid() {
                     keyInput.classList.remove('todo-invalid');
@@ -835,12 +846,12 @@
                 valueInput.addEventListener('input', clearInvalid);
 
                 var actions = el('div', 'todo-page-actions');
-                actions.appendChild(button('Remove', 'danger', function () {
+                actions.appendChild(button(tr('Remove'), 'danger', function () {
                     applyToken('');
                 }));
                 actions.appendChild(spacer());
-                actions.appendChild(button('Cancel', '', goBack));
-                actions.appendChild(button('Save', 'primary', function () {
+                actions.appendChild(button(tr('Cancel'), '', goBack));
+                actions.appendChild(button(tr('Save'), 'primary', function () {
                     var key = keyInput.value.trim();
                     var value = valueInput.value.trim();
                     if (!key || /[\s:]/.test(key)) {
@@ -883,10 +894,10 @@
         }
 
         openPage({
-            title: isNew ? 'New task' : 'Edit task',
+            title: isNew ? tr('New task') : tr('Edit task'),
             build: function (body) {
-                var textFieldInput = textInput(draft.text || '', 'Task description');
-                body.appendChild(field('Task', textFieldInput));
+                var textFieldInput = textInput(draft.text || '', tr('Task description'));
+                body.appendChild(field(tr('Task'), textFieldInput));
                 textFieldInput.addEventListener('input', function () {
                     draft.text = textFieldInput.value;
                     textFieldInput.classList.remove('todo-invalid');
@@ -900,7 +911,7 @@
 
                 var row = el('div', 'todo-field-row');
                 var prioritySelect = el('select', 'todo-field-input');
-                var none = el('option', null, 'None');
+                var none = el('option', null, tr('None'));
                 none.value = '';
                 prioritySelect.appendChild(none);
                 for (var code = 65; code <= 90; code++) {
@@ -913,7 +924,7 @@
                 prioritySelect.addEventListener('change', function () {
                     draft.priority = prioritySelect.value || null;
                 });
-                row.appendChild(field('Priority', prioritySelect));
+                row.appendChild(field(tr('Priority'), prioritySelect));
 
                 var doneLabel = el('label', 'todo-checkbox-field');
                 var doneInput = el('input');
@@ -930,59 +941,59 @@
                     rebuildCurrentPage();
                 });
                 doneLabel.appendChild(doneInput);
-                doneLabel.appendChild(el('span', null, 'Completed'));
+                doneLabel.appendChild(el('span', null, tr('Completed')));
                 row.appendChild(doneLabel);
                 body.appendChild(row);
 
                 var createdButton = summaryButton(draft.creationDate || '',
-                    'Select date', function () {
-                        openDatePage('Created date', draft.creationDate || '',
+                    tr('Select date'), function () {
+                        openDatePage(tr('Created date'), draft.creationDate || '',
                             function (value) {
                                 draft.creationDate = value || null;
                             });
                     });
-                body.appendChild(field('Created date', createdButton));
+                body.appendChild(field(tr('Created date'), createdButton));
 
                 if (draft.completed) {
                     var completedButton = summaryButton(draft.completionDate || '',
-                        'Select date', function () {
-                            openDatePage('Completed date', draft.completionDate || '',
+                        tr('Select date'), function () {
+                            openDatePage(tr('Completed date'), draft.completionDate || '',
                                 function (value) {
                                     draft.completionDate = value || null;
                                 });
                         });
-                    body.appendChild(field('Completed date', completedButton));
+                    body.appendChild(field(tr('Completed date'), completedButton));
                 }
 
-                body.appendChild(field('Projects', chipsSummary(draft, '+',
+                body.appendChild(field(tr('Projects'), chipsSummary(draft, '+',
                     function () {
                         openTagSelectorPage(draft, '+', -1);
                     })));
-                body.appendChild(field('Contexts', chipsSummary(draft, '@',
+                body.appendChild(field(tr('Contexts'), chipsSummary(draft, '@',
                     function () {
                         openTagSelectorPage(draft, '@', -1);
                     })));
 
                 var dueButton = summaryButton(metaValue(draft, 'due'),
-                    'Select date', function () {
-                        openDatePage('Due date', metaValue(draft, 'due'),
+                    tr('Select date'), function () {
+                        openDatePage(tr('Due date'), metaValue(draft, 'due'),
                             function (value) {
                                 setMetaValue(draft, 'due', value);
                             });
                     });
-                body.appendChild(field('Due date', dueButton));
+                body.appendChild(field(tr('Due date'), dueButton));
 
                 var actions = el('div', 'todo-page-actions');
                 if (!isNew) {
-                    actions.appendChild(button('Delete', 'danger', function () {
+                    actions.appendChild(button(tr('Delete'), 'danger', function () {
                         deleteTask(lineIndex);
                     }));
                     var nav = el('div', 'todo-page-nav');
-                    var up = button('↑ Move up', '', function () {
+                    var up = button(tr('↑ Move up'), '', function () {
                         moveTask(lineIndex, -1);
                     });
                     up.disabled = adjacentTaskLine(lineIndex, -1) < 0;
-                    var down = button('↓ Move down', '', function () {
+                    var down = button(tr('↓ Move down'), '', function () {
                         moveTask(lineIndex, 1);
                     });
                     down.disabled = adjacentTaskLine(lineIndex, 1) < 0;
@@ -991,7 +1002,7 @@
                     actions.appendChild(nav);
                 }
                 actions.appendChild(spacer());
-                actions.appendChild(button('Cancel', '', goBack));
+                actions.appendChild(button(tr('Cancel'), '', goBack));
 
                 function save() {
                     var text = String(textFieldInput.value || '').trim();
@@ -1014,7 +1025,7 @@
                     sendChange();
                 }
 
-                var saveButton = button(isNew ? 'Add' : 'Save', 'primary', save);
+                var saveButton = button(isNew ? tr('Add') : tr('Save'), 'primary', save);
                 actions.appendChild(saveButton);
                 body.appendChild(actions);
 
@@ -1053,7 +1064,7 @@
             task.completed ? '✓' : '');
         if (editable) {
             check.type = 'button';
-            check.title = task.completed ? 'Mark as open' : 'Mark as done';
+            check.title = task.completed ? tr('Mark as open') : tr('Mark as done');
             check.setAttribute('aria-label', check.title);
             check.addEventListener('click', function () {
                 toggleCompleted(entry);
@@ -1067,9 +1078,9 @@
             main.appendChild(el('span', 'todo-priority todo-priority-' +
                 (task.priority <= 'C' ? task.priority : 'x'), task.priority));
         }
-        main.appendChild(el('span', 'todo-text', task.text || '(no description)'));
+        main.appendChild(el('span', 'todo-text', task.text || tr('(no description)')));
         if (editable) {
-            main.title = 'Edit task';
+            main.title = tr('Edit task');
             main.addEventListener('click', function () {
                 openTaskPage(entry, false);
             });
@@ -1078,10 +1089,10 @@
 
         var chips = el('div', 'todo-chips');
         if (task.completionDate) {
-            chips.appendChild(dateChip('Done', task.completionDate, entry, 'completion'));
+            chips.appendChild(dateChip(tr('Completed'), task.completionDate, entry, 'completion'));
         }
         if (task.creationDate) {
-            chips.appendChild(dateChip('Created', task.creationDate, entry, 'creation'));
+            chips.appendChild(dateChip(tr('Created'), task.creationDate, entry, 'creation'));
         }
         task.meta.forEach(function (token) {
             chips.appendChild(tagChip(token, entry));
@@ -1090,9 +1101,9 @@
 
         row.appendChild(body);
         if (editable) {
-            var editBtn = el('button', 'todo-row-edit', 'Edit');
+            var editBtn = el('button', 'todo-row-edit', tr('Edit'));
             editBtn.type = 'button';
-            editBtn.title = 'Edit task';
+            editBtn.title = tr('Edit task');
             editBtn.addEventListener('click', function (event) {
                 event.stopPropagation();
                 openTaskPage(entry, false);
@@ -1118,18 +1129,18 @@
             if (due === now) dueToday++;
             else if (due && due < now) overdue++;
         });
-        var parts = [open + ' open', done + ' done'];
-        if (dueToday) parts.push(dueToday + ' due today');
-        if (overdue) parts.push(overdue + ' overdue');
+        var parts = [tr('{0} open', [open]), tr('{0} done', [done])];
+        if (dueToday) parts.push(tr('{0} due today', [dueToday]));
+        if (overdue) parts.push(tr('{0} overdue', [overdue]));
         return parts.join(' · ');
     }
 
     var summaryNode = el('p', 'todo-summary');
     var list = el('ul', 'todo-list');
-    var empty = el('p', 'todo-empty', 'No tasks match.');
+    var empty = el('p', 'todo-empty', tr('No tasks match.'));
 
     function render() {
-        summaryNode.textContent = entries.length ? summary() : 'No tasks.';
+        summaryNode.textContent = entries.length ? summary() : tr('No tasks.');
         list.textContent = '';
         var visible = sortEntries(entries.filter(matches), state.sort);
         visible.forEach(function (entry) {
@@ -1155,26 +1166,26 @@
 
     var toolbar = el('div', 'todo-toolbar');
     toolbar.appendChild(select([
-        ['open', 'Open'], ['all', 'All'], ['today', 'Due today'], ['done', 'Done']
+        ['open', tr('Open')], ['all', tr('All')], ['today', tr('Due today')], ['done', tr('Done')]
     ], state.filter, function (value) {
         state.filter = value;
     }));
     toolbar.appendChild(select([
-        ['file', 'File order'], ['priority', 'Priority'], ['due', 'Due date'],
-        ['newest', 'Newest'], ['oldest', 'Oldest'], ['alpha', 'A → Z']
+        ['file', tr('File order')], ['priority', tr('Priority')], ['due', tr('Due date')],
+        ['newest', tr('Newest')], ['oldest', tr('Oldest')], ['alpha', tr('A → Z')]
     ], state.sort, function (value) {
         state.sort = value;
     }));
     var search = el('input', 'todo-search');
     search.type = 'search';
-    search.placeholder = 'Search tasks';
+    search.placeholder = tr('Search tasks');
     search.addEventListener('input', function () {
         state.query = search.value.trim().toLowerCase();
         render();
     });
     toolbar.appendChild(search);
     if (editable) {
-        toolbar.appendChild(button('+ Add task', 'primary todo-add-button', function () {
+        toolbar.appendChild(button(tr('+ Add task'), 'primary todo-add-button', function () {
             openTaskPage(null, true);
         }));
     }

@@ -1,13 +1,27 @@
 (function () {
     'use strict';
 
+    var tr = window.appT || function (text, params) {
+        var value = String(text);
+        if (params) {
+            for (var i = 0; i < params.length; i++) {
+                value = value.split('{' + i + '}').join(String(params[i]));
+            }
+        }
+        return value;
+    };
+
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
     var tasksEditable = document.documentElement.getAttribute('data-tasks-editable') === 'true';
     var allowExternal = document.documentElement.getAttribute('data-allow-external') === 'true';
     var content = document.getElementById('content');
 
+    if (content) {
+        var loadingNode = content.querySelector('.loading');
+        if (loadingNode) loadingNode.textContent = tr('Rendering preview…');
+    }
     if (!window.marked || !window.DOMPurify) {
-        content.innerHTML = '<p class="error">Preview assets could not be loaded.</p>';
+        content.innerHTML = '<p class="error">' + tr('Preview assets could not be loaded.') + '</p>';
         return;
     }
 
@@ -265,8 +279,8 @@
     try {
         html = marked.parse(extracted.text);
     } catch (error) {
-        html = '<p class="error">Markdown error: '
-            + escapeHtml(error && error.message ? error.message : error) + '</p>';
+        html = '<p class="error">' + escapeHtml(tr('Markdown error: ')
+            + (error && error.message ? error.message : error)) + '</p>';
     }
 
     // Raw HTML in the document is allowed only after DOMPurify has removed
@@ -415,7 +429,7 @@
                 var dataUrl = svgDataUrl(svg);
                 if (dataUrl) {
                     event.preventDefault();
-                    openImagePreview(dataUrl, 'Mermaid diagram');
+                    openImagePreview(dataUrl, tr('Mermaid diagram'));
                 }
             }
             return;
@@ -529,7 +543,7 @@
             var script = document.createElement('script');
             script.src = ASSET_BASE + src;
             script.onload = function () { resolve(); };
-            script.onerror = function () { reject(new Error('Could not load ' + src)); };
+            script.onerror = function () { reject(new Error(tr('Could not load ') + src)); };
             document.head.appendChild(script);
         });
         return scriptPromises[src];
@@ -655,7 +669,7 @@
         blocks.forEach(function (block) {
             block.classList.remove('mermaid-pending');
             block.classList.add('mermaid-error');
-            block.textContent = 'Mermaid error: '
+            block.textContent = tr('Mermaid error: ')
                 + (error && error.message ? error.message : error);
         });
     }
@@ -715,7 +729,7 @@
                 block.classList.add('mermaid-pending');
             });
             loadScript('mermaid.min.js').then(function () {
-                if (!window.mermaid) throw new Error('Mermaid could not be loaded');
+                if (!window.mermaid) throw new Error(tr('Mermaid could not be loaded'));
                 mermaid.initialize({
                     startOnLoad: false,
                     securityLevel: 'strict',

@@ -83,4 +83,9 @@
     <string name="error_unsupported_location">This file location is not supported. Open the file through the file picker.</string>
     <string name="error_permission">The permission to read this file has expired. Open it again from your file manager.</string>
     <string name="no_file_picker">No file picker is available on this device.</string>
+    <string name="default_file_name">Text file</string>
+    <string name="pdf_page_alt">Page %1$d</string>
+    <string name="pdf_no_pages">No pages to display.</string>
+    <string name="pdf_showing_pages">Showing first %1$d of %2$d pages.</string>
+    <string name="pdf_render_failed">Could not render PDF</string>
 </resources>

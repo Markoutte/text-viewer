@@ -1,6 +1,16 @@
 (function () {
     'use strict';
 
+    var tr = window.appT || function (text, params) {
+        var value = String(text);
+        if (params) {
+            for (var i = 0; i < params.length; i++) {
+                value = value.split('{' + i + '}').join(String(params[i]));
+            }
+        }
+        return value;
+    };
+
     var root = document.getElementById('hex');
     var encoded = document.getElementById('hex-data').textContent.replace(/\s+/g, '');
     var totalSize = Number(root.getAttribute('data-size')) || 0;
@@ -87,12 +97,12 @@
     var toolbar = el('div', 'hex-toolbar');
     var gotoInput = el('input', 'hex-input');
     gotoInput.type = 'text';
-    gotoInput.placeholder = 'Go to: 4096, 0x1f0, 2KiB';
+    gotoInput.placeholder = tr('Go to: 4096, 0x1f0, 2KiB');
     gotoInput.setAttribute('autocapitalize', 'off');
     gotoInput.setAttribute('autocorrect', 'off');
     var searchInput = el('input', 'hex-input');
     searchInput.type = 'text';
-    searchInput.placeholder = 'Find text or 0x de ad be ef';
+    searchInput.placeholder = tr('Find text or 0x de ad be ef');
     searchInput.setAttribute('autocapitalize', 'off');
     searchInput.setAttribute('autocorrect', 'off');
     var prevButton = el('button', 'hex-button', '▲');
@@ -106,8 +116,8 @@
     toolbar.appendChild(searchRow);
     if (editable) {
         var editRow = el('div', 'hex-row-controls');
-        var insertButton = el('button', 'hex-button hex-insert', 'Insert byte');
-        var appendButton = el('button', 'hex-button hex-append', 'Append byte');
+        var insertButton = el('button', 'hex-button hex-insert', tr('Insert byte'));
+        var appendButton = el('button', 'hex-button hex-append', tr('Append byte'));
         insertButton.type = 'button';
         appendButton.type = 'button';
         editRow.appendChild(insertButton);
@@ -134,15 +144,15 @@
     root.appendChild(probe);
 
     function describeSize() {
-        var text = data.length + ' bytes';
+        var text = tr('{0} bytes', [data.length]);
         if (totalSize > data.length) {
-            text = 'First ' + data.length + ' of ' + totalSize + ' bytes';
+            text = tr('First {0} of {1} bytes', [data.length, totalSize]);
         }
         return text;
     }
 
     function setStatus(text) {
-        status.textContent = text || (describeSize() + (editable ? ' · Tap a byte to edit' : ''));
+        status.textContent = text || (describeSize() + (editable ? tr(' · Tap a byte to edit') : ''));
     }
 
     function measure() {
@@ -206,7 +216,7 @@
             html += '<div class="hex-line">' + rowHtml(row) + '</div>';
         }
         rows.style.top = first * rowHeight + 'px';
-        rows.innerHTML = data.length ? html : '<div class="hex-line">(empty file)</div>';
+        rows.innerHTML = data.length ? html : '<div class="hex-line">' + tr('(empty file)') + '</div>';
     }
 
     function schedule() {
@@ -250,17 +260,17 @@
     function goTo() {
         var offset = parseOffset(gotoInput.value);
         if (offset == null || !isFinite(offset)) {
-            setStatus('Unknown offset');
+            setStatus(tr('Unknown offset'));
             return;
         }
         if (offset >= data.length) {
             setStatus(offset < totalSize
-                ? 'Offset is beyond the loaded part of the file'
-                : 'Offset is past the end of the file');
+                ? tr('Offset is beyond the loaded part of the file')
+                : tr('Offset is past the end of the file'));
             return;
         }
         select(offset, 1);
-        setStatus('Offset 0x' + offset.toString(16) + ' (' + offset + ')');
+        setStatus(tr('Offset 0x{0} ({1})', [offset.toString(16), offset]));
     }
 
     function parsePattern(text) {
@@ -307,11 +317,11 @@
         var from = matchStart < 0 ? (step > 0 ? 0 : data.length) : matchStart + step;
         var found = indexOfPattern(pattern, from, step);
         if (found < 0) {
-            setStatus('Not found');
+            setStatus(tr('Not found'));
             return;
         }
         select(found, pattern.length);
-        setStatus('Match at 0x' + found.toString(16) + ' (' + found + ')');
+        setStatus(tr('Match at 0x{0} ({1})', [found.toString(16), found]));
     }
 
     gotoInput.addEventListener('keydown', function (event) {
@@ -351,7 +361,7 @@
             matchStart = index;
             lastRange = '';
             schedule();
-            setStatus('Offset 0x' + index.toString(16) + ' (' + index + ')');
+            setStatus(tr('Offset 0x{0} ({1})', [index.toString(16), index]));
             window.HexEditor.request(index, target.getAttribute('data-ascii') === 'true', false);
         });
         var savedData = data.slice();

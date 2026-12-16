@@ -722,7 +722,8 @@ public class ViewerActivity extends Activity {
                 String subject = sanitizeDisplayName(intent.getStringExtra(Intent.EXTRA_SUBJECT));
                 displayName = subject != null && !subject.trim().isEmpty()
                         ? subject.trim() : getString(R.string.shared_text);
-                TextLoader.Result result = TextLoader.fromSharedText(text);
+                TextLoader.Result result = TextLoader.fromSharedText(
+                        text, getString(R.string.shared_text));
                 bindSharedText(result);
                 return;
             }
@@ -740,7 +741,8 @@ public class ViewerActivity extends Activity {
         if (uri == null) {
             if (intent.hasExtra(Intent.EXTRA_TEXT)) {
                 TextLoader.Result result =
-                        TextLoader.fromSharedText(intent.getStringExtra(Intent.EXTRA_TEXT));
+                        TextLoader.fromSharedText(intent.getStringExtra(Intent.EXTRA_TEXT),
+                                getString(R.string.shared_text));
                 displayName = getString(R.string.shared_text);
                 bindSharedText(result);
                 return;
@@ -762,7 +764,7 @@ public class ViewerActivity extends Activity {
             displayName = sanitizeDisplayName(Util.queryDisplayName(this, uri));
         }
         if (displayName == null || displayName.trim().isEmpty()) {
-            displayName = "Text file";
+            displayName = getString(R.string.default_file_name);
         }
         persistPermission(uri);
         allowExternalResources = isExternalResourcesPersisted();
@@ -1536,9 +1538,10 @@ public class ViewerActivity extends Activity {
                     sourceUri, sourceFile, darkTheme);
             return new Prepared(result, Kind.PDF, html, editable);
         } catch (Exception failure) {
-            String message = failure.getMessage();
-            if (message == null || message.trim().isEmpty()) {
-                message = failure.getClass().getSimpleName();
+            String message = getApplicationContext().getString(R.string.pdf_render_failed);
+            String detail = failure.getMessage();
+            if (detail != null && !detail.trim().isEmpty()) {
+                message += ": " + detail;
             }
             return new Prepared(result, Kind.PDF,
                     PreviewHtml.pdfError(message, darkTheme), editable);
@@ -1571,10 +1574,24 @@ public class ViewerActivity extends Activity {
     }
 
     private String describeFailure(Exception failure) {
-        String message = failure != null && failure.getMessage() != null
-                ? failure.getMessage() : getString(R.string.error_read_failed);
+        String message = failure != null ? failure.getMessage() : null;
         if (failure instanceof SecurityException) {
-            return message + "\n\n" + getString(R.string.error_permission);
+            return (message != null && !message.trim().isEmpty()
+                    ? message : getString(R.string.error_read_failed))
+                    + "\n\n" + getString(R.string.error_permission);
+        }
+        if (message == null || message.trim().isEmpty()) {
+            return getString(R.string.error_read_failed);
+        }
+        if (message.startsWith("Unsupported file location")) {
+            return getString(R.string.error_unsupported_location);
+        }
+        if (message.startsWith("No file was supplied")) {
+            return getString(R.string.error_no_file);
+        }
+        if (message.startsWith("The file could not be opened")
+                || message.startsWith("The file could not be read")) {
+            return getString(R.string.error_read_failed);
         }
         return message;
     }

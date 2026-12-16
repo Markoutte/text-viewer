@@ -56,7 +56,7 @@ final class Util {
         if (last != null && !last.trim().isEmpty()) {
             return Uri.decode(last);
         }
-        return "Text file";
+        return context.getString(R.string.default_file_name);
     }
 
     static String guessMimeType(Context context, Uri uri, String name) {

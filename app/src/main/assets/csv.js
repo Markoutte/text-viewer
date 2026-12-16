@@ -1,6 +1,16 @@
 (function () {
     'use strict';
 
+    var trText = window.appT || function (text, params) {
+        var value = String(text);
+        if (params) {
+            for (var i = 0; i < params.length; i++) {
+                value = value.split('{' + i + '}').join(String(params[i]));
+            }
+        }
+        return value;
+    };
+
     var root = document.getElementById('csv-root');
     var source = document.getElementById('csv-source').value;
     var tsvPreferred = root.getAttribute('data-tsv') === 'true';
@@ -193,12 +203,12 @@
     }
 
     function delimiterName(delimiter) {
-        if (!delimiter) return 'comma';
-        if (delimiter === '\t') return 'tab';
-        if (delimiter === ',') return 'comma';
-        if (delimiter === ';') return 'semicolon';
-        if (delimiter === '|') return 'pipe';
-        return 'custom "' + delimiter + '"';
+        if (!delimiter) return trText('comma');
+        if (delimiter === '\t') return trText('tab');
+        if (delimiter === ',') return trText('comma');
+        if (delimiter === ';') return trText('semicolon');
+        if (delimiter === '|') return trText('pipe');
+        return trText('custom "{0}"', [delimiter]);
     }
 
     function columnName(index) {
@@ -318,7 +328,7 @@
             grouped = rest.length;
             items = items.slice(0, 10);
             items.push({
-                label: 'Other',
+                label: trText('Other'),
                 count: rest.reduce(function (sum, item) { return sum + item.count; }, 0),
                 other: true
             });
@@ -459,7 +469,7 @@
         };
         var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
         var desc = svgEl('desc');
-        desc.textContent = 'Line chart of ' + info.total + ' numeric values.';
+        desc.textContent = trText('Line chart of {0} numeric values.', [info.total]);
         svg.appendChild(desc);
         for (var tick = 0; tick <= 4; tick++) {
             var value = yMin + ((yMax - yMin) * tick) / 4;
@@ -523,7 +533,7 @@
         }).concat([1]));
         var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
         var desc = svgEl('desc');
-        desc.textContent = 'Frequency chart of ' + info.categories + ' categories.';
+        desc.textContent = trText('Frequency chart of {0} categories.', [info.categories]);
         svg.appendChild(desc);
         svg.appendChild(svgEl('line', {
             x1: L, y1: T, x2: L, y2: H - B, 'class': 'chart-axis'
@@ -593,8 +603,8 @@
         };
         var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
         var desc = svgEl('desc');
-        desc.textContent = 'Line chart by '
-            + (x === 'row' ? 'row number' : columnLabel(data, Number(x))) + '.';
+        desc.textContent = trText('Line chart by {0}.', [x === 'row'
+            ? trText('row number') : columnLabel(data, Number(x))]);
         svg.appendChild(desc);
         for (var tick = 0; tick <= 4; tick++) {
             var value = yMin + ((yMax - yMin) * tick) / 4;
@@ -660,11 +670,11 @@
 
     var topBar = el('div', 'csv-top');
     var summaryNode = el('span', 'csv-summary');
-    var filtersButton = el('button', 'csv-btn', 'Filters');
+    var filtersButton = el('button', 'csv-btn', trText('Filters'));
     filtersButton.type = 'button';
-    var settingsButton = el('button', 'csv-btn', 'Settings');
+    var settingsButton = el('button', 'csv-btn', trText('Settings'));
     settingsButton.type = 'button';
-    var chartButton = el('button', 'csv-btn csv-chart-btn', 'Chart');
+    var chartButton = el('button', 'csv-btn csv-chart-btn', trText('Chart'));
     chartButton.type = 'button';
     chartButton.hidden = true;
     topBar.appendChild(summaryNode);
@@ -684,7 +694,7 @@
     table.appendChild(thead);
     table.appendChild(tbody);
     tableWrap.appendChild(table);
-    var emptyNode = el('div', 'csv-empty', 'No rows to preview.');
+    var emptyNode = el('div', 'csv-empty', trText('No rows to preview.'));
     emptyNode.hidden = true;
 
     var overlay = el('div', 'chart-overlay');
@@ -698,11 +708,11 @@
     chartTitleWrap.appendChild(chartSubtitle);
     var chartClose = el('button', 'chart-close', '×');
     chartClose.type = 'button';
-    chartClose.setAttribute('aria-label', 'Close chart');
+    chartClose.setAttribute('aria-label', trText('Close chart'));
     chartHead.appendChild(chartTitleWrap);
     chartHead.appendChild(chartClose);
     var chartControls = el('div', 'chart-controls');
-    var chartXLabel = el('label', 'chart-controls-label', 'X axis');
+    var chartXLabel = el('label', 'chart-controls-label', trText('X axis'));
     var chartXSelect = el('select', 'chart-select');
     chartXLabel.appendChild(chartXSelect);
     chartControls.appendChild(chartXLabel);
@@ -748,8 +758,8 @@
     }
 
     var delimiterSelect = el('select', 'csv-select');
-    [['auto', 'Auto detect'], [',', 'Comma ,'], [';', 'Semicolon ;'],
-        ['\t', 'Tab'], ['|', 'Pipe |'], ['custom', 'Custom']]
+    [['auto', trText('Auto detect')], [',', trText('Comma ,')], [';', trText('Semicolon ;')],
+        ['\t', trText('Tab')], ['|', trText('Pipe |')], ['custom', trText('Custom')]]
         .forEach(function (item) {
             var option = el('option', null, item[1]);
             option.value = item[0];
@@ -760,7 +770,7 @@
     customInput.type = 'text';
     customInput.maxLength = 3;
     customInput.value = customDelimiter;
-    var customField = makeField('Custom separator', customInput);
+    var customField = makeField(trText('Custom separator'), customInput);
     customField.hidden = settings.delimiter !== 'custom';
     delimiterSelect.addEventListener('change', function () {
         settings.delimiter = delimiterSelect.value;
@@ -775,7 +785,7 @@
     });
 
     var quoteSelect = el('select', 'csv-select');
-    [['"', 'Double quote "'], ["'", "Single quote '"], ['', 'None']]
+    [['"', trText('Double quote "')], ["'", trText("Single quote '")], ['', trText('None')]]
         .forEach(function (item) {
             var option = el('option', null, item[1]);
             option.value = item[0];
@@ -790,8 +800,8 @@
 
     var detectedNote = el('p', 'csv-detected-note');
     var panelHead = el('div', 'csv-settings-head');
-    panelHead.appendChild(el('strong', null, 'CSV settings'));
-    var resetButton = el('button', 'csv-btn', 'Reset');
+    panelHead.appendChild(el('strong', null, trText('CSV settings')));
+    var resetButton = el('button', 'csv-btn', trText('Reset'));
     resetButton.type = 'button';
     resetButton.addEventListener('click', function () {
         settings = {
@@ -813,15 +823,15 @@
     });
     panelHead.appendChild(resetButton);
     settingsPanel.appendChild(panelHead);
-    settingsPanel.appendChild(makeField('Separator', delimiterSelect));
+    settingsPanel.appendChild(makeField(trText('Separator'), delimiterSelect));
     settingsPanel.appendChild(customField);
-    settingsPanel.appendChild(makeField('Quote character', quoteSelect));
+    settingsPanel.appendChild(makeField(trText('Quote character'), quoteSelect));
     [
-        ['First row is header', 'header'],
-        ['Trim field whitespace', 'trim'],
-        ['Skip empty rows', 'skipEmpty'],
-        ['Show row numbers', 'rowNumbers'],
-        ['Wrap long cells', 'wrap']
+        [trText('First row is header'), 'header'],
+        [trText('Trim field whitespace'), 'trim'],
+        [trText('Skip empty rows'), 'skipEmpty'],
+        [trText('Show row numbers'), 'rowNumbers'],
+        [trText('Wrap long cells'), 'wrap']
     ].forEach(function (item) {
         var check = makeCheck(item[0], item[1]);
         check.querySelector('input').setAttribute('data-key', item[1]);
@@ -892,23 +902,23 @@
             chartControls.hidden = true;
             chartTitle.textContent = info.label;
             chartSubtitle.textContent = info.type === 'numeric'
-                ? 'Line chart · numeric values in table order'
-                : 'Frequency chart · category counts';
+                ? trText('Line chart · numeric values in table order')
+                : trText('Frequency chart · category counts');
             chartBody.textContent = '';
             chartBody.appendChild(info.type === 'numeric'
                 ? numericLineChart(info) : categoricalBarChart(info));
             chartLegend.hidden = true;
             chartLegend.textContent = '';
             if (info.type === 'numeric') {
-                var note = formatCount(info.values.length) + ' numeric values';
-                if (info.skipped) note += ' · ' + formatCount(info.skipped) + ' non-numeric skipped';
-                if (info.blanks) note += ' · ' + formatCount(info.blanks) + ' blanks skipped';
+                var note = trText('{0} numeric values', [formatCount(info.values.length)]);
+                if (info.skipped) note += trText(' · {0} non-numeric skipped', [formatCount(info.skipped)]);
+                if (info.blanks) note += trText(' · {0} blanks skipped', [formatCount(info.blanks)]);
                 chartNote.textContent = note;
             } else {
-                var noteCat = formatCount(info.total) + ' values · '
-                    + formatCount(info.categories) + ' categories';
-                if (info.grouped) noteCat += ' · ' + formatCount(info.grouped)
-                    + ' smaller categories grouped as Other';
+                var noteCat = trText('{0} values · {1} categories',
+                    [formatCount(info.total), formatCount(info.categories)]);
+                if (info.grouped) noteCat += trText(' · {0} smaller categories grouped as Other',
+                    [formatCount(info.grouped)]);
                 chartNote.textContent = noteCat;
             }
             return;
@@ -916,7 +926,7 @@
 
         chartControls.hidden = false;
         chartXSelect.textContent = '';
-        var rowOption = el('option', null, 'Row number');
+        var rowOption = el('option', null, trText('Row number'));
         rowOption.value = 'row';
         chartXSelect.appendChild(rowOption);
         selectedColumns.forEach(function (column) {
@@ -928,30 +938,30 @@
         if (!validX) chartX = 'row';
         chartXSelect.value = String(chartX);
         var yColumns = chartYColumns(entries, selectedColumns, chartX);
-        var xLabel = chartX === 'row' ? 'Row number'
+        var xLabel = chartX === 'row' ? trText('Row number')
             : columnLabel(data, Number(chartX));
         var yLabels = yColumns.map(function (column) {
             return columnLabel(data, column);
         });
         chartTitle.textContent = chartX === 'row'
-            ? (yLabels.length === 1 ? yLabels[0] : 'Column chart') : xLabel;
-        chartSubtitle.textContent = 'Line chart · ' + yLabels.join(', ')
-            + ' · table order';
+            ? (yLabels.length === 1 ? yLabels[0] : trText('Column chart')) : xLabel;
+        chartSubtitle.textContent = trText('Line chart · {0} · table order',
+            [yLabels.join(', ')]);
         chartBody.textContent = '';
         chartLegend.textContent = '';
         if (!yColumns.length) {
             chartBody.appendChild(chartEmpty(
-                'Choose "Row number" as X or select another numeric column.'));
+                trText('Choose "Row number" as X or select another numeric column.')));
             chartLegend.hidden = true;
-            chartNote.textContent = 'No numeric Y series selected.';
+            chartNote.textContent = trText('No numeric Y series selected.');
             return;
         }
         var svg = multiLineChart(entries, chartX === 'row' ? 'row' : Number(chartX),
             yColumns, data);
         if (!svg) {
-            chartBody.appendChild(chartEmpty('No numeric values to plot.'));
+            chartBody.appendChild(chartEmpty(trText('No numeric values to plot.')));
             chartLegend.hidden = true;
-            chartNote.textContent = 'Blank or non-numeric cells are skipped.';
+            chartNote.textContent = trText('Blank or non-numeric cells are skipped.');
             return;
         }
         chartBody.appendChild(svg);
@@ -964,25 +974,25 @@
             chartLegend.appendChild(item);
         });
         chartLegend.hidden = false;
-        chartNote.textContent = formatCount(entries.length) + ' rows · '
-            + formatCount(yColumns.length) + ' series · x: ' + xLabel
-            + ' · blank or non-numeric cells skipped';
+        chartNote.textContent = trText(
+            '{0} rows · {1} series · x: {2} · blank or non-numeric cells skipped',
+            [formatCount(entries.length), formatCount(yColumns.length), xLabel]);
     }
 
     function renderNotice(data, filteredCount, shownRowsCount, shownCols) {
         var messages = [];
         if (filteredCount > shownRowsCount) {
-            messages.push('Showing the first ' + formatCount(shownRowsCount) + ' of '
-                + formatCount(filteredCount) + ' matching data rows.');
+            messages.push(trText('Showing the first {0} of {1} matching data rows.',
+                [formatCount(shownRowsCount), formatCount(filteredCount)]));
         }
         if (data.cols > shownCols) {
-            messages.push('Showing the first ' + formatCount(shownCols) + ' of '
-                + formatCount(data.cols) + ' columns.');
+            messages.push(trText('Showing the first {0} of {1} columns.',
+                [formatCount(shownCols), formatCount(data.cols)]));
         }
         if (data.ragged > 0) {
-            messages.push(formatCount(data.ragged)
-                + (data.ragged === 1 ? ' row has' : ' rows have')
-                + ' a different number of columns.');
+            messages.push(data.ragged === 1
+                ? trText('{0} row has a different number of columns.', [formatCount(data.ragged)])
+                : trText('{0} rows have a different number of columns.', [formatCount(data.ragged)]));
         }
         noticeNode.textContent = '';
         if (messages.length) {
@@ -1008,8 +1018,8 @@
         chartButton.hidden = !available;
         if (!available) return;
         chartButton.textContent = selectedColumns.length === 1
-            ? 'Chart' : 'Chart · ' + selectedColumns.length;
-        chartButton.title = 'Chart selected columns';
+            ? trText('Chart') : trText('Chart · {0}', [selectedColumns.length]);
+        chartButton.title = trText('Chart selected columns');
     }
 
     function renderTableBody(data) {
@@ -1038,20 +1048,20 @@
         tbody.appendChild(fragment);
 
         var filtering = activeFilterCount() > 0;
-        summaryNode.textContent = formatCount(data.cols) + ' columns · '
-            + formatCount(data.dataRows.length) + ' rows'
-            + (filtering ? ' · ' + formatCount(filtered.length) + ' match' : '')
-            + (sort ? ' · sorted' : '');
+        summaryNode.textContent = trText('{0} columns · {1} rows',
+            [formatCount(data.cols), formatCount(data.dataRows.length)])
+            + (filtering ? trText(' · {0} match', [formatCount(filtered.length)]) : '')
+            + (sort ? trText(' · sorted') : '');
         filtersButton.textContent = activeFilterCount()
-            ? 'Filters · ' + activeFilterCount() : 'Filters';
+            ? trText('Filters · {0}', [activeFilterCount()]) : trText('Filters');
         renderNotice(data, filtered.length, shownRows.length, shownCols);
         var emptyTable = !data.rows.length || data.cols === 0;
         tableWrap.style.display = emptyTable ? 'none' : '';
         emptyNode.hidden = !emptyTable && shownRows.length > 0;
         if (emptyTable) {
-            emptyNode.textContent = 'No rows to preview.';
+            emptyNode.textContent = trText('No rows to preview.');
         } else if (!shownRows.length) {
-            emptyNode.textContent = 'No rows match the current filters.';
+            emptyNode.textContent = trText('No rows match the current filters.');
         } else {
             emptyNode.hidden = true;
         }
@@ -1094,7 +1104,7 @@
                 var inner = el('div', 'csv-th-inner');
                 var sortButton = el('button', 'csv-sort');
                 sortButton.type = 'button';
-                sortButton.title = 'Sort by ' + label;
+                sortButton.title = trText('Sort by {0}', [label]);
                 sortButton.appendChild(el('span', 'csv-sort-label', label));
                 var indicator = el('span',
                     'csv-sort-indicator' + (sortState ? ' active' : ''),
@@ -1118,7 +1128,7 @@
                     'csv-pick' + (selected ? ' active' : ''), '▥');
                 pickButton.type = 'button';
                 pickButton.title = selected
-                    ? 'Remove column from chart' : 'Select column for chart';
+                    ? trText('Remove column from chart') : trText('Select column for chart');
                 pickButton.setAttribute('aria-pressed', selected ? 'true' : 'false');
                 (function (col) {
                     pickButton.addEventListener('click', function (event) {
@@ -1135,9 +1145,9 @@
                     var filterWrap = el('div', 'csv-filter-wrap');
                     var filterInput = el('input', 'csv-filter');
                     filterInput.type = 'search';
-                    filterInput.placeholder = 'Filter';
+                    filterInput.placeholder = trText('Filter');
                     filterInput.value = filters[column] || '';
-                    filterInput.setAttribute('aria-label', 'Filter by ' + label);
+                    filterInput.setAttribute('aria-label', trText('Filter by {0}', [label]));
                     (function (col) {
                         filterInput.addEventListener('input', function () {
                             if (filterInput.value.trim() === '') {
@@ -1158,11 +1168,12 @@
         table.className = 'csv-table' + (settings.wrap ? '' : ' no-wrap');
         filtersButton.classList.toggle('active', filtersVisible);
         filtersButton.textContent = activeFilterCount()
-            ? 'Filters · ' + activeFilterCount() : 'Filters';
+            ? trText('Filters · {0}', [activeFilterCount()]) : trText('Filters');
         settingsButton.classList.toggle('active', settingsVisible);
-        detectedNote.textContent = 'Detected separator: '
-            + delimiterName(data.delimiter) + ' · ' + formatCount(data.cols)
-            + ' columns · ' + formatCount(data.dataRows.length) + ' rows';
+        detectedNote.textContent = trText(
+            'Detected separator: {0} · {1} columns · {2} rows',
+            [delimiterName(data.delimiter), formatCount(data.cols),
+                formatCount(data.dataRows.length)]);
         renderTableBody(data);
     }
 

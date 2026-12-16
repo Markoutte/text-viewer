@@ -65,7 +65,7 @@ final class PdfPreview {
                     throw seekableOrInvalid;
                 }
             }
-            return renderPages(renderer, dark);
+            return renderPages(context, renderer, dark);
         } finally {
             if (renderer != null) {
                 try {
@@ -82,7 +82,8 @@ final class PdfPreview {
         }
     }
 
-    private static String renderPages(PdfRenderer renderer, boolean dark) throws IOException {
+    private static String renderPages(Context context, PdfRenderer renderer, boolean dark)
+            throws IOException {
         int totalPages = renderer.getPageCount();
         List<byte[]> pages = new ArrayList<>();
         long totalBytes = 0;
@@ -125,7 +126,14 @@ final class PdfPreview {
             }
         }
         boolean truncated = pages.size() < totalPages;
-        return PreviewHtml.pdf(pages, totalPages, dark, truncated);
+        String note = null;
+        if (pages.isEmpty()) {
+            note = context.getString(R.string.pdf_no_pages);
+        } else if (truncated) {
+            note = context.getString(R.string.pdf_showing_pages, pages.size(), totalPages);
+        }
+        return PreviewHtml.pdf(pages, dark,
+                context.getString(R.string.pdf_page_alt), note);
     }
 
     private static File copyToTemp(Context context, byte[] data, Uri uri, File file)

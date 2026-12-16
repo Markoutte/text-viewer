@@ -106,13 +106,17 @@ final class TextLoader {
     }
 
     static Result fromSharedText(String text) {
+        return fromSharedText(text, "shared text");
+    }
+
+    static Result fromSharedText(String text, String note) {
         if (text == null) {
             text = "";
         }
 
         String normalized = normalizeNewlines(text);
         return new Result(normalized, "UTF-8", countLines(normalized),
-                normalized.getBytes(StandardCharsets.UTF_8).length, false, "shared text");
+                normalized.getBytes(StandardCharsets.UTF_8).length, false, note);
     }
 
     static Result fromBytes(byte[] data, boolean forceBinary) {

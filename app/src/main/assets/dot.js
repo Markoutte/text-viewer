@@ -1,6 +1,16 @@
 (function () {
     'use strict';
 
+    var tr = window.appT || function (text, params) {
+        var value = String(text);
+        if (params) {
+            for (var i = 0; i < params.length; i++) {
+                value = value.split('{' + i + '}').join(String(params[i]));
+            }
+        }
+        return value;
+    };
+
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
     var canvas = document.getElementById('dot-canvas');
     var layoutSelect = document.getElementById('dot-layout');
@@ -424,10 +434,10 @@
         canvas.textContent = '';
         var title = document.createElement('div');
         title.className = 'dot-error-title';
-        title.textContent = 'Graphviz error';
+        title.textContent = tr('Graphviz error');
         var detail = document.createElement('div');
         detail.className = 'dot-error-detail';
-        detail.textContent = String((error && error.message) || error || 'Invalid DOT source');
+        detail.textContent = String((error && error.message) || error || tr('Invalid DOT source'));
         var pre = document.createElement('pre');
         var code = document.createElement('code');
         code.textContent = source;
@@ -440,11 +450,11 @@
     function renderDot() {
         if (!source.trim()) {
             canvas.className = 'dot-canvas empty';
-            canvas.textContent = 'This DOT file is empty.';
+            canvas.textContent = tr('This DOT file is empty.');
             return;
         }
         if (!window.Viz) {
-            showError(new Error('Graphviz renderer could not be loaded'));
+            showError(new Error(tr('Graphviz renderer could not be loaded')));
             return;
         }
         var engine = engineFor(source);
@@ -454,18 +464,18 @@
                 var details = (result.errors || []).map(function (item) {
                     return item && item.message;
                 }).filter(Boolean).join('\n');
-                throw new Error(details || 'Invalid DOT source');
+                throw new Error(details || tr('Invalid DOT source'));
             }
             var data = JSON.parse(result.output);
             graph = parseGraph(data);
             graph.engine = engine;
             if (!graph.nodes.length) {
                 canvas.className = 'dot-canvas empty';
-                canvas.textContent = 'This DOT file has no nodes.';
+                canvas.textContent = tr('This DOT file has no nodes.');
                 return;
             }
             if (!window.vis || !window.vis.Network) {
-                throw new Error('Graph visualization library could not be loaded');
+                throw new Error(tr('Graph visualization library could not be loaded'));
             }
             renderNetwork();
         }).catch(showError);
