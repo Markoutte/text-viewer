@@ -55,6 +55,8 @@
     <string name="menu_reload">Reload</string>
     <string name="menu_reload_changed">Reload (changed)</string>
     <string name="reload_changed">Reload changed document</string>
+    <string name="menu_open_location">Open file location</string>
+    <string name="location_unavailable">Could not open the file location.</string>
     <string name="menu_share">Share</string>
     <string name="share">Share text</string>
     <string name="share_failed">No app is available to share the text.</string>

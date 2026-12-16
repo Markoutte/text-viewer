@@ -15,6 +15,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
@@ -1010,6 +1011,132 @@ public class ViewerActivity extends Activity {
             return true;
         }
         return false;
+    }
+
+    private void openFileLocation() {
+        if (loading) return;
+        final File document = currentDocumentFile();
+        final File folder = document != null ? document.getParentFile() : null;
+        Uri folderUri = folder != null && folder.isDirectory()
+                ? externalStorageDocumentUri(folder) : null;
+        if (folderUri == null && uri != null && "content".equals(uri.getScheme())) {
+            folderUri = parentDocumentUri(uri);
+        }
+        if (folderUri != null) {
+            Intent viewFolder = new Intent(Intent.ACTION_VIEW);
+            viewFolder.setDataAndType(folderUri, "vnd.android.document/directory");
+            viewFolder.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivity(viewFolder);
+                return;
+            } catch (Exception ignored) {
+                // Try a generic folder MIME below.
+            }
+            Intent genericFolder = new Intent(Intent.ACTION_VIEW, folderUri);
+            genericFolder.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivity(genericFolder);
+                return;
+            } catch (Exception ignored) {
+                // Fall back to the document picker showing this folder.
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    picker.addCategory(Intent.CATEGORY_OPENABLE);
+                    picker.setType("*/*");
+                    picker.putExtra(DocumentsContract.EXTRA_INITIAL_URI, folderUri);
+                    startActivity(picker);
+                    return;
+                } catch (Exception ignored) {
+                    // No folder handler available.
+                }
+            }
+        }
+        if (folder != null && folder.isDirectory()) {
+            try {
+                Intent legacy = new Intent(Intent.ACTION_VIEW);
+                legacy.setDataAndType(Uri.fromFile(folder), "resource/folder");
+                legacy.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(legacy);
+                return;
+            } catch (Exception ignored) {
+                // file:// URIs are not available to other apps on modern Android.
+            }
+        }
+        Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
+    }
+
+    private static Uri parentDocumentUri(Uri documentUri) {
+        try {
+            String authority = documentUri.getAuthority();
+            String documentId = DocumentsContract.getDocumentId(documentUri);
+            if (authority == null || documentId == null || documentId.isEmpty()) {
+                return null;
+            }
+            String parentId = null;
+            int colon = documentId.indexOf(':');
+            if (colon >= 0) {
+                String prefix = documentId.substring(0, colon + 1);
+                String path = documentId.substring(colon + 1);
+                int slash = path.lastIndexOf('/');
+                parentId = slash >= 0
+                        ? prefix + path.substring(0, slash) : prefix;
+            } else {
+                int slash = documentId.lastIndexOf('/');
+                if (slash > 0) {
+                    parentId = documentId.substring(0, slash);
+                } else if (documentId.startsWith("/")) {
+                    File parent = new File(documentId).getParentFile();
+                    if (parent != null) parentId = parent.getAbsolutePath();
+                }
+            }
+            if (parentId == null || parentId.isEmpty()) return null;
+            return DocumentsContract.buildDocumentUri(authority, parentId);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static Uri externalStorageDocumentUri(File directory) {
+        try {
+            File canonical = directory.getCanonicalFile();
+            String path = canonical.getPath();
+            String primaryRoot = Environment.getExternalStorageDirectory().getCanonicalPath();
+            String documentId = null;
+            if (path.equals(primaryRoot)) {
+                documentId = "primary:";
+            } else if (path.startsWith(primaryRoot + File.separator)) {
+                documentId = "primary:" + path.substring(primaryRoot.length() + 1);
+            } else {
+                File storage = new File("/storage");
+                File[] volumes = storage.listFiles();
+                if (volumes != null) {
+                    for (File volume : volumes) {
+                        if (!volume.isDirectory()) continue;
+                        String name = volume.getName();
+                        if (!name.matches("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")
+                                && !name.matches("\\d+")) {
+                            continue;
+                        }
+                        String volumePath = volume.getCanonicalPath();
+                        if (path.equals(volumePath)) {
+                            documentId = name + ":";
+                            break;
+                        }
+                        if (path.startsWith(volumePath + File.separator)) {
+                            documentId = name + ":" + path.substring(volumePath.length() + 1);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (documentId == null || documentId.isEmpty()) return null;
+            return DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents", documentId);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private void requestReload() {
@@ -3559,6 +3686,11 @@ public class ViewerActivity extends Activity {
                 .setEnabled(canSave && isDirty() && !loading);
         popup.getMenu().findItem(R.id.action_save_as)
                 .setVisible(canSave);
+        popup.getMenu().findItem(R.id.action_location)
+                .setVisible(loaded != null && !loading
+                        && (uri != null || openedLocalFile != null
+                                || resolvedDocumentFile != null))
+                .setEnabled(loaded != null && !loading);
         popup.getMenu().findItem(R.id.action_share)
                 .setVisible(loaded != null && !loaded.isBinary());
         popup.setOnMenuItemClickListener(item -> handleMenuAction(item.getItemId()));
@@ -3611,6 +3743,10 @@ public class ViewerActivity extends Activity {
         }
         if (id == R.id.action_save_as) {
             save(true);
+            return true;
+        }
+        if (id == R.id.action_location) {
+            openFileLocation();
             return true;
         }
         if (id == R.id.action_syntax) {
