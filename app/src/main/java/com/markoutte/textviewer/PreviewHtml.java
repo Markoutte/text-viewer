@@ -94,37 +94,82 @@ final class PreviewHtml {
                 .append("initial-scale=1, minimum-scale=0.25, maximum-scale=10, ")
                 .append("user-scalable=yes\">")
                 .append("<link rel=\"stylesheet\" href=\"preview.css\"></head>")
-                .append("<body class=\"mode-image\"><div class=\"image-stage\"><img src=\"");
+                .append("<body class=\"mode-image\"><div class=\"image-stage\">")
+                .append("<span class=\"image-frame\"><img src=\"");
         escapeHtml(html, src);
         html.append("\" alt=\"");
         escapeHtml(html, alt == null ? "" : alt);
-        html.append("\"></div></body></html>");
+        html.append("\"></span></div><script src=\"preview_comments.js\"></script>")
+                .append("</body></html>");
         return html.toString();
     }
 
-    static String pdf(java.util.List<byte[]> pages, boolean dark,
-                      String pageAltFormat, String note) {
+    static String pdf(java.util.List<String> pageUrls, java.util.List<int[]> pageSizes,
+                      java.util.List<PdfTextExtractor.PageText> pageTexts,
+                      boolean dark, String pageAltFormat, String note) {
         StringBuilder html = new StringBuilder(4096);
         head(html, dark, "mode-pdf");
         html.append("<main class=\"pdf-pages\">");
-        for (int i = 0; i < pages.size(); i++) {
+        for (int i = 0; i < pageUrls.size(); i++) {
             String alt = pageAltFormat == null ? "" : pageAltFormat;
             if (alt.contains("%1$d")) {
                 alt = String.format(java.util.Locale.getDefault(), alt, i + 1);
             }
-            html.append("<img class=\"pdf-page\" src=\"data:image/jpeg;base64,")
-                    .append(Base64.encodeToString(pages.get(i), Base64.NO_WRAP))
-                    .append("\" alt=\"");
+            int[] size = pageSizes != null && i < pageSizes.size()
+                    ? pageSizes.get(i) : null;
+            html.append("<div class=\"pdf-page-wrap\" data-page=\"")
+                    .append(i + 1).append("\"><img class=\"pdf-page\" src=\"")
+                    .append(pageUrls.get(i)).append("\"");
+            if (size != null && size.length >= 2 && size[0] > 0 && size[1] > 0) {
+                html.append(" width=\"").append(size[0])
+                        .append("\" height=\"").append(size[1])
+                        .append("\" style=\"aspect-ratio:")
+                        .append(size[0]).append(" / ").append(size[1]).append("\"");
+            }
+            html.append(" loading=\"lazy\" decoding=\"async\" alt=\"");
             escapeHtml(html, alt);
             html.append("\">");
+            PdfTextExtractor.PageText pageText =
+                    pageTexts != null && i < pageTexts.size() ? pageTexts.get(i) : null;
+            if (pageText != null && pageText.width > 0 && pageText.height > 0
+                    && !pageText.lines.isEmpty()) {
+                html.append("<div class=\"pdf-text-layer\" data-page-width=\"")
+                        .append(Math.round(pageText.width))
+                        .append("\" data-page-height=\"")
+                        .append(Math.round(pageText.height))
+                        .append("\">");
+                for (PdfTextExtractor.Line line : pageText.lines) {
+                    if (line.text == null || line.text.trim().isEmpty()) continue;
+                    html.append("<div class=\"pdf-text-line\" data-x=\"")
+                            .append(fmtPage(line.x))
+                            .append("\" data-y=\"")
+                            .append(fmtPage(line.y))
+                            .append("\" data-size=\"")
+                            .append(fmtPage(line.height))
+                            .append("\" data-width=\"")
+                            .append(fmtPage(line.width))
+                            .append("\" data-angle=\"")
+                            .append(fmtPage(line.rotate))
+                            .append("\">");
+                    escapeHtml(html, line.text);
+                    html.append("</div>");
+                }
+                html.append("</div>");
+            }
+            html.append("</div>");
         }
         if (note != null && !note.isEmpty()) {
             html.append("<p class=\"pdf-note\">");
             escapeHtml(html, note);
             html.append("</p>");
         }
-        html.append("</main></body></html>");
+        html.append("</main><script src=\"preview_comments.js\"></script></body></html>");
         return html.toString();
+    }
+
+    private static String fmtPage(double value) {
+        if (!Double.isFinite(value)) return "0";
+        return String.format(java.util.Locale.US, "%.2f", value);
     }
 
     static String pdfError(String message, boolean dark) {

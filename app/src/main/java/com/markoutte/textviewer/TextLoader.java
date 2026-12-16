@@ -30,6 +30,7 @@ final class TextLoader {
         final String charset;
         final int lines;
         final long bytesRead;
+        long totalSize;
         final boolean truncated;
         final String note;
         /** Raw bytes; only set for binary files. */
@@ -47,6 +48,7 @@ final class TextLoader {
             this.charset = charset;
             this.lines = lines;
             this.bytesRead = bytesRead;
+            this.totalSize = bytesRead;
             this.truncated = truncated;
             this.note = note;
             this.data = data;
@@ -76,8 +78,11 @@ final class TextLoader {
         if (in == null) {
             throw new IOException("The file could not be opened.");
         }
+        long knownSize = forceBinary ? documentSize(context, uri) : -1;
         try {
-            return readStream(in, maxBytes, forceBinary);
+            Result result = readStream(in, maxBytes, forceBinary);
+            if (forceBinary && knownSize > result.totalSize) result.totalSize = knownSize;
+            return result;
         } finally {
             try {
                 in.close();
@@ -93,9 +98,12 @@ final class TextLoader {
         if (file == null) {
             throw new IOException("No file was supplied.");
         }
+        long fileSize = file.length();
         InputStream in = new FileInputStream(file);
         try {
-            return readStream(in, maxBytes, forceBinary);
+            Result result = readStream(in, maxBytes, forceBinary);
+            if (forceBinary && fileSize > result.totalSize) result.totalSize = fileSize;
+            return result;
         } finally {
             try {
                 in.close();
@@ -103,6 +111,31 @@ final class TextLoader {
                 // nothing useful to do
             }
         }
+    }
+
+    private static long documentSize(Context context, Uri uri) {
+        try (android.database.Cursor cursor = context.getContentResolver().query(uri,
+                new String[]{android.provider.OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                if (index >= 0 && !cursor.isNull(index)) {
+                    long size = cursor.getLong(index);
+                    if (size > 0) return size;
+                }
+            }
+        } catch (Exception ignored) {
+            // Fall back to the file descriptor size below.
+        }
+        try (android.os.ParcelFileDescriptor descriptor =
+                     context.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (descriptor != null) {
+                long size = descriptor.getStatSize();
+                if (size > 0) return size;
+            }
+        } catch (Exception ignored) {
+            // Size is unknown; the bytes actually read will be displayed.
+        }
+        return -1;
     }
 
     static Result fromSharedText(String text) {

@@ -87,7 +87,8 @@ final class CommentStore {
         SQLiteDatabase sql = db(context);
         try (Cursor cursor = sql.query("comments",
                 new String[]{"id", "start_offset", "end_offset", "quote", "comment",
-                        "occurrence", "created_at", "updated_at"},
+                        "occurrence", "created_at", "updated_at",
+                        "anchor_page", "anchor_x", "anchor_y"},
                 "document_key=?", new String[]{documentKey},
                 null, null, "start_offset ASC, id ASC")) {
             while (cursor.moveToNext()) {
@@ -97,6 +98,9 @@ final class CommentStore {
                 comment.occurrence = cursor.getInt(5);
                 comment.createdAt = cursor.getLong(6);
                 comment.updatedAt = cursor.getLong(7);
+                comment.anchorPage = cursor.getInt(8);
+                comment.anchorX = cursor.getFloat(9);
+                comment.anchorY = cursor.getFloat(10);
                 result.add(comment);
             }
         } catch (Exception ignored) {
@@ -108,6 +112,15 @@ final class CommentStore {
     static synchronized DocumentComment addComment(Context context, String documentKey,
                                                    String documentName, int start, int end,
                                                    String quote, String body, int occurrence) {
+        return addComment(context, documentKey, documentName, start, end, quote, body,
+                occurrence, 0, 0f, 0f);
+    }
+
+    static synchronized DocumentComment addComment(Context context, String documentKey,
+                                                   String documentName, int start, int end,
+                                                   String quote, String body, int occurrence,
+                                                   int anchorPage, float anchorX,
+                                                   float anchorY) {
         if (documentKey == null) return null;
         long now = System.currentTimeMillis();
         SQLiteDatabase sql = db(context);
@@ -121,6 +134,9 @@ final class CommentStore {
             values.put("quote", quote == null ? "" : quote);
             values.put("comment", body == null ? "" : body);
             values.put("occurrence", occurrence);
+            values.put("anchor_page", anchorPage);
+            values.put("anchor_x", anchorX);
+            values.put("anchor_y", anchorY);
             values.put("created_at", now);
             values.put("updated_at", now);
             long id = sql.insertOrThrow("comments", null, values);
@@ -129,6 +145,9 @@ final class CommentStore {
             sql.setTransactionSuccessful();
             DocumentComment comment = new DocumentComment(id, start, end, quote, body);
             comment.occurrence = occurrence;
+            comment.anchorPage = anchorPage;
+            comment.anchorX = anchorX;
+            comment.anchorY = anchorY;
             comment.createdAt = now;
             comment.updatedAt = now;
             return comment;
@@ -265,7 +284,8 @@ final class CommentStore {
         Map<String, List<DocumentComment>> grouped = new LinkedHashMap<>();
         try (Cursor cursor = sql.query("comments",
                 new String[]{"id", "document_key", "start_offset", "end_offset",
-                        "quote", "comment", "occurrence", "created_at", "updated_at"},
+                        "quote", "comment", "occurrence", "created_at", "updated_at",
+                        "anchor_page", "anchor_x", "anchor_y"},
                 null, null, null, null, "id ASC")) {
             while (cursor.moveToNext()) {
                 String documentKey = cursor.getString(1);
@@ -275,6 +295,9 @@ final class CommentStore {
                 comment.occurrence = cursor.getInt(6);
                 comment.createdAt = cursor.getLong(7);
                 comment.updatedAt = cursor.getLong(8);
+                comment.anchorPage = cursor.getInt(9);
+                comment.anchorX = cursor.getFloat(10);
+                comment.anchorY = cursor.getFloat(11);
                 List<DocumentComment> list = grouped.get(documentKey);
                 if (list == null) {
                     list = new ArrayList<>();

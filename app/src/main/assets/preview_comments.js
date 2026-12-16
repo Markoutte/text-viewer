@@ -10,15 +10,14 @@
         var style = document.createElement('style');
         style.id = 'app-comment-style';
         style.textContent =
-            '.app-comment-highlight{background:rgba(255,213,79,0.55);border-radius:2px;}' +
-            '.app-comment-flag{display:inline-block;position:relative;width:10px;height:12px;' +
-            'margin-left:2px;padding:0;border:0;background:transparent;vertical-align:super;' +
-            'cursor:pointer;overflow:visible;}' +
-            '.app-comment-flag:before{content:"";position:absolute;left:1px;top:0;width:2px;' +
-            'height:12px;background:#e59a00;border-radius:1px;}' +
-            '.app-comment-flag:after{content:"";position:absolute;left:3px;top:0;' +
-            'border-left:7px solid #e59a00;border-top:4px solid transparent;' +
-            'border-bottom:4px solid transparent;}' +
+            '.app-comment-highlight{background:transparent;border-radius:0;}' +
+            '.app-comment-flag{display:inline-block;position:relative;width:11px;height:11px;' +
+            'margin-left:2px;padding:0;border:0;border-radius:50%;' +
+            'background:rgba(255,213,79,0.55);vertical-align:super;cursor:pointer;' +
+            'overflow:visible;}' +
+            '.app-comment-flag:before{content:"";position:absolute;left:50%;top:50%;' +
+            'width:6.5px;height:6.5px;margin:-3.25px 0 0 -3.25px;border-radius:50%;' +
+            'background:rgba(255,213,79,0.55);}' +
             '.app-comment-popup{position:absolute;z-index:2147483647;box-sizing:border-box;' +
             'padding:10px 12px;border-radius:10px;border:1px solid #d0d0d4;' +
             'background:#ffffff;color:#1c1c1e;box-shadow:0 6px 22px rgba(0,0,0,0.24);' +
@@ -59,7 +58,25 @@
             'align-items:center;justify-content:center;width:30px;height:28px;' +
             'padding:0;border:0;background:transparent;color:#2f6feb;cursor:pointer;}' +
             '.app-comment-popup-edit svg{width:17px;height:17px;display:block;}' +
-            'html[data-theme="dark"] .app-comment-popup-edit{color:#7aa7ff;}';
+            'html[data-theme="dark"] .app-comment-popup-edit{color:#7aa7ff;}' +
+            '.pdf-comment-flag,.image-comment-flag{position:absolute;width:16px;' +
+            'height:16px;z-index:10;margin:0;padding:0;cursor:pointer;' +
+            'transform:translate(-50%,-50%);}' +
+            '.pdf-comment-flag:before,.image-comment-flag:before{left:50%;top:50%;' +
+            'width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;' +
+            'background:rgba(255,213,79,0.55);}' +
+            '.pdf-text-layer{position:absolute;left:0;top:0;width:100%;height:100%;' +
+            'color:transparent;-webkit-text-fill-color:transparent;user-select:text;' +
+            '-webkit-user-select:text;z-index:2;line-height:1;' +
+            'font-family:-apple-system,Roboto,sans-serif;pointer-events:auto;}' +
+            '.pdf-text-line{position:absolute;display:block;white-space:pre;' +
+            'transform-origin:0 0;color:transparent;-webkit-text-fill-color:transparent;' +
+            'cursor:text;line-height:1;font-family:inherit;user-select:text;' +
+            '-webkit-user-select:text;pointer-events:auto;}' +
+            '.pdf-text-layer::selection,.pdf-text-line::selection{' +
+            'background:rgba(47,111,235,0.35);}' +
+            '.pdf-text-highlight{background:transparent;border-radius:0;' +
+            'color:transparent;-webkit-text-fill-color:transparent;}';
         (document.head || document.documentElement).appendChild(style);
     }
 
@@ -402,10 +419,309 @@
                 return;
             }
             var popup = document.getElementById('app-comment-popup');
+            var popupWasOpen = !!(popup && popup.style.display === 'block');
             if (popup && (!target || !popup.contains(target))) {
                 popup.style.display = 'none';
             }
+            // Dismissing a footnote popup should not also add a new PDF comment.
+            if (popupWasOpen && (!target || !popup.contains(target))) return;
+            var currentSelection = window.getSelection ? window.getSelection() : null;
+            if (currentSelection && !currentSelection.isCollapsed) return;
+            if (target && target.closest && window.PreviewComments
+                    && typeof window.PreviewComments.addPdf === 'function') {
+                var pageWrap = target.closest('.pdf-page-wrap');
+                if (pageWrap) {
+                    var image = pageWrap.querySelector('img.pdf-page');
+                    if (image) {
+                        var rect = image.getBoundingClientRect();
+                        if (rect.width > 0 && rect.height > 0) {
+                            var x = (event.clientX - rect.left) / rect.width;
+                            var y = (event.clientY - rect.top) / rect.height;
+                            if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+                                event.preventDefault();
+                                try {
+                                    window.PreviewComments.addPdf(
+                                            String(pageWrap.getAttribute('data-page')),
+                                            String(x), String(y));
+                                } catch (error) {
+                                    // Native PDF comment editor is unavailable.
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (target && target.closest && window.PreviewComments
+                    && typeof window.PreviewComments.addImage === 'function'
+                    && document.body && document.body.classList
+                    && document.body.classList.contains('mode-image')) {
+                var imageFrame = target.closest('.image-frame')
+                        || target.closest('.image-stage');
+                if (imageFrame) {
+                    var imageElement = imageFrame.querySelector('img');
+                    if (imageElement) {
+                        var imageRect = imageElement.getBoundingClientRect();
+                        if (imageRect.width > 0 && imageRect.height > 0) {
+                            var imageX = (event.clientX - imageRect.left) / imageRect.width;
+                            var imageY = (event.clientY - imageRect.top) / imageRect.height;
+                            if (imageX >= 0 && imageX <= 1 && imageY >= 0 && imageY <= 1) {
+                                event.preventDefault();
+                                try {
+                                    window.PreviewComments.addImage(
+                                            String(imageX), String(imageY));
+                                } catch (error) {
+                                    // Native image comment editor is unavailable.
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         });
+    }
+
+    function layoutPdfTextLayers() {
+        var wraps = document.querySelectorAll('.pdf-page-wrap');
+        for (var i = 0; i < wraps.length; i++) {
+            var wrap = wraps[i];
+            var image = wrap.querySelector('img.pdf-page');
+            var layer = wrap.querySelector('.pdf-text-layer');
+            if (!image || !layer) continue;
+            if (!image.__pdfLayoutBound) {
+                image.__pdfLayoutBound = true;
+                image.addEventListener('load', layoutPdfTextLayers);
+            }
+            var pageWidth = parseFloat(layer.getAttribute('data-page-width')) || 0;
+            var pageHeight = parseFloat(layer.getAttribute('data-page-height')) || 0;
+            if (!(pageWidth > 0) || !(pageHeight > 0)) continue;
+            var rect = image.getBoundingClientRect();
+            if (!(rect.width > 0) || !(rect.height > 0)) continue;
+            var scaleX = rect.width / pageWidth;
+            var scaleY = rect.height / pageHeight;
+            var lines = layer.querySelectorAll('.pdf-text-line');
+            for (var j = 0; j < lines.length; j++) {
+                var line = lines[j];
+                var logicalX = parseFloat(line.getAttribute('data-x')) || 0;
+                var logicalY = parseFloat(line.getAttribute('data-y')) || 0;
+                var logicalSize = parseFloat(line.getAttribute('data-size')) || 0;
+                var targetWidth = parseFloat(line.getAttribute('data-width')) || 0;
+                var angle = parseFloat(line.getAttribute('data-angle')) || 0;
+                line.style.left = (logicalX * scaleX) + 'px';
+                line.style.top = (logicalY * scaleY) + 'px';
+                line.style.fontSize = (logicalSize * ((scaleX + scaleY) / 2) * 0.84) + 'px';
+                line.style.letterSpacing = '0px';
+                line.style.transform = Math.abs(angle) > 0.01
+                        ? ('rotate(' + angle + 'deg)') : '';
+                var naturalWidth = line.scrollWidth || 0;
+                var fittedWidth = targetWidth * scaleX;
+                var length = String(line.textContent || '').length;
+                if (naturalWidth > 0 && fittedWidth > 0 && length > 1) {
+                    var spacing = (fittedWidth - naturalWidth) / (length - 1);
+                    if (spacing > 12) spacing = 12;
+                    if (spacing < -4) spacing = -4;
+                    line.style.letterSpacing = spacing + 'px';
+                }
+            }
+        }
+    }
+
+    function closestPdfLayer(node) {
+        var element = node && node.nodeType === 1 ? node
+                : (node && node.parentElement ? node.parentElement : null);
+        return element && element.closest ? element.closest('.pdf-text-layer') : null;
+    }
+
+    function pdfLines(layer) {
+        var result = [];
+        if (!layer) return result;
+        var nodes = layer.querySelectorAll('.pdf-text-line');
+        for (var i = 0; i < nodes.length; i++) result.push(nodes[i]);
+        return result;
+    }
+
+    function findLineIndex(lines, node) {
+        var element = node && node.nodeType === 1 ? node
+                : (node && node.parentElement ? node.parentElement : null);
+        var line = element && element.closest ? element.closest('.pdf-text-line') : null;
+        if (!line) return -1;
+        for (var i = 0; i < lines.length; i++) {
+            if (lines[i] === line) return i;
+        }
+        return -1;
+    }
+
+    function offsetInsideLine(line, node, offset) {
+        try {
+            var range = document.createRange();
+            range.selectNodeContents(line);
+            range.setEnd(node, offset);
+            return String(range.toString() || '').length;
+        } catch (error) {
+            return 0;
+        }
+    }
+
+    function capturePdfSelection(layer, range) {
+        var wrap = layer.closest ? layer.closest('.pdf-page-wrap') : null;
+        var page = wrap ? parseInt(wrap.getAttribute('data-page'), 10) || 0 : 0;
+        var lines = pdfLines(layer);
+        var starts = [];
+        var text = '';
+        for (var i = 0; i < lines.length; i++) {
+            starts.push(text.length);
+            text += String(lines[i].textContent || '');
+            if (i < lines.length - 1) text += '\n';
+        }
+        var quote = '';
+        var occurrence = 0;
+        var startLine = findLineIndex(lines, range.startContainer);
+        var endLine = findLineIndex(lines, range.endContainer);
+        if (startLine >= 0) {
+            var startLocal = offsetInsideLine(lines[startLine],
+                    range.startContainer, range.startOffset);
+            var endLocal;
+            if (endLine >= 0) {
+                endLocal = offsetInsideLine(lines[endLine],
+                        range.endContainer, range.endOffset);
+            } else {
+                endLine = lines.length - 1;
+                endLocal = String(lines[endLine].textContent || '').length;
+            }
+            var startGlobal = starts[startLine] + startLocal;
+            var endGlobal = starts[endLine] + endLocal;
+            if (endGlobal > startGlobal) {
+                quote = text.slice(startGlobal, endGlobal).trim();
+                if (quote) {
+                    var idx = text.indexOf(quote, 0);
+                    while (idx >= 0 && idx < startGlobal) {
+                        occurrence++;
+                        idx = text.indexOf(quote, idx + Math.max(1, quote.length));
+                    }
+                }
+            }
+        }
+        if (!quote) {
+            quote = String(range.toString() || '').trim();
+        }
+        if (!quote) return null;
+        var x = 0;
+        var y = 0;
+        var image = wrap ? wrap.querySelector('img.pdf-page') : null;
+        var imageRect = image ? image.getBoundingClientRect()
+                : (layer.getBoundingClientRect ? layer.getBoundingClientRect() : null);
+        if (imageRect && imageRect.width > 0 && imageRect.height > 0) {
+            var rects = range.getClientRects ? range.getClientRects() : [];
+            var chosen = null;
+            for (var r = rects.length - 1; r >= 0; r--) {
+                if (rects[r].width > 0 && rects[r].height > 0) {
+                    chosen = rects[r];
+                    break;
+                }
+            }
+            if (!chosen && range.getBoundingClientRect) {
+                chosen = range.getBoundingClientRect();
+            }
+            if (chosen) {
+                x = (chosen.right - imageRect.left) / imageRect.width;
+                y = (chosen.top - imageRect.top) / imageRect.height;
+                if (!isFinite(x)) x = 0;
+                if (!isFinite(y)) y = 0;
+                x = Math.max(0, Math.min(1, x));
+                y = Math.max(0, Math.min(1, y));
+            }
+        }
+        return { quote: quote, occurrence: occurrence, page: page, x: x, y: y, pdf: true };
+    }
+
+    function unwrapPdfHighlights(root) {
+        var spans = root.querySelectorAll('.pdf-text-highlight');
+        for (var i = spans.length - 1; i >= 0; i--) {
+            var span = spans[i];
+            var parent = span.parentNode;
+            if (!parent) continue;
+            parent.replaceChild(document.createTextNode(span.textContent || ''), span);
+        }
+        var lines = root.querySelectorAll('.pdf-text-line');
+        for (var j = 0; j < lines.length; j++) {
+            try {
+                lines[j].normalize();
+            } catch (error) {
+                // Ignore normalization failures.
+            }
+        }
+    }
+
+    function wrapPdfLineRange(line, from, to, id) {
+        if (to <= from) return;
+        var walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT, null, false);
+        var nodes = [];
+        var node;
+        while ((node = walker.nextNode())) nodes.push(node);
+        var position = 0;
+        for (var i = 0; i < nodes.length; i++) {
+            var current = nodes[i];
+            var length = (current.nodeValue || '').length;
+            var localFrom = Math.max(from, position);
+            var localTo = Math.min(to, position + length);
+            if (localFrom < localTo) {
+                var target = current;
+                var start = localFrom - position;
+                var end = localTo - position;
+                if (end < (target.nodeValue || '').length) {
+                    target.splitText(end);
+                }
+                if (start > 0) {
+                    target = target.splitText(start);
+                }
+                var span = document.createElement('span');
+                span.className = 'pdf-text-highlight';
+                span.setAttribute('data-app-comment-id', String(id));
+                if (target.parentNode) {
+                    target.parentNode.insertBefore(span, target);
+                    span.appendChild(target);
+                }
+            }
+            position += length;
+        }
+    }
+
+    function applyPdfTextComment(wrap, comment) {
+        var layer = wrap ? wrap.querySelector('.pdf-text-layer') : null;
+        var quote = String(comment.quote == null ? '' : comment.quote);
+        if (!layer || !quote) return;
+        var lines = pdfLines(layer);
+        var starts = [];
+        var text = '';
+        for (var i = 0; i < lines.length; i++) {
+            starts.push(text.length);
+            text += String(lines[i].textContent || '');
+            if (i < lines.length - 1) text += '\n';
+        }
+        var occurrence = Number(comment.occurrence) || 0;
+        var from = 0;
+        var index = -1;
+        while (true) {
+            var found = text.indexOf(quote, from);
+            if (found < 0) break;
+            if (occurrence <= 0) {
+                index = found;
+                break;
+            }
+            occurrence--;
+            from = found + Math.max(1, quote.length);
+        }
+        if (index < 0) return;
+        var end = index + quote.length;
+        for (var li = 0; li < lines.length; li++) {
+            var lineStart = starts[li];
+            var lineEnd = lineStart + String(lines[li].textContent || '').length;
+            var a = Math.max(index, lineStart);
+            var b = Math.min(end, lineEnd);
+            if (a < b) {
+                wrapPdfLineRange(lines[li], a - lineStart, b - lineStart,
+                        String(comment.id));
+            }
+        }
     }
 
     window.__appApplyComments = function (json) {
@@ -422,6 +738,81 @@
         cleanup(root);
         for (var i = 0; i < comments.length; i++) {
             applyOne(root, comments[i]);
+        }
+    };
+
+    window.__appApplyPdfComments = function (json) {
+        var comments = [];
+        try {
+            comments = JSON.parse(json || '[]');
+        } catch (error) {
+            comments = [];
+        }
+        installStyle();
+        installClickHandler();
+        window.__appComments = comments;
+        var oldFlags = document.querySelectorAll('.pdf-comment-flag');
+        for (var i = oldFlags.length - 1; i >= 0; i--) {
+            if (oldFlags[i].parentNode) oldFlags[i].parentNode.removeChild(oldFlags[i]);
+        }
+        var popup = document.getElementById('app-comment-popup');
+        if (popup && popup.parentNode) popup.parentNode.removeChild(popup);
+        unwrapPdfHighlights(document);
+        for (var j = 0; j < comments.length; j++) {
+            var comment = comments[j];
+            if (!comment.anchorPage) continue;
+            var wrap = document.querySelector(
+                    '.pdf-page-wrap[data-page="' + String(comment.anchorPage) + '"]');
+            if (!wrap) continue;
+            var flag = document.createElement('button');
+            flag.type = 'button';
+            flag.className = 'app-comment-flag pdf-comment-flag';
+            flag.setAttribute('data-app-comment-id', String(comment.id));
+            flag.setAttribute('aria-label', 'Footnote');
+            flag.style.left = (Math.max(0, Math.min(1, Number(comment.anchorX) || 0)) * 100) + '%';
+            flag.style.top = (Math.max(0, Math.min(1, Number(comment.anchorY) || 0)) * 100) + '%';
+            wrap.appendChild(flag);
+        }
+        for (var k = 0; k < comments.length; k++) {
+            var item = comments[k];
+            if (!item || !item.anchorPage) continue;
+            var pageWrap = document.querySelector(
+                    '.pdf-page-wrap[data-page="' + String(item.anchorPage) + '"]');
+            if (pageWrap) applyPdfTextComment(pageWrap, item);
+        }
+        layoutPdfTextLayers();
+    };
+
+    window.__appApplyImageComments = function (json) {
+        var comments = [];
+        try {
+            comments = JSON.parse(json || '[]');
+        } catch (error) {
+            comments = [];
+        }
+        installStyle();
+        installClickHandler();
+        window.__appComments = comments;
+        var oldFlags = document.querySelectorAll('.image-comment-flag');
+        for (var i = oldFlags.length - 1; i >= 0; i--) {
+            if (oldFlags[i].parentNode) oldFlags[i].parentNode.removeChild(oldFlags[i]);
+        }
+        var popup = document.getElementById('app-comment-popup');
+        if (popup && popup.parentNode) popup.parentNode.removeChild(popup);
+        var host = document.querySelector('.image-frame')
+                || document.querySelector('.image-stage');
+        if (!host) return;
+        for (var j = 0; j < comments.length; j++) {
+            var comment = comments[j];
+            if (!comment || !comment.anchorPage) continue;
+            var flag = document.createElement('button');
+            flag.type = 'button';
+            flag.className = 'app-comment-flag image-comment-flag';
+            flag.setAttribute('data-app-comment-id', String(comment.id));
+            flag.setAttribute('aria-label', 'Footnote');
+            flag.style.left = (Math.max(0, Math.min(1, Number(comment.anchorX) || 0)) * 100) + '%';
+            flag.style.top = (Math.max(0, Math.min(1, Number(comment.anchorY) || 0)) * 100) + '%';
+            host.appendChild(flag);
         }
     };
 
@@ -447,6 +838,12 @@
         var selection = window.getSelection ? window.getSelection() : null;
         if (!selection || selection.rangeCount === 0) return '';
         var range = selection.getRangeAt(0);
+        var pdfLayer = closestPdfLayer(range.startContainer)
+                || closestPdfLayer(range.endContainer);
+        if (pdfLayer) {
+            var pdfInfo = capturePdfSelection(pdfLayer, range);
+            if (pdfInfo) return JSON.stringify(pdfInfo);
+        }
         var root = contentRoot();
         if (!root || !root.contains(range.commonAncestorContainer)) return '';
         var quote = String(range.toString() || '').trim();
@@ -465,4 +862,11 @@
         }
         return JSON.stringify({ quote: quote, occurrence: occurrence });
     };
+
+    if (typeof window !== 'undefined') {
+        window.addEventListener('resize', layoutPdfTextLayers);
+        window.addEventListener('load', layoutPdfTextLayers);
+        setTimeout(layoutPdfTextLayers, 0);
+        setTimeout(layoutPdfTextLayers, 150);
+    }
 })();

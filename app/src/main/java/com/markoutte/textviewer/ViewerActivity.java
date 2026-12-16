@@ -129,6 +129,8 @@ public class ViewerActivity extends Activity {
                     + "|'((?:https?:)?//[^'\\s]+)')");
     private static final String HTML_BASE_URL = "https://document.local/__document.html";
     private static final String HTML_DOCUMENT_HOST = "document.local";
+    private static final String PDF_PREVIEW_BASE_URL = "https://pdf-preview.local/";
+    private static final String PDF_PREVIEW_HOST = "pdf-preview.local";
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_WRAP = "wrap";
     private static final String KEY_WHITESPACE = "show_whitespace";
@@ -159,14 +161,20 @@ public class ViewerActivity extends Activity {
         final Kind kind;
         final String html;
         final boolean editable;
+        final PdfPreview.Session pdfSession;
 
         Prepared(TextLoader.Result result, Kind kind, String html, boolean editable) {
+            this(result, kind, html, editable, null);
+        }
+
+        Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
+                 PdfPreview.Session pdfSession) {
             this.result = result;
             this.kind = kind;
             this.html = html;
             this.editable = editable;
+            this.pdfSession = pdfSession;
         }
-
     }
 
     private static final class TextEdit {
@@ -414,6 +422,7 @@ public class ViewerActivity extends Activity {
     private boolean pendingWebScroll;
     private String pendingWebAnchorScript;
     private volatile File htmlResourceRoot;
+    private volatile PdfPreview.Session pdfSession;
     private volatile boolean htmlPreviewActive;
     private boolean hadStorageAccess;
     private boolean hasExternalReferences;
@@ -1382,8 +1391,9 @@ public class ViewerActivity extends Activity {
                         prepared = prepare(name, result, allowMarkdownPreview, editable,
                                 allowExternalAtLoad);
                     }
-                } catch (Exception e) {
-                    failure = e;
+                } catch (Throwable e) {
+                    failure = e instanceof Exception ? (Exception) e
+                            : new RuntimeException(e.toString(), e);
                 }
             } else if (localTarget != null) {
                 try {
@@ -1401,8 +1411,9 @@ public class ViewerActivity extends Activity {
                         prepared = prepare(name, result, allowMarkdownPreview, editable,
                                 allowExternalAtLoad);
                     }
-                } catch (Exception e) {
-                    failure = e;
+                } catch (Throwable e) {
+                    failure = e instanceof Exception ? (Exception) e
+                            : new RuntimeException(e.toString(), e);
                 }
             }
             final Prepared finalPrepared = prepared;
@@ -1422,7 +1433,7 @@ public class ViewerActivity extends Activity {
                 if (finalPrepared != null) {
                     bind(finalPrepared.result, finalLanguage, finalHighlighted,
                             finalPrepared.kind, finalPrepared.html, finalPrepared.editable,
-                            false);
+                            false, finalPrepared.pdfSession);
                     if (target != null
                             && (finalResolvedPath == null || !finalResolvedPath.isFile())
                             && finalPrepared.kind != Kind.IMAGE
@@ -1448,7 +1459,7 @@ public class ViewerActivity extends Activity {
             detected = SyntaxHighlighter.Language.PLAIN;
         }
         bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT,
-                null, canEdit(result), false);
+                null, canEdit(result), false, null);
     }
 
     private static boolean mightUsePreview(String name) {
@@ -1566,12 +1577,17 @@ public class ViewerActivity extends Activity {
                     && result.data.length <= HEX_MAX_BYTES) {
                 data = result.data;
             }
-            String html = PdfPreview.renderHtml(getApplicationContext(), data,
-                    sourceUri, sourceFile, darkTheme);
-            return new Prepared(result, Kind.PDF, html, editable);
-        } catch (Exception failure) {
+            PdfPreview.Result rendered = PdfPreview.renderHtml(
+                    getApplicationContext(), data, sourceUri, sourceFile, darkTheme);
+            return new Prepared(result, Kind.PDF, rendered.html, editable,
+                    rendered.session);
+        } catch (Throwable failure) {
             String message = getApplicationContext().getString(R.string.pdf_render_failed);
             String detail = failure.getMessage();
+            if ((detail == null || detail.trim().isEmpty())
+                    && failure instanceof OutOfMemoryError) {
+                detail = "out of memory";
+            }
             if (detail != null && !detail.trim().isEmpty()) {
                 message += ": " + detail;
             }
@@ -1634,11 +1650,22 @@ public class ViewerActivity extends Activity {
                 && (isPreviewActive() || isHexEditing());
     }
 
+    private void adoptPdfSession(PdfPreview.Session next) {
+        if (pdfSession != null && pdfSession != next) {
+            PdfPreview.Session old = pdfSession;
+            pdfSession = null;
+            old.close();
+            PdfPreview.deleteDirectory(old.pageDir);
+        }
+        pdfSession = next;
+    }
+
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
                       CharSequence highlighted, Kind newKind, String html, boolean editable,
-                      boolean preserveState) {
+                      boolean preserveState, PdfPreview.Session previewSession) {
         boolean preserve = preserveState && loaded != null;
         boolean keepPreview = preserve && canKeepRenderedPreview();
+        adoptPdfSession(newKind == Kind.PDF ? previewSession : null);
         loading = false;
         loaded = result;
         loadedEditable = editable;
@@ -1654,7 +1681,7 @@ public class ViewerActivity extends Activity {
             editorInitialized = false;
             historyEnabled = false;
             comments.clear();
-            if (!result.isBinary()) {
+            if (!result.isBinary() || kind == Kind.PDF || kind == Kind.IMAGE) {
                 String commentKey = currentCommentKey();
                 if (commentKey != null) {
                     comments.addAll(CommentStore.load(this, commentKey));
@@ -1738,7 +1765,7 @@ public class ViewerActivity extends Activity {
             webView.evaluateJavascript(
                     "window.hexCommitData && window.hexCommitData()", null);
         }
-        if (!result.isBinary()) {
+        if (!result.isBinary() && kind != Kind.IMAGE) {
             String commentText = editorInitialized
                     ? editor.getText().toString() : result.text;
             reconcileComments(commentText);
@@ -1974,6 +2001,7 @@ public class ViewerActivity extends Activity {
             draftBytes = loaded.data.clone();
             TextLoader.Result draft = TextLoader.fromBytes(draftBytes, true);
             Prepared prepared = prepareBinary(displayName, draft, loadedEditable);
+            adoptPdfSession(prepared.kind == Kind.PDF ? prepared.pdfSession : null);
             kind = prepared.kind;
             previewHtml = prepared.html;
             previewText = "";
@@ -2071,9 +2099,14 @@ public class ViewerActivity extends Activity {
             webSettings.setAllowContentAccess(false);
             webSettings.setAllowFileAccessFromFileURLs(false);
             webSettings.setAllowUniversalAccessFromFileURLs(false);
+            boolean localPdfPreview = isPreviewActive() && kind == Kind.PDF;
             boolean networkAllowed = isNetworkAllowed();
-            webSettings.setBlockNetworkLoads(!networkAllowed);
-            webSettings.setBlockNetworkImage(!(htmlPage || networkAllowed));
+            // The PDF preview is generated locally and only references the local
+            // pdf-preview host served by shouldInterceptRequest. Do not let
+            // WebSettings block those local image requests.
+            webSettings.setBlockNetworkLoads(!(networkAllowed || localPdfPreview));
+            webSettings.setBlockNetworkImage(
+                    !(htmlPage || networkAllowed || localPdfPreview));
             webSettings.setSupportZoom(zoomable);
             webSettings.setBuiltInZoomControls(zoomable);
             webSettings.setDisplayZoomControls(false);
@@ -2108,7 +2141,8 @@ public class ViewerActivity extends Activity {
                     configureRelatedImages(webView);
                     webView.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
                 }
-                if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML)) {
+                if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
+                        || kind == Kind.PDF || kind == Kind.IMAGE)) {
                     webView.addJavascriptInterface(new PreviewCommentsBridge(), "PreviewComments");
                 }
                 String html;
@@ -2124,7 +2158,8 @@ public class ViewerActivity extends Activity {
                             "UTF-8", null);
                 } else {
                     html = previewHtml;
-                    baseUrl = "file:///android_asset/";
+                    baseUrl = isPreviewActive() && kind == Kind.PDF
+                            ? PDF_PREVIEW_BASE_URL : "file:///android_asset/";
                     webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
                 }
             }
@@ -2352,7 +2387,8 @@ public class ViewerActivity extends Activity {
                     ? getString(R.string.image)
                     : kind == Kind.PDF && !isHexEditing()
                             ? getString(R.string.pdf) : getString(R.string.binary);
-            subtitle.append(Util.formatBytes(result.bytesRead)).append(" · ")
+            long shownSize = result.totalSize > 0 ? result.totalSize : result.bytesRead;
+            subtitle.append(Util.formatBytes(shownSize)).append(" · ")
                     .append(binaryLabel);
             if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
         } else {
@@ -2406,6 +2442,7 @@ public class ViewerActivity extends Activity {
 
     private void showError(String message) {
         closeImagePreview();
+        adoptPdfSession(null);
         clearDocumentWatch();
         pendingReloadPosition = null;
         pendingReloadKind = null;
@@ -2752,7 +2789,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void persistComments() {
-        if (loaded == null || loaded.isBinary()) return;
+        if (loaded == null || loaded.isBinary() || kind == Kind.IMAGE) return;
         String key = currentCommentKey();
         if (key == null) return;
         CommentStore.syncAnchors(this, key, displayName, comments);
@@ -2768,9 +2805,12 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean canCommentInPreview() {
-        return loaded != null && !loaded.isBinary() && !loading && isPreviewActive()
-                && (kind == Kind.MARKDOWN || kind == Kind.HTML)
-                && imagePreviewWebView == null;
+        if (loaded == null || loading || !isPreviewActive()
+                || imagePreviewWebView != null) {
+            return false;
+        }
+        if (kind == Kind.PDF) return true;
+        return !loaded.isBinary() && (kind == Kind.MARKDOWN || kind == Kind.HTML);
     }
 
     private String loadPreviewCommentsScript() {
@@ -2792,7 +2832,8 @@ public class ViewerActivity extends Activity {
     private String buildPreviewCommentsJson() {
         JSONArray array = new JSONArray();
         for (DocumentComment comment : comments) {
-            if (comment == null || comment.quote == null || comment.quote.isEmpty()) {
+            if (comment == null || comment.anchorPage > 0
+                    || comment.quote == null || comment.quote.isEmpty()) {
                 continue;
             }
             try {
@@ -2813,12 +2854,63 @@ public class ViewerActivity extends Activity {
         return array.toString();
     }
 
+    private String buildPdfCommentsJson() {
+        JSONArray array = new JSONArray();
+        for (DocumentComment comment : comments) {
+            if (comment == null || comment.anchorPage <= 0) continue;
+            try {
+                JSONObject item = new JSONObject();
+                item.put("id", comment.id);
+                item.put("quote", comment.quote == null ? "" : comment.quote);
+                item.put("occurrence", comment.occurrence);
+                item.put("comment", comment.comment == null ? "" : comment.comment);
+                item.put("anchorPage", comment.anchorPage);
+                item.put("anchorX", comment.anchorX);
+                item.put("anchorY", comment.anchorY);
+                item.put("date", CommentStore.formatTimestamp(this,
+                        comment.createdAt > 0 ? comment.createdAt : comment.updatedAt));
+                item.put("bookmark", getString(R.string.comment_bookmark));
+                item.put("editLabel", getString(R.string.edit));
+                array.put(item);
+            } catch (Exception ignored) {
+                // Skip malformed comment entry.
+            }
+        }
+        return array.toString();
+    }
+
     private void refreshPreviewComments() {
         if (webView == null || !previewCommentsReady || !isPreviewActive()
-                || (kind != Kind.MARKDOWN && kind != Kind.HTML)
                 || imagePreviewWebView != null) {
             return;
         }
+        if (kind == Kind.PDF) {
+            String quoted = JSONObject.quote(buildPdfCommentsJson());
+            StringBuilder call = new StringBuilder();
+            call.append("window.__appApplyPdfComments && window.__appApplyPdfComments(")
+                    .append(quoted).append(");");
+            if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
+                call.append(" window.__appOpenComment && window.__appOpenComment(")
+                        .append(pendingCommentId).append(");");
+                pendingCommentId = -1;
+            }
+            webView.evaluateJavascript(call.toString(), null);
+            return;
+        }
+        if (kind == Kind.IMAGE) {
+            String quoted = JSONObject.quote(buildPdfCommentsJson());
+            StringBuilder call = new StringBuilder();
+            call.append("window.__appApplyImageComments && window.__appApplyImageComments(")
+                    .append(quoted).append(");");
+            if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
+                call.append(" window.__appOpenComment && window.__appOpenComment(")
+                        .append(pendingCommentId).append(");");
+                pendingCommentId = -1;
+            }
+            webView.evaluateJavascript(call.toString(), null);
+            return;
+        }
+        if (kind != Kind.MARKDOWN && kind != Kind.HTML) return;
         String json = buildPreviewCommentsJson();
         String quoted = JSONObject.quote(json);
         StringBuilder applyCall = new StringBuilder();
@@ -2858,7 +2950,8 @@ public class ViewerActivity extends Activity {
 
     private void scrollToComment(DocumentComment comment) {
         if (comment == null) return;
-        if ((kind == Kind.MARKDOWN || kind == Kind.HTML) && isPreviewActive()) {
+        if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
+                || kind == Kind.IMAGE) && isPreviewActive()) {
             if (previewCommentsReady && webView != null) {
                 webView.evaluateJavascript(
                         "window.__appOpenComment && window.__appOpenComment("
@@ -2879,7 +2972,8 @@ public class ViewerActivity extends Activity {
 
     private void maybeOpenPendingComment() {
         if (pendingCommentId < 0 || loaded == null) return;
-        if ((kind == Kind.MARKDOWN || kind == Kind.HTML) && isPreviewActive()) {
+        if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
+                || kind == Kind.IMAGE) && isPreviewActive()) {
             if (previewCommentsReady) {
                 DocumentComment target = findCommentById(pendingCommentId);
                 pendingCommentId = -1;
@@ -2908,12 +3002,54 @@ public class ViewerActivity extends Activity {
                         DocumentComment comment = comments.get(i);
                         if (comment != null && comment.id == id) {
                             showCommentEditorDialog(i, comment.start, comment.end,
-                                    comment.quote, comment.occurrence, comment.comment);
+                                    comment.quote, comment.occurrence, comment.comment,
+                                    comment.anchorPage, comment.anchorX, comment.anchorY);
                             return;
                         }
                     }
                 } catch (Exception ignored) {
                     // Invalid comment id from the page.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void addImage(String xText, String yText) {
+            runOnUiThread(() -> {
+                if (loaded == null || kind != Kind.IMAGE || !isPreviewActive()
+                        || loading || imagePreviewWebView != null) {
+                    return;
+                }
+                if (webView != null && webView.shouldSuppressBackgroundClick()) return;
+                try {
+                    float x = Float.parseFloat(xText);
+                    float y = Float.parseFloat(yText);
+                    x = Math.max(0f, Math.min(1f, x));
+                    y = Math.max(0f, Math.min(1f, y));
+                    String quote = getString(R.string.image);
+                    showCommentEditorDialog(-1, -1, -1, quote, 0, null, 1, x, y);
+                } catch (Exception ignored) {
+                    // Invalid image annotation coordinates.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void addPdf(String pageText, String xText, String yText) {
+            runOnUiThread(() -> {
+                if (loaded == null || kind != Kind.PDF || !isPreviewActive() || loading) return;
+                if (webView != null && webView.shouldSuppressBackgroundClick()) return;
+                try {
+                    int page = Integer.parseInt(pageText);
+                    float x = Float.parseFloat(xText);
+                    float y = Float.parseFloat(yText);
+                    if (page <= 0) return;
+                    x = Math.max(0f, Math.min(1f, x));
+                    y = Math.max(0f, Math.min(1f, y));
+                    String quote = getString(R.string.pdf_page_alt, page);
+                    showCommentEditorDialog(-1, -1, -1, quote, 0, null, page, x, y);
+                } catch (Exception ignored) {
+                    // Invalid PDF annotation coordinates.
                 }
             });
         }
@@ -2946,6 +3082,39 @@ public class ViewerActivity extends Activity {
         return best;
     }
 
+    private int findCommentIndexForPdfSelection(String quote, int occurrence, int page) {
+        if (quote == null || quote.isEmpty()) return -1;
+        int fallback = -1;
+        for (int i = 0; i < comments.size(); i++) {
+            DocumentComment comment = comments.get(i);
+            if (comment == null || comment.anchorPage != page
+                    || comment.quote == null || comment.quote.isEmpty()) {
+                continue;
+            }
+            if (comment.quote.equals(quote)) {
+                if (comment.occurrence == occurrence) return i;
+                if (fallback < 0) fallback = i;
+            }
+        }
+        if (fallback >= 0) return fallback;
+        int best = -1;
+        int bestLength = 0;
+        for (int i = 0; i < comments.size(); i++) {
+            DocumentComment comment = comments.get(i);
+            if (comment == null || comment.anchorPage != page
+                    || comment.quote == null || comment.quote.isEmpty()) {
+                continue;
+            }
+            if (comment.quote.contains(quote) || quote.contains(comment.quote)) {
+                if (comment.quote.length() > bestLength) {
+                    bestLength = comment.quote.length();
+                    best = i;
+                }
+            }
+        }
+        return best;
+    }
+
     private void requestPreviewEditComment(final ObservableWebView view, final ActionMode mode) {
         if (!canCommentInPreview() || view == null) {
             if (mode != null) mode.finish();
@@ -2962,11 +3131,15 @@ public class ViewerActivity extends Activity {
                         JSONObject selection = new JSONObject(decoded);
                         String quote = selection.optString("quote", "").trim();
                         int occurrence = selection.optInt("occurrence", 0);
-                        int index = findCommentIndexForPreviewSelection(quote, occurrence);
+                        int page = selection.optInt("page", 0);
+                        int index = kind == Kind.PDF
+                                ? findCommentIndexForPdfSelection(quote, occurrence, page)
+                                : findCommentIndexForPreviewSelection(quote, occurrence);
                         if (index >= 0 && index < comments.size()) {
                             DocumentComment comment = comments.get(index);
                             showCommentEditorDialog(index, comment.start, comment.end,
-                                    comment.quote, comment.occurrence, comment.comment);
+                                    comment.quote, comment.occurrence, comment.comment,
+                                    comment.anchorPage, comment.anchorX, comment.anchorY);
                         }
                     } catch (Exception ignored) {
                         // Invalid selection payload.
@@ -2991,6 +3164,17 @@ public class ViewerActivity extends Activity {
                         String quote = selection.optString("quote", "").trim();
                         int occurrence = selection.optInt("occurrence", 0);
                         if (quote.isEmpty()) return;
+                        if (kind == Kind.PDF) {
+                            int page = selection.optInt("page", 0);
+                            if (page <= 0) return;
+                            float x = (float) Math.max(0.0, Math.min(1.0,
+                                    selection.optDouble("x", 0.0)));
+                            float y = (float) Math.max(0.0, Math.min(1.0,
+                                    selection.optDouble("y", 0.0)));
+                            showCommentEditorDialog(-1, -1, -1, quote, occurrence,
+                                    null, page, x, y);
+                            return;
+                        }
                         int start = -1;
                         int end = -1;
                         String source = previewText != null
@@ -3002,7 +3186,7 @@ public class ViewerActivity extends Activity {
                                 end = found + quote.length();
                             }
                         }
-                        showCommentEditorDialog(-1, start, end, quote, occurrence, null);
+                        showCommentEditorDialog(-1, start, end, quote, occurrence, null, 0, 0f, 0f);
                     } catch (Exception ignored) {
                         // Invalid selection payload.
                     }
@@ -3089,10 +3273,6 @@ public class ViewerActivity extends Activity {
                         Menu.NONE, R.string.menu_footnote);
                 add.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
                         | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
-                MenuItem edit = menu.add(Menu.NONE, R.id.action_edit_comment,
-                        Menu.NONE, R.string.menu_edit_footnote);
-                edit.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
-                        | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
                 return true;
             }
 
@@ -3100,10 +3280,6 @@ public class ViewerActivity extends Activity {
             public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
                 MenuItem add = menu.findItem(R.id.action_add_comment);
                 if (add != null) add.setVisible(canAddCommentFrom(sourceView));
-                MenuItem edit = menu.findItem(R.id.action_edit_comment);
-                if (edit != null) {
-                    edit.setVisible(findCommentIndexForSelection(sourceView) >= 0);
-                }
                 return true;
             }
 
@@ -3112,16 +3288,6 @@ public class ViewerActivity extends Activity {
                 if (item.getItemId() == R.id.action_add_comment) {
                     addCommentFromSelection(sourceView);
                     mode.finish();
-                    return true;
-                }
-                if (item.getItemId() == R.id.action_edit_comment) {
-                    int index = findCommentIndexForSelection(sourceView);
-                    mode.finish();
-                    if (index >= 0 && index < comments.size()) {
-                        DocumentComment comment = comments.get(index);
-                        showCommentEditorDialog(index, comment.start, comment.end,
-                                comment.quote, comment.occurrence, comment.comment);
-                    }
                     return true;
                 }
                 return false;
@@ -3183,7 +3349,7 @@ public class ViewerActivity extends Activity {
         if (start >= end) return;
         String quote = content.subSequence(start, end).toString();
         if (quote.trim().isEmpty()) return;
-        showCommentEditorDialog(-1, start, end, quote, 0, null);
+        showCommentEditorDialog(-1, start, end, quote, 0, null, 0, 0f, 0f);
     }
 
     private TextView createCommentDialogButton(int textRes, int textColor) {
@@ -3206,7 +3372,8 @@ public class ViewerActivity extends Activity {
 
     private void showCommentEditorDialog(final int editIndex, final int start, final int end,
                                          final String quote, final int occurrence,
-                                         final String existing) {
+                                         final String existing, final int anchorPage,
+                                         final float anchorX, final float anchorY) {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(12), dp(20), 0);
@@ -3319,11 +3486,15 @@ public class ViewerActivity extends Activity {
             } else {
                 String key = currentCommentKey();
                 DocumentComment created = CommentStore.addComment(this, key,
-                        displayName, start, end, quote, body, occurrence);
+                        displayName, start, end, quote, body, occurrence,
+                        anchorPage, anchorX, anchorY);
                 if (created == null) {
                     created = new DocumentComment(System.nanoTime(),
                             start, end, quote, body);
                     created.occurrence = occurrence;
+                    created.anchorPage = anchorPage;
+                    created.anchorX = anchorX;
+                    created.anchorY = anchorY;
                     created.createdAt = System.currentTimeMillis();
                     created.updatedAt = created.createdAt;
                 }
@@ -3400,7 +3571,8 @@ public class ViewerActivity extends Activity {
                 .setPositiveButton(android.R.string.ok, null)
                 .setNeutralButton(R.string.edit_comment, (dialog, which) ->
                         showCommentEditorDialog(index, comment.start, comment.end,
-                                comment.quote, comment.occurrence, comment.comment))
+                                comment.quote, comment.occurrence, comment.comment,
+                                comment.anchorPage, comment.anchorX, comment.anchorY))
                 .setNegativeButton(R.string.delete_comment, (dialog, which) ->
                         deleteCommentAt(index))
                 .show();
@@ -3721,6 +3893,7 @@ public class ViewerActivity extends Activity {
         } else if (loaded.isBinary()) {
             Prepared prepared = prepareBinary(displayName,
                     TextLoader.fromBytes(draftBytes, true), loadedEditable);
+            adoptPdfSession(prepared.kind == Kind.PDF ? prepared.pdfSession : null);
             kind = prepared.kind;
             previewHtml = prepared.html;
             previewText = "";
@@ -4569,7 +4742,8 @@ public class ViewerActivity extends Activity {
                             ? SyntaxHighlighter.Language.PLAIN : SyntaxHighlighter.detect(displayName);
                     bind(saved, detected, saved.isBinary() ? null
                                     : makeHighlightedText(detected, saved.text),
-                            prepared.kind, prepared.html, editableSaved, true);
+                            prepared.kind, prepared.html, editableSaved, true,
+                            prepared.pdfSession);
                     if (!saved.isBinary() && selectionStart >= 0 && selectionEnd >= 0) {
                         editor.setSelection(Math.min(selectionStart, editor.length()),
                                 Math.min(selectionEnd, editor.length()));
@@ -5287,7 +5461,8 @@ public class ViewerActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 progress.setVisibility(View.GONE);
-                if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML)
+                if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
+                        || kind == Kind.PDF || kind == Kind.IMAGE)
                         && imagePreviewWebView == null) {
                     previewCommentsReady = true;
                     previewCommentsScriptReady = false;
@@ -5375,11 +5550,63 @@ public class ViewerActivity extends Activity {
         return interceptHtmlResource(request.getUrl(), request);
     }
 
+    private WebResourceResponse interceptPdfPreviewResource(Uri uri,
+                                                            WebResourceRequest request) {
+        if (request != null && request.isForMainFrame()) {
+            return blockedResourceResponse();
+        }
+        String path = uri.getPath();
+        if (path == null) return blockedResourceResponse();
+        if ("/preview.css".equals(path) || "/i18n.js".equals(path)
+                || "/preview_comments.js".equals(path)) {
+            String asset = path.substring(1);
+            try {
+                String mime = mimeTypeForName(asset);
+                String encoding = "preview.css".equals(asset) ? "utf-8" : "UTF-8";
+                return new WebResourceResponse(mime, encoding, getAssets().open(asset));
+            } catch (Exception e) {
+                return blockedResourceResponse();
+            }
+        }
+        if (path.startsWith("/pages/")) {
+            PdfPreview.Session session = pdfSession;
+            if (session == null) return blockedResourceResponse();
+            String name = path.substring("/pages/".length());
+            if (!name.matches("page-[0-9]{1,3}")) {
+                return blockedResourceResponse();
+            }
+            int pageNumber;
+            try {
+                pageNumber = Integer.parseInt(name.substring("page-".length()));
+            } catch (Exception e) {
+                return blockedResourceResponse();
+            }
+            File file = session.pageFile(pageNumber);
+            if (file == null || !file.isFile()) return blockedResourceResponse();
+            try {
+                String mime = file.getName().endsWith(".png")
+                        ? "image/png" : "image/jpeg";
+                java.util.Map<String, String> headers = new java.util.HashMap<>();
+                headers.put("Content-Length", String.valueOf(file.length()));
+                headers.put("Cache-Control", "no-cache");
+                return new WebResourceResponse(mime, null, 200, "OK", headers,
+                        new FileInputStream(file));
+            } catch (Exception e) {
+                return blockedResourceResponse();
+            }
+        }
+        return blockedResourceResponse();
+    }
+
     private WebResourceResponse interceptHtmlResource(Uri uri, WebResourceRequest request) {
         if (uri == null) return null;
         String scheme = uri.getScheme();
         if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
             return null;
+        }
+        if ("https".equalsIgnoreCase(scheme)
+                && PDF_PREVIEW_HOST.equalsIgnoreCase(uri.getHost())) {
+            return interceptPdfPreviewResource(uri, request);
         }
         boolean localDocument = htmlPreviewActive && "https".equalsIgnoreCase(scheme)
                 && HTML_DOCUMENT_HOST.equalsIgnoreCase(uri.getHost());
@@ -5836,6 +6063,13 @@ public class ViewerActivity extends Activity {
             }
             webView.destroy();
             webView = null;
+        }
+        PdfPreview.Session session = pdfSession;
+        pdfSession = null;
+        if (session != null) {
+            File dir = session.pageDir;
+            session.close();
+            PdfPreview.deleteDirectory(dir);
         }
         super.onDestroy();
     }

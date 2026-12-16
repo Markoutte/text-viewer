@@ -365,15 +365,13 @@ public class WhitespaceLayout extends FrameLayout {
                                      float density) {
         commentHighlightPaint.setColor(0x55FFD54F);
         commentHighlightPaint.setStyle(Paint.Style.FILL);
-        commentFlagPaint.setColor(0xFFE59A00);
+        commentFlagPaint.setColor(0x8CFFD54F);
         commentFlagPaint.setStyle(Paint.Style.FILL);
-        commentFlagPaint.setStrokeWidth(Math.max(1f, density * 1.2f));
         TextPaint textPaint = textView.getPaint();
         float textSize = textPaint.getTextSize();
-        float flagWidth = density * 8f;
-        float flagHeight = density * 9f;
-        float poleHeight = density * 13f;
-        float hitPadding = density * 6f;
+        float flagRadius = density * 5f;
+        float innerRadius = density * 3.2f;
+        float hitPadding = density * 4f;
         for (DocumentComment comment : comments) {
             if (comment == null || !comment.active) continue;
             int start = comment.start;
@@ -384,9 +382,6 @@ public class WhitespaceLayout extends FrameLayout {
             int startLine = layout.getLineForOffset(start);
             int endLine = layout.getLineForOffset(Math.max(start, end - 1));
             if (endLine < firstLine || startLine > lastLine) continue;
-            commentPath.reset();
-            layout.getSelectionPath(start, end, commentPath);
-            canvas.drawPath(commentPath, commentHighlightPaint);
 
             int lastIndex = Math.max(start, end - 1);
             int line = layout.getLineForOffset(lastIndex);
@@ -399,22 +394,16 @@ public class WhitespaceLayout extends FrameLayout {
                 x = layout.getPrimaryHorizontal(lastIndex)
                         + textPaint.measureText(text, lastIndex, next);
             }
-            float flagX = x + density * 2f;
-            float flagY = baseline - textSize * 0.95f;
-            commentFlagPaint.setStyle(Paint.Style.STROKE);
-            canvas.drawLine(flagX, flagY, flagX, flagY + poleHeight, commentFlagPaint);
-            commentPath.reset();
-            commentPath.moveTo(flagX, flagY);
-            commentPath.lineTo(flagX + flagWidth, flagY + flagHeight * 0.5f);
-            commentPath.lineTo(flagX, flagY + flagHeight);
-            commentPath.close();
+            float flagCX = x + density * 6f;
+            float flagCY = baseline - textSize * 0.35f;
             commentFlagPaint.setStyle(Paint.Style.FILL);
-            canvas.drawPath(commentPath, commentFlagPaint);
+            canvas.drawCircle(flagCX, flagCY, flagRadius, commentFlagPaint);
+            canvas.drawCircle(flagCX, flagCY, innerRadius, commentFlagPaint);
             commentHits.add(new CommentHit(
-                    textLeft + flagX - hitPadding,
-                    textTop + flagY - hitPadding,
-                    textLeft + flagX + flagWidth + hitPadding,
-                    textTop + flagY + flagHeight + hitPadding,
+                    textLeft + flagCX - flagRadius - hitPadding,
+                    textTop + flagCY - flagRadius - hitPadding,
+                    textLeft + flagCX + flagRadius + hitPadding,
+                    textTop + flagCY + flagRadius + hitPadding,
                     comment));
         }
     }

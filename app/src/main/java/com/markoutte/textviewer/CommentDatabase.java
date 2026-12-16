@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 final class CommentDatabase extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "document_comments.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     CommentDatabase(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -28,6 +28,9 @@ final class CommentDatabase extends SQLiteOpenHelper {
                 + "quote TEXT,"
                 + "comment TEXT NOT NULL,"
                 + "occurrence INTEGER NOT NULL DEFAULT 0,"
+                + "anchor_page INTEGER NOT NULL DEFAULT 0,"
+                + "anchor_x REAL NOT NULL DEFAULT 0,"
+                + "anchor_y REAL NOT NULL DEFAULT 0,"
                 + "created_at INTEGER NOT NULL,"
                 + "updated_at INTEGER NOT NULL)");
         db.execSQL("CREATE INDEX comments_document_idx ON comments(document_key)");
@@ -48,6 +51,10 @@ final class CommentDatabase extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Version 1 is the initial schema.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE comments ADD COLUMN anchor_page INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE comments ADD COLUMN anchor_x REAL NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE comments ADD COLUMN anchor_y REAL NOT NULL DEFAULT 0");
+        }
     }
 }
