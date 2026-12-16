@@ -3287,24 +3287,17 @@ public class ViewerActivity extends Activity {
 
     private void openLinkedLocalDocument(final File file, final File root) {
         if (saving || loading) return;
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.open_link_title)
-                .setMessage(getString(R.string.open_link_local_message, file.getName()))
-                .setPositiveButton(R.string.open_link_confirm, (dialog, which) -> {
-                    Runnable navigate = () -> {
-                        if (loaded != null) {
-                            history.add(captureHistoryEntry());
-                        }
-                        startLocalDocument(file, root);
-                    };
-                    if (isDirty()) {
-                        confirmDiscard(navigate);
-                    } else {
-                        navigate.run();
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        Runnable navigate = () -> {
+            if (loaded != null) {
+                history.add(captureHistoryEntry());
+            }
+            startLocalDocument(file, root);
+        };
+        if (isDirty()) {
+            confirmDiscard(navigate);
+        } else {
+            navigate.run();
+        }
     }
 
     private HistoryEntry captureHistoryEntry() {
