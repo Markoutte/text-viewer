@@ -631,7 +631,7 @@ final class CommentStore {
                 deleteButton.setOnClickListener(v -> new AlertDialog.Builder(activity)
                         .setMessage(R.string.delete_comment_confirm)
                         .setPositiveButton(R.string.delete_comment, (dialog, which) -> {
-                            deleteComment(activity, comment.id);
+                            deleteCommentFromDialog(activity, comment.id);
                             if (dialogHolder[0] != null) dialogHolder[0].dismiss();
                             showAllCommentsDialog(activity);
                         })
@@ -663,6 +663,14 @@ final class CommentStore {
                 .create();
         dialogHolder[0] = dialog;
         dialog.show();
+    }
+
+    private static void deleteCommentFromDialog(Activity activity, long commentId) {
+        if (activity instanceof ViewerActivity
+                && ((ViewerActivity) activity).removeCommentById(commentId)) {
+            return;
+        }
+        deleteComment(activity, commentId);
     }
 
     private static void openComment(Activity activity, String documentKey, long commentId) {

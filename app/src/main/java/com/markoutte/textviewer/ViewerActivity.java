@@ -157,6 +157,22 @@ public class ViewerActivity extends Activity {
 
     private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV }
 
+    private static final class PendingCommentEditor {
+        int editIndex;
+        int start;
+        int end;
+        int occurrence;
+        int anchorPage;
+        float anchorX;
+        float anchorY;
+        String quote;
+        String existing;
+        String inputText;
+        boolean listExpanded;
+        List<CommentAudio> originalAudios = new ArrayList<>();
+        List<CommentAudio> workingAudios = new ArrayList<>();
+    }
+
     /** The outcome of classifying a loaded file. */
     private static final class Prepared {
         final TextLoader.Result result;
@@ -418,6 +434,8 @@ public class ViewerActivity extends Activity {
     private long pendingCommentId = -1;
     private boolean pendingStartEditing;
     private Runnable pendingRecordAudioAction;
+    private PendingCommentEditor activeCommentEditor;
+    private PendingCommentEditor pendingCommentEditorRestore;
     private CommentAudioRecorder audioRecorder;
     private final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
     private HistoryEntry pendingRestore;
@@ -588,6 +606,10 @@ public class ViewerActivity extends Activity {
                             Toast.LENGTH_LONG).show();
                 }
             }
+        }
+        if (savedInstanceState != null) {
+            pendingCommentEditorRestore = parsePendingCommentEditor(
+                    savedInstanceState.getString("comment_editor_state"));
         }
         cleanupStaleDrafts();
         findViewById(R.id.viewer_back).setOnClickListener(v -> onBackPressed());
@@ -1816,6 +1838,7 @@ public class ViewerActivity extends Activity {
         }
         updateCommentOverlays();
         maybeOpenPendingComment();
+        maybeRestorePendingCommentEditor();
         schedulePendingScrollRestore();
         resetDocumentWatchBaseline();
     }
@@ -3681,6 +3704,89 @@ public class ViewerActivity extends Activity {
         return animator;
     }
 
+    private void savePendingCommentEditor(Bundle outState) {
+        PendingCommentEditor state = activeCommentEditor;
+        if (state == null) return;
+        try {
+            JSONObject object = new JSONObject();
+            object.put("editIndex", state.editIndex);
+            object.put("start", state.start);
+            object.put("end", state.end);
+            object.put("occurrence", state.occurrence);
+            object.put("anchorPage", state.anchorPage);
+            object.put("anchorX", state.anchorX);
+            object.put("anchorY", state.anchorY);
+            object.put("quote", state.quote == null ? "" : state.quote);
+            object.put("existing", state.existing == null ? "" : state.existing);
+            object.put("inputText", state.inputText == null ? "" : state.inputText);
+            object.put("listExpanded", state.listExpanded);
+            JSONArray audios = new JSONArray();
+            for (CommentAudio audio : state.workingAudios) {
+                if (audio == null) continue;
+                JSONObject entry = new JSONObject();
+                entry.put("id", audio.id);
+                entry.put("commentId", audio.commentId);
+                entry.put("path", audio.path == null ? "" : audio.path);
+                entry.put("duration", audio.duration);
+                entry.put("waveform", audio.waveform == null ? "" : audio.waveform);
+                entry.put("createdAt", audio.createdAt);
+                audios.put(entry);
+            }
+            object.put("audios", audios);
+            outState.putString("comment_editor_state", object.toString());
+        } catch (Exception ignored) {
+            // Ignore state serialization failures.
+        }
+    }
+
+    private static PendingCommentEditor parsePendingCommentEditor(String json) {
+        if (json == null || json.isEmpty()) return null;
+        try {
+            JSONObject object = new JSONObject(json);
+            PendingCommentEditor state = new PendingCommentEditor();
+            state.editIndex = object.optInt("editIndex", -1);
+            state.start = object.optInt("start", -1);
+            state.end = object.optInt("end", -1);
+            state.occurrence = object.optInt("occurrence", 0);
+            state.anchorPage = object.optInt("anchorPage", 0);
+            state.anchorX = (float) object.optDouble("anchorX", 0.0);
+            state.anchorY = (float) object.optDouble("anchorY", 0.0);
+            state.quote = object.optString("quote", "");
+            state.existing = object.optString("existing", "");
+            state.inputText = object.optString("inputText", "");
+            state.listExpanded = object.optBoolean("listExpanded", false);
+            JSONArray audios = object.optJSONArray("audios");
+            if (audios != null) {
+                for (int i = 0; i < audios.length(); i++) {
+                    JSONObject entry = audios.optJSONObject(i);
+                    if (entry == null) continue;
+                    state.workingAudios.add(new CommentAudio(
+                            entry.optLong("id", 0),
+                            entry.optLong("commentId", 0),
+                            entry.optString("path", ""),
+                            entry.optLong("duration", 0),
+                            entry.optString("waveform", ""),
+                            entry.optLong("createdAt", 0)));
+                }
+            }
+            return state;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void maybeRestorePendingCommentEditor() {
+        PendingCommentEditor state = pendingCommentEditorRestore;
+        if (state == null || loaded == null || loading) return;
+        if (state.editIndex >= 0 && state.editIndex >= comments.size()) {
+            pendingCommentEditorRestore = null;
+            return;
+        }
+        showCommentEditorDialog(state.editIndex, state.start, state.end,
+                state.quote, state.occurrence, state.existing,
+                state.anchorPage, state.anchorX, state.anchorY);
+    }
+
     private void showCommentEditorDialog(final int editIndex, final int start, final int end,
                                          final String quote, final int occurrence,
                                          final String existing, final int anchorPage,
@@ -3702,6 +3808,36 @@ public class ViewerActivity extends Activity {
             workingAudios.add(new CommentAudio(audio.id, audio.commentId, audio.path,
                     audio.duration, audio.waveform, audio.createdAt));
         }
+        PendingCommentEditor restoreState = pendingCommentEditorRestore;
+        boolean useRestore = restoreState != null
+                && restoreState.editIndex == editIndex
+                && restoreState.start == start
+                && restoreState.end == end
+                && (restoreState.quote == null ? quote == null
+                : restoreState.quote.equals(quote == null ? "" : quote));
+        if (useRestore) {
+            pendingCommentEditorRestore = null;
+            workingAudios.clear();
+            workingAudios.addAll(restoreState.workingAudios);
+        } else if (restoreState != null) {
+            pendingCommentEditorRestore = null;
+        }
+        final String initialText = useRestore ? restoreState.inputText : existing;
+        final boolean restoreExpanded = useRestore && restoreState.listExpanded;
+        final PendingCommentEditor editorState = new PendingCommentEditor();
+        editorState.editIndex = editIndex;
+        editorState.start = start;
+        editorState.end = end;
+        editorState.occurrence = occurrence;
+        editorState.anchorPage = anchorPage;
+        editorState.anchorX = anchorX;
+        editorState.anchorY = anchorY;
+        editorState.quote = quote;
+        editorState.existing = existing;
+        editorState.inputText = initialText == null ? "" : initialText;
+        editorState.originalAudios = originalAudios;
+        editorState.workingAudios = workingAudios;
+        activeCommentEditor = editorState;
         final boolean[] committed = {false};
 
         LinearLayout content = new LinearLayout(this);
@@ -3770,11 +3906,14 @@ public class ViewerActivity extends Activity {
 
             @Override
             public void afterTextChanged(Editable s) {
+                if (activeCommentEditor == editorState) {
+                    editorState.inputText = s == null ? "" : s.toString();
+                }
                 applyMarkdownHighlight.run();
             }
         });
-        if (existing != null) {
-            input.setText(existing);
+        if (initialText != null) {
+            input.setText(initialText);
             input.setSelection(input.getText().length());
         }
         applyMarkdownHighlight.run();
@@ -3941,6 +4080,7 @@ public class ViewerActivity extends Activity {
             updateHeaderRef[0].run();
             if (workingAudios.isEmpty()) {
                 listExpanded[0] = false;
+                editorState.listExpanded = false;
                 if (listAnimator[0] != null) listAnimator[0].cancel();
                 audioScrollParams.height = 0;
                 audioScroll.setVisibility(View.GONE);
@@ -3954,6 +4094,7 @@ public class ViewerActivity extends Activity {
             if (workingAudios.isEmpty()) return;
             if (listExpanded[0]) {
                 listExpanded[0] = false;
+                editorState.listExpanded = false;
                 if (listAnimator[0] != null) listAnimator[0].cancel();
                 listAnimator[0] = animateViewHeight(audioScroll, audioScrollParams,
                         audioScrollParams.height, 0, 200L,
@@ -3962,6 +4103,7 @@ public class ViewerActivity extends Activity {
                         });
             } else {
                 listExpanded[0] = true;
+                editorState.listExpanded = true;
                 rebuildListRef[0].run();
                 int desired = Math.min(maxListHeight,
                         workingAudios.size() * (cardHeight + cardGap) + dp(8));
@@ -4148,7 +4290,8 @@ public class ViewerActivity extends Activity {
             }
             audioPlayer.stop();
             if (listAnimator[0] != null) listAnimator[0].cancel();
-            if (!committed[0]) {
+            if (activeCommentEditor == editorState) activeCommentEditor = null;
+            if (!committed[0] && !isChangingConfigurations()) {
                 for (CommentAudio audio : workingAudios) {
                     if (audio != null && audio.id <= 0) {
                         CommentStore.deleteAudioFile(ViewerActivity.this, audio.path);
@@ -4169,6 +4312,14 @@ public class ViewerActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT);
             window.setSoftInputMode(
                     android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        if (restoreExpanded && !workingAudios.isEmpty()) {
+            audioLink.post(() -> {
+                if (!destroyed && dialog.isShowing()
+                        && audioLink.getVisibility() == View.VISIBLE) {
+                    audioLink.performClick();
+                }
+            });
         }
     }
 
@@ -4294,6 +4445,17 @@ public class ViewerActivity extends Activity {
             }
         });
         dialog.show();
+    }
+
+    boolean removeCommentById(long commentId) {
+        for (int i = 0; i < comments.size(); i++) {
+            DocumentComment comment = comments.get(i);
+            if (comment != null && comment.id == commentId) {
+                deleteCommentAt(i);
+                return true;
+            }
+        }
+        return false;
     }
 
     private void deleteCommentAt(int index) {
@@ -6735,6 +6897,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        savePendingCommentEditor(outState);
         if (!isDirty()) return;
         try {
             File next = File.createTempFile("draft-", ".txt", getCacheDir());
