@@ -21,6 +21,8 @@ public class MainActivity extends Activity {
 
         View openButton = findViewById(R.id.open_file_button);
         openButton.setOnClickListener(v -> pickFile());
+        View newDocumentButton = findViewById(R.id.new_document_button);
+        newDocumentButton.setOnClickListener(v -> NewDocument.startPicker(this));
         View commentsButton = findViewById(R.id.all_comments_button);
         commentsButton.setOnClickListener(v -> CommentStore.showAllCommentsDialog(this));
         TextView appInfo = findViewById(R.id.app_info);
@@ -80,7 +82,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_OPEN_DOCUMENT || resultCode != RESULT_OK || data == null) {
+        if (resultCode != RESULT_OK || data == null) {
+            return;
+        }
+        if (requestCode == NewDocument.REQUEST_CODE) {
+            NewDocument.openCreated(this, data);
+            return;
+        }
+        if (requestCode != REQUEST_OPEN_DOCUMENT) {
             return;
         }
         Uri uri = data.getData();

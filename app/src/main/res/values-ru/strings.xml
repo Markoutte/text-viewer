@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">Просмотр текста</string>
 
+    <string name="new_document">Новый документ</string>
+    <string name="new_document_default_name">Новый документ.txt</string>
     <string name="open_file">Открыть файл</string>
     <string name="home_hint">Текст, Markdown, CSV, todo.txt, изображения и бинарные файлы</string>
     <string name="app_info">Версия %1$s (%2$d)\nСборка: %3$s</string>

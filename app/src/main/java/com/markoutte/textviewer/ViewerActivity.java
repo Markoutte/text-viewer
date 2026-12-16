@@ -146,6 +146,7 @@ public class ViewerActivity extends Activity {
     private static final int REQUEST_SAVE_AS = 2002;
     static final String EXTRA_COMMENT_ID = "com.markoutte.textviewer.extra.COMMENT_ID";
     static final String EXTRA_LOCAL_PATH = "com.markoutte.textviewer.extra.LOCAL_PATH";
+    static final String EXTRA_START_EDITING = "com.markoutte.textviewer.extra.START_EDITING";
     private static final long DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000L;
     private static final long LEGACY_GESTURE_WINDOW_MS = 1000L;
     private static final int MAX_PREVIEW_IMAGE_SRC_CHARS = 12 * 1024 * 1024;
@@ -414,6 +415,7 @@ public class ViewerActivity extends Activity {
     private boolean previewCommentsScriptReady;
     private String previewCommentsScript;
     private long pendingCommentId = -1;
+    private boolean pendingStartEditing;
     private HistoryEntry pendingRestore;
     private ReloadPosition pendingReloadPosition;
     private Kind pendingReloadKind;
@@ -741,6 +743,7 @@ public class ViewerActivity extends Activity {
             return;
         }
         pendingCommentId = intent.getLongExtra(EXTRA_COMMENT_ID, -1);
+        pendingStartEditing = intent.getBooleanExtra(EXTRA_START_EDITING, false);
 
         String action = intent.getAction();
         if (Intent.ACTION_SEND.equals(action)
@@ -1689,6 +1692,7 @@ public class ViewerActivity extends Activity {
             }
         }
         highlightGeneration++;
+        boolean startEditing = false;
         if (editable) {
             if (restoredDraft != null && restoredSourceHash != null
                     && !Arrays.equals(restoredSourceHash, sha256(result.originalBytes))) {
@@ -1731,6 +1735,11 @@ public class ViewerActivity extends Activity {
                 editing = restoredEditing;
                 restoredDraft = null;
             }
+            startEditing = !preserve && pendingStartEditing;
+            if (startEditing) {
+                pendingStartEditing = false;
+                if (!result.isBinary()) editing = true;
+            }
             // Non-image binary files have a single hex editing mode: open them
             // directly in it instead of starting in a separate read-only view.
             if (editable && result.isBinary() && newKind == Kind.HEX) {
@@ -1761,6 +1770,19 @@ public class ViewerActivity extends Activity {
             banner.setVisibility(View.GONE);
         }
         renderContent(!preserve);
+        if (startEditing && editing && showsTextEditor()) {
+            editor.postDelayed(() -> {
+                if (destroyed || !showsTextEditor()) return;
+                editor.requestFocus();
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager)
+                                getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.showSoftInput(editor,
+                            android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                }
+            }, 150L);
+        }
         if (keepPreview && result.isBinary() && isHexEditing() && webView != null) {
             webView.evaluateJavascript(
                     "window.hexCommitData && window.hexCommitData()", null);
@@ -4865,6 +4887,8 @@ public class ViewerActivity extends Activity {
                 android.util.Log.w("ViewerActivity", "Save-as grant is temporary", e);
             }
             writeDocument(selected, true);
+        } else if (requestCode == NewDocument.REQUEST_CODE) {
+            NewDocument.openCreated(this, data);
         }
     }
 
@@ -4920,6 +4944,10 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean handleMenuAction(int id) {
+        if (id == R.id.action_new_document) {
+            NewDocument.startPicker(this);
+            return true;
+        }
         if (id == R.id.action_find) {
             showSearch();
             return true;

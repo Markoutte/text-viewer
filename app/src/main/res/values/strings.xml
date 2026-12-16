@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">Text Viewer</string>
 
+    <string name="new_document">New document</string>
+    <string name="new_document_default_name">New document.txt</string>
     <string name="open_file">Open a file</string>
     <string name="home_hint">Text, Markdown, CSV, todo.txt, images, and binary files</string>
     <string name="app_info">Version %1$s (%2$d)\nBuilt %3$s</string>

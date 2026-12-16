@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">文本查看器</string>
 
+    <string name="new_document">新建文档</string>
+    <string name="new_document_default_name">新建文档.txt</string>
     <string name="open_file">打开文件</string>
     <string name="home_hint">文本、Markdown、CSV、todo.txt、图片和二进制文件</string>
     <string name="app_info">版本 %1$s (%2$d)\n构建于 %3$s</string>
