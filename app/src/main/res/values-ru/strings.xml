@@ -110,4 +110,14 @@
     <string name="comment_history_edited">Текст изменён</string>
     <string name="comment_history_moved">Позиция обновлена</string>
     <string name="menu_edit_footnote">Изменить сноску</string>
+    <string name="comment_audio_voice_note">Голосовая заметка</string>
+    <string name="comment_audio_record">Записать голосовую заметку</string>
+    <string name="comment_audio_stop">Остановить запись</string>
+    <string name="comment_audio_play">Воспроизвести голосовую заметку</string>
+    <string name="comment_audio_stop_playback">Остановить воспроизведение</string>
+    <string name="comment_audio_remove">Удалить запись</string>
+    <string name="comment_audio_recording">Запись…</string>
+    <string name="comment_audio_recording_failed">Не удалось записать аудио</string>
+    <string name="comment_audio_permission_denied">Нужно разрешение на микрофон</string>
+    <string name="comment_audio_all">Всего аудио: %1$d</string>
 </resources>

@@ -11,6 +11,7 @@ final class DocumentComment {
     int anchorPage;
     float anchorX;
     float anchorY;
+    java.util.List<CommentAudio> audios = new java.util.ArrayList<>();
     long createdAt;
     long updatedAt;
     boolean active = true;

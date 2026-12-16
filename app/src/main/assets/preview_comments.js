@@ -57,6 +57,14 @@
             'padding-left:8px;border-left:2px solid currentColor;opacity:0.75;}' +
             '.app-comment-popup-text a{color:#2f6feb;}' +
             'html[data-theme="dark"] .app-comment-popup-text a{color:#7aa7ff;}' +
+            '.app-comment-popup-audio-row{margin-top:8px;display:flex;flex-wrap:wrap;' +
+            'gap:6px;}' +
+            '.app-comment-popup-audio{display:inline-flex;align-items:center;gap:5px;' +
+            'border:1px solid rgba(47,111,235,0.35);border-radius:8px;padding:5px 9px;' +
+            'background:rgba(47,111,235,0.08);color:#2f6feb;font:inherit;font-size:12px;' +
+            'font-weight:600;cursor:pointer;}' +
+            'html[data-theme="dark"] .app-comment-popup-audio{color:#7aa7ff;' +
+            'border-color:rgba(122,167,255,0.4);background:rgba(122,167,255,0.12);}' +
             '.app-comment-popup-footer{display:flex;align-items:center;gap:8px;' +
             'margin-top:8px;}' +
             '.app-comment-popup-date{font-size:11px;opacity:0.6;flex:1;min-width:0;}' +
@@ -357,6 +365,7 @@
         if (!forceOpen && popup && popup.style.display !== 'none'
                 && popup.getAttribute('data-comment-id') === String(id)) {
             popup.style.display = 'none';
+            stopCommentAudioPlayback();
             return;
         }
         if (!popup) {
@@ -390,6 +399,44 @@
             body.innerHTML = renderSimpleMarkdown(bodyText);
         }
         popup.appendChild(body);
+        if (comment.audios && comment.audios.length) {
+            var audioRow = document.createElement('div');
+            audioRow.className = 'app-comment-popup-audio-row';
+            var audioPlayLabel = String(comment.audioPlayLabel || 'Play');
+            var audioStopLabel = String(comment.audioStopLabel || 'Stop');
+            var audioVoiceLabel = String(comment.audioVoiceLabel || 'Voice note');
+            for (var audioIndex = 0; audioIndex < comment.audios.length; audioIndex++) {
+                (function (audioEntry) {
+                    var audioButton = document.createElement('button');
+                    audioButton.type = 'button';
+                    audioButton.className = 'app-comment-popup-audio';
+                    audioButton.setAttribute('data-app-audio-id', String(audioEntry.id));
+                    var audioDurationLabel = String(audioEntry.durationLabel || '');
+                    var updateAudioLabel = function (playing) {
+                        var parts = [playing ? '■' : '▶', audioVoiceLabel];
+                        if (audioDurationLabel) parts.push(audioDurationLabel);
+                        parts.push(playing ? audioStopLabel : audioPlayLabel);
+                        audioButton.textContent = parts.join(' · ');
+                    };
+                    updateAudioLabel(false);
+                    audioButton.__updateAudioLabel = updateAudioLabel;
+                    audioButton.addEventListener('click', function (event) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        var bridge = window.PreviewComments;
+                        if (bridge && bridge.playAudio) {
+                            try {
+                                bridge.playAudio(String(audioEntry.id));
+                            } catch (error) {
+                                // Native audio playback is unavailable.
+                            }
+                        }
+                    });
+                    audioRow.appendChild(audioButton);
+                })(comment.audios[audioIndex]);
+            }
+            popup.appendChild(audioRow);
+        }
         if (comment.date) {
             var footer = document.createElement('div');
             footer.className = 'app-comment-popup-footer';
@@ -412,6 +459,27 @@
     var lastPopupTapId = null;
     var lastPopupTapTime = 0;
     var suppressPopupClickUntil = 0;
+
+    function stopCommentAudioPlayback() {
+        var bridge = window.PreviewComments;
+        if (bridge && bridge.stopAudio) {
+            try {
+                bridge.stopAudio();
+            } catch (error) {
+                // Native audio playback is unavailable.
+            }
+        }
+    }
+
+    window.__appAudioState = function (id, playing) {
+        var buttons = document.querySelectorAll('.app-comment-popup-audio');
+        for (var i = 0; i < buttons.length; i++) {
+            if (String(buttons[i].getAttribute('data-app-audio-id')) === String(id)
+                    && typeof buttons[i].__updateAudioLabel === 'function') {
+                buttons[i].__updateAudioLabel(!!playing);
+            }
+        }
+    };
 
     function editCommentFromMarker(commentId) {
         var popup = document.getElementById('app-comment-popup');
@@ -487,6 +555,11 @@
         var tracking = false;
         popup.addEventListener('touchstart', function (event) {
             if (popup.__dismissing) return;
+            if (event.target && event.target.closest
+                    && event.target.closest('.app-comment-popup-audio, a')) {
+                tracking = false;
+                return;
+            }
             if (!event.touches || event.touches.length !== 1) {
                 tracking = false;
                 return;
@@ -566,6 +639,7 @@
             var popupWasOpen = !!(popup && popup.style.display === 'block');
             if (popup && (!target || !popup.contains(target))) {
                 popup.style.display = 'none';
+                if (popupWasOpen) stopCommentAudioPlayback();
             }
             // Dismissing a footnote popup should not also add a new PDF comment.
             if (popupWasOpen && (!target || !popup.contains(target))) return;

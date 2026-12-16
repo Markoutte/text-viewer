@@ -19,17 +19,20 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** SQLite-backed storage and UI helpers for per-document comments. */
 final class CommentStore {
@@ -108,6 +111,7 @@ final class CommentStore {
         } catch (Exception ignored) {
             // Return whatever could be read.
         }
+        attachAudioForDocument(sql, documentKey, result);
         return result;
     }
 
@@ -181,11 +185,144 @@ final class CommentStore {
         }
     }
 
-    static synchronized void deleteComment(Context context, long commentId) {
+    private static void attachAudioForDocument(SQLiteDatabase sql, String documentKey,
+                                               List<DocumentComment> comments) {
+        if (comments == null || comments.isEmpty()) return;
+        Map<Long, DocumentComment> byId = new HashMap<>();
+        for (DocumentComment comment : comments) {
+            if (comment != null) byId.put(comment.id, comment);
+        }
+        try (Cursor cursor = sql.rawQuery(
+                "SELECT a.id,a.comment_id,a.path,a.duration,a.waveform,a.created_at "
+                        + "FROM comment_audio a INNER JOIN comments c ON a.comment_id=c.id "
+                        + "WHERE c.document_key=? ORDER BY a.created_at ASC, a.id ASC",
+                new String[]{documentKey})) {
+            readAudioRows(cursor, byId);
+        } catch (Exception ignored) {
+            // Return comments without audio if the table cannot be read.
+        }
+    }
+
+    private static void attachAudioForAll(SQLiteDatabase sql,
+                                          Map<String, List<DocumentComment>> grouped) {
+        Map<Long, DocumentComment> byId = new HashMap<>();
+        for (List<DocumentComment> list : grouped.values()) {
+            if (list == null) continue;
+            for (DocumentComment comment : list) {
+                if (comment != null) byId.put(comment.id, comment);
+            }
+        }
+        if (byId.isEmpty()) return;
+        try (Cursor cursor = sql.rawQuery(
+                "SELECT id,comment_id,path,duration,waveform,created_at "
+                        + "FROM comment_audio ORDER BY created_at ASC, id ASC", null)) {
+            readAudioRows(cursor, byId);
+        } catch (Exception ignored) {
+            // Return comments without audio if the table cannot be read.
+        }
+    }
+
+    private static void readAudioRows(Cursor cursor, Map<Long, DocumentComment> byId) {
+        while (cursor.moveToNext()) {
+            long commentId = cursor.getLong(1);
+            DocumentComment comment = byId.get(commentId);
+            if (comment == null) continue;
+            CommentAudio audio = new CommentAudio(
+                    cursor.getLong(0), commentId, cursor.getString(2),
+                    cursor.getLong(3), cursor.getString(4), cursor.getLong(5));
+            comment.audios.add(audio);
+        }
+    }
+
+    static synchronized void syncCommentAudio(Context context, long commentId,
+                                              List<CommentAudio> original,
+                                              List<CommentAudio> desired) {
+        if (commentId <= 0) return;
         SQLiteDatabase sql = db(context);
         sql.beginTransaction();
         try {
-            String[] args = {String.valueOf(commentId)};
+            Set<Long> desiredIds = new HashSet<>();
+            if (desired != null) {
+                for (CommentAudio audio : desired) {
+                    if (audio == null || audio.path == null || audio.path.trim().isEmpty()) {
+                        continue;
+                    }
+                    if (audio.id <= 0) {
+                        ContentValues values = new ContentValues();
+                        values.put("comment_id", commentId);
+                        values.put("path", audio.path);
+                        values.put("duration", Math.max(0L, audio.duration));
+                        values.put("waveform", audio.waveform == null ? "" : audio.waveform);
+                        values.put("created_at", audio.createdAt > 0
+                                ? audio.createdAt : System.currentTimeMillis());
+                        long id = sql.insertOrThrow("comment_audio", null, values);
+                        audio.id = id;
+                        audio.commentId = commentId;
+                        desiredIds.add(id);
+                    } else {
+                        desiredIds.add(audio.id);
+                    }
+                }
+            }
+            if (original != null) {
+                for (CommentAudio audio : original) {
+                    if (audio == null || audio.id <= 0 || desiredIds.contains(audio.id)) {
+                        continue;
+                    }
+                    sql.delete("comment_audio", "id=?",
+                            new String[]{String.valueOf(audio.id)});
+                    deleteAudioFile(context, audio.path);
+                }
+            }
+            sql.setTransactionSuccessful();
+        } catch (Exception ignored) {
+            // Keep whatever was saved before the failure.
+        } finally {
+            sql.endTransaction();
+        }
+    }
+
+    static File newAudioFile(Context context) throws java.io.IOException {
+        File dir = new File(context.getFilesDir(), "comment_audio");
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new java.io.IOException("Could not create audio directory");
+        }
+        return new File(dir, "audio-" + System.currentTimeMillis() + "-"
+                + System.nanoTime() + ".m4a");
+    }
+
+    static void deleteAudioFile(Context context, String audioPath) {
+        if (context == null || audioPath == null || audioPath.trim().isEmpty()) return;
+        try {
+            File dir = new File(context.getFilesDir(), "comment_audio");
+            File file = new File(audioPath);
+            String dirPath = dir.getCanonicalPath() + File.separator;
+            String filePath = file.getCanonicalPath();
+            if (filePath.startsWith(dirPath)) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        } catch (Exception ignored) {
+            // Ignore inaccessible audio paths.
+        }
+    }
+
+    static synchronized void deleteComment(Context context, long commentId) {
+        SQLiteDatabase sql = db(context);
+        List<String> audioPaths = new ArrayList<>();
+        String[] args = {String.valueOf(commentId)};
+        try (Cursor cursor = sql.query("comment_audio", new String[]{"path"},
+                "comment_id=?", args, null, null, null)) {
+            while (cursor.moveToNext()) {
+                String path = cursor.getString(0);
+                if (path != null && !path.isEmpty()) audioPaths.add(path);
+            }
+        } catch (Exception ignored) {
+            // Continue and delete the row even if audio cannot be read.
+        }
+        sql.beginTransaction();
+        try {
+            sql.delete("comment_audio", "comment_id=?", args);
             sql.delete("comment_history", "comment_id=?", args);
             sql.delete("comments", "id=?", args);
             sql.delete("documents",
@@ -195,6 +332,12 @@ final class CommentStore {
         } finally {
             sql.endTransaction();
         }
+        for (String path : audioPaths) deleteAudioFile(context, path);
+    }
+
+    static String formatAudioDuration(long millis) {
+        long totalSeconds = Math.max(0L, millis) / 1000L;
+        return String.format(Locale.US, "%d:%02d", totalSeconds / 60L, totalSeconds % 60L);
     }
 
     static synchronized void syncAnchors(Context context, String documentKey,
@@ -310,6 +453,7 @@ final class CommentStore {
         } catch (Exception ignored) {
             // Return whatever was grouped so far.
         }
+        attachAudioForAll(sql, grouped);
         List<DocumentComments> documents = new ArrayList<>();
         for (Map.Entry<String, List<DocumentComment>> entry : grouped.entrySet()) {
             String key = entry.getKey();
@@ -433,6 +577,10 @@ final class CommentStore {
                 if (comment.updatedAt > comment.createdAt) {
                     meta.append(" · ").append(activity.getString(R.string.comment_updated,
                             formatTimestamp(activity, comment.updatedAt)));
+                }
+                if (comment.audios != null && !comment.audios.isEmpty()) {
+                    meta.append(" · ").append(activity.getString(R.string.comment_audio_all,
+                            comment.audios.size()));
                 }
                 LinearLayout footer = new LinearLayout(activity);
                 footer.setOrientation(LinearLayout.HORIZONTAL);

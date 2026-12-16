@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 final class CommentDatabase extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "document_comments.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 4;
 
     CommentDatabase(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -32,8 +32,11 @@ final class CommentDatabase extends SQLiteOpenHelper {
                 + "anchor_x REAL NOT NULL DEFAULT 0,"
                 + "anchor_y REAL NOT NULL DEFAULT 0,"
                 + "created_at INTEGER NOT NULL,"
-                + "updated_at INTEGER NOT NULL)");
+                + "updated_at INTEGER NOT NULL,"
+                + "audio_path TEXT,"
+                + "audio_duration INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX comments_document_idx ON comments(document_key)");
+        createAudioTable(db);
         db.execSQL("CREATE TABLE comment_history ("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "comment_id INTEGER NOT NULL,"
@@ -56,5 +59,27 @@ final class CommentDatabase extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE comments ADD COLUMN anchor_x REAL NOT NULL DEFAULT 0");
             db.execSQL("ALTER TABLE comments ADD COLUMN anchor_y REAL NOT NULL DEFAULT 0");
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE comments ADD COLUMN audio_path TEXT");
+            db.execSQL("ALTER TABLE comments ADD COLUMN audio_duration INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 4) {
+            createAudioTable(db);
+            db.execSQL("INSERT INTO comment_audio(comment_id,path,duration,waveform,created_at) "
+                    + "SELECT id,audio_path,audio_duration,'',created_at FROM comments "
+                    + "WHERE audio_path IS NOT NULL AND audio_path != ''");
+        }
+    }
+
+    private static void createAudioTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS comment_audio ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "comment_id INTEGER NOT NULL,"
+                + "path TEXT NOT NULL,"
+                + "duration INTEGER NOT NULL DEFAULT 0,"
+                + "waveform TEXT,"
+                + "created_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS comment_audio_comment_idx "
+                + "ON comment_audio(comment_id)");
     }
 }

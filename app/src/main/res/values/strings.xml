@@ -110,4 +110,14 @@
     <string name="comment_history_edited">Text edited</string>
     <string name="comment_history_moved">Position updated</string>
     <string name="menu_edit_footnote">Edit footnote</string>
+    <string name="comment_audio_voice_note">Voice note</string>
+    <string name="comment_audio_record">Record voice note</string>
+    <string name="comment_audio_stop">Stop recording</string>
+    <string name="comment_audio_play">Play voice note</string>
+    <string name="comment_audio_stop_playback">Stop playback</string>
+    <string name="comment_audio_remove">Remove recording</string>
+    <string name="comment_audio_recording">Recording…</string>
+    <string name="comment_audio_recording_failed">Could not record audio</string>
+    <string name="comment_audio_permission_denied">Microphone permission is required</string>
+    <string name="comment_audio_all">Total audio: %1$d</string>
 </resources>

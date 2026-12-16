@@ -144,6 +144,7 @@ public class ViewerActivity extends Activity {
     private static final int HEX_MAX_BYTES = 1024 * 1024;
     private static final int MAX_SEARCH_MATCHES = 2000;
     private static final int REQUEST_SAVE_AS = 2002;
+    private static final int REQUEST_RECORD_AUDIO = 2004;
     static final String EXTRA_COMMENT_ID = "com.markoutte.textviewer.extra.COMMENT_ID";
     static final String EXTRA_LOCAL_PATH = "com.markoutte.textviewer.extra.LOCAL_PATH";
     static final String EXTRA_START_EDITING = "com.markoutte.textviewer.extra.START_EDITING";
@@ -416,6 +417,9 @@ public class ViewerActivity extends Activity {
     private String previewCommentsScript;
     private long pendingCommentId = -1;
     private boolean pendingStartEditing;
+    private Runnable pendingRecordAudioAction;
+    private CommentAudioRecorder audioRecorder;
+    private final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
     private HistoryEntry pendingRestore;
     private ReloadPosition pendingReloadPosition;
     private Kind pendingReloadKind;
@@ -701,6 +705,23 @@ public class ViewerActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_RECORD_AUDIO) return;
+        Runnable action = pendingRecordAudioAction;
+        pendingRecordAudioAction = null;
+        boolean granted = grantResults != null && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (granted && action != null) {
+            action.run();
+        } else {
+            Toast.makeText(this, R.string.comment_audio_permission_denied,
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         activityResumed = true;
@@ -728,6 +749,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onPause() {
         activityResumed = false;
+        audioPlayer.stop();
         persistComments();
         if (documentWatchHandler != null) {
             documentWatchHandler.removeCallbacks(documentWatchRunnable);
@@ -2851,6 +2873,35 @@ public class ViewerActivity extends Activity {
         return previewCommentsScript;
     }
 
+    private void putCommentAudioJson(JSONObject item, DocumentComment comment)
+            throws Exception {
+        JSONArray audios = new JSONArray();
+        long totalDuration = 0L;
+        if (comment.audios != null) {
+            for (CommentAudio audio : comment.audios) {
+                if (audio == null || audio.path == null || audio.path.trim().isEmpty()
+                        || !new File(audio.path).isFile()) {
+                    continue;
+                }
+                JSONObject entry = new JSONObject();
+                entry.put("id", audio.id);
+                entry.put("duration", audio.duration);
+                entry.put("durationLabel", CommentStore.formatAudioDuration(audio.duration));
+                audios.put(entry);
+                totalDuration += Math.max(0L, audio.duration);
+            }
+        }
+        item.put("hasAudio", audios.length() > 0);
+        item.put("audios", audios);
+        item.put("audioCount", audios.length());
+        item.put("audioDuration", totalDuration);
+        item.put("audioDurationLabel",
+                CommentStore.formatAudioDuration(totalDuration));
+        item.put("audioVoiceLabel", getString(R.string.comment_audio_voice_note));
+        item.put("audioPlayLabel", getString(R.string.comment_audio_play));
+        item.put("audioStopLabel", getString(R.string.comment_audio_stop_playback));
+    }
+
     private String buildPreviewCommentsJson() {
         JSONArray array = new JSONArray();
         for (DocumentComment comment : comments) {
@@ -2868,6 +2919,7 @@ public class ViewerActivity extends Activity {
                         comment.createdAt > 0 ? comment.createdAt : comment.updatedAt));
                 item.put("bookmark", getString(R.string.comment_bookmark));
                 item.put("editLabel", getString(R.string.edit));
+                putCommentAudioJson(item, comment);
                 array.put(item);
             } catch (Exception ignored) {
                 // Skip malformed comment entry.
@@ -2893,6 +2945,7 @@ public class ViewerActivity extends Activity {
                         comment.createdAt > 0 ? comment.createdAt : comment.updatedAt));
                 item.put("bookmark", getString(R.string.comment_bookmark));
                 item.put("editLabel", getString(R.string.edit));
+                putCommentAudioJson(item, comment);
                 array.put(item);
             } catch (Exception ignored) {
                 // Skip malformed comment entry.
@@ -2951,6 +3004,13 @@ public class ViewerActivity extends Activity {
         } else {
             webView.evaluateJavascript(applyCall.toString(), null);
         }
+    }
+
+    private void notifyAudioPlaybackState(long commentId, boolean playing) {
+        if (webView == null) return;
+        webView.evaluateJavascript(
+                "window.__appAudioState && window.__appAudioState(" + commentId + ","
+                        + (playing ? "true" : "false") + ")", null);
     }
 
     private DocumentComment findCommentById(long id) {
@@ -3033,6 +3093,40 @@ public class ViewerActivity extends Activity {
                     // Invalid comment id from the page.
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void playAudio(String idText) {
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                try {
+                    long id = Long.parseLong(idText);
+                    CommentAudio target = null;
+                    for (DocumentComment comment : comments) {
+                        if (comment == null || comment.audios == null) continue;
+                        for (CommentAudio audio : comment.audios) {
+                            if (audio != null && audio.id == id && audio.path != null
+                                    && new File(audio.path).isFile()) {
+                                target = audio;
+                                break;
+                            }
+                        }
+                        if (target != null) break;
+                    }
+                    if (target == null) return;
+                    final String path = target.path;
+                    final long audioId = target.id;
+                    audioPlayer.toggle(path, () -> notifyAudioPlaybackState(
+                            audioId, audioPlayer.isPlaying(path)));
+                } catch (Exception ignored) {
+                    // Invalid audio id from the page.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopAudio() {
+            runOnUiThread(() -> audioPlayer.stop());
         }
 
         @JavascriptInterface
@@ -3414,16 +3508,89 @@ public class ViewerActivity extends Activity {
         return button;
     }
 
+    private interface CommentAudioConsumer {
+        void accept(CommentAudio audio);
+    }
+
+    private static String buildWaveformString(java.util.List<Integer> samples) {
+        if (samples == null || samples.isEmpty()) return "";
+        int max = 0;
+        for (Integer sample : samples) {
+            if (sample != null && sample > max) max = sample;
+        }
+        if (max <= 0) max = 1;
+        int targetCount = Math.min(samples.size(), 120);
+        StringBuilder result = new StringBuilder();
+        for (int i = 0; i < targetCount; i++) {
+            int start = (int) ((long) i * samples.size() / targetCount);
+            int end = Math.max(start + 1, (int) ((long) (i + 1) * samples.size() / targetCount));
+            int peak = 0;
+            for (int j = start; j < end && j < samples.size(); j++) {
+                Integer sample = samples.get(j);
+                if (sample != null && sample > peak) peak = sample;
+            }
+            int value = Math.max(8, Math.min(100, Math.round(peak * 100f / max)));
+            if (i > 0) result.append(',');
+            result.append(value);
+        }
+        return result.toString();
+    }
+
+    private ValueAnimator animateViewHeight(final View view,
+                                            final ViewGroup.LayoutParams params,
+                                            int from, int to, long duration,
+                                            final Runnable endAction) {
+        if (view == null || params == null) return null;
+        ValueAnimator animator = ValueAnimator.ofInt(from, to);
+        animator.setDuration(duration);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            params.height = (Integer) animation.getAnimatedValue();
+            view.setLayoutParams(params);
+            view.requestLayout();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (endAction != null) endAction.run();
+            }
+        });
+        animator.start();
+        return animator;
+    }
+
     private void showCommentEditorDialog(final int editIndex, final int start, final int end,
                                          final String quote, final int occurrence,
                                          final String existing, final int anchorPage,
                                          final float anchorX, final float anchorY) {
+        audioPlayer.stop();
+        final DocumentComment editingComment =
+                editIndex >= 0 && editIndex < comments.size() ? comments.get(editIndex) : null;
+        final List<CommentAudio> originalAudios = new ArrayList<>();
+        if (editingComment != null && editingComment.audios != null) {
+            for (CommentAudio audio : editingComment.audios) {
+                if (audio != null) {
+                    originalAudios.add(new CommentAudio(audio.id, audio.commentId,
+                            audio.path, audio.duration, audio.waveform, audio.createdAt));
+                }
+            }
+        }
+        final List<CommentAudio> workingAudios = new ArrayList<>();
+        for (CommentAudio audio : originalAudios) {
+            workingAudios.add(new CommentAudio(audio.id, audio.commentId, audio.path,
+                    audio.duration, audio.waveform, audio.createdAt));
+        }
+        final boolean[] committed = {false};
+
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(12), dp(20), 0);
         content.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         final EditText input = new EditText(this);
         input.setHint(R.string.comment_hint);
@@ -3492,13 +3659,287 @@ public class ViewerActivity extends Activity {
         content.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        final Handler audioHandler = new Handler(Looper.getMainLooper());
+
+        // Bottom-right floating dictaphone row (link left of the record button),
+        // followed by the animated audio list and the bottom action bar.
+        LinearLayout audioHeaderRow = new LinearLayout(this);
+        audioHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        audioHeaderRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        audioHeaderRow.setPadding(0, dp(2), dp(4), dp(2));
+
+        final TextView audioLink = new TextView(this);
+        audioLink.setTextColor(color(R.color.accent));
+        audioLink.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
+        audioLink.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        audioLink.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        audioLink.setPadding(0, dp(10), dp(8), dp(10));
+        audioLink.setClickable(true);
+        audioLink.setVisibility(View.INVISIBLE);
+
+        final ImageButton recordButton = new ImageButton(this);
+        recordButton.setImageResource(R.drawable.ic_mic);
+        recordButton.setContentDescription(getString(R.string.comment_audio_record));
+        recordButton.setBackgroundResource(R.drawable.mic_button_background);
+        int micPadding = dp(12);
+        recordButton.setPadding(micPadding, micPadding, micPadding, micPadding);
+        recordButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        recordButton.setClickable(true);
+        recordButton.setElevation(dp(3));
+        int micSize = dp(48);
+        LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(micSize, micSize);
+        micParams.leftMargin = dp(6);
+        audioHeaderRow.addView(audioLink, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        audioHeaderRow.addView(recordButton, micParams);
+        content.addView(audioHeaderRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final ScrollView audioScroll = new ScrollView(this);
+        audioScroll.setVisibility(View.GONE);
+        final LinearLayout audioList = new LinearLayout(this);
+        audioList.setOrientation(LinearLayout.VERTICAL);
+        audioList.setPadding(0, dp(4), 0, dp(4));
+        audioScroll.addView(audioList, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        final LinearLayout.LayoutParams audioScrollParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0);
+        content.addView(audioScroll, audioScrollParams);
+
+        final java.util.Map<CommentAudio, AudioNoteView> audioViews =
+                new java.util.IdentityHashMap<>();
+        final boolean[] listExpanded = {false};
+        final ValueAnimator[] listAnimator = {null};
+        final int[] listCurrentHeight = {0};
+        final int cardHeight = dp(56);
+        final int cardGap = dp(8);
+        final int maxListHeight = Math.max(dp(88),
+                Math.min(dp(220), Math.round(
+                        getResources().getDisplayMetrics().heightPixels * 0.28f)));
+
+        final Runnable[] refreshPlaybackRef = new Runnable[1];
+        final Runnable[] playbackTickerRef = new Runnable[1];
+        final Runnable[] startPlaybackTickerRef = new Runnable[1];
+        final Runnable[] rebuildListRef = new Runnable[1];
+        final Runnable[] updateHeaderRef = new Runnable[1];
+        final Runnable[] updateListHeightRef = new Runnable[1];
+        final CommentAudioConsumer[] deleteAudioRef = new CommentAudioConsumer[1];
+
+        refreshPlaybackRef[0] = () -> {
+            for (java.util.Map.Entry<CommentAudio, AudioNoteView> entry
+                    : audioViews.entrySet()) {
+                CommentAudio audio = entry.getKey();
+                AudioNoteView view = entry.getValue();
+                boolean current = audioPlayer.isCurrent(audio.path);
+                boolean playing = current && audioPlayer.isPlaying(audio.path);
+                float progress = current ? audioPlayer.getProgress() : 0f;
+                view.setPlaybackState(playing, progress);
+            }
+        };
+        playbackTickerRef[0] = () -> {
+            if (destroyed || !dialog.isShowing()) return;
+            refreshPlaybackRef[0].run();
+            if (audioPlayer.getPlayingPath() != null) {
+                audioHandler.postDelayed(playbackTickerRef[0], 80L);
+            }
+        };
+        startPlaybackTickerRef[0] = () -> {
+            audioHandler.removeCallbacks(playbackTickerRef[0]);
+            audioHandler.post(playbackTickerRef[0]);
+        };
+
+        final AudioNoteView.Listener noteListener = new AudioNoteView.Listener() {
+            @Override
+            public void onTogglePlay(CommentAudio audio, AudioNoteView view) {
+                if (audio == null || audio.path == null
+                        || !new File(audio.path).isFile()) {
+                    return;
+                }
+                audioPlayer.toggle(audio.path, () -> refreshPlaybackRef[0].run());
+                startPlaybackTickerRef[0].run();
+                refreshPlaybackRef[0].run();
+            }
+
+            @Override
+            public void onSeek(CommentAudio audio, float fraction, AudioNoteView view) {
+                if (audio == null || audio.path == null
+                        || !new File(audio.path).isFile()) {
+                    return;
+                }
+                long duration = Math.max(0L, audio.duration);
+                long position = Math.round(duration * Math.max(0f,
+                        Math.min(1f, fraction)));
+                audioPlayer.playFrom(audio.path, position,
+                        () -> refreshPlaybackRef[0].run());
+                startPlaybackTickerRef[0].run();
+                refreshPlaybackRef[0].run();
+            }
+
+            @Override
+            public void onSwipeDelete(CommentAudio audio, AudioNoteView view) {
+                if (deleteAudioRef[0] != null) deleteAudioRef[0].accept(audio);
+            }
+        };
+
+        updateHeaderRef[0] = () -> {
+            int count = workingAudios.size();
+            audioLink.setVisibility(count > 0 ? View.VISIBLE : View.INVISIBLE);
+            audioLink.setText(getString(R.string.comment_audio_all, count));
+        };
+        rebuildListRef[0] = () -> {
+            audioViews.clear();
+            audioList.removeAllViews();
+            for (CommentAudio audio : workingAudios) {
+                AudioNoteView noteView = new AudioNoteView(this, audio, noteListener);
+                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, cardHeight);
+                cardParams.bottomMargin = cardGap;
+                audioList.addView(noteView, cardParams);
+                audioViews.put(audio, noteView);
+            }
+            refreshPlaybackRef[0].run();
+        };
+        updateListHeightRef[0] = () -> {
+            if (!listExpanded[0]) return;
+            int desired = Math.min(maxListHeight,
+                    workingAudios.size() * (cardHeight + cardGap) + dp(8));
+            if (listAnimator[0] != null) listAnimator[0].cancel();
+            listAnimator[0] = animateViewHeight(audioScroll, audioScrollParams,
+                    audioScrollParams.height, desired, 200L, null);
+        };
+        deleteAudioRef[0] = audio -> {
+            if (audio == null) return;
+            if (audioPlayer.isCurrent(audio.path)) audioPlayer.stop();
+            if (audio.id <= 0) {
+                CommentStore.deleteAudioFile(this, audio.path);
+            }
+            workingAudios.remove(audio);
+            audioViews.remove(audio);
+            updateHeaderRef[0].run();
+            if (workingAudios.isEmpty()) {
+                listExpanded[0] = false;
+                if (listAnimator[0] != null) listAnimator[0].cancel();
+                audioScrollParams.height = 0;
+                audioScroll.setVisibility(View.GONE);
+            } else if (listExpanded[0]) {
+                rebuildListRef[0].run();
+                updateListHeightRef[0].run();
+            }
+        };
+
+        audioLink.setOnClickListener(v -> {
+            if (workingAudios.isEmpty()) return;
+            if (listExpanded[0]) {
+                listExpanded[0] = false;
+                if (listAnimator[0] != null) listAnimator[0].cancel();
+                listAnimator[0] = animateViewHeight(audioScroll, audioScrollParams,
+                        audioScrollParams.height, 0, 200L,
+                        () -> {
+                            if (!listExpanded[0]) audioScroll.setVisibility(View.GONE);
+                        });
+            } else {
+                listExpanded[0] = true;
+                rebuildListRef[0].run();
+                int desired = Math.min(maxListHeight,
+                        workingAudios.size() * (cardHeight + cardGap) + dp(8));
+                audioScrollParams.height = 0;
+                audioScroll.setVisibility(View.VISIBLE);
+                audioScroll.setLayoutParams(audioScrollParams);
+                audioScroll.requestLayout();
+                if (listAnimator[0] != null) listAnimator[0].cancel();
+                listAnimator[0] = animateViewHeight(audioScroll, audioScrollParams,
+                        0, desired, 200L, null);
+            }
+        });
+
+        final List<Integer> recordingSamples = new ArrayList<>();
+        final Runnable[] samplerRef = new Runnable[1];
+        samplerRef[0] = () -> {
+            if (audioRecorder != null && audioRecorder.isRecording()) {
+                recordingSamples.add(audioRecorder.getMaxAmplitude());
+                audioHandler.postDelayed(samplerRef[0], 70L);
+            }
+        };
+
+        final Runnable startRecording = () -> {
+            if (destroyed || !dialog.isShowing()) return;
+            if (audioRecorder != null && audioRecorder.isRecording()) return;
+            audioPlayer.stop();
+            refreshPlaybackRef[0].run();
+            try {
+                File file = CommentStore.newAudioFile(ViewerActivity.this);
+                CommentAudioRecorder recorder = new CommentAudioRecorder();
+                if (recorder.start(file)) {
+                    audioRecorder = recorder;
+                    recordingSamples.clear();
+                    recordButton.setAlpha(0.65f);
+                    audioHandler.postDelayed(samplerRef[0], 70L);
+                } else {
+                    Toast.makeText(ViewerActivity.this,
+                            R.string.comment_audio_recording_failed,
+                            Toast.LENGTH_SHORT).show();
+                }
+            } catch (Exception e) {
+                Toast.makeText(ViewerActivity.this,
+                        R.string.comment_audio_recording_failed,
+                        Toast.LENGTH_SHORT).show();
+            }
+        };
+
+        final Runnable stopRecordingAndAppend = () -> {
+            if (audioRecorder == null || !audioRecorder.isRecording()) return;
+            audioHandler.removeCallbacks(samplerRef[0]);
+            File recordedFile = audioRecorder.getOutputFile();
+            long duration = audioRecorder.stop();
+            audioRecorder = null;
+            recordButton.setAlpha(1f);
+            if (duration >= 0 && recordedFile != null && recordedFile.isFile()) {
+                String waveform = buildWaveformString(recordingSamples);
+                CommentAudio audio = new CommentAudio(0, 0,
+                        recordedFile.getAbsolutePath(), duration, waveform,
+                        System.currentTimeMillis());
+                workingAudios.add(audio);
+                updateHeaderRef[0].run();
+                if (listExpanded[0]) {
+                    rebuildListRef[0].run();
+                    updateListHeightRef[0].run();
+                }
+            } else {
+                Toast.makeText(ViewerActivity.this,
+                        R.string.comment_audio_recording_failed,
+                        Toast.LENGTH_SHORT).show();
+            }
+        };
+
+        recordButton.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                v.setPressed(true);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                        && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
+                            REQUEST_RECORD_AUDIO);
+                    return true;
+                }
+                startRecording.run();
+                return true;
+            }
+            if (action == android.view.MotionEvent.ACTION_UP
+                    || action == android.view.MotionEvent.ACTION_CANCEL) {
+                v.setPressed(false);
+                stopRecordingAndAppend.run();
+                return true;
+            }
+            return true;
+        });
+        updateHeaderRef[0].run();
+
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
         actions.setPadding(0, dp(2), 0, dp(4));
-
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         if (editIndex >= 0) {
             TextView delete = createCommentDialogButton(
@@ -3508,6 +3949,11 @@ public class ViewerActivity extends Activity {
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             actions.addView(delete, deleteParams);
             delete.setOnClickListener(v -> {
+                audioPlayer.stop();
+                if (audioRecorder != null) {
+                    audioRecorder.cancel();
+                    audioRecorder = null;
+                }
                 deleteCommentAt(editIndex);
                 dialog.dismiss();
             });
@@ -3522,11 +3968,17 @@ public class ViewerActivity extends Activity {
         TextView save = createCommentDialogButton(
                 R.string.save, color(R.color.accent));
         save.setOnClickListener(v -> {
+            if (audioRecorder != null && audioRecorder.isRecording()) {
+                stopRecordingAndAppend.run();
+            }
+            audioPlayer.stop();
             String body = input.getText().toString().trim();
+            DocumentComment target = null;
             if (editIndex >= 0 && editIndex < comments.size()) {
                 DocumentComment comment = comments.get(editIndex);
                 CommentStore.updateCommentText(this, comment,
                         comment.comment, body);
+                target = comment;
             } else {
                 String key = currentCommentKey();
                 DocumentComment created = CommentStore.addComment(this, key,
@@ -3545,7 +3997,16 @@ public class ViewerActivity extends Activity {
                 comments.add(created);
                 Collections.sort(comments, (left, right) ->
                         Integer.compare(left.start, right.start));
+                target = created;
             }
+            if (target != null && target.id > 0) {
+                CommentStore.syncCommentAudio(this, target.id,
+                        originalAudios, workingAudios);
+            }
+            if (target != null) {
+                target.audios = new ArrayList<>(workingAudios);
+            }
+            committed[0] = true;
             updateCommentOverlays();
             dialog.dismiss();
         });
@@ -3553,6 +4014,23 @@ public class ViewerActivity extends Activity {
         content.addView(actions, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        dialog.setOnDismissListener(d -> {
+            audioHandler.removeCallbacksAndMessages(null);
+            if (audioRecorder != null) {
+                audioRecorder.cancel();
+                audioRecorder = null;
+            }
+            audioPlayer.stop();
+            if (listAnimator[0] != null) listAnimator[0].cancel();
+            if (!committed[0]) {
+                for (CommentAudio audio : workingAudios) {
+                    if (audio != null && audio.id <= 0) {
+                        CommentStore.deleteAudioFile(ViewerActivity.this, audio.path);
+                    }
+                }
+            }
+        });
 
         dialog.setContentView(content, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -3609,23 +4087,104 @@ public class ViewerActivity extends Activity {
                 message.append('\n');
             }
         }
-        new AlertDialog.Builder(this)
+        final java.util.List<CommentAudio> playable = new java.util.ArrayList<>();
+        if (comment.audios != null) {
+            for (CommentAudio audio : comment.audios) {
+                if (audio != null && audio.path != null
+                        && new File(audio.path).isFile()) {
+                    playable.add(audio);
+                }
+            }
+        }
+        if (playable.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.comment_label)
+                    .setMessage(message.toString().trim())
+                    .setPositiveButton(android.R.string.ok, null)
+                    .setNeutralButton(R.string.edit_comment, (dialog, which) ->
+                            showCommentEditorDialog(index, comment.start, comment.end,
+                                    comment.quote, comment.occurrence, comment.comment,
+                                    comment.anchorPage, comment.anchorX, comment.anchorY))
+                    .setNegativeButton(R.string.delete_comment, (dialog, which) ->
+                            deleteCommentAt(index))
+                    .show();
+            return;
+        }
+        LinearLayout details = new LinearLayout(this);
+        details.setOrientation(LinearLayout.VERTICAL);
+        details.setPadding(dp(20), dp(8), dp(20), 0);
+        TextView messageView = new TextView(this);
+        messageView.setText(message.toString().trim());
+        messageView.setTextColor(color(R.color.text_primary));
+        messageView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(messageView, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        details.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        final java.util.List<Runnable> updaters = new java.util.ArrayList<>();
+        final Runnable refreshButtons = () -> {
+            for (Runnable updater : updaters) updater.run();
+        };
+        final String stopText = getString(R.string.comment_audio_stop_playback);
+        for (final CommentAudio audio : playable) {
+            final String playText = getString(R.string.comment_audio_voice_note) + " · "
+                    + CommentStore.formatAudioDuration(audio.duration) + " · "
+                    + getString(R.string.comment_audio_play);
+            final TextView audioButton = createCommentDialogButton(
+                    R.string.comment_audio_play, color(R.color.accent));
+            Runnable updater = () -> audioButton.setText(
+                    audioPlayer.isPlaying(audio.path) ? stopText : playText);
+            updaters.add(updater);
+            audioButton.setOnClickListener(v -> {
+                audioPlayer.toggle(audio.path, refreshButtons);
+                refreshButtons.run();
+            });
+            LinearLayout.LayoutParams audioParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            audioParams.topMargin = dp(4);
+            details.addView(audioButton, audioParams);
+        }
+        refreshButtons.run();
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.comment_label)
-                .setMessage(message.toString().trim())
+                .setView(details)
                 .setPositiveButton(android.R.string.ok, null)
-                .setNeutralButton(R.string.edit_comment, (dialog, which) ->
+                .setNeutralButton(R.string.edit_comment, (d, which) ->
                         showCommentEditorDialog(index, comment.start, comment.end,
                                 comment.quote, comment.occurrence, comment.comment,
                                 comment.anchorPage, comment.anchorX, comment.anchorY))
-                .setNegativeButton(R.string.delete_comment, (dialog, which) ->
+                .setNegativeButton(R.string.delete_comment, (d, which) ->
                         deleteCommentAt(index))
-                .show();
+                .create();
+        dialog.setOnDismissListener(d -> {
+            for (CommentAudio audio : playable) {
+                if (audioPlayer.isCurrent(audio.path)) {
+                    audioPlayer.stop();
+                    break;
+                }
+            }
+        });
+        dialog.show();
     }
 
     private void deleteCommentAt(int index) {
         if (index < 0 || index >= comments.size()) return;
         DocumentComment removed = comments.remove(index);
-        if (removed != null) CommentStore.deleteComment(this, removed.id);
+        if (removed != null) {
+            if (removed.audios != null) {
+                for (CommentAudio audio : removed.audios) {
+                    if (audio != null && audioPlayer.isCurrent(audio.path)) {
+                        audioPlayer.stop();
+                        break;
+                    }
+                }
+            }
+            CommentStore.deleteComment(this, removed.id);
+        }
         updateCommentOverlays();
     }
 
@@ -6080,6 +6639,12 @@ public class ViewerActivity extends Activity {
     protected void onDestroy() {
         destroyed = true;
         pendingWebAnchorScript = null;
+        pendingRecordAudioAction = null;
+        audioPlayer.release();
+        if (audioRecorder != null) {
+            audioRecorder.cancel();
+            audioRecorder = null;
+        }
         documentWatchGeneration++;
         if (documentWatchHandler != null) {
             documentWatchHandler.removeCallbacks(documentWatchRunnable);
