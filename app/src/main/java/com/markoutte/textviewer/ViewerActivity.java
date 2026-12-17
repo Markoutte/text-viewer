@@ -9325,6 +9325,13 @@ public class ViewerActivity extends Activity {
         if (destroyed || loaded == null || pinching) {
             return;
         }
+        if (kind == Kind.IMAGE || imagePreviewWebView != null) {
+            if (headerHidden || headerCollapseOffset != 0 || headerAnimator != null) {
+                resetHeader();
+            }
+            lastScrollY = scrollY;
+            return;
+        }
         if (suppressHeaderDuringPositionRestore || suppressHeaderDuringFontSettings) {
             lastScrollY = scrollY;
             return;
@@ -9353,6 +9360,12 @@ public class ViewerActivity extends Activity {
     }
 
     private void hideHeaderInstantlyForPositionRestore(int timeoutMs) {
+        if (kind == Kind.IMAGE || imagePreviewWebView != null) {
+            resetHeader();
+            suppressHeaderDuringPositionRestore = false;
+            if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
+            return;
+        }
         if (headerAnimator != null) {
             headerAnimator.cancel();
             headerAnimator = null;

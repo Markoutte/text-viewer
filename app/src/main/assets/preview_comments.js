@@ -764,11 +764,125 @@
         }, { passive: true });
     }
 
+    var longPressTimer = null;
+    var longPressStartX = 0;
+    var longPressStartY = 0;
+    var longPressCandidate = null;
+    var suppressClickUntil = 0;
+
+    function cancelLongPress() {
+        if (longPressTimer) {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
+        }
+        longPressCandidate = null;
+    }
+
+    function pointCandidateFromTarget(target) {
+        if (!target || !target.closest) return null;
+        if (target.closest('.app-comment-flag') || target.closest('#app-comment-popup')) {
+            return null;
+        }
+        var selection = window.getSelection ? window.getSelection() : null;
+        if (selection && !selection.isCollapsed) return null;
+        if (window.PreviewComments && typeof window.PreviewComments.addPdf === 'function') {
+            var pageWrap = target.closest('.pdf-page-wrap');
+            if (pageWrap && !target.closest('.pdf-text-line')) {
+                var pdfImage = pageWrap.querySelector('img.pdf-page');
+                if (pdfImage) return { type: 'pdf', host: pageWrap, image: pdfImage };
+            }
+        }
+        if (window.PreviewComments && typeof window.PreviewComments.addImage === 'function'
+                && document.body && document.body.classList
+                && document.body.classList.contains('mode-image')) {
+            var imageFrame = target.closest('.image-frame')
+                    || target.closest('.image-stage');
+            if (imageFrame) {
+                var image = imageFrame.querySelector('img');
+                if (image) return { type: 'image', host: imageFrame, image: image };
+            }
+        }
+        return null;
+    }
+
+    function fireLongPress() {
+        longPressTimer = null;
+        var candidate = longPressCandidate;
+        longPressCandidate = null;
+        if (!candidate) return;
+        var image = candidate.image;
+        var rect = image.getBoundingClientRect();
+        if (!(rect.width > 0) || !(rect.height > 0)) return;
+        var x = (longPressStartX - rect.left) / rect.width;
+        var y = (longPressStartY - rect.top) / rect.height;
+        if (x < 0 || x > 1 || y < 0 || y > 1) return;
+        var selection = window.getSelection ? window.getSelection() : null;
+        if (selection && !selection.isCollapsed) return;
+        suppressClickUntil = Date.now() + 700;
+        try {
+            if (candidate.type === 'pdf') {
+                window.PreviewComments.addPdf(
+                        String(candidate.host.getAttribute('data-page')),
+                        String(x), String(y));
+            } else {
+                window.PreviewComments.addImage(String(x), String(y));
+            }
+        } catch (error) {
+            // Native comment editor is unavailable.
+        }
+    }
+
+    function installLongPressHandler() {
+        if (window.__appCommentLongPressInstalled) return;
+        window.__appCommentLongPressInstalled = true;
+        document.addEventListener('touchstart', function (event) {
+            cancelLongPress();
+            if (!event.touches || event.touches.length !== 1) return;
+            var candidate = pointCandidateFromTarget(event.target);
+            if (!candidate) return;
+            var touch = event.touches[0];
+            longPressCandidate = candidate;
+            longPressStartX = touch.clientX;
+            longPressStartY = touch.clientY;
+            longPressTimer = setTimeout(fireLongPress, 520);
+        }, { passive: true });
+        document.addEventListener('touchmove', function (event) {
+            if (!longPressTimer) return;
+            if (!event.touches || event.touches.length !== 1) {
+                cancelLongPress();
+                return;
+            }
+            var touch = event.touches[0];
+            if (Math.abs(touch.clientX - longPressStartX) > 10
+                    || Math.abs(touch.clientY - longPressStartY) > 10) {
+                cancelLongPress();
+            }
+        }, { passive: true });
+        document.addEventListener('touchend', function (event) {
+            if (longPressTimer) cancelLongPress();
+            if (Date.now() < suppressClickUntil && event.cancelable) {
+                event.preventDefault();
+            }
+        }, { passive: false });
+        document.addEventListener('touchcancel', function () {
+            cancelLongPress();
+        }, { passive: true });
+        document.addEventListener('contextmenu', function (event) {
+            if (pointCandidateFromTarget(event.target)) event.preventDefault();
+        }, false);
+    }
+
     function installClickHandler() {
         if (window.__appCommentClickInstalled) return;
         window.__appCommentClickInstalled = true;
+        installLongPressHandler();
         document.addEventListener('click', function (event) {
             var target = event.target;
+            if (Date.now() < suppressClickUntil) {
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
             var flag = null;
             if (target && target.closest) {
                 flag = target.closest('.app-comment-flag');
@@ -784,60 +898,6 @@
             if (popup && (!target || !popup.contains(target))) {
                 popup.style.display = 'none';
                 if (popupWasOpen) stopCommentAudioPlayback();
-            }
-            // Dismissing a footnote popup should not also add a new PDF comment.
-            if (popupWasOpen && (!target || !popup.contains(target))) return;
-            var currentSelection = window.getSelection ? window.getSelection() : null;
-            if (currentSelection && !currentSelection.isCollapsed) return;
-            if (target && target.closest && window.PreviewComments
-                    && typeof window.PreviewComments.addPdf === 'function') {
-                var pageWrap = target.closest('.pdf-page-wrap');
-                if (pageWrap) {
-                    var image = pageWrap.querySelector('img.pdf-page');
-                    if (image) {
-                        var rect = image.getBoundingClientRect();
-                        if (rect.width > 0 && rect.height > 0) {
-                            var x = (event.clientX - rect.left) / rect.width;
-                            var y = (event.clientY - rect.top) / rect.height;
-                            if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
-                                event.preventDefault();
-                                try {
-                                    window.PreviewComments.addPdf(
-                                            String(pageWrap.getAttribute('data-page')),
-                                            String(x), String(y));
-                                } catch (error) {
-                                    // Native PDF comment editor is unavailable.
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (target && target.closest && window.PreviewComments
-                    && typeof window.PreviewComments.addImage === 'function'
-                    && document.body && document.body.classList
-                    && document.body.classList.contains('mode-image')) {
-                var imageFrame = target.closest('.image-frame')
-                        || target.closest('.image-stage');
-                if (imageFrame) {
-                    var imageElement = imageFrame.querySelector('img');
-                    if (imageElement) {
-                        var imageRect = imageElement.getBoundingClientRect();
-                        if (imageRect.width > 0 && imageRect.height > 0) {
-                            var imageX = (event.clientX - imageRect.left) / imageRect.width;
-                            var imageY = (event.clientY - imageRect.top) / imageRect.height;
-                            if (imageX >= 0 && imageX <= 1 && imageY >= 0 && imageY <= 1) {
-                                event.preventDefault();
-                                try {
-                                    window.PreviewComments.addImage(
-                                            String(imageX), String(imageY));
-                                } catch (error) {
-                                    // Native image comment editor is unavailable.
-                                }
-                            }
-                        }
-                    }
-                }
             }
         });
     }
