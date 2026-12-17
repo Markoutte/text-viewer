@@ -7789,10 +7789,10 @@ public class ViewerActivity extends Activity {
         LinearLayout familyGroup = new LinearLayout(this);
         familyGroup.setOrientation(LinearLayout.HORIZONTAL);
         familyGroup.setBackgroundResource(R.drawable.font_family_group_background);
-        familyGroup.setPadding(dp(2), dp(2), dp(2), dp(2));
+        familyGroup.setPadding(dp(4), dp(4), dp(4), dp(4));
         LinearLayout.LayoutParams familyGroupParams =
                 new LinearLayout.LayoutParams(0, dp(36));
-        familyGroupParams.width = dp(26) * familyValues.length + dp(4);
+        familyGroupParams.width = dp(28) * familyValues.length + dp(8);
         row.addView(familyGroup, familyGroupParams);
         addFontSettingsSpacer(row);
 
@@ -7803,7 +7803,7 @@ public class ViewerActivity extends Activity {
             option.setBackground(null);
             option.setPadding(0, 0, 0, 0);
             LinearLayout.LayoutParams optionParams =
-                    new LinearLayout.LayoutParams(dp(26),
+                    new LinearLayout.LayoutParams(dp(28),
                             ViewGroup.LayoutParams.MATCH_PARENT);
             familyGroup.addView(option, optionParams);
             familyButtons[i] = option;

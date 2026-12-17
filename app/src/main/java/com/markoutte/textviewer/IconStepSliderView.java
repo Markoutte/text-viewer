@@ -29,9 +29,9 @@ public class IconStepSliderView extends View {
         void onValueChanged(int value);
     }
 
-    private static final long HOLD_DELAY_MS = 420L;
-    private static final long REPEAT_INTERVAL_MS = 120L;
-    private static final float EDGE_THRESHOLD = 0.80f;
+    private static final long HOLD_DELAY_MS = 500L;
+    private static final long REPEAT_INTERVAL_MS = 500L;
+    private static final float DIRECTION_THRESHOLD = 0.35f;
 
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint buttonFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -270,9 +270,9 @@ public class IconStepSliderView extends View {
                         Math.min(centerX + maxTravel, thumbX));
                 float displacement = (thumbX - centerX) / maxTravel;
                 int direction = 0;
-                if (displacement <= -EDGE_THRESHOLD) {
+                if (displacement <= -DIRECTION_THRESHOLD) {
                     direction = -1;
-                } else if (displacement >= EDGE_THRESHOLD) {
+                } else if (displacement >= DIRECTION_THRESHOLD) {
                     direction = 1;
                 }
                 if (direction != edgeDirection) {
