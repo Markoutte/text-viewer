@@ -45,8 +45,60 @@ final class ReloadAnchorScripts {
             + "anchors:a});"
             + "})()";
 
+    private static String smoothFunction() {
+        return "function smoothTo(x,y){"
+                + "var dh=Math.max(document.body?document.body.scrollHeight:0,"
+                + "document.documentElement.scrollHeight||0);"
+                + "var vh=window.innerHeight||document.documentElement.clientHeight||0;"
+                + "var max=Math.max(0,dh-vh);"
+                + "y=Math.max(0,Math.min(max,y));"
+                + "var st=window.__appRestoreScrollState;"
+                + "var curY=window.pageYOffset||document.documentElement.scrollTop||0;"
+                + "if(st&&st.x===x&&st.targetY===y&&(st.active||Math.abs(curY-y)<=2))return;"
+                + "if(st&&st.raf){cancelAnimationFrame(st.raf);}"
+                + "if(!window.requestAnimationFrame){window.scrollTo(x,y);"
+                + "window.__appRestoreScrollState=null;return;}"
+                + "var startY=curY;"
+                + "var startX=window.pageXOffset||document.documentElement.scrollLeft||0;"
+                + "var dist=Math.abs(y-startY);"
+                + "if(dist<2){window.scrollTo(x,y);window.__appRestoreScrollState=null;return;}"
+                + "var duration=Math.min(650,Math.max(360,Math.round(320+dist/10)));"
+                + "var next={x:x,targetY:y,active:true,raf:0};"
+                + "window.__appRestoreScrollState=next;"
+                + "var startTime=-1;"
+                + "function step(now){"
+                + "if(window.__appRestoreScrollState!==next||!next.active)return;"
+                + "if(startTime<0)startTime=now;"
+                + "var t=Math.min(1,(now-startTime)/duration);"
+                + "var e=1-Math.pow(1-t,3);"
+                + "window.scrollTo(Math.round(startX+(x-startX)*e),"
+                + "Math.round(startY+(y-startY)*e));"
+                + "if(t<1){next.raf=requestAnimationFrame(step);}"
+                + "else{next.active=false;next.raf=0;}"
+                + "}"
+                + "next.raf=requestAnimationFrame(step);"
+                + "}";
+    }
+
     static String apply(String anchorJson) {
+        return applyScript(anchorJson, false);
+    }
+
+    static String applySmooth(String anchorJson) {
+        return applyScript(anchorJson, true);
+    }
+
+    static String smoothScrollTo(int x, int y) {
+        return "(function(){try{" + smoothFunction()
+                + "smoothTo(" + x + "," + y + ");return true;"
+                + "}catch(e){return false;}})()";
+    }
+
+    private static String applyScript(String anchorJson, boolean smooth) {
+        String setBest = smooth ? "smoothTo(ax,target);" : "window.scrollTo(ax,target);";
+        String setFallback = smooth ? "smoothTo(fx,fy);" : "window.scrollTo(fx,fy);";
         return "(function(savedJson){try{"
+                + smoothFunction()
                 + "var saved=JSON.parse(savedJson);"
                 + "var sy=window.pageYOffset||document.documentElement.scrollTop||0;"
                 + "var vh=window.innerHeight||document.documentElement.clientHeight||0;"
@@ -104,11 +156,13 @@ final class ReloadAnchorScripts {
                 + "var br=best.el.getBoundingClientRect();"
                 + "var target=Math.round(sy+br.top-best.an.top);"
                 + "target=Math.max(0,Math.min(max,target));"
-                + "window.scrollTo(Math.round(saved.scrollX||0),target);"
+                + "var ax=Math.round(saved.scrollX||0);"
+                + setBest
                 + "return true;}"
                 + "var fallback=Math.round(saved.scrollY||0);"
-                + "window.scrollTo(Math.round(saved.scrollX||0),"
-                + "Math.max(0,Math.min(max,fallback)));"
+                + "var fx=Math.round(saved.scrollX||0);"
+                + "var fy=Math.max(0,Math.min(max,fallback));"
+                + setFallback
                 + "return false;"
                 + "}catch(e){return false;}})(" + org.json.JSONObject.quote(anchorJson) + ")";
     }

@@ -12,7 +12,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -43,6 +46,7 @@ import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
@@ -60,6 +64,7 @@ import android.webkit.JavascriptInterface;
 import android.widget.FrameLayout;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
@@ -336,6 +341,12 @@ public class ViewerActivity extends Activity {
     private WrapHorizontalScrollView horizontalScroll;
     private WrapHorizontalScrollView editorScroll;
     private FrameLayout contentArea;
+    private View screenRoot;
+    private boolean transitionAnimating;
+    private ValueAnimator transitionAnimator;
+    private ImageView transitionSnapshotView;
+    private Bitmap transitionSnapshotBitmap;
+    private int transitionToken;
     private ObservableWebView webView;
     private ObservableWebView imagePreviewWebView;
     private String imagePreviewTitle;
@@ -474,6 +485,10 @@ public class ViewerActivity extends Activity {
     private int pendingWebScrollX;
     private int pendingWebScrollY;
     private boolean pendingWebScroll;
+    private boolean pendingWebScrollSmooth;
+    private boolean smoothWebRestoreActive;
+    private int restoreScrollGeneration;
+    private ValueAnimator restoreScrollAnimator;
     private String pendingWebAnchorScript;
     private volatile File htmlResourceRoot;
     private volatile PdfPreview.Session pdfSession;
@@ -499,6 +514,10 @@ public class ViewerActivity extends Activity {
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_viewer);
+        ViewGroup contentParent = findViewById(android.R.id.content);
+        if (contentParent != null && contentParent.getChildCount() > 0) {
+            screenRoot = contentParent.getChildAt(0);
+        }
 
         titleView = findViewById(R.id.viewer_title);
         titleView.setClickable(true);
@@ -1439,6 +1458,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void loadFile(boolean keepReloadScroll) {
+        cancelRestoreScrollAnimation();
         if (!keepReloadScroll) {
             pendingReloadPosition = null;
             pendingReloadKind = null;
@@ -1790,6 +1810,7 @@ public class ViewerActivity extends Activity {
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
                       CharSequence highlighted, Kind newKind, String html, boolean editable,
                       boolean preserveState, PdfPreview.Session previewSession) {
+        cancelRestoreScrollAnimation();
         boolean preserve = preserveState && loaded != null;
         boolean keepPreview = preserve && canKeepRenderedPreview();
         CachedDocument restoreCache = pendingCachedRestore;
@@ -2001,20 +2022,170 @@ public class ViewerActivity extends Activity {
         return new ScrollState(0, horizontalScroll.getScrollX(), verticalScroll.getScrollY());
     }
 
+    private static int restoreScrollDuration(int distance) {
+        return Math.min(650, Math.max(360, 320 + Math.abs(distance) / 10));
+    }
+
+    private void applyRestoreScroll(int mode, int x, int y) {
+        if (mode == 1) {
+            if (webView != null) webView.scrollTo(x, y);
+        } else if (mode == 2) {
+            if (editor != null) editor.scrollTo(x, y);
+        } else {
+            if (horizontalScroll != null) horizontalScroll.scrollTo(x, 0);
+            if (verticalScroll != null) verticalScroll.scrollTo(0, y);
+        }
+    }
+
+    private void animateRestoreScroll(final ScrollState target, int duration) {
+        if (target == null) return;
+        ValueAnimator old = restoreScrollAnimator;
+        restoreScrollAnimator = null;
+        if (old != null) old.cancel();
+        final int mode = target.mode;
+        int startX;
+        int startY;
+        if (mode == 1) {
+            if (webView == null || !(isPreviewActive() || isHexEditing())) return;
+            startX = webView.getScrollX();
+            startY = webView.getScrollY();
+        } else if (mode == 2) {
+            if (editor == null || !showsTextEditor()) return;
+            startX = editor.getScrollX();
+            startY = editor.getScrollY();
+        } else {
+            if (showsTextEditor() || isPreviewActive() || isHexEditing()) return;
+            startX = horizontalScroll.getScrollX();
+            startY = verticalScroll.getScrollY();
+        }
+        final int targetX = target.x;
+        final int targetY = target.y;
+        if (Math.abs(targetX - startX) <= 1 && Math.abs(targetY - startY) <= 1) {
+            applyRestoreScroll(mode, targetX, targetY);
+            return;
+        }
+        final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(Math.max(120, duration));
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            float t = (Float) animation.getAnimatedValue();
+            applyRestoreScroll(mode,
+                    Math.round(startX + (targetX - startX) * t),
+                    Math.round(startY + (targetY - startY) * t));
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (restoreScrollAnimator != animator) return;
+                restoreScrollAnimator = null;
+                applyRestoreScroll(mode, targetX, targetY);
+            }
+        });
+        restoreScrollAnimator = animator;
+        animator.start();
+    }
+
+    private void cancelRestoreScrollAnimation() {
+        restoreScrollGeneration++;
+        pendingWebScroll = false;
+        pendingWebScrollSmooth = false;
+        pendingWebAnchorScript = null;
+        ValueAnimator animator = restoreScrollAnimator;
+        restoreScrollAnimator = null;
+        if (animator != null) animator.cancel();
+        if (smoothWebRestoreActive && webView != null) {
+            try {
+                webView.evaluateJavascript(
+                        "(function(){var s=window.__appRestoreScrollState;"
+                                + "if(s){s.active=false;if(s.raf)cancelAnimationFrame(s.raf);}"
+                                + "window.__appRestoreScrollState=null;})()", null);
+            } catch (Exception ignored) {
+                // The page may already be gone.
+            }
+        }
+        smoothWebRestoreActive = false;
+    }
+
+    private void scheduleSmoothRestoreScroll(final ScrollState state, final int attempts,
+                                             final int generation) {
+        if (state == null || destroyed || generation != restoreScrollGeneration) return;
+        final int mode = state.mode;
+        final View targetView = mode == 2 ? editor : verticalScroll;
+        final Runnable start = () -> {
+            if (destroyed || loaded == null || generation != restoreScrollGeneration) return;
+            if (mode == 2 && !showsTextEditor()) return;
+            if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
+            boolean ready = mode == 2
+                    ? editor.getLayout() != null
+                    : contentView.getLayout() != null;
+            if (!ready && attempts < 12) {
+                targetView.postDelayed(
+                        () -> scheduleSmoothRestoreScroll(state, attempts + 1, generation), 50L);
+                return;
+            }
+            if (!ready) {
+                applyRestoreScroll(mode, state.x, state.y);
+                return;
+            }
+            int startY = mode == 2 ? editor.getScrollY() : verticalScroll.getScrollY();
+            int targetY = state.y;
+            if (mode == 2 && editor.getLayout() != null) {
+                int maxY = Math.max(0, editor.getLayout().getHeight()
+                        + editor.getTotalPaddingTop() + editor.getTotalPaddingBottom()
+                        - editor.getHeight());
+                targetY = Math.max(0, Math.min(maxY, targetY));
+            }
+            animateRestoreScroll(new ScrollState(mode, state.x, targetY),
+                    restoreScrollDuration(targetY - startY));
+        };
+        targetView.postDelayed(start, 60L);
+    }
+
     private void restoreScrollState(final ScrollState state) {
+        restoreScrollState(state, false);
+    }
+
+    private void restoreScrollState(final ScrollState state, final boolean smooth) {
         if (state == null) return;
+        if (smooth && state.mode != 1) {
+            scheduleSmoothRestoreScroll(state, 0, restoreScrollGeneration);
+            return;
+        }
         if (state.mode == 1) {
             if (webView == null) return;
             pendingWebScrollX = state.x;
             pendingWebScrollY = state.y;
             pendingWebScroll = true;
-            webView.post(this::applyPendingWebScroll);
-            webView.postDelayed(this::applyPendingWebScroll, 80L);
-            webView.postDelayed(this::applyPendingWebScroll, 250L);
-            webView.postDelayed(() -> {
-                applyPendingWebScroll();
-                pendingWebScroll = false;
-            }, 800L);
+            pendingWebScrollSmooth = smooth;
+            if (smooth) {
+                smoothWebRestoreActive = true;
+                final int generation = restoreScrollGeneration;
+                Runnable applySmooth = () -> {
+                    if (generation != restoreScrollGeneration) return;
+                    applyPendingWebScroll();
+                };
+                webView.post(applySmooth);
+                webView.postDelayed(applySmooth, 80L);
+                webView.postDelayed(applySmooth, 250L);
+                webView.postDelayed(() -> {
+                    if (generation != restoreScrollGeneration) return;
+                    if (!pendingWebScrollSmooth) return;
+                    applyPendingWebScroll();
+                    if (previewPageReady) {
+                        pendingWebScroll = false;
+                        pendingWebScrollSmooth = false;
+                    }
+                }, 800L);
+            } else {
+                webView.post(this::applyPendingWebScroll);
+                webView.postDelayed(this::applyPendingWebScroll, 80L);
+                webView.postDelayed(this::applyPendingWebScroll, 250L);
+                webView.postDelayed(() -> {
+                    applyPendingWebScroll();
+                    pendingWebScroll = false;
+                    pendingWebScrollSmooth = false;
+                }, 800L);
+            }
         } else if (state.mode == 2) {
             Runnable apply = () -> {
                 if (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE) {
@@ -2035,6 +2206,10 @@ public class ViewerActivity extends Activity {
 
     private void scrollDocumentToTop() {
         if (loaded == null || loading) return;
+        cancelRestoreScrollAnimation();
+        pendingWebScroll = false;
+        pendingWebScrollSmooth = false;
+        pendingWebAnchorScript = null;
         if (webView != null && webView.getVisibility() == View.VISIBLE) {
             webView.scrollTo(0, 0);
             webView.evaluateJavascript(
@@ -5323,23 +5498,251 @@ public class ViewerActivity extends Activity {
         Toast.makeText(this, R.string.link_not_available, Toast.LENGTH_SHORT).show();
     }
 
-    private void openLinkedLocalDocument(final File file, final File root) {
-        if (saving || loading) return;
-        Runnable navigate = () -> {
-            String targetKey = documentKeyForFile(file);
-            saveReadingPosition();
-            cacheCurrentDocumentIfClean();
-            saveCurrentDocumentMode();
-            if (loaded != null) {
-                history.add(captureHistoryEntry());
-            }
-            detachActiveWebViewForSwitch();
-            CachedDocument cached = targetKey == null ? null : documentCache.get(targetKey);
-            if (cached != null) {
-                restoreCachedDocument(null, file, root);
+    private interface SnapshotCallback {
+        void onSnapshot(ImageView snapshot);
+    }
+
+    private ImageView buildSnapshotView(Bitmap bitmap) {
+        if (bitmap == null) return null;
+        ImageView snapshot = new ImageView(this);
+        snapshot.setImageBitmap(bitmap);
+        snapshot.setScaleType(ImageView.ScaleType.FIT_XY);
+        snapshot.setClickable(true);
+        snapshot.setFocusable(false);
+        transitionSnapshotBitmap = bitmap;
+        return snapshot;
+    }
+
+    private ImageView captureSoftwareSnapshot() {
+        if (screenRoot == null) return null;
+        int width = screenRoot.getWidth();
+        int height = screenRoot.getHeight();
+        if (width <= 0 || height <= 0) return null;
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            screenRoot.draw(canvas);
+            return buildSnapshotView(bitmap);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void captureScreenSnapshotAsync(final SnapshotCallback callback) {
+        if (screenRoot == null) {
+            callback.onSnapshot(null);
+            return;
+        }
+        int width = screenRoot.getWidth();
+        int height = screenRoot.getHeight();
+        if (width <= 0 || height <= 0) {
+            callback.onSnapshot(null);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            final Bitmap bitmap;
+            try {
+                bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            } catch (Throwable ignored) {
+                callback.onSnapshot(captureSoftwareSnapshot());
                 return;
             }
-            startLocalDocument(file, root);
+            final int token = ++transitionToken;
+            int[] location = new int[2];
+            screenRoot.getLocationInWindow(location);
+            Rect source = new Rect(location[0], location[1],
+                    location[0] + width, location[1] + height);
+            try {
+                PixelCopy.request(getWindow(), source, bitmap, result -> {
+                    if (destroyed || token != transitionToken) {
+                        if (!bitmap.isRecycled()) bitmap.recycle();
+                        return;
+                    }
+                    if (result == PixelCopy.SUCCESS) {
+                        callback.onSnapshot(buildSnapshotView(bitmap));
+                    } else {
+                        if (!bitmap.isRecycled()) bitmap.recycle();
+                        callback.onSnapshot(captureSoftwareSnapshot());
+                    }
+                }, new Handler(Looper.getMainLooper()));
+                return;
+            } catch (Throwable ignored) {
+                if (!bitmap.isRecycled()) bitmap.recycle();
+            }
+        }
+        callback.onSnapshot(captureSoftwareSnapshot());
+    }
+
+    private void runForwardNavigation(final Runnable navigation) {
+        transitionAnimating = true;
+        captureScreenSnapshotAsync(snapshot -> {
+            if (destroyed) {
+                recycleSnapshot(snapshot);
+                return;
+            }
+            transitionAnimating = false;
+            if (snapshot != null) prepareForwardTransition(snapshot);
+            navigation.run();
+            if (snapshot != null) startForwardTransition(snapshot);
+        });
+    }
+
+    private void runBackNavigation(final Runnable navigation) {
+        transitionAnimating = true;
+        captureScreenSnapshotAsync(snapshot -> {
+            if (destroyed) {
+                recycleSnapshot(snapshot);
+                return;
+            }
+            transitionAnimating = false;
+            if (snapshot != null) prepareBackTransition(snapshot);
+            navigation.run();
+            if (snapshot != null) startBackTransition(snapshot);
+        });
+    }
+
+    private void recycleSnapshot(ImageView snapshot) {
+        if (snapshot != null && snapshot == transitionSnapshotView) {
+            finishScreenTransition();
+        } else if (transitionSnapshotBitmap != null) {
+            if (!transitionSnapshotBitmap.isRecycled()) transitionSnapshotBitmap.recycle();
+            transitionSnapshotBitmap = null;
+        }
+        if (snapshot != null) snapshot.setImageDrawable(null);
+        transitionAnimating = false;
+    }
+
+    private void prepareForwardTransition(ImageView snapshot) {
+        if (screenRoot == null || snapshot == null) return;
+        if (!(screenRoot.getParent() instanceof ViewGroup)) return;
+        ViewGroup parent = (ViewGroup) screenRoot.getParent();
+        transitionSnapshotView = snapshot;
+        parent.addView(snapshot, parent.indexOfChild(screenRoot),
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+        transitionAnimating = true;
+        screenRoot.setTranslationY(screenRoot.getHeight());
+    }
+
+    private void startForwardTransition(final ImageView snapshot) {
+        if (snapshot == null || screenRoot == null) return;
+        int height = screenRoot.getHeight();
+        if (height <= 0) {
+            finishScreenTransition();
+            return;
+        }
+        final ValueAnimator animator = ValueAnimator.ofFloat(height, 0f);
+        animator.setDuration(320L);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            if (screenRoot != null) {
+                screenRoot.setTranslationY((Float) animation.getAnimatedValue());
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (transitionAnimator != animator) return;
+                transitionAnimator = null;
+                finishScreenTransition();
+            }
+        });
+        transitionAnimator = animator;
+        animator.start();
+    }
+
+    private void prepareBackTransition(ImageView snapshot) {
+        if (screenRoot == null || snapshot == null) return;
+        if (!(screenRoot.getParent() instanceof ViewGroup)) return;
+        ViewGroup parent = (ViewGroup) screenRoot.getParent();
+        transitionSnapshotView = snapshot;
+        snapshot.setTranslationY(0f);
+        parent.addView(snapshot, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        transitionAnimating = true;
+    }
+
+    private void startBackTransition(final ImageView snapshot) {
+        if (snapshot == null || screenRoot == null) return;
+        int height = screenRoot.getHeight();
+        if (height <= 0) {
+            finishScreenTransition();
+            return;
+        }
+        final ValueAnimator animator = ValueAnimator.ofFloat(0f, height);
+        animator.setDuration(280L);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> snapshot.setTranslationY(
+                (Float) animation.getAnimatedValue()));
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (transitionAnimator != animator) return;
+                transitionAnimator = null;
+                finishScreenTransition();
+            }
+        });
+        transitionAnimator = animator;
+        animator.start();
+    }
+
+    private void finishScreenTransition() {
+        View snapshot = transitionSnapshotView;
+        transitionSnapshotView = null;
+        if (snapshot != null && snapshot.getParent() instanceof ViewGroup) {
+            ((ViewGroup) snapshot.getParent()).removeView(snapshot);
+        }
+        if (snapshot instanceof ImageView) {
+            ((ImageView) snapshot).setImageDrawable(null);
+        }
+        Bitmap bitmap = transitionSnapshotBitmap;
+        transitionSnapshotBitmap = null;
+        if (bitmap != null && !bitmap.isRecycled()) {
+            bitmap.recycle();
+        }
+        if (screenRoot != null) {
+            screenRoot.setTranslationX(0f);
+            screenRoot.setTranslationY(0f);
+        }
+        transitionAnimating = false;
+    }
+
+    private void cancelScreenTransition() {
+        transitionToken++;
+        ValueAnimator animator = transitionAnimator;
+        transitionAnimator = null;
+        if (animator != null) animator.cancel();
+        if (transitionSnapshotView != null || transitionSnapshotBitmap != null) {
+            finishScreenTransition();
+        }
+        if (screenRoot != null) {
+            screenRoot.setTranslationX(0f);
+            screenRoot.setTranslationY(0f);
+        }
+        transitionAnimating = false;
+    }
+
+    private void openLinkedLocalDocument(final File file, final File root) {
+        if (saving || loading || transitionAnimating) return;
+        Runnable navigate = () -> {
+            if (saving || loading || transitionAnimating) return;
+            runForwardNavigation(() -> {
+                String targetKey = documentKeyForFile(file);
+                saveReadingPosition();
+                cacheCurrentDocumentIfClean();
+                saveCurrentDocumentMode();
+                if (loaded != null) {
+                    history.add(captureHistoryEntry());
+                }
+                detachActiveWebViewForSwitch();
+                CachedDocument cached = targetKey == null ? null : documentCache.get(targetKey);
+                if (cached != null) {
+                    restoreCachedDocument(null, file, root);
+                    return;
+                }
+                startLocalDocument(file, root);
+            });
         };
         if (isDirty()) {
             confirmDiscard(navigate);
@@ -5460,7 +5863,9 @@ public class ViewerActivity extends Activity {
     }
 
     private void detachActiveWebViewForSwitch() {
+        cancelRestoreScrollAnimation();
         pendingWebScroll = false;
+        pendingWebScrollSmooth = false;
         pendingWebAnchorScript = null;
         discardRelatedImages();
         if (webView == null) return;
@@ -5633,16 +6038,17 @@ public class ViewerActivity extends Activity {
             hideHeaderInstantlyForPositionRestore(
                     currentMode == 1 && saved.webAnchorJson != null ? 2200 : 1200);
         }
+        boolean smooth = pendingCachedRestore == null;
         if (currentMode == 1) {
             if (saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty()) {
-                applyReloadWebAnchor(saved);
+                applyReloadWebAnchor(saved, smooth);
             } else {
-                restoreScrollState(state);
+                restoreScrollState(state, smooth);
             }
         } else if (saved.textSnippet != null && !saved.textSnippet.isEmpty()) {
-            applyReloadTextAnchor(saved);
+            applyReloadTextAnchor(saved, smooth);
         } else {
-            restoreScrollState(state);
+            restoreScrollState(state, smooth);
         }
     }
 
@@ -5720,12 +6126,19 @@ public class ViewerActivity extends Activity {
     }
 
     private void applyReloadWebAnchor(final ReloadPosition position) {
+        applyReloadWebAnchor(position, false);
+    }
+
+    private void applyReloadWebAnchor(final ReloadPosition position, final boolean smooth) {
         if (webView == null || position == null || position.webAnchorJson == null) {
-            if (position != null) restoreScrollState(position.fallback);
+            if (position != null) restoreScrollState(position.fallback, smooth);
             return;
         }
-        final String script = ReloadAnchorScripts.apply(position.webAnchorJson);
+        final String script = smooth
+                ? ReloadAnchorScripts.applySmooth(position.webAnchorJson)
+                : ReloadAnchorScripts.apply(position.webAnchorJson);
         pendingWebAnchorScript = script;
+        if (smooth) smoothWebRestoreActive = true;
         final Runnable apply = () -> {
             if (destroyed || webView == null || pendingWebAnchorScript != script) return;
             if (!(isPreviewActive() || isHexEditing())) return;
@@ -5745,23 +6158,48 @@ public class ViewerActivity extends Activity {
     }
 
     private void applyReloadTextAnchor(final ReloadPosition position) {
+        applyReloadTextAnchor(position, false);
+    }
+
+    private void applyReloadTextAnchor(final ReloadPosition position, final boolean smooth) {
         if (position == null || position.fallback == null) return;
         final int mode = position.fallback.mode;
         final TextView view = mode == 2 ? editor : contentView;
+        if (smooth) {
+            final int[] attempts = {0};
+            final int generation = restoreScrollGeneration;
+            final Runnable[] task = new Runnable[1];
+            task[0] = () -> {
+                if (destroyed || loaded == null || generation != restoreScrollGeneration) return;
+                if (mode == 2 && !showsTextEditor()) return;
+                if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
+                if (view.getLayout() == null || view.getText() == null) {
+                    if (++attempts[0] < 12) {
+                        view.postDelayed(task[0], 50L);
+                    } else {
+                        applyReloadTextAnchorNow(position, view);
+                    }
+                    return;
+                }
+                int targetY = resolveReloadTextTarget(position, view);
+                int startY = mode == 2 ? editor.getScrollY() : verticalScroll.getScrollY();
+                animateRestoreScroll(new ScrollState(mode, position.fallback.x, targetY),
+                        restoreScrollDuration(targetY - startY));
+            };
+            view.postDelayed(task[0], 60L);
+            return;
+        }
         final Runnable apply = () -> applyReloadTextAnchorNow(position, view);
         view.post(apply);
         view.postDelayed(apply, 120L);
         view.postDelayed(apply, 350L);
     }
 
-    private void applyReloadTextAnchorNow(ReloadPosition position, TextView view) {
-        if (destroyed || loaded == null) return;
+    private int resolveReloadTextTarget(ReloadPosition position, TextView view) {
         final int mode = position.fallback.mode;
-        if (mode == 2 && !showsTextEditor()) return;
-        if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
         Layout layout = view.getLayout();
         CharSequence content = view.getText();
-        if (layout == null || content == null) return;
+        if (layout == null || content == null) return position.fallback.y;
         int targetY = -1;
         if (position.textSnippet != null && !position.textSnippet.isEmpty()) {
             int newOffset = findReloadTextMatch(content.toString(), position.textSnippet,
@@ -5780,11 +6218,21 @@ public class ViewerActivity extends Activity {
         if (mode == 2) {
             int maxY = Math.max(0, layout.getHeight() + view.getTotalPaddingTop()
                     + view.getTotalPaddingBottom() - view.getHeight());
-            editor.scrollTo(position.fallback.x, Math.max(0, Math.min(maxY, targetY)));
-        } else {
-            horizontalScroll.scrollTo(position.fallback.x, 0);
-            verticalScroll.scrollTo(0, targetY);
+            targetY = Math.max(0, Math.min(maxY, targetY));
         }
+        return targetY;
+    }
+
+    private void applyReloadTextAnchorNow(ReloadPosition position, TextView view) {
+        if (destroyed || loaded == null) return;
+        final int mode = position.fallback.mode;
+        if (mode == 2 && !showsTextEditor()) return;
+        if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
+        Layout layout = view.getLayout();
+        CharSequence content = view.getText();
+        if (layout == null || content == null) return;
+        int targetY = resolveReloadTextTarget(position, view);
+        applyRestoreScroll(mode, position.fallback.x, targetY);
     }
 
     private static int findReloadTextMatch(String newText, String snippet,
@@ -5830,34 +6278,48 @@ public class ViewerActivity extends Activity {
 
     private void applyPendingWebScroll() {
         if (!pendingWebScroll || webView == null || loaded == null) return;
+        if (pendingWebScrollSmooth) {
+            if (!(isPreviewActive() || isHexEditing())) return;
+            if (!previewPageReady) return;
+            try {
+                webView.evaluateJavascript(ReloadAnchorScripts.smoothScrollTo(
+                        pendingWebScrollX, pendingWebScrollY), null);
+            } catch (Exception ignored) {
+                // Fall back to absolute scroll below if the page is unavailable.
+                webView.scrollTo(pendingWebScrollX, pendingWebScrollY);
+            }
+            return;
+        }
         webView.scrollTo(pendingWebScrollX, pendingWebScrollY);
     }
 
     private void navigateBackInHistory() {
-        if (history.isEmpty()) return;
+        if (history.isEmpty() || transitionAnimating) return;
         HistoryEntry entry = history.remove(history.size() - 1);
         String targetKey = historyEntryKey(entry);
         saveReadingPosition();
         cacheCurrentDocumentIfClean();
         saveCurrentDocumentMode();
-        detachActiveWebViewForSwitch();
-        CachedDocument cached = targetKey == null ? null : documentCache.get(targetKey);
-        if (cached != null && restoreCachedDocument(entry, null, null)) {
-            return;
-        }
-        hasExternalReferences = false;
-        pendingRestore = entry;
-        uri = entry.uri;
-        openedLocalFile = entry.openedLocalFile;
-        resolvedDocumentFile = entry.resolvedDocumentFile;
-        displayName = entry.displayName;
-        restoredDraft = null;
-        restoredSourceHash = null;
-        restoredConflict = false;
-        editing = false;
-        allowExternalResources = isExternalResourcesPersisted();
-        resetHeader();
-        loadFile();
+        runBackNavigation(() -> {
+            detachActiveWebViewForSwitch();
+            CachedDocument cached = targetKey == null ? null : documentCache.get(targetKey);
+            if (cached != null && restoreCachedDocument(entry, null, null)) {
+                return;
+            }
+            hasExternalReferences = false;
+            pendingRestore = entry;
+            uri = entry.uri;
+            openedLocalFile = entry.openedLocalFile;
+            resolvedDocumentFile = entry.resolvedDocumentFile;
+            displayName = entry.displayName;
+            restoredDraft = null;
+            restoredSourceHash = null;
+            restoredConflict = false;
+            editing = false;
+            allowExternalResources = isExternalResourcesPersisted();
+            resetHeader();
+            loadFile();
+        });
     }
 
     private void startLocalDocument(File file, File root) {
@@ -5966,6 +6428,7 @@ public class ViewerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (transitionAnimating) return;
         if (imagePreviewWebView != null) {
             closeImagePreview();
             return;
@@ -6901,7 +7364,15 @@ public class ViewerActivity extends Activity {
                     view.postDelayed(ViewerActivity.this::refreshPreviewComments, 80L);
                 }
                 if (pendingWebScroll) {
-                    view.postDelayed(() -> applyPendingWebScroll(), 60L);
+                    if (pendingWebScrollSmooth) {
+                        view.postDelayed(() -> {
+                            applyPendingWebScroll();
+                            pendingWebScroll = false;
+                            pendingWebScrollSmooth = false;
+                        }, 60L);
+                    } else {
+                        view.postDelayed(() -> applyPendingWebScroll(), 60L);
+                    }
                 }
                 final String anchorScript = pendingWebAnchorScript;
                 if (anchorScript != null) {
@@ -7401,8 +7872,14 @@ public class ViewerActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        if (transitionAnimating) {
+            return true;
+        }
         int touchAction = event.getActionMasked();
         if (touchAction == MotionEvent.ACTION_DOWN) {
+            cancelRestoreScrollAnimation();
+            pendingWebScroll = false;
+            pendingWebScrollSmooth = false;
             if (suppressHeaderDuringPositionRestore) {
                 suppressHeaderDuringPositionRestore = false;
                 if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
@@ -7498,6 +7975,8 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        cancelScreenTransition();
+        cancelRestoreScrollAnimation();
         pendingWebAnchorScript = null;
         pendingRecordAudioAction = null;
         audioPlayer.release();
