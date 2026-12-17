@@ -229,6 +229,17 @@ final class TextLoader {
         }
 
         if (charsetName == null) {
+            String xmlEncoding = detectXmlEncoding(data);
+            if (xmlEncoding != null) {
+                try {
+                    charsetName = Charset.forName(xmlEncoding).name();
+                } catch (Exception ignored) {
+                    // Fall back to byte-level detection below.
+                }
+            }
+        }
+
+        if (charsetName == null) {
             if (looksBinary(data)) {
                 return binary(data, truncated);
             }
@@ -239,6 +250,35 @@ final class TextLoader {
         String text = new String(data, offset, data.length - offset, charset);
         text = normalizeNewlines(text);
         return new Result(text, charsetName, countLines(text), data.length, truncated, note);
+    }
+
+    private static String detectXmlEncoding(byte[] data) {
+        int length = Math.min(data.length, 512);
+        if (length < 12) return null;
+        String head = new String(data, 0, length, StandardCharsets.ISO_8859_1);
+        if (head.charAt(0) == '\uFEFF') head = head.substring(1);
+        if (!head.startsWith("<?xml")) return null;
+        int end = head.indexOf("?>");
+        if (end < 0) end = head.length();
+        head = head.substring(0, end);
+        int index = head.toLowerCase(java.util.Locale.ROOT).indexOf("encoding");
+        while (index >= 0) {
+            int equals = head.indexOf('=', index + 8);
+            if (equals < 0) return null;
+            int i = equals + 1;
+            while (i < head.length() && Character.isWhitespace(head.charAt(i))) i++;
+            if (i >= head.length()) return null;
+            char quote = head.charAt(i);
+            if (quote != '\'' && quote != '"') {
+                index = head.toLowerCase(java.util.Locale.ROOT).indexOf("encoding", i);
+                continue;
+            }
+            int close = head.indexOf(quote, i + 1);
+            if (close < 0) return null;
+            String value = head.substring(i + 1, close).trim();
+            return value.isEmpty() ? null : value;
+        }
+        return null;
     }
 
     private static boolean looksBinary(byte[] data) {

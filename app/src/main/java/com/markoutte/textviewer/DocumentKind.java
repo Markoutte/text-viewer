@@ -97,6 +97,11 @@ final class DocumentKind {
         return lower.endsWith(".dot") || lower.endsWith(".gv");
     }
 
+    /** FictionBook 2 files are converted into an HTML reading preview. */
+    static boolean isFb2Name(String name) {
+        return name != null && name.toLowerCase(Locale.US).endsWith(".fb2");
+    }
+
     /** HTML documents open in the WebView preview. */
     static boolean isHtmlName(String name) {
         if (name == null) {

@@ -165,6 +165,8 @@ public class MainActivity extends Activity {
                 "application/x-markdown",
                 "text/vnd.graphviz",
                 "application/pdf",
+                "application/x-fictionbook+xml",
+                "application/fb2+xml",
                 "application/x-java-source",
                 "application/x-httpd-php",
                 "application/x-php",

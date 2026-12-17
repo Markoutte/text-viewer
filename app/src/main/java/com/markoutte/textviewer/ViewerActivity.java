@@ -146,6 +146,7 @@ public class ViewerActivity extends Activity {
     private static final int MAX_FONT_SIZE = 32;
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
+    private static final int FB2_MAX_BYTES = 16 * 1024 * 1024;
     private static final int HEX_MAX_BYTES = 1024 * 1024;
     private static final int MAX_SEARCH_MATCHES = 2000;
     private static final int REQUEST_SAVE_AS = 2002;
@@ -160,7 +161,7 @@ public class ViewerActivity extends Activity {
     private static final long MAX_WATCH_HASH_BYTES = TextLoader.MAX_BYTES;
     private static final Set<String> ACTIVE_DRAFTS = Collections.synchronizedSet(new HashSet<>());
 
-    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV }
+    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV, FB2 }
 
     private static final class CachedDocument {
         TextLoader.Result result;
@@ -1510,8 +1511,10 @@ public class ViewerActivity extends Activity {
                 try {
                     boolean raster = DocumentKind.isRasterImageName(name);
                     boolean pdf = isPdfDocument(appContext, name, target);
+                    boolean fb2 = DocumentKind.isFb2Name(name);
                     int maxBytes = pdf ? HEX_MAX_BYTES
-                            : (raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES);
+                            : (raster ? IMAGE_MAX_BYTES
+                            : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES));
                     TextLoader.Result result = TextLoader.load(appContext, target,
                             maxBytes, raster || pdf);
                     resolvedPath = Util.documentFile(appContext, target);
@@ -1531,8 +1534,11 @@ public class ViewerActivity extends Activity {
                     boolean raster = DocumentKind.isRasterImageName(localTarget.getName());
                     boolean pdf = DocumentKind.isPdfName(localTarget.getName())
                             || DocumentKind.isPdfName(name);
+                    boolean fb2 = DocumentKind.isFb2Name(localTarget.getName())
+                            || DocumentKind.isFb2Name(name);
                     int maxBytes = pdf ? HEX_MAX_BYTES
-                            : (raster ? IMAGE_MAX_BYTES : TextLoader.MAX_BYTES);
+                            : (raster ? IMAGE_MAX_BYTES
+                            : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES));
                     TextLoader.Result result = TextLoader.loadFile(localTarget,
                             maxBytes, raster || pdf);
                     boolean editable = canEdit(result);
@@ -1604,7 +1610,8 @@ public class ViewerActivity extends Activity {
                 || lower.endsWith(".tab")
                 || lower.endsWith(".svg") || lower.equals("todo.txt")
                 || lower.equals("done.txt") || lower.endsWith(".todotxt")
-                || lower.endsWith(".todo") || DocumentKind.isRasterImageName(name)
+                || lower.endsWith(".todo") || lower.endsWith(".fb2")
+                || DocumentKind.isRasterImageName(name)
                 || DocumentKind.isPdfName(name);
     }
 
@@ -1664,6 +1671,14 @@ public class ViewerActivity extends Activity {
         try {
             if (result.isBinary()) {
                 return prepareBinary(name, result, editable);
+            }
+            if (DocumentKind.isFb2Name(name) && !result.truncated) {
+                try {
+                    return new Prepared(result, Kind.FB2,
+                            Fb2Parser.toHtml(result.text, darkTheme), false);
+                } catch (Exception ignored) {
+                    // Fall through to plain text for malformed FB2.
+                }
             }
             if (!allowPreview || result.text.length() > SyntaxHighlighter.MAX_HIGHLIGHT_CHARS) {
                 return new Prepared(result, Kind.TEXT, null, editable);
@@ -2540,7 +2555,7 @@ public class ViewerActivity extends Activity {
                     webView.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
                 }
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
-                        || kind == Kind.PDF || kind == Kind.IMAGE)) {
+                        || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2)) {
                     webView.addJavascriptInterface(new PreviewCommentsBridge(), "PreviewComments");
                 }
                 String html;
@@ -3209,7 +3224,8 @@ public class ViewerActivity extends Activity {
             return false;
         }
         if (kind == Kind.PDF) return true;
-        return !loaded.isBinary() && (kind == Kind.MARKDOWN || kind == Kind.HTML);
+        return !loaded.isBinary()
+                && (kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.FB2);
     }
 
     private String loadPreviewCommentsScript() {
@@ -3347,7 +3363,7 @@ public class ViewerActivity extends Activity {
             webView.evaluateJavascript(call.toString(), null);
             return;
         }
-        if (kind != Kind.MARKDOWN && kind != Kind.HTML) return;
+        if (kind != Kind.MARKDOWN && kind != Kind.HTML && kind != Kind.FB2) return;
         String json = buildPreviewCommentsJson();
         String quoted = JSONObject.quote(json);
         StringBuilder applyCall = new StringBuilder();
@@ -3395,7 +3411,7 @@ public class ViewerActivity extends Activity {
     private void scrollToComment(DocumentComment comment) {
         if (comment == null) return;
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
-                || kind == Kind.IMAGE) && isPreviewActive()) {
+                || kind == Kind.IMAGE || kind == Kind.FB2) && isPreviewActive()) {
             if (previewCommentsReady && webView != null) {
                 webView.evaluateJavascript(
                         "window.__appOpenComment && window.__appOpenComment("
@@ -3417,7 +3433,7 @@ public class ViewerActivity extends Activity {
     private void maybeOpenPendingComment() {
         if (pendingCommentId < 0 || loaded == null) return;
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
-                || kind == Kind.IMAGE) && isPreviewActive()) {
+                || kind == Kind.IMAGE || kind == Kind.FB2) && isPreviewActive()) {
             if (previewCommentsReady) {
                 DocumentComment target = findCommentById(pendingCommentId);
                 pendingCommentId = -1;
@@ -5003,7 +5019,8 @@ public class ViewerActivity extends Activity {
         }
         overflowButton.setEnabled(!loading);
         if (headingButton != null) {
-            boolean showHeadings = loaded != null && !loading && kind == Kind.MARKDOWN
+            boolean showHeadings = loaded != null && !loading
+                    && (kind == Kind.MARKDOWN || kind == Kind.FB2)
                     && isPreviewActive() && imagePreviewWebView == null;
             headingButton.setVisibility(showHeadings ? View.VISIBLE : View.GONE);
             headingButton.setEnabled(showHeadings && !saving);
@@ -5315,14 +5332,16 @@ public class ViewerActivity extends Activity {
     }
 
     private void showMarkdownHeadings() {
-        if (loaded == null || loading || kind != Kind.MARKDOWN
+        if (loaded == null || loading
+                || (kind != Kind.MARKDOWN && kind != Kind.FB2)
                 || !isPreviewActive() || webView == null) {
             return;
         }
         webView.evaluateJavascript(
                 "(function(){return window.markdownGetHeadings ? window.markdownGetHeadings() : [];})()",
                 value -> {
-                    if (destroyed || kind != Kind.MARKDOWN || !isPreviewActive()) return;
+                    if (destroyed || (kind != Kind.MARKDOWN && kind != Kind.FB2)
+                            || !isPreviewActive()) return;
                     final List<String[]> headings = parseMarkdownHeadings(value);
                     if (headings.isEmpty()) {
                         Toast.makeText(this, R.string.markdown_no_headings,
@@ -7459,7 +7478,7 @@ public class ViewerActivity extends Activity {
                 previewPageReady = true;
                 progress.setVisibility(View.GONE);
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
-                        || kind == Kind.PDF || kind == Kind.IMAGE)
+                        || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2)
                         && imagePreviewWebView == null) {
                     previewCommentsReady = true;
                     previewCommentsScriptReady = false;

@@ -50,6 +50,15 @@ final class PreviewHtml {
         return html.toString();
     }
 
+    static String fb2(String contentHtml, boolean dark) {
+        StringBuilder html = new StringBuilder(contentHtml.length() + 2048);
+        head(html, dark, "mode-fb2");
+        html.append(contentHtml)
+                .append("<script src=\"fb2.js\"></script>")
+                .append("</body></html>");
+        return html.toString();
+    }
+
     static String dot(String source, boolean dark) {
         StringBuilder html = new StringBuilder(source.length() + 2048);
         head(html, dark, "mode-dot");
