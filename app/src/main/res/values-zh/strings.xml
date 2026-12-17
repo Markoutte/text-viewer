@@ -37,6 +37,7 @@
     <string name="pdf">PDF</string>
     <string name="loading">加载中…</string>
     <string name="font_settings_title">字体设置</string>
+    <string name="font_settings_reset">重置字体设置</string>
     <string name="font_size_label">字号</string>
     <string name="font_family_label">字体</string>
     <string name="font_family_default">默认</string>
@@ -45,6 +46,10 @@
     <string name="font_family_monospace">等宽</string>
     <string name="font_size_decrease">减小字号</string>
     <string name="font_size_increase">增大字号</string>
+    <string name="font_line_spacing_decrease">减小行距</string>
+    <string name="font_line_spacing_increase">增大行距</string>
+    <string name="font_margin_decrease">减小边距</string>
+    <string name="font_margin_increase">增大边距</string>
     <string name="apply">应用</string>
 
     <string name="menu_wrap">自动换行</string>

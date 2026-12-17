@@ -63,8 +63,6 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.JavascriptInterface;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
 import android.widget.EditText;
 import android.widget.ImageButton;
@@ -74,7 +72,6 @@ import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -144,6 +141,15 @@ public class ViewerActivity extends Activity {
     private static final String PDF_PREVIEW_HOST = "pdf-preview.local";
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_FONT_FAMILY = "font_family";
+    private static final String KEY_LINE_SPACING = "line_spacing";
+    private static final String KEY_PAGE_MARGIN = "page_margin";
+    private static final String KEY_FONT_SETTINGS_VERSION = "font_settings_version";
+    private static final int FONT_SETTINGS_VERSION = 2;
+    private static final String FONT_PREFS = "document_font_settings";
+    private static final String DOC_FONT_SIZE = "font_size";
+    private static final String DOC_FONT_FAMILY = "font_family";
+    private static final String DOC_LINE_SPACING = "line_spacing";
+    private static final String DOC_PAGE_MARGIN = "page_margin";
     private static final String KEY_WRAP = "wrap";
     private static final String KEY_WHITESPACE = "show_whitespace";
     private static final String KEY_LINE_NUMBERS = "line_numbers";
@@ -151,6 +157,16 @@ public class ViewerActivity extends Activity {
     private static final int DEFAULT_FONT_SIZE = 15;
     private static final int MIN_FONT_SIZE = 9;
     private static final int MAX_FONT_SIZE = 32;
+    private static final int DEFAULT_LINE_SPACING = 0;
+    private static final int BASE_LINE_SPACING = 150;
+    private static final int MIN_LINE_SPACING = 100;
+    private static final int MAX_LINE_SPACING = 250;
+    private static final int LINE_SPACING_STEP = 10;
+    private static final int DEFAULT_PAGE_MARGIN = 0;
+    private static final int BASE_PAGE_MARGIN = 24;
+    private static final int MIN_PAGE_MARGIN = 8;
+    private static final int MAX_PAGE_MARGIN = 64;
+    private static final int PAGE_MARGIN_STEP = 8;
     private static final String FONT_FAMILY_DEFAULT = "default";
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
@@ -376,7 +392,6 @@ public class ViewerActivity extends Activity {
     private ImageButton saveButton;
     private ImageButton reloadButton;
     private ImageButton headingButton;
-    private ImageButton fontSettingsButton;
     private ImageButton externalWarningButton;
     private View bubbleContainer;
     private ImageButton undoButton;
@@ -425,9 +440,23 @@ public class ViewerActivity extends Activity {
     private File openedLocalFile;
     private volatile File resolvedDocumentFile;
     private TextLoader.Result loaded;
-    private float fontSize;
+    private float fontSize = DEFAULT_FONT_SIZE;
     private float appliedFontSize = DEFAULT_FONT_SIZE;
     private String fontFamily = FONT_FAMILY_DEFAULT;
+    private int lineSpacingPercent = DEFAULT_LINE_SPACING;
+    private int pageMarginDp = DEFAULT_PAGE_MARGIN;
+    private int baseContentPaddingLeft;
+    private int baseContentPaddingTop;
+    private int baseContentPaddingRight;
+    private int baseContentPaddingBottom;
+    private int baseEditorPaddingLeft;
+    private int baseEditorPaddingTop;
+    private int baseEditorPaddingRight;
+    private int baseEditorPaddingBottom;
+    private float baseContentLineSpacingExtra;
+    private float baseContentLineSpacingMultiplier = 1f;
+    private float baseEditorLineSpacingExtra;
+    private float baseEditorLineSpacingMultiplier = 1f;
     private boolean wrap;
     private boolean showWhitespace;
     private boolean showLineNumbers;
@@ -590,8 +619,6 @@ public class ViewerActivity extends Activity {
         overflowButton.setOnClickListener(this::showViewerMenu);
         headingButton = findViewById(R.id.viewer_headings);
         headingButton.setOnClickListener(v -> showMarkdownHeadings());
-        fontSettingsButton = findViewById(R.id.viewer_font_settings);
-        fontSettingsButton.setOnClickListener(v -> showFontSettingsDialog());
         externalWarningButton = findViewById(R.id.viewer_external_warning);
         externalWarningButton.setOnClickListener(v -> showExternalResourcesDialog());
         bubbleContainer = findViewById(R.id.viewer_bubble);
@@ -637,6 +664,18 @@ public class ViewerActivity extends Activity {
         });
         editor = findViewById(R.id.viewer_editor);
         editorLayout = findViewById(R.id.viewer_editor_layout);
+        baseContentPaddingLeft = contentView.getPaddingLeft();
+        baseContentPaddingTop = contentView.getPaddingTop();
+        baseContentPaddingRight = contentView.getPaddingRight();
+        baseContentPaddingBottom = contentView.getPaddingBottom();
+        baseEditorPaddingLeft = editor.getPaddingLeft();
+        baseEditorPaddingTop = editor.getPaddingTop();
+        baseEditorPaddingRight = editor.getPaddingRight();
+        baseEditorPaddingBottom = editor.getPaddingBottom();
+        baseContentLineSpacingExtra = contentView.getLineSpacingExtra();
+        baseContentLineSpacingMultiplier = contentView.getLineSpacingMultiplier();
+        baseEditorLineSpacingExtra = editor.getLineSpacingExtra();
+        baseEditorLineSpacingMultiplier = editor.getLineSpacingMultiplier();
         whitespaceLayout.setOnCommentClickListener(this::showCommentDetails);
         editorLayout.setOnCommentClickListener(this::showCommentDetails);
         contentView.setCustomSelectionActionModeCallback(
@@ -718,9 +757,8 @@ public class ViewerActivity extends Activity {
         findViewById(R.id.viewer_back).setOnClickListener(v -> onBackPressed());
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        fontSize = prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE);
-        fontFamily = prefs.getString(KEY_FONT_FAMILY, FONT_FAMILY_DEFAULT);
-        if (fontFamily == null) fontFamily = FONT_FAMILY_DEFAULT;
+        migrateFontSettingsIfNeeded(prefs);
+        loadFontSettingsForCurrentMode();
         wrap = prefs.getBoolean(KEY_WRAP, true);
         showWhitespace = prefs.getBoolean(KEY_WHITESPACE, false);
         showLineNumbers = prefs.getBoolean(KEY_LINE_NUMBERS, false);
@@ -768,10 +806,7 @@ public class ViewerActivity extends Activity {
                     @Override
                     public void onScaleEnd(ScaleGestureDetector detector) {
                         pinching = false;
-                        getSharedPreferences(PREFS, MODE_PRIVATE)
-                                .edit()
-                                .putInt(KEY_FONT_SIZE, Math.round(fontSize))
-                                .apply();
+                        saveFontSettings();
                         // Let the final layout pass finish and restore the anchor once
                         // more before forgetting it.
                         contentView.postDelayed(() -> {
@@ -2061,6 +2096,8 @@ public class ViewerActivity extends Activity {
         } else {
             banner.setVisibility(View.GONE);
         }
+        loadFontSettingsForCurrentMode();
+        applyFontSettings();
         renderContent(!preserve && !cachedPreview);
         if (webView != null && previewLoaded) applyWebInstantScrollFlag();
         if (startEditing && editing && loadedEditable && !result.isBinary()) {
@@ -3360,8 +3397,48 @@ public class ViewerActivity extends Activity {
         }
         if (contentView != null) contentView.setTypeface(typeface);
         if (editor != null) editor.setTypeface(typeface);
+        applyTextReadingMetrics();
         applyFontSize();
         applyWebFontSettings();
+    }
+
+    private void applyTextReadingMetrics() {
+        boolean customLineSpacing = lineSpacingPercent > 0;
+        float multiplier = customLineSpacing
+                ? Math.max(1.0f, lineSpacingPercent / 100f) : 1f;
+        boolean customMargin = pageMarginDp > 0;
+        int customHorizontal = customMargin ? dp(pageMarginDp) : 0;
+        if (contentView != null) {
+            if (customLineSpacing) {
+                contentView.setLineSpacing(0f, multiplier);
+            } else {
+                contentView.setLineSpacing(baseContentLineSpacingExtra,
+                        baseContentLineSpacingMultiplier);
+            }
+            contentView.setPadding(
+                    customMargin ? customHorizontal : baseContentPaddingLeft,
+                    baseContentPaddingTop,
+                    customMargin ? customHorizontal : baseContentPaddingRight,
+                    baseContentPaddingBottom);
+        }
+        if (editor != null) {
+            if (customLineSpacing) {
+                editor.setLineSpacing(0f, multiplier);
+            } else {
+                editor.setLineSpacing(baseEditorLineSpacingExtra,
+                        baseEditorLineSpacingMultiplier);
+            }
+            editor.setPadding(
+                    customMargin ? customHorizontal : baseEditorPaddingLeft,
+                    baseEditorPaddingTop,
+                    customMargin ? customHorizontal : baseEditorPaddingRight,
+                    baseEditorPaddingBottom);
+        }
+    }
+
+    private boolean isReadingPreviewKind() {
+        return kind == Kind.MARKDOWN || kind == Kind.TODO || kind == Kind.HTML
+                || kind == Kind.FB2 || kind == Kind.EPUB;
     }
 
     private String cssFontFamily() {
@@ -3380,7 +3457,16 @@ public class ViewerActivity extends Activity {
     private void applyWebFontSettings() {
         if (webView == null) return;
         try {
-            String family = cssFontFamily();
+            boolean customFamily = fontFamily != null
+                    && !FONT_FAMILY_DEFAULT.equals(fontFamily);
+            boolean customLineSpacing = lineSpacingPercent > 0;
+            boolean customMargin = pageMarginDp > 0;
+            String family = customFamily ? cssFontFamily() : null;
+            String lineHeight = customLineSpacing
+                    ? String.format(java.util.Locale.US, "%.2f",
+                    lineSpacingPercent / 100f) : null;
+            String margin = customMargin ? dp(pageMarginDp) + "px" : null;
+            boolean reading = isReadingPreviewKind();
             StringBuilder script = new StringBuilder();
             script.append("(function(){var r=document.documentElement;if(!r)return;");
             if (family == null) {
@@ -3389,15 +3475,41 @@ public class ViewerActivity extends Activity {
                 script.append("r.style.setProperty('--app-font-family',")
                         .append(JSONObject.quote(family)).append(");");
             }
-            script.append("var b=document.body;if(!b)return;")
-                    .append("if((b.className||'').indexOf('mode-')<0){");
-            if (family == null) {
-                script.append("b.style.removeProperty('font-family');");
-            } else {
-                script.append("b.style.fontFamily=")
-                        .append(JSONObject.quote(family)).append(";");
+            script.append("r.style.removeProperty('--app-line-height');")
+                    .append("r.style.removeProperty('--app-page-margin');");
+            StringBuilder css = new StringBuilder();
+            if (reading) {
+                if (customFamily && family != null) {
+                    css.append("body,body p,body div,body span,body li,body td,"
+                            + "body th,body blockquote,body dd,body dt,body h1,"
+                            + "body h2,body h3,body h4,body h5,body h6{font-family:")
+                            .append(family).append(" !important;}");
+                }
+                if (customLineSpacing) {
+                    css.append("body{line-height:").append(lineHeight)
+                            .append(" !important;}")
+                            .append("body p,body div,body section,body article,"
+                                    + "body li,body td,body th,body blockquote,")
+                            .append("body dd,body dt,body pre{line-height:")
+                            .append(lineHeight).append(" !important;}");
+                }
+                if (customMargin) {
+                    css.append("body{padding-left:").append(margin)
+                            .append(" !important;padding-right:").append(margin)
+                            .append(" !important;}");
+                }
             }
-            script.append("}})()");
+            script.append("var s=document.getElementById('app-reading-style');");
+            if (css.length() == 0) {
+                script.append("if(s&&s.parentNode)s.parentNode.removeChild(s);");
+            } else {
+                script.append("if(!s){s=document.createElement('style');")
+                        .append("s.id='app-reading-style';")
+                        .append("(document.head||r).appendChild(s);}")
+                        .append("s.textContent=")
+                        .append(JSONObject.quote(css.toString())).append(";");
+            }
+            script.append("})()");
             webView.evaluateJavascript(script.toString(), null);
         } catch (Exception ignored) {
             // The page may already be gone.
@@ -6049,6 +6161,8 @@ public class ViewerActivity extends Activity {
         if (editing && !refreshDraftPreview()) return;
         editing = !editing;
         saveCurrentDocumentMode();
+        loadFontSettingsForCurrentMode();
+        applyFontSettings();
         previewLoaded = false;
         if (!editing) {
             ((android.view.inputmethod.InputMethodManager)
@@ -7488,12 +7602,104 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void saveFontSettings() {
-        getSharedPreferences(PREFS, MODE_PRIVATE)
-                .edit()
-                .putInt(KEY_FONT_SIZE, Math.round(fontSize))
-                .putString(KEY_FONT_FAMILY, fontFamily)
+    private String fontSettingsDocumentKey() {
+        String key = currentCommentKey();
+        return key == null || key.isEmpty() ? "default" : key;
+    }
+
+    private String documentFontKeyPrefix() {
+        return "doc:" + fontSettingsDocumentKey() + ":";
+    }
+
+    private static String normalizeFontFamily(String value) {
+        if ("sans".equals(value) || "serif".equals(value)
+                || "monospace".equals(value) || FONT_FAMILY_DEFAULT.equals(value)) {
+            return value;
+        }
+        return FONT_FAMILY_DEFAULT;
+    }
+
+    private static int clampFontSizeValue(int value) {
+        return Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, value));
+    }
+
+    private static int clampLineSpacingValue(int value) {
+        if (value <= 0) return 0;
+        return Math.max(MIN_LINE_SPACING, Math.min(MAX_LINE_SPACING, value));
+    }
+
+    private static int clampPageMarginValue(int value) {
+        if (value <= 0) return 0;
+        return Math.max(MIN_PAGE_MARGIN, Math.min(MAX_PAGE_MARGIN, value));
+    }
+
+    private void migrateFontSettingsIfNeeded(SharedPreferences prefs) {
+        if (prefs.getInt(KEY_FONT_SETTINGS_VERSION, 1) >= FONT_SETTINGS_VERSION) return;
+        SharedPreferences.Editor editor = prefs.edit();
+        editor.remove(KEY_LINE_SPACING).remove(KEY_PAGE_MARGIN)
+                .putInt(KEY_FONT_SETTINGS_VERSION, FONT_SETTINGS_VERSION)
                 .apply();
+        SharedPreferences docPrefs = getSharedPreferences(FONT_PREFS, MODE_PRIVATE);
+        Map<String, ?> all = new HashMap<>(docPrefs.getAll());
+        SharedPreferences.Editor docEditor = null;
+        for (String key : all.keySet()) {
+            if (key != null && (key.endsWith(":" + DOC_LINE_SPACING)
+                    || key.endsWith(":" + DOC_PAGE_MARGIN))) {
+                if (docEditor == null) docEditor = docPrefs.edit();
+                docEditor.remove(key);
+            }
+        }
+        if (docEditor != null) docEditor.apply();
+    }
+
+    private void loadFontSettingsForCurrentMode() {
+        if (editing) {
+            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            fontSize = clampFontSizeValue(prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE));
+            fontFamily = normalizeFontFamily(
+                    prefs.getString(KEY_FONT_FAMILY, FONT_FAMILY_DEFAULT));
+            lineSpacingPercent = clampLineSpacingValue(
+                    prefs.getInt(KEY_LINE_SPACING, DEFAULT_LINE_SPACING));
+            pageMarginDp = clampPageMarginValue(
+                    prefs.getInt(KEY_PAGE_MARGIN, DEFAULT_PAGE_MARGIN));
+        } else {
+            SharedPreferences prefs = getSharedPreferences(FONT_PREFS, MODE_PRIVATE);
+            String prefix = documentFontKeyPrefix();
+            fontSize = clampFontSizeValue(
+                    prefs.getInt(prefix + DOC_FONT_SIZE, DEFAULT_FONT_SIZE));
+            fontFamily = normalizeFontFamily(defaultFontFamily(prefs, prefix));
+            lineSpacingPercent = clampLineSpacingValue(
+                    prefs.getInt(prefix + DOC_LINE_SPACING, DEFAULT_LINE_SPACING));
+            pageMarginDp = clampPageMarginValue(
+                    prefs.getInt(prefix + DOC_PAGE_MARGIN, DEFAULT_PAGE_MARGIN));
+        }
+    }
+
+    private String defaultFontFamily(SharedPreferences prefs, String prefix) {
+        String value = prefs.getString(prefix + DOC_FONT_FAMILY, FONT_FAMILY_DEFAULT);
+        return value == null ? FONT_FAMILY_DEFAULT : value;
+    }
+
+    private void saveFontSettings() {
+        int size = clampFontSizeValue(Math.round(fontSize));
+        if (editing) {
+            getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putInt(KEY_FONT_SIZE, size)
+                    .putString(KEY_FONT_FAMILY, fontFamily)
+                    .putInt(KEY_LINE_SPACING, lineSpacingPercent)
+                    .putInt(KEY_PAGE_MARGIN, pageMarginDp)
+                    .apply();
+        } else {
+            String prefix = documentFontKeyPrefix();
+            getSharedPreferences(FONT_PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putInt(prefix + DOC_FONT_SIZE, size)
+                    .putString(prefix + DOC_FONT_FAMILY, fontFamily)
+                    .putInt(prefix + DOC_LINE_SPACING, lineSpacingPercent)
+                    .putInt(prefix + DOC_PAGE_MARGIN, pageMarginDp)
+                    .apply();
+        }
     }
 
     private ImageButton makeFontSettingsButton(int iconRes, int descriptionRes) {
@@ -7507,8 +7713,49 @@ public class ViewerActivity extends Activity {
                 && ripple.resourceId != 0) {
             button.setBackgroundResource(ripple.resourceId);
         }
-        button.setPadding(dp(10), dp(10), dp(10), dp(10));
+        button.setPadding(dp(4), dp(10), dp(4), dp(10));
         button.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        return button;
+    }
+
+    private ImageButton addFontSettingsButton(LinearLayout row, int iconRes,
+                                              int descriptionRes) {
+        ImageButton button = makeFontSettingsButton(iconRes, descriptionRes);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, dp(48), 1f);
+        row.addView(button, params);
+        return button;
+    }
+
+    private TextView makeFontSettingsTextButton(CharSequence text, Typeface typeface,
+                                                float sizeSp, int descriptionRes) {
+        TextView button = new TextView(this);
+        button.setText(text);
+        button.setTypeface(typeface);
+        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        button.setTextColor(color(R.color.text_primary));
+        button.setGravity(android.view.Gravity.CENTER);
+        button.setIncludeFontPadding(false);
+        button.setContentDescription(getString(descriptionRes));
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(
+                android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                && ripple.resourceId != 0) {
+            button.setBackgroundResource(ripple.resourceId);
+        }
+        button.setClickable(true);
+        button.setFocusable(true);
+        return button;
+    }
+
+    private TextView addFontSettingsTextButton(LinearLayout row, CharSequence text,
+                                               Typeface typeface, float sizeSp,
+                                               int descriptionRes) {
+        TextView button = makeFontSettingsTextButton(text, typeface, sizeSp,
+                descriptionRes);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, dp(48), 1f);
+        row.addView(button, params);
         return button;
     }
 
@@ -7519,88 +7766,155 @@ public class ViewerActivity extends Activity {
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setBackgroundResource(R.drawable.dialog_background);
-        container.setPadding(dp(12), dp(10), dp(12), dp(10));
+        container.setPadding(dp(4), dp(10), dp(4), dp(10));
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        Typeface sizeTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        final TextView decreaseButton = addFontSettingsTextButton(row, "A\u2212",
+                sizeTypeface, 16f, R.string.font_size_decrease);
+        final TextView increaseButton = addFontSettingsTextButton(row, "A+",
+                sizeTypeface, 16f, R.string.font_size_increase);
 
-        final ImageButton decreaseButton = makeFontSettingsButton(
-                R.drawable.ic_font_decrease, R.string.font_size_decrease);
-        final ImageButton increaseButton = makeFontSettingsButton(
-                R.drawable.ic_font_increase, R.string.font_size_increase);
-        row.addView(decreaseButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        row.addView(increaseButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
-
-        final String[] familyValues = {
-                FONT_FAMILY_DEFAULT, "sans", "serif", "monospace"
+        final String[] familyValues = {"sans", "serif", "monospace"};
+        final int[] familyDescriptions = {
+                R.string.font_family_sans, R.string.font_family_serif,
+                R.string.font_family_monospace
         };
-        String[] familyLabels = {
-                getString(R.string.font_family_default),
-                getString(R.string.font_family_sans),
-                getString(R.string.font_family_serif),
-                getString(R.string.font_family_monospace)
+        final Typeface[] familyTypefaces = {
+                Typeface.SANS_SERIF, Typeface.SERIF, Typeface.MONOSPACE
         };
-        final Spinner familySpinner = new Spinner(this);
-        familySpinner.setMinimumWidth(0);
-        familySpinner.setContentDescription(getString(R.string.font_family_label));
-        ArrayAdapter<String> familyAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, familyLabels);
-        familyAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        familySpinner.setAdapter(familyAdapter);
-        int selectedFamily = 0;
+        final TextView[] familyButtons = new TextView[familyValues.length];
         for (int i = 0; i < familyValues.length; i++) {
-            if (familyValues[i].equals(fontFamily)) {
-                selectedFamily = i;
-                break;
-            }
+            familyButtons[i] = addFontSettingsTextButton(row, "Aa",
+                    familyTypefaces[i], 17f, familyDescriptions[i]);
         }
-        familySpinner.setSelection(selectedFamily);
-        familySpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (position < 0 || position >= familyValues.length) return;
-                if (familyValues[position].equals(fontFamily)) return;
-                fontFamily = familyValues[position];
-                saveFontSettings();
-                applyFontSettingsWithAnchor();
-            }
+        final ImageButton lineDecreaseButton = addFontSettingsButton(row,
+                R.drawable.ic_line_spacing_decrease, R.string.font_line_spacing_decrease);
+        final ImageButton lineIncreaseButton = addFontSettingsButton(row,
+                R.drawable.ic_line_spacing_increase, R.string.font_line_spacing_increase);
+        final ImageButton marginDecreaseButton = addFontSettingsButton(row,
+                R.drawable.ic_margin_decrease, R.string.font_margin_decrease);
+        final ImageButton marginIncreaseButton = addFontSettingsButton(row,
+                R.drawable.ic_margin_increase, R.string.font_margin_increase);
+        final ImageButton resetButton = addFontSettingsButton(row,
+                R.drawable.ic_font_reset, R.string.font_settings_reset);
 
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        spinnerParams.leftMargin = dp(8);
-        row.addView(familySpinner, spinnerParams);
         container.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
 
-        final Runnable updateSizeButtons = () -> {
-            int shown = Math.max(MIN_FONT_SIZE,
-                    Math.min(MAX_FONT_SIZE, Math.round(fontSize)));
-            decreaseButton.setEnabled(shown > MIN_FONT_SIZE);
-            increaseButton.setEnabled(shown < MAX_FONT_SIZE);
-            decreaseButton.setAlpha(shown > MIN_FONT_SIZE ? 1f : 0.35f);
-            increaseButton.setAlpha(shown < MAX_FONT_SIZE ? 1f : 0.35f);
+        final Runnable updateFontControls = new Runnable() {
+            @Override
+            public void run() {
+                int shown = Math.round(fontSize);
+                boolean canDecrease = shown > MIN_FONT_SIZE;
+                boolean canIncrease = shown < MAX_FONT_SIZE;
+                decreaseButton.setEnabled(canDecrease);
+                increaseButton.setEnabled(canIncrease);
+                decreaseButton.setAlpha(canDecrease ? 1f : 0.35f);
+                increaseButton.setAlpha(canIncrease ? 1f : 0.35f);
+
+                int activeFamily = -1;
+                for (int i = 0; i < familyValues.length; i++) {
+                    if (familyValues[i].equals(fontFamily)) activeFamily = i;
+                }
+                for (int i = 0; i < familyButtons.length; i++) {
+                    familyButtons[i].setTextColor(color(i == activeFamily
+                            ? R.color.accent : R.color.text_secondary));
+                }
+
+                int effectiveLine = lineSpacingPercent > 0
+                        ? lineSpacingPercent : BASE_LINE_SPACING;
+                boolean canDecreaseLine = effectiveLine > MIN_LINE_SPACING;
+                boolean canIncreaseLine = effectiveLine < MAX_LINE_SPACING;
+                lineDecreaseButton.setEnabled(canDecreaseLine);
+                lineIncreaseButton.setEnabled(canIncreaseLine);
+                lineDecreaseButton.setAlpha(canDecreaseLine ? 1f : 0.35f);
+                lineIncreaseButton.setAlpha(canIncreaseLine ? 1f : 0.35f);
+
+                int effectiveMargin = pageMarginDp > 0
+                        ? pageMarginDp : BASE_PAGE_MARGIN;
+                boolean canDecreaseMargin = effectiveMargin > MIN_PAGE_MARGIN;
+                boolean canIncreaseMargin = effectiveMargin < MAX_PAGE_MARGIN;
+                marginDecreaseButton.setEnabled(canDecreaseMargin);
+                marginIncreaseButton.setEnabled(canIncreaseMargin);
+                marginDecreaseButton.setAlpha(canDecreaseMargin ? 1f : 0.35f);
+                marginIncreaseButton.setAlpha(canIncreaseMargin ? 1f : 0.35f);
+            }
         };
-        updateSizeButtons.run();
+        for (int i = 0; i < familyButtons.length; i++) {
+            final int index = i;
+            familyButtons[i].setOnClickListener(v -> {
+                String value = familyValues[index];
+                if (value.equals(fontFamily)) return;
+                fontFamily = value;
+                saveFontSettings();
+                applyFontSettingsWithAnchor();
+                updateFontControls.run();
+            });
+        }
+        updateFontControls.run();
         decreaseButton.setOnClickListener(v -> {
-            if (fontSize > MIN_FONT_SIZE) {
-                fontSize = Math.max(MIN_FONT_SIZE, Math.round(fontSize) - 1);
-                updateSizeButtons.run();
+            int current = Math.round(fontSize);
+            if (current > MIN_FONT_SIZE) {
+                fontSize = clampFontSizeValue(current - 1);
+                updateFontControls.run();
                 saveFontSettings();
                 applyFontSettingsWithAnchor();
             }
         });
         increaseButton.setOnClickListener(v -> {
-            if (fontSize < MAX_FONT_SIZE) {
-                fontSize = Math.min(MAX_FONT_SIZE, Math.round(fontSize) + 1);
-                updateSizeButtons.run();
+            int current = Math.round(fontSize);
+            if (current < MAX_FONT_SIZE) {
+                fontSize = clampFontSizeValue(current + 1);
+                updateFontControls.run();
                 saveFontSettings();
                 applyFontSettingsWithAnchor();
             }
+        });
+        lineDecreaseButton.setOnClickListener(v -> {
+            int current = lineSpacingPercent > 0
+                    ? lineSpacingPercent : BASE_LINE_SPACING;
+            if (current <= MIN_LINE_SPACING) return;
+            lineSpacingPercent = clampLineSpacingValue(current - LINE_SPACING_STEP);
+            updateFontControls.run();
+            saveFontSettings();
+            applyFontSettingsWithAnchor();
+        });
+        lineIncreaseButton.setOnClickListener(v -> {
+            int current = lineSpacingPercent > 0
+                    ? lineSpacingPercent : BASE_LINE_SPACING;
+            if (current >= MAX_LINE_SPACING) return;
+            lineSpacingPercent = clampLineSpacingValue(current + LINE_SPACING_STEP);
+            updateFontControls.run();
+            saveFontSettings();
+            applyFontSettingsWithAnchor();
+        });
+        marginDecreaseButton.setOnClickListener(v -> {
+            int current = pageMarginDp > 0 ? pageMarginDp : BASE_PAGE_MARGIN;
+            if (current <= MIN_PAGE_MARGIN) return;
+            pageMarginDp = clampPageMarginValue(current - PAGE_MARGIN_STEP);
+            updateFontControls.run();
+            saveFontSettings();
+            applyFontSettingsWithAnchor();
+        });
+        marginIncreaseButton.setOnClickListener(v -> {
+            int current = pageMarginDp > 0 ? pageMarginDp : BASE_PAGE_MARGIN;
+            if (current >= MAX_PAGE_MARGIN) return;
+            pageMarginDp = clampPageMarginValue(current + PAGE_MARGIN_STEP);
+            updateFontControls.run();
+            saveFontSettings();
+            applyFontSettingsWithAnchor();
+        });
+        resetButton.setOnClickListener(v -> {
+            fontSize = DEFAULT_FONT_SIZE;
+            fontFamily = FONT_FAMILY_DEFAULT;
+            lineSpacingPercent = DEFAULT_LINE_SPACING;
+            pageMarginDp = DEFAULT_PAGE_MARGIN;
+            updateFontControls.run();
+            saveFontSettings();
+            applyFontSettingsWithAnchor();
         });
 
         dialog.setContentView(container);
@@ -7688,6 +8002,10 @@ public class ViewerActivity extends Activity {
         }
         if (id == R.id.action_find) {
             showSearch();
+            return true;
+        }
+        if (id == R.id.action_font_settings) {
+            showFontSettingsDialog();
             return true;
         }
         if (id == R.id.action_wrap) {

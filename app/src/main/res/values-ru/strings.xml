@@ -37,6 +37,7 @@
     <string name="pdf">PDF</string>
     <string name="loading">Загрузка…</string>
     <string name="font_settings_title">Настройки шрифта</string>
+    <string name="font_settings_reset">Сбросить настройки шрифта</string>
     <string name="font_size_label">Размер шрифта</string>
     <string name="font_family_label">Семейство шрифта</string>
     <string name="font_family_default">По умолчанию</string>
@@ -45,6 +46,10 @@
     <string name="font_family_monospace">Моноширинный</string>
     <string name="font_size_decrease">Уменьшить шрифт</string>
     <string name="font_size_increase">Увеличить шрифт</string>
+    <string name="font_line_spacing_decrease">Уменьшить межстрочное расстояние</string>
+    <string name="font_line_spacing_increase">Увеличить межстрочное расстояние</string>
+    <string name="font_margin_decrease">Уменьшить размер полей</string>
+    <string name="font_margin_increase">Увеличить размер полей</string>
     <string name="apply">Применить</string>
 
     <string name="menu_wrap">Перенос строк</string>
