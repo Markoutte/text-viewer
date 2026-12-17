@@ -107,6 +107,11 @@ final class DocumentKind {
         return name != null && name.toLowerCase(Locale.US).endsWith(".epub");
     }
 
+    /** DOCX documents are converted into an HTML reading preview. */
+    static boolean isDocxName(String name) {
+        return name != null && name.toLowerCase(Locale.US).endsWith(".docx");
+    }
+
     /** HTML documents open in the WebView preview. */
     static boolean isHtmlName(String name) {
         if (name == null) {

@@ -210,6 +210,7 @@ public class MainActivity extends Activity {
                 "text/vnd.graphviz",
                 "application/pdf",
                 "application/epub+zip",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "application/x-fictionbook+xml",
                 "application/fb2+xml",
                 "application/x-java-source",

@@ -59,6 +59,15 @@ final class PreviewHtml {
         return html.toString();
     }
 
+    static String docx(String contentHtml, boolean dark) {
+        StringBuilder html = new StringBuilder(contentHtml.length() + 2048);
+        head(html, dark, "mode-docx");
+        html.append(contentHtml)
+                .append("<script src=\"fb2.js\"></script>")
+                .append("</body></html>");
+        return html.toString();
+    }
+
     static String epub(String contentHtml, java.util.List<String> cssLinks, boolean dark) {
         StringBuilder html = new StringBuilder(contentHtml.length() + 2048);
         head(html, dark, "mode-epub");

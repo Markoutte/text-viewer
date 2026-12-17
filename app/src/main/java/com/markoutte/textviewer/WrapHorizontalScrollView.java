@@ -18,6 +18,8 @@ import android.widget.HorizontalScrollView;
 public class WrapHorizontalScrollView extends HorizontalScrollView {
 
     private boolean wrapContent = true;
+    private float downX;
+    private float downY;
 
     public WrapHorizontalScrollView(Context context) {
         super(context);
@@ -41,7 +43,22 @@ public class WrapHorizontalScrollView extends HorizontalScrollView {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        return !wrapContent && super.onInterceptTouchEvent(ev);
+        if (wrapContent) return false;
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = ev.getX();
+            downY = ev.getY();
+            return super.onInterceptTouchEvent(ev);
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            float dx = Math.abs(ev.getX() - downX);
+            float dy = Math.abs(ev.getY() - downY);
+            int slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            if (dy > slop && dy > dx) {
+                return false;
+            }
+        }
+        return super.onInterceptTouchEvent(ev);
     }
 
     @Override

@@ -1794,3 +1794,57 @@ body.mode-epub #content pre {
     padding: 6px 8px;
     vertical-align: top;
 }
+
+
+/* DOCX preview */
+body.mode-docx {
+    padding: 72px 24px 48px;
+}
+
+body.mode-docx #content {
+    max-width: 760px;
+    margin: 0 auto;
+    overflow-wrap: anywhere;
+    word-wrap: break-word;
+}
+
+body.mode-docx .docx-empty {
+    min-height: 0.9em;
+    margin: 0;
+}
+
+body.mode-docx .docx-list-item {
+    margin: 0 0 0.35em;
+}
+
+body.mode-docx .docx-list-marker {
+    display: inline-block;
+    min-width: 1.4em;
+}
+
+body.mode-docx img.docx-image {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0.8em auto;
+}
+
+body.mode-docx table.docx-table {
+    border-collapse: collapse;
+    width: 100%;
+    max-width: 100%;
+    margin: 0.8em 0;
+}
+
+body.mode-docx table.docx-table td,
+body.mode-docx table.docx-table th {
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    vertical-align: top;
+}
+
+body.mode-docx hr.docx-page-break {
+    border: 0;
+    border-top: 1px dashed var(--border);
+    margin: 1.5em 0;
+}
