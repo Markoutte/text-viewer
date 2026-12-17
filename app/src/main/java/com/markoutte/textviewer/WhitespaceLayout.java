@@ -406,7 +406,7 @@ public class WhitespaceLayout extends FrameLayout {
                 }
                 if (x2 - x1 < density) continue;
                 float baseline = layout.getLineBaseline(lineNo);
-                float waveY = baseline + textSize * 0.16f + density * 2f;
+                float waveY = baseline + textSize * 0.16f + density * 3.5f;
                 commentPath.reset();
                 float waveWidth = density * 5f;
                 float amplitude = density * 1.6f;

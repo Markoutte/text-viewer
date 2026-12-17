@@ -19,10 +19,12 @@
         var style = document.createElement('style');
         style.id = 'app-comment-style';
         style.textContent =
-            '.app-comment-highlight{background:transparent;border-radius:0;' +
-            'text-decoration:underline;text-decoration-style:wavy;' +
-            'text-decoration-color:#FFC107;text-decoration-thickness:1.5px;' +
-            'text-underline-offset:2px;}' +
+            '.app-comment-highlight{background:transparent;border-radius:0;}' +
+            '.app-comment-wavy{position:absolute;z-index:1;height:4px;' +
+            'pointer-events:none;background-repeat:repeat-x;background-size:8px 4px;' +
+            'background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' ' +
+            'width=\'8\' height=\'4\' viewBox=\'0 0 8 4\'%3E%3Cpath d=\'M0 2 Q2 0 4 2 T8 2\' ' +
+            'fill=\'none\' stroke=\'%23FFC107\' stroke-width=\'1.5\' stroke-linecap=\'round\'/%3E%3C/svg%3E");}' +
             '.app-comment-flag{display:inline-block;position:relative;width:11px;height:11px;' +
             'margin-left:2px;padding:0;border:0;border-radius:50%;' +
             'background:rgba(255,213,79,0.55);vertical-align:super;cursor:pointer;' +
@@ -122,6 +124,10 @@
         for (var i = flags.length - 1; i >= 0; i--) {
             if (flags[i].parentNode) flags[i].parentNode.removeChild(flags[i]);
         }
+        var wavies = document.querySelectorAll('.app-comment-wavy');
+        for (var w = wavies.length - 1; w >= 0; w--) {
+            if (wavies[w].parentNode) wavies[w].parentNode.removeChild(wavies[w]);
+        }
         var marks = root.querySelectorAll('.app-comment-highlight');
         for (var j = marks.length - 1; j >= 0; j--) {
             var mark = marks[j];
@@ -186,30 +192,90 @@
         return first;
     }
 
-    function positionTextCommentMarker(flag) {
-        var range = flag && flag._commentRange;
-        if (!range) return;
-        var rects;
+    function textCommentLineRects(range) {
+        var raw;
         try {
-            rects = range.getClientRects();
+            raw = range.getClientRects();
         } catch (error) {
-            return;
+            return [];
         }
-        var rect = null;
-        if (rects && rects.length) {
-            for (var i = rects.length - 1; i >= 0; i--) {
-                if (rects[i].width > 0 || rects[i].height > 0) {
-                    rect = rects[i];
+        var rects = [];
+        if (!raw) return rects;
+        for (var i = 0; i < raw.length; i++) {
+            var r = raw[i];
+            if (r && r.width > 0 && r.height > 0) {
+                rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+            }
+        }
+        rects.sort(function (a, b) {
+            return Math.abs(a.top - b.top) > 2 ? (a.top - b.top) : (a.left - b.left);
+        });
+        var merged = [];
+        for (var j = 0; j < rects.length; j++) {
+            var current = rects[j];
+            var target = null;
+            for (var k = merged.length - 1; k >= 0; k--) {
+                var line = merged[k];
+                if (Math.abs(line.bottom - current.bottom) <= 3
+                        && current.left <= line.right + 5
+                        && current.right >= line.left - 5) {
+                    target = line;
                     break;
                 }
             }
+            if (target) {
+                target.left = Math.min(target.left, current.left);
+                target.right = Math.max(target.right, current.right);
+                target.top = Math.min(target.top, current.top);
+                target.bottom = Math.max(target.bottom, current.bottom);
+            } else {
+                merged.push({
+                    left: current.left, top: current.top,
+                    right: current.right, bottom: current.bottom
+                });
+            }
         }
-        if (!rect && range.getBoundingClientRect) rect = range.getBoundingClientRect();
-        if (!rect) return;
+        merged.sort(function (a, b) {
+            return Math.abs(a.top - b.top) > 2 ? (a.top - b.top) : (a.left - b.left);
+        });
+        return merged;
+    }
+
+    function positionTextCommentMarker(flag) {
+        var range = flag && flag._commentRange;
+        if (!range) return;
+        var rects = textCommentLineRects(range);
+        if (!rects.length) return;
         var scrollX = window.scrollX || window.pageXOffset || 0;
         var scrollY = window.scrollY || window.pageYOffset || 0;
-        flag.style.left = (rect.right + scrollX + 5) + 'px';
-        flag.style.top = (rect.top + scrollY + Math.min(6, Math.max(4, rect.height / 2))) + 'px';
+        var wavy = flag._wavyElements || [];
+        for (var i = 0; i < rects.length; i++) {
+            var r = rects[i];
+            var waveY = r.bottom - Math.max(1, Math.min(4, (r.bottom - r.top) * 0.16));
+            var line = wavy[i];
+            if (!line) {
+                line = document.createElement('div');
+                line.className = 'app-comment-wavy';
+                line.setAttribute('data-app-comment-id', String(flag.getAttribute('data-app-comment-id')));
+                document.body.appendChild(line);
+                wavy[i] = line;
+            }
+            line.style.display = 'block';
+            line.style.left = (scrollX + r.left) + 'px';
+            line.style.top = (scrollY + waveY) + 'px';
+            line.style.width = Math.max(1, r.right - r.left) + 'px';
+        }
+        for (var extra = rects.length; extra < wavy.length; extra++) {
+            if (wavy[extra] && wavy[extra].parentNode) {
+                wavy[extra].parentNode.removeChild(wavy[extra]);
+            }
+        }
+        wavy.length = rects.length;
+        flag._wavyElements = wavy;
+        var last = rects[rects.length - 1];
+        var letterCenterY = last.top + (last.bottom - last.top) * 0.52;
+        flag.style.left = (last.right + scrollX + 5) + 'px';
+        flag.style.top = (scrollY + letterCenterY) + 'px';
     }
 
     function layoutTextCommentMarkers() {
