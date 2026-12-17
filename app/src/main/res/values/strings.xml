@@ -121,6 +121,10 @@
     <string name="comment_audio_permission_denied">Microphone permission is required</string>
     <string name="comment_audio_all">Total audio: %1$d</string>
     <string name="comment_audio_empty">No recordings</string>
+    <string name="comment_audio_transcribe">Transcribe</string>
+    <string name="comment_audio_transcribing">Transcribing…</string>
+    <string name="comment_audio_transcribe_failed">Could not transcribe audio</string>
+    <string name="comment_audio_transcribe_empty">No speech recognized</string>
     <string name="menu_footnotes">Footnotes</string>
     <string name="recent_files">Recent files</string>
     <string name="no_recent_files">No recent files</string>

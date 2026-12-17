@@ -4385,6 +4385,8 @@ public class ViewerActivity extends Activity {
 
         final java.util.Map<CommentAudio, AudioNoteView> audioViews =
                 new java.util.IdentityHashMap<>();
+        final java.util.Set<CommentAudio> transcribingAudios =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         final boolean[] listExpanded = {false};
         final ValueAnimator[] listAnimator = {null};
         final int[] listCurrentHeight = {0};
@@ -4456,6 +4458,65 @@ public class ViewerActivity extends Activity {
             public void onSwipeDelete(CommentAudio audio, AudioNoteView view) {
                 if (deleteAudioRef[0] != null) deleteAudioRef[0].accept(audio);
             }
+
+            @Override
+            public void onTranscribe(final CommentAudio audio, final AudioNoteView view) {
+                if (audio == null || audio.path == null
+                        || !new File(audio.path).isFile()) {
+                    return;
+                }
+                if (!transcribingAudios.add(audio)) return;
+                view.setTranscribing(true);
+                Toast.makeText(ViewerActivity.this,
+                        R.string.comment_audio_transcribing,
+                        Toast.LENGTH_SHORT).show();
+                LocalWhisper.transcribeAsync(ViewerActivity.this, audio.path,
+                        new LocalWhisper.Callback() {
+                            @Override
+                            public void onResult(String text) {
+                                if (destroyed) return;
+                                transcribingAudios.remove(audio);
+                                AudioNoteView currentView = audioViews.get(audio);
+                                if (currentView != null) currentView.setTranscribing(false);
+                                if (!workingAudios.contains(audio)) return;
+                                if (!dialog.isShowing()
+                                        || activeCommentEditor != editorState) {
+                                    return;
+                                }
+                                String transcript = text == null ? "" : text.trim();
+                                if (transcript.isEmpty()) {
+                                    Toast.makeText(ViewerActivity.this,
+                                            R.string.comment_audio_transcribe_empty,
+                                            Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                Editable editable = input.getText();
+                                if (editable.length() > 0
+                                        && !Character.isWhitespace(
+                                        editable.charAt(editable.length() - 1))) {
+                                    editable.append('\n');
+                                }
+                                editable.append(transcript);
+                                input.setSelection(editable.length());
+                            }
+
+                            @Override
+                            public void onError(String message) {
+                                if (destroyed) return;
+                                transcribingAudios.remove(audio);
+                                AudioNoteView currentView = audioViews.get(audio);
+                                if (currentView != null) currentView.setTranscribing(false);
+                                if (!workingAudios.contains(audio)) return;
+                                String error = getString(
+                                        R.string.comment_audio_transcribe_failed);
+                                if (message != null && !message.trim().isEmpty()) {
+                                    error += ": " + message;
+                                }
+                                Toast.makeText(ViewerActivity.this, error,
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        });
+            }
         };
 
         updateHeaderRef[0] = () -> {
@@ -4485,6 +4546,7 @@ public class ViewerActivity extends Activity {
             } else {
                 for (CommentAudio audio : workingAudios) {
                     AudioNoteView noteView = new AudioNoteView(this, audio, noteListener);
+                    noteView.setTranscribing(transcribingAudios.contains(audio));
                     LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, cardHeight);
                     cardParams.bottomMargin = cardGap;
@@ -4505,6 +4567,7 @@ public class ViewerActivity extends Activity {
         };
         deleteAudioRef[0] = audio -> {
             if (audio == null) return;
+            transcribingAudios.remove(audio);
             if (audioPlayer.isCurrent(audio.path)) audioPlayer.stop();
             if (audio.id <= 0) {
                 CommentStore.deleteAudioFile(this, audio.path);

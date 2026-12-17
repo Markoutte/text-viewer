@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
@@ -17,6 +18,7 @@ final class AudioNoteView extends View {
         void onTogglePlay(CommentAudio audio, AudioNoteView view);
         void onSeek(CommentAudio audio, float fraction, AudioNoteView view);
         void onSwipeDelete(CommentAudio audio, AudioNoteView view);
+        void onTranscribe(CommentAudio audio, AudioNoteView view);
     }
 
 
@@ -33,7 +35,11 @@ final class AudioNoteView extends View {
     private final Path clipPath = new Path();
     private final RectF cardRect = new RectF();
     private final float[] waveform;
+    private final Drawable transcribeIcon;
+    private final int foregroundColor;
+    private final int accentColor;
 
+    private boolean transcribing;
     private float progress;
     private boolean playing;
     private float downX;
@@ -50,6 +56,9 @@ final class AudioNoteView extends View {
         touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         setClickable(true);
         setFocusable(false);
+        // A single software layer avoids hardware-layer ghosting while the card
+        // is translated horizontally during a swipe-to-delete gesture.
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         boolean dark = ThemeUtil.isNight(context);
         int foreground = dark ? Color.WHITE : Color.parseColor("#1C1C1E");
         int iconColor = dark ? Color.parseColor("#121212") : Color.WHITE;
@@ -70,7 +79,23 @@ final class AudioNoteView extends View {
         buttonPaint.setStyle(Paint.Style.FILL);
         iconPaint.setColor(iconColor);
         iconPaint.setStyle(Paint.Style.FILL);
+        foregroundColor = foreground;
+        accentColor = context.getResources().getColor(R.color.accent);
+        Drawable icon = context.getDrawable(R.drawable.ic_transcribe);
+        transcribeIcon = icon == null ? null : icon.mutate();
+        if (transcribeIcon != null) {
+            transcribeIcon.setTint(foregroundColor);
+        }
         waveform = parseWaveform(audio);
+    }
+
+    void setTranscribing(boolean value) {
+        if (transcribing == value) return;
+        transcribing = value;
+        if (transcribeIcon != null) {
+            transcribeIcon.setTint(transcribing ? accentColor : foregroundColor);
+        }
+        invalidate();
     }
 
     private float dp(float value) {
@@ -146,7 +171,9 @@ final class AudioNoteView extends View {
         String duration = CommentStore.formatAudioDuration(audio.duration);
         float durationWidth = textPaint.measureText(duration);
         float waveStart = buttonCenterX + buttonRadius + dp(8f);
-        float waveEnd = width - padding - durationWidth - dp(8f);
+        float transcribeWidth = dp(38f);
+        float transcribeLeft = width - padding - durationWidth - dp(4f) - transcribeWidth;
+        float waveEnd = transcribeLeft - dp(2f);
         if (waveEnd > waveStart + dp(8f)) {
             float waveHeight = Math.max(dp(14f), height - dp(18f));
             float waveTop = centerY - waveHeight / 2f;
@@ -189,6 +216,23 @@ final class AudioNoteView extends View {
             canvas.drawPath(triangle, iconPaint);
         }
 
+        float iconSize = dp(24f);
+        float iconCenterX = transcribeLeft + transcribeWidth / 2f;
+        if (transcribeIcon != null) {
+            int left = Math.round(iconCenterX - iconSize / 2f);
+            int top = Math.round(centerY - iconSize / 2f);
+            transcribeIcon.setBounds(left, top, Math.round(left + iconSize),
+                    Math.round(top + iconSize));
+            transcribeIcon.draw(canvas);
+        } else {
+            float lineLeft = iconCenterX - iconSize * 0.35f;
+            float lineRight = iconCenterX + iconSize * 0.35f;
+            for (int i = -1; i <= 1; i++) {
+                float y = centerY + i * dp(5f);
+                canvas.drawRect(lineLeft, y - dp(1f), lineRight, y + dp(1f), wavePaint);
+            }
+        }
+
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float textBaseline = centerY - (fm.ascent + fm.descent) / 2f;
         canvas.drawText(duration, width - padding, textBaseline, textPaint);
@@ -203,17 +247,33 @@ final class AudioNoteView extends View {
         return Math.hypot(x - cx, y - cy) <= hit;
     }
 
+    private float getTranscribeLeft() {
+        String duration = CommentStore.formatAudioDuration(audio.duration);
+        float durationWidth = textPaint.measureText(duration);
+        return getWidth() - dp(10f) - durationWidth - dp(4f) - dp(38f);
+    }
+
+    private boolean isTranscribeTap(float x, float y) {
+        float left = getTranscribeLeft();
+        float right = left + dp(38f);
+        float centerY = getHeight() / 2f;
+        return x >= left && x <= right
+                && y >= centerY - dp(20f) && y <= centerY + dp(20f);
+    }
+
     private void handleTap(float x, float y) {
         if (isPlayButtonTap(x, y)) {
             listener.onTogglePlay(audio, this);
             return;
         }
+        if (isTranscribeTap(x, y)) {
+            listener.onTranscribe(audio, this);
+            return;
+        }
         float padding = dp(10f);
         float buttonRadius = dp(15f);
-        String duration = CommentStore.formatAudioDuration(audio.duration);
-        float durationWidth = textPaint.measureText(duration);
         float waveStart = padding + buttonRadius * 2f + dp(8f);
-        float waveEnd = getWidth() - padding - durationWidth - dp(8f);
+        float waveEnd = getTranscribeLeft() - dp(2f);
         if (waveEnd > waveStart && x >= waveStart && x <= waveEnd) {
             float fraction = (x - waveStart) / (waveEnd - waveStart);
             listener.onSeek(audio, Math.max(0f, Math.min(1f, fraction)), this);
@@ -224,6 +284,8 @@ final class AudioNoteView extends View {
     public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                animate().cancel();
+                setTranslationX(0f);
                 downX = event.getX();
                 downY = event.getY();
                 lastDx = 0f;
@@ -241,6 +303,10 @@ final class AudioNoteView extends View {
                 if (swiping) {
                     lastDx = dx;
                     setTranslationX(dx);
+                    invalidate();
+                    if (getParent() instanceof View) {
+                        ((View) getParent()).invalidate();
+                    }
                 }
                 return true;
             }
@@ -250,12 +316,14 @@ final class AudioNoteView extends View {
                     float threshold = Math.max(dp(56f), getWidth() * 0.35f);
                     if (Math.abs(lastDx) >= threshold) {
                         float direction = lastDx >= 0 ? 1f : -1f;
+                        animate().cancel();
                         animate().translationX(direction * (getWidth() + dp(80f)))
                                 .setDuration(180L)
                                 .setInterpolator(new DecelerateInterpolator())
                                 .withEndAction(() -> listener.onSwipeDelete(audio, this))
                                 .start();
                     } else {
+                        animate().cancel();
                         animate().translationX(0f).setDuration(180L).start();
                     }
                 } else {
@@ -265,6 +333,7 @@ final class AudioNoteView extends View {
             case MotionEvent.ACTION_CANCEL:
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 if (swiping) {
+                    animate().cancel();
                     animate().translationX(0f).setDuration(160L).start();
                 }
                 return true;

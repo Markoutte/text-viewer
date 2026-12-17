@@ -121,6 +121,10 @@
     <string name="comment_audio_permission_denied">Нужно разрешение на микрофон</string>
     <string name="comment_audio_all">Всего аудио: %1$d</string>
     <string name="comment_audio_empty">Нет записей</string>
+    <string name="comment_audio_transcribe">Расшифровать</string>
+    <string name="comment_audio_transcribing">Расшифровка…</string>
+    <string name="comment_audio_transcribe_failed">Не удалось расшифровать аудио</string>
+    <string name="comment_audio_transcribe_empty">Речь не распознана</string>
     <string name="menu_footnotes">Сноски</string>
     <string name="recent_files">Недавние файлы</string>
     <string name="no_recent_files">Нет недавних файлов</string>
