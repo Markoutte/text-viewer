@@ -2,13 +2,20 @@ package com.markoutte.textviewer;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -32,9 +39,46 @@ public class MainActivity extends Activity {
         newDocumentButton.setOnClickListener(v -> NewDocument.startPicker(this));
         View commentsButton = findViewById(R.id.all_comments_button);
         commentsButton.setOnClickListener(v -> CommentStore.showAllCommentsDialog(this));
+        View colorScreenButton = findViewById(R.id.color_screen_button);
+        colorScreenButton.setOnClickListener(v -> showColorPickerDialog());
         TextView appInfo = findViewById(R.id.app_info);
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
+    }
+
+    private void showColorPickerDialog() {
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int size = Math.min(metrics.widthPixels - dp(48),
+                metrics.heightPixels - dp(160));
+        size = Math.max(dp(160), size);
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ColorPaletteView palette = new ColorPaletteView(this);
+        palette.setOnColorSelectedListener(color -> {
+            dialog.dismiss();
+            Intent intent = new Intent(this, ColorScreenActivity.class);
+            intent.putExtra(ColorScreenActivity.EXTRA_COLOR, color);
+            startActivity(intent);
+            overridePendingTransition(0, 0);
+        });
+        dialog.setContentView(palette, new ViewGroup.LayoutParams(size, size));
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setGravity(android.view.Gravity.CENTER);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.35f);
+        }
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
+        if (window != null) {
+            window.setLayout(size, size);
+            window.setGravity(android.view.Gravity.CENTER);
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void refreshRecentFiles() {

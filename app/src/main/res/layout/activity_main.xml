@@ -25,20 +25,13 @@
             android:paddingBottom="10dp" />
     </ScrollView>
 
-    <View
-        android:layout_width="28dp"
-        android:layout_height="1dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="10dp"
-        android:background="@color/accent" />
-
     <TextView
         android:id="@+id/new_document_button"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="56dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="14dp"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:background="@drawable/new_document_button_background"
         android:clickable="true"
         android:focusable="true"
         android:fontFamily="sans-serif-medium"
@@ -46,7 +39,7 @@
         android:paddingStart="28dp"
         android:paddingEnd="28dp"
         android:text="@string/new_document"
-        android:textColor="@color/accent"
+        android:textColor="@android:color/white"
         android:textSize="22sp" />
 
     <LinearLayout
@@ -83,6 +76,16 @@
             android:text="@string/show_footnotes"
             android:textColor="@color/accent"
             android:textSize="15sp" />
+
+        <ImageButton
+            android:id="@+id/color_screen_button"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/color_screen"
+            android:padding="10dp"
+            android:src="@drawable/ic_palette"
+            android:tint="@color/accent" />
     </LinearLayout>
 
     <TextView

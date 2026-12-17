@@ -146,6 +146,7 @@
     <string name="comment_audio_transcribe_empty">未识别到语音</string>
     <string name="menu_footnotes">脚注</string>
     <string name="recent_files">最近的文件</string>
+    <string name="color_screen">纯色屏幕</string>
     <string name="no_recent_files">暂无最近文件</string>
     <string name="show_footnotes">显示脚注</string>
 </resources>

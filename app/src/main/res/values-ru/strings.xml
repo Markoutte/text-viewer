@@ -146,6 +146,7 @@
     <string name="comment_audio_transcribe_empty">Речь не распознана</string>
     <string name="menu_footnotes">Сноски</string>
     <string name="recent_files">Недавние файлы</string>
+    <string name="color_screen">Цветной экран</string>
     <string name="no_recent_files">Нет недавних файлов</string>
     <string name="show_footnotes">Показать сноски</string>
 </resources>

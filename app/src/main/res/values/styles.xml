@@ -89,4 +89,11 @@
     <style name="AppTheme.Dark" parent="AppTheme.Dark.Base" />
 
     <style name="AppTheme" parent="AppTheme.Light" />
+
+    <style name="ColorScreenTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>

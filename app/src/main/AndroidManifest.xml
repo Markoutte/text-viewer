@@ -40,6 +40,13 @@
             android:label="@string/menu_footnotes" />
 
         <activity
+            android:name=".ColorScreenActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false"
+            android:label="@string/color_screen"
+            android:theme="@style/ColorScreenTheme" />
+
+        <activity
             android:name=".ViewerActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true"
