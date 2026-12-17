@@ -144,7 +144,7 @@ public class ViewerActivity extends Activity {
     private static final String KEY_LINE_SPACING = "line_spacing";
     private static final String KEY_PAGE_MARGIN = "page_margin";
     private static final String KEY_FONT_SETTINGS_VERSION = "font_settings_version";
-    private static final int FONT_SETTINGS_VERSION = 2;
+    private static final int FONT_SETTINGS_VERSION = 3;
     private static final String FONT_PREFS = "document_font_settings";
     private static final String DOC_FONT_SIZE = "font_size";
     private static final String DOC_FONT_FAMILY = "font_family";
@@ -7636,7 +7636,8 @@ public class ViewerActivity extends Activity {
     private void migrateFontSettingsIfNeeded(SharedPreferences prefs) {
         if (prefs.getInt(KEY_FONT_SETTINGS_VERSION, 1) >= FONT_SETTINGS_VERSION) return;
         SharedPreferences.Editor editor = prefs.edit();
-        editor.remove(KEY_LINE_SPACING).remove(KEY_PAGE_MARGIN)
+        editor.remove(KEY_FONT_FAMILY).remove(KEY_LINE_SPACING)
+                .remove(KEY_PAGE_MARGIN)
                 .putInt(KEY_FONT_SETTINGS_VERSION, FONT_SETTINGS_VERSION)
                 .apply();
         SharedPreferences docPrefs = getSharedPreferences(FONT_PREFS, MODE_PRIVATE);
@@ -7656,12 +7657,9 @@ public class ViewerActivity extends Activity {
         if (editing) {
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
             fontSize = clampFontSizeValue(prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE));
-            fontFamily = normalizeFontFamily(
-                    prefs.getString(KEY_FONT_FAMILY, FONT_FAMILY_DEFAULT));
-            lineSpacingPercent = clampLineSpacingValue(
-                    prefs.getInt(KEY_LINE_SPACING, DEFAULT_LINE_SPACING));
-            pageMarginDp = clampPageMarginValue(
-                    prefs.getInt(KEY_PAGE_MARGIN, DEFAULT_PAGE_MARGIN));
+            fontFamily = FONT_FAMILY_DEFAULT;
+            lineSpacingPercent = DEFAULT_LINE_SPACING;
+            pageMarginDp = DEFAULT_PAGE_MARGIN;
         } else {
             SharedPreferences prefs = getSharedPreferences(FONT_PREFS, MODE_PRIVATE);
             String prefix = documentFontKeyPrefix();
@@ -7686,9 +7684,6 @@ public class ViewerActivity extends Activity {
             getSharedPreferences(PREFS, MODE_PRIVATE)
                     .edit()
                     .putInt(KEY_FONT_SIZE, size)
-                    .putString(KEY_FONT_FAMILY, fontFamily)
-                    .putInt(KEY_LINE_SPACING, lineSpacingPercent)
-                    .putInt(KEY_PAGE_MARGIN, pageMarginDp)
                     .apply();
         } else {
             String prefix = documentFontKeyPrefix();
@@ -7765,6 +7760,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void showFontSettingsDialog() {
+        if (editing) return;
         hideHeader();
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -7952,6 +7948,7 @@ public class ViewerActivity extends Activity {
         popup.getMenu().findItem(R.id.action_find)
                 .setVisible(loaded != null && !loading
                         && ((kind != Kind.IMAGE && kind != Kind.PDF) || isHexEditing()));
+        popup.getMenu().findItem(R.id.action_font_settings).setVisible(!editing);
         popup.getMenu().findItem(R.id.action_wrap).setChecked(wrap);
         popup.getMenu().findItem(R.id.action_wrap).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_whitespace).setChecked(showWhitespace);

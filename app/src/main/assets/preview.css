@@ -43,6 +43,10 @@ body {
     word-wrap: break-word;
 }
 
+body.mode-markdown {
+    padding-top: 64px;
+}
+
 h1, h2, h3, h4, h5, h6 {
     font-weight: 600;
     line-height: 1.3;
@@ -256,7 +260,7 @@ kbd {
 /* ---- todo.txt ---- */
 
 body.mode-todo {
-    padding: 8px 14px 48px;
+    padding: 64px 14px 48px;
 }
 
 .todo-summary {
@@ -1571,7 +1575,7 @@ html[data-theme="dark"] .bx { color: #ef9a9a; }
 
 /* FictionBook 2 preview */
 body.mode-fb2 {
-    padding: 16px 24px 48px;
+    padding: 72px 24px 48px;
 }
 
 body.mode-fb2 #content {
@@ -1706,7 +1710,7 @@ body.mode-fb2 #content {
 
 /* EPUB preview */
 body.mode-epub {
-    padding: 16px 24px 48px;
+    padding: 72px 24px 48px;
 }
 
 body.mode-epub #content {
