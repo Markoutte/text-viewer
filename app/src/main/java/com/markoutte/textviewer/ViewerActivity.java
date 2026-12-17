@@ -172,7 +172,7 @@ public class ViewerActivity extends Activity {
     private static final int MAX_PAGE_MARGIN = 64;
     private static final int PAGE_MARGIN_STEP = 8;
     private static final String FONT_FAMILY_DEFAULT = "default";
-    private static final float EDITOR_LINE_SPACING_MULTIPLIER = 1.4f;
+    private static final float EDITOR_LINE_SPACING_MULTIPLIER = 1.3f;
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
     private static final int FB2_MAX_BYTES = 16 * 1024 * 1024;
