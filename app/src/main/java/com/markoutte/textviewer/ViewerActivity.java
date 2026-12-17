@@ -16,6 +16,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -50,6 +51,7 @@ import android.view.PixelCopy;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
@@ -61,6 +63,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.JavascriptInterface;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
 import android.widget.EditText;
 import android.widget.ImageButton;
@@ -69,6 +73,8 @@ import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -137,6 +143,7 @@ public class ViewerActivity extends Activity {
     private static final String PDF_PREVIEW_BASE_URL = "https://pdf-preview.local/";
     private static final String PDF_PREVIEW_HOST = "pdf-preview.local";
     private static final String KEY_FONT_SIZE = "font_size";
+    private static final String KEY_FONT_FAMILY = "font_family";
     private static final String KEY_WRAP = "wrap";
     private static final String KEY_WHITESPACE = "show_whitespace";
     private static final String KEY_LINE_NUMBERS = "line_numbers";
@@ -144,6 +151,7 @@ public class ViewerActivity extends Activity {
     private static final int DEFAULT_FONT_SIZE = 15;
     private static final int MIN_FONT_SIZE = 9;
     private static final int MAX_FONT_SIZE = 32;
+    private static final String FONT_FAMILY_DEFAULT = "default";
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
     private static final int FB2_MAX_BYTES = 16 * 1024 * 1024;
@@ -359,6 +367,7 @@ public class ViewerActivity extends Activity {
     private ImageButton saveButton;
     private ImageButton reloadButton;
     private ImageButton headingButton;
+    private ImageButton fontSettingsButton;
     private ImageButton externalWarningButton;
     private View bubbleContainer;
     private ImageButton undoButton;
@@ -408,6 +417,8 @@ public class ViewerActivity extends Activity {
     private volatile File resolvedDocumentFile;
     private TextLoader.Result loaded;
     private float fontSize;
+    private float appliedFontSize = DEFAULT_FONT_SIZE;
+    private String fontFamily = FONT_FAMILY_DEFAULT;
     private boolean wrap;
     private boolean showWhitespace;
     private boolean showLineNumbers;
@@ -431,6 +442,15 @@ public class ViewerActivity extends Activity {
     private float zoomAnchorBaselineDelta;
     private float zoomAnchorCharDeltaX;
     private float zoomAnchorFontSize;
+    private boolean fontTextAnchorValid;
+    private boolean fontTextAnchorEditor;
+    private String fontTextAnchorSnippet;
+    private int fontTextAnchorOldOffset;
+    private int fontTextAnchorOldLength;
+    private int fontTextAnchorViewportOffset;
+    private int fontTextAnchorScrollX;
+    private int fontTextAnchorOldLayoutHeight;
+    private int fontTextAnchorOldScrollY;
     private float zoomFocusScreenX;
     private float zoomFocusScreenY;
     private boolean previewAnchorValid;
@@ -444,7 +464,6 @@ public class ViewerActivity extends Activity {
     private float legacyTouchDownX;
     private float legacyTouchDownY;
     private long legacyTouchDownTime;
-    private boolean legacyTouchHadMultiplePointers;
     private Handler documentWatchHandler;
     private boolean activityResumed;
     private boolean documentCheckRunning;
@@ -455,8 +474,16 @@ public class ViewerActivity extends Activity {
     private int headerFullHeight;
     private boolean headerHidden;
     private boolean suppressHeaderDuringPositionRestore;
+    private boolean suppressHeaderDuringFontSettings;
+    private int headerCollapseOffset;
     private final Runnable endHeaderRestoreRunnable = () -> {
         suppressHeaderDuringPositionRestore = false;
+        lastScrollY = -1;
+        scrollDownAmount = 0;
+        scrollUpAmount = 0;
+    };
+    private final Runnable endFontSettingsHeaderSuppression = () -> {
+        suppressHeaderDuringFontSettings = false;
         lastScrollY = -1;
         scrollDownAmount = 0;
         scrollUpAmount = 0;
@@ -492,6 +519,12 @@ public class ViewerActivity extends Activity {
     private boolean smoothWebRestoreActive;
     private int restoreScrollGeneration;
     private ValueAnimator restoreScrollAnimator;
+    private ImageView fontSnapshotView;
+    private Bitmap fontSnapshotBitmap;
+    private boolean fontSnapshotCapturing;
+    private int fontSnapshotToken;
+    private ViewTreeObserver.OnPreDrawListener fontSnapshotPreDrawListener;
+    private final Runnable fontSnapshotHideRunnable = this::clearFontSnapshot;
     private String pendingWebAnchorScript;
     private volatile File htmlResourceRoot;
     private volatile PdfPreview.Session pdfSession;
@@ -545,6 +578,8 @@ public class ViewerActivity extends Activity {
         overflowButton.setOnClickListener(this::showViewerMenu);
         headingButton = findViewById(R.id.viewer_headings);
         headingButton.setOnClickListener(v -> showMarkdownHeadings());
+        fontSettingsButton = findViewById(R.id.viewer_font_settings);
+        fontSettingsButton.setOnClickListener(v -> showFontSettingsDialog());
         externalWarningButton = findViewById(R.id.viewer_external_warning);
         externalWarningButton.setOnClickListener(v -> showExternalResourcesDialog());
         bubbleContainer = findViewById(R.id.viewer_bubble);
@@ -672,6 +707,8 @@ public class ViewerActivity extends Activity {
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         fontSize = prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE);
+        fontFamily = prefs.getString(KEY_FONT_FAMILY, FONT_FAMILY_DEFAULT);
+        if (fontFamily == null) fontFamily = FONT_FAMILY_DEFAULT;
         wrap = prefs.getBoolean(KEY_WRAP, true);
         showWhitespace = prefs.getBoolean(KEY_WHITESPACE, false);
         showLineNumbers = prefs.getBoolean(KEY_LINE_NUMBERS, false);
@@ -688,7 +725,7 @@ public class ViewerActivity extends Activity {
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     @Override
                     public boolean onScaleBegin(ScaleGestureDetector detector) {
-                        if (loaded == null) {
+                        if (loaded == null || !editing) {
                             return false;
                         }
                         pinching = true;
@@ -704,7 +741,7 @@ public class ViewerActivity extends Activity {
 
                     @Override
                     public boolean onScale(ScaleGestureDetector detector) {
-                        if (loaded == null) {
+                        if (loaded == null || !editing) {
                             return false;
                         }
                         float next = fontSize * detector.getScaleFactor();
@@ -735,7 +772,7 @@ public class ViewerActivity extends Activity {
                         scrollUpAmount = 0;
                     }
                 });
-        applyFontSize();
+        applyFontSettings();
         applyWrap();
         applyWhitespace();
         applyLineNumbers();
@@ -761,6 +798,25 @@ public class ViewerActivity extends Activity {
                 handleDocumentScroll(editor.getScrollY());
             }
         });
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            editor.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                if (showsTextEditor()) {
+                    handleDocumentScroll(scrollY);
+                }
+            });
+            verticalScroll.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                if (!editing && !isPreviewActive()) {
+                    handleDocumentScroll(scrollY);
+                }
+            });
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            editor.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                if (showsTextEditor()) {
+                    handleDocumentScroll(scrollY);
+                }
+            });
+        }
 
         hadStorageAccess = StorageAccess.hasAccess(this);
         handleIntent(getIntent());
@@ -2111,7 +2167,7 @@ public class ViewerActivity extends Activity {
         ValueAnimator animator = restoreScrollAnimator;
         restoreScrollAnimator = null;
         if (animator != null) animator.cancel();
-        if (smoothWebRestoreActive && webView != null) {
+        if (webView != null && (isPreviewActive() || isHexEditing())) {
             try {
                 webView.evaluateJavascript(
                         "(function(){var s=window.__appRestoreScrollState;"
@@ -2348,8 +2404,8 @@ public class ViewerActivity extends Activity {
                 editor.scrollTo(0, 0);
             } else {
                 int startY = editor.getScrollY();
-                animateRestoreScroll(new ScrollState(2, 0, 0),
-                        restoreScrollDuration(startY));
+                int duration = restoreScrollDuration(startY);
+                animateRestoreScroll(new ScrollState(2, 0, 0), duration);
             }
         } else {
             if (large) {
@@ -2357,8 +2413,8 @@ public class ViewerActivity extends Activity {
                 if (verticalScroll != null) verticalScroll.scrollTo(0, 0);
             } else {
                 int startY = verticalScroll != null ? verticalScroll.getScrollY() : 0;
-                animateRestoreScroll(new ScrollState(0, 0, 0),
-                        restoreScrollDuration(startY));
+                int duration = restoreScrollDuration(startY);
+                animateRestoreScroll(new ScrollState(0, 0, 0), duration);
             }
         }
         lastScrollY = 0;
@@ -2633,6 +2689,7 @@ public class ViewerActivity extends Activity {
             verticalScroll.setVisibility(View.GONE);
             webView.setVisibility(View.VISIBLE);
             applyWebTextZoom();
+            applyWebFontSettings();
             if (!previewLoaded) {
                 previewLoaded = true;
                 previewPageReady = false;
@@ -3000,12 +3057,302 @@ public class ViewerActivity extends Activity {
     private void applyFontSize() {
         contentView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
         editor.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
+        appliedFontSize = fontSize;
         if (whitespaceLayout != null) whitespaceLayout.refreshLineNumberGutter();
         if (editorLayout != null) editorLayout.refreshLineNumberGutter();
         applyWebTextZoom();
         if (pinching && loaded != null) {
             if (isPreviewActive() || isHexEditing()) schedulePreviewScrollRestore();
             else if (zoomAnchorEditor) editor.post(this::restoreTextAnchor);
+        }
+    }
+
+    private interface ContentSnapshotCallback {
+        void onSnapshot(Bitmap bitmap);
+    }
+
+    private ImageView buildFontSnapshotView(Bitmap bitmap) {
+        if (bitmap == null) return null;
+        ImageView view = new ImageView(this);
+        view.setImageBitmap(bitmap);
+        view.setScaleType(ImageView.ScaleType.FIT_XY);
+        view.setClickable(true);
+        view.setFocusable(false);
+        return view;
+    }
+
+    private Bitmap captureContentBitmapSoftware() {
+        if (contentArea == null) return null;
+        int width = contentArea.getWidth();
+        int height = contentArea.getHeight();
+        if (width <= 0 || height <= 0) return null;
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            contentArea.draw(canvas);
+            return bitmap;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void captureContentBitmapAsync(final ContentSnapshotCallback callback) {
+        if (contentArea == null) {
+            callback.onSnapshot(null);
+            return;
+        }
+        int width = contentArea.getWidth();
+        int height = contentArea.getHeight();
+        if (width <= 0 || height <= 0) {
+            callback.onSnapshot(null);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            final Bitmap bitmap;
+            try {
+                bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            } catch (Throwable ignored) {
+                callback.onSnapshot(captureContentBitmapSoftware());
+                return;
+            }
+            final int token = ++fontSnapshotToken;
+            int[] location = new int[2];
+            contentArea.getLocationInWindow(location);
+            Rect source = new Rect(location[0], location[1],
+                    location[0] + width, location[1] + height);
+            try {
+                PixelCopy.request(getWindow(), source, bitmap, result -> {
+                    if (destroyed || token != fontSnapshotToken) {
+                        if (!bitmap.isRecycled()) bitmap.recycle();
+                        return;
+                    }
+                    if (result == PixelCopy.SUCCESS) {
+                        callback.onSnapshot(bitmap);
+                    } else {
+                        if (!bitmap.isRecycled()) bitmap.recycle();
+                        callback.onSnapshot(captureContentBitmapSoftware());
+                    }
+                }, new Handler(Looper.getMainLooper()));
+                return;
+            } catch (Throwable ignored) {
+                if (!bitmap.isRecycled()) bitmap.recycle();
+            }
+        }
+        callback.onSnapshot(captureContentBitmapSoftware());
+    }
+
+    private void showFontSnapshot(Bitmap bitmap) {
+        if (bitmap == null || contentArea == null) return;
+        ImageView view = buildFontSnapshotView(bitmap);
+        if (view == null) return;
+        fontSnapshotView = view;
+        fontSnapshotBitmap = bitmap;
+        contentArea.addView(view, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        view.bringToFront();
+    }
+
+    private void clearFontSnapshot() {
+        if (contentArea != null) {
+            contentArea.removeCallbacks(fontSnapshotHideRunnable);
+            ViewTreeObserver observer = contentArea.getViewTreeObserver();
+            if (fontSnapshotPreDrawListener != null && observer != null && observer.isAlive()) {
+                observer.removeOnPreDrawListener(fontSnapshotPreDrawListener);
+            }
+        }
+        fontSnapshotPreDrawListener = null;
+        ImageView view = fontSnapshotView;
+        fontSnapshotView = null;
+        if (view != null) {
+            if (view.getParent() instanceof ViewGroup) {
+                ((ViewGroup) view.getParent()).removeView(view);
+            }
+            view.setImageDrawable(null);
+        }
+        Bitmap bitmap = fontSnapshotBitmap;
+        fontSnapshotBitmap = null;
+        if (bitmap != null && !bitmap.isRecycled()) {
+            bitmap.recycle();
+        }
+    }
+
+    private void scheduleFontSnapshotReveal() {
+        if (fontSnapshotView == null || contentArea == null) return;
+        boolean preview = webView != null && webView.getVisibility() == View.VISIBLE
+                && (isPreviewActive() || isHexEditing());
+        if (preview) {
+            contentArea.removeCallbacks(fontSnapshotHideRunnable);
+            contentArea.postDelayed(fontSnapshotHideRunnable, 230L);
+            return;
+        }
+        if (contentArea != null) {
+            contentArea.removeCallbacks(fontSnapshotHideRunnable);
+        }
+        if (fontSnapshotPreDrawListener != null) {
+            ViewTreeObserver observer = contentArea.getViewTreeObserver();
+            if (observer != null && observer.isAlive()) {
+                observer.removeOnPreDrawListener(fontSnapshotPreDrawListener);
+            }
+            fontSnapshotPreDrawListener = null;
+        }
+        final ViewTreeObserver observer = contentArea.getViewTreeObserver();
+        if (observer == null || !observer.isAlive()) {
+            clearFontSnapshot();
+            return;
+        }
+        ViewTreeObserver.OnPreDrawListener listener = new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                ViewTreeObserver current = contentArea == null ? null
+                        : contentArea.getViewTreeObserver();
+                if (current != null && current.isAlive()) {
+                    current.removeOnPreDrawListener(this);
+                }
+                if (fontSnapshotPreDrawListener == this) {
+                    fontSnapshotPreDrawListener = null;
+                }
+                clearFontSnapshot();
+                return true;
+            }
+        };
+        fontSnapshotPreDrawListener = listener;
+        observer.addOnPreDrawListener(listener);
+    }
+
+    private void applyFontSettingsWithAnchor() {
+        if (fontSnapshotCapturing) return;
+        if (fontSnapshotView != null) {
+            performFontSettingsWithAnchor();
+            scheduleFontSnapshotReveal();
+            return;
+        }
+        if (contentArea == null || contentArea.getWidth() <= 0 || contentArea.getHeight() <= 0) {
+            performFontSettingsWithAnchor();
+            return;
+        }
+        fontSnapshotCapturing = true;
+        captureContentBitmapAsync(bitmap -> {
+            fontSnapshotCapturing = false;
+            if (destroyed) {
+                if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+                return;
+            }
+            if (bitmap != null && fontSnapshotView == null) {
+                showFontSnapshot(bitmap);
+            }
+            performFontSettingsWithAnchor();
+            scheduleFontSnapshotReveal();
+        });
+    }
+
+    private void performFontSettingsWithAnchor() {
+        suppressHeaderDuringFontSettings = true;
+        if (contentArea != null) {
+            contentArea.removeCallbacks(endFontSettingsHeaderSuppression);
+            contentArea.postDelayed(endFontSettingsHeaderSuppression, 900L);
+        }
+        boolean previewAnchor = false;
+        boolean textAnchor = false;
+        if (loaded != null && imagePreviewWebView == null && contentArea != null
+                && contentArea.getWidth() > 0 && contentArea.getHeight() > 0) {
+            int[] location = new int[2];
+            contentArea.getLocationOnScreen(location);
+            float focusX = location[0] + contentArea.getWidth() / 2f;
+            float focusY = location[1] + contentArea.getHeight() / 2f;
+            if (webView != null && webView.getVisibility() == View.VISIBLE
+                    && (isPreviewActive() || isHexEditing())) {
+                capturePreviewAnchor(focusX, focusY);
+                previewAnchor = previewAnchorValid;
+            } else if (showsTextEditor() || !isPreviewActive()) {
+                captureFirstVisibleTextLineAnchor();
+                textAnchor = zoomAnchorValid && fontTextAnchorValid;
+            }
+        }
+        applyFontSettings();
+        if (previewAnchor && webView != null) {
+            schedulePreviewScrollRestore();
+            webView.postDelayed(previewScrollRestore, 160L);
+            webView.postDelayed(() -> previewAnchorValid = false, 500L);
+        } else if (textAnchor) {
+            if (zoomAnchorEditor && editor != null) {
+                editor.post(this::restoreTextAnchor);
+                editor.postDelayed(this::restoreTextAnchor, 120L);
+            } else if (contentView != null) {
+                contentView.post(this::restoreTextAnchor);
+                if (verticalScroll != null) {
+                    verticalScroll.post(this::restoreTextAnchor);
+                    verticalScroll.postDelayed(this::restoreTextAnchor, 120L);
+                }
+            }
+            if (contentArea != null) {
+                contentArea.postDelayed(() -> {
+                    zoomAnchorValid = false;
+                    fontTextAnchorValid = false;
+                }, 700L);
+            }
+        }
+    }
+
+    private void applyFontSettings() {
+        Typeface typeface;
+        switch (fontFamily == null ? FONT_FAMILY_DEFAULT : fontFamily) {
+            case "sans":
+                typeface = Typeface.SANS_SERIF;
+                break;
+            case "serif":
+                typeface = Typeface.SERIF;
+                break;
+            case "monospace":
+                typeface = Typeface.MONOSPACE;
+                break;
+            default:
+                typeface = Typeface.MONOSPACE;
+                break;
+        }
+        if (contentView != null) contentView.setTypeface(typeface);
+        if (editor != null) editor.setTypeface(typeface);
+        applyFontSize();
+        applyWebFontSettings();
+    }
+
+    private String cssFontFamily() {
+        switch (fontFamily == null ? FONT_FAMILY_DEFAULT : fontFamily) {
+            case "sans":
+                return "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif";
+            case "serif":
+                return "Georgia, \"Times New Roman\", Times, serif";
+            case "monospace":
+                return "ui-monospace, SFMono-Regular, Menlo, \"Roboto Mono\", monospace";
+            default:
+                return null;
+        }
+    }
+
+    private void applyWebFontSettings() {
+        if (webView == null) return;
+        try {
+            String family = cssFontFamily();
+            StringBuilder script = new StringBuilder();
+            script.append("(function(){var r=document.documentElement;if(!r)return;");
+            if (family == null) {
+                script.append("r.style.removeProperty('--app-font-family');");
+            } else {
+                script.append("r.style.setProperty('--app-font-family',")
+                        .append(JSONObject.quote(family)).append(");");
+            }
+            script.append("var b=document.body;if(!b)return;")
+                    .append("if((b.className||'').indexOf('mode-')<0){");
+            if (family == null) {
+                script.append("b.style.removeProperty('font-family');");
+            } else {
+                script.append("b.style.fontFamily=")
+                        .append(JSONObject.quote(family)).append(";");
+            }
+            script.append("}})()");
+            webView.evaluateJavascript(script.toString(), null);
+        } catch (Exception ignored) {
+            // The page may already be gone.
         }
     }
 
@@ -3024,6 +3371,7 @@ public class ViewerActivity extends Activity {
     private void captureTextZoomAnchor(float focusScreenX, float focusScreenY) {
         zoomAnchorValid = false;
         previewAnchorValid = false;
+        fontTextAnchorValid = false;
         zoomAnchorEditor = showsTextEditor();
         if (zoomAnchorEditor) {
             Layout layout = editor.getLayout();
@@ -3039,7 +3387,7 @@ public class ViewerActivity extends Activity {
                     - layout.getPrimaryHorizontal(offset);
             zoomAnchorBaselineDelta = y + editor.getScrollY() - editor.getTotalPaddingTop()
                     - layout.getLineBaseline(line);
-            zoomAnchorFontSize = fontSize;
+            zoomAnchorFontSize = appliedFontSize;
             zoomFocusScreenX = focusScreenX;
             zoomFocusScreenY = focusScreenY;
             zoomAnchorValid = true;
@@ -3082,14 +3430,126 @@ public class ViewerActivity extends Activity {
         zoomAnchorOffset = offset;
         zoomAnchorBaselineDelta = layoutY - layout.getLineBaseline(anchorLine);
         zoomAnchorCharDeltaX = anchorX - layout.getPrimaryHorizontal(offset);
-        zoomAnchorFontSize = fontSize;
+        zoomAnchorFontSize = appliedFontSize;
         zoomFocusScreenX = horizontalLocation[0] + focusViewportX;
         zoomFocusScreenY = scrollLocation[1] + focusViewportY;
         zoomAnchorValid = true;
     }
 
+    private void captureFirstVisibleTextLineAnchor() {
+        zoomAnchorValid = false;
+        previewAnchorValid = false;
+        fontTextAnchorValid = false;
+        zoomAnchorEditor = showsTextEditor();
+        boolean editorMode = zoomAnchorEditor;
+        TextView view = editorMode ? editor : contentView;
+        Layout layout = view == null ? null : view.getLayout();
+        CharSequence text = view == null ? null : view.getText();
+        if (layout == null || text == null || text.length() == 0
+                || layout.getLineCount() <= 0) {
+            return;
+        }
+        int scrollY;
+        int scrollX;
+        int textTop;
+        if (editorMode) {
+            scrollY = editor.getScrollY();
+            scrollX = editor.getScrollX();
+            textTop = editor.getTotalPaddingTop();
+        } else {
+            scrollY = verticalScroll.getScrollY();
+            scrollX = horizontalScroll.getScrollX();
+            textTop = horizontalScroll.getTop() + contentView.getTop()
+                    + contentView.getTotalPaddingTop();
+        }
+        int layoutHeight = Math.max(1, layout.getHeight());
+        int layoutY = scrollY - textTop;
+        int firstLine = layout.getLineForVertical(
+                Math.max(0, Math.min(layoutHeight - 1, layoutY)));
+        int lineCount = layout.getLineCount();
+        int anchorLine = -1;
+        String snippet = null;
+        int anchorOffset = 0;
+        for (int candidate = firstLine;
+             candidate < Math.min(lineCount, firstLine + 12); candidate++) {
+            int start = layout.getLineStart(candidate);
+            int end = layout.getLineEnd(candidate);
+            if (end <= start) continue;
+            String raw = text.subSequence(start, end).toString();
+            int lead = 0;
+            while (lead < raw.length() && Character.isWhitespace(raw.charAt(lead))) lead++;
+            String trimmed = raw.trim();
+            if (trimmed.isEmpty()) continue;
+            if (trimmed.length() > 240) trimmed = trimmed.substring(0, 240);
+            anchorLine = candidate;
+            snippet = trimmed;
+            anchorOffset = start + lead;
+            break;
+        }
+        if (anchorLine < 0 || snippet == null) return;
+        fontTextAnchorEditor = editorMode;
+        fontTextAnchorSnippet = snippet;
+        fontTextAnchorOldOffset = anchorOffset;
+        fontTextAnchorOldLength = text.length();
+        fontTextAnchorViewportOffset = scrollY
+                - (textTop + layout.getLineTop(anchorLine));
+        fontTextAnchorScrollX = scrollX;
+        fontTextAnchorOldLayoutHeight = layoutHeight;
+        fontTextAnchorOldScrollY = scrollY;
+        fontTextAnchorValid = true;
+        zoomAnchorValid = true;
+    }
+
+    private void restoreFirstVisibleTextLineAnchor() {
+        if (!fontTextAnchorValid || isPreviewActive()) return;
+        boolean editorMode = fontTextAnchorEditor;
+        if (editorMode && !showsTextEditor()) return;
+        if (!editorMode && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
+        TextView view = editorMode ? editor : contentView;
+        Layout layout = view == null ? null : view.getLayout();
+        CharSequence content = view == null ? null : view.getText();
+        if (layout == null || content == null) return;
+        int newOffset = fontTextAnchorSnippet == null ? -1
+                : findReloadTextMatch(content.toString(), fontTextAnchorSnippet,
+                fontTextAnchorOldOffset, fontTextAnchorOldLength);
+        if (newOffset >= 0) {
+            int safeOffset = Math.min(newOffset, Math.max(0, content.length() - 1));
+            int line = layout.getLineForOffset(safeOffset);
+            if (editorMode) {
+                int targetY = editor.getTotalPaddingTop() + layout.getLineTop(line)
+                        + fontTextAnchorViewportOffset;
+                int maxY = Math.max(0, layout.getHeight() + editor.getTotalPaddingTop()
+                        + editor.getTotalPaddingBottom() - editor.getHeight());
+                targetY = Math.max(0, Math.min(maxY, targetY));
+                editor.scrollTo(fontTextAnchorScrollX, targetY);
+            } else {
+                int targetY = horizontalScroll.getTop() + contentView.getTop()
+                        + contentView.getTotalPaddingTop() + layout.getLineTop(line)
+                        + fontTextAnchorViewportOffset;
+                horizontalScroll.scrollTo(fontTextAnchorScrollX, 0);
+                verticalScroll.scrollTo(0, Math.max(0, targetY));
+            }
+            return;
+        }
+        int layoutHeight = Math.max(1, layout.getHeight());
+        int fallbackY = Math.round(fontTextAnchorOldScrollY
+                * (float) layoutHeight / Math.max(1, fontTextAnchorOldLayoutHeight));
+        if (editorMode) {
+            int maxY = Math.max(0, layout.getHeight() + editor.getTotalPaddingTop()
+                    + editor.getTotalPaddingBottom() - editor.getHeight());
+            editor.scrollTo(fontTextAnchorScrollX, Math.max(0, Math.min(maxY, fallbackY)));
+        } else {
+            horizontalScroll.scrollTo(fontTextAnchorScrollX, 0);
+            verticalScroll.scrollTo(0, Math.max(0, fallbackY));
+        }
+    }
+
     private void restoreTextAnchor() {
         if (!zoomAnchorValid || isPreviewActive()) {
+            return;
+        }
+        if (fontTextAnchorValid) {
+            restoreFirstVisibleTextLineAnchor();
             return;
         }
         if (zoomAnchorEditor) {
@@ -3155,6 +3615,7 @@ public class ViewerActivity extends Activity {
     private void capturePreviewAnchor(float focusScreenX, float focusScreenY) {
         zoomAnchorValid = false;
         previewAnchorValid = false;
+        fontTextAnchorValid = false;
         if (webView == null || webView.getHeight() <= 0) {
             return;
         }
@@ -3558,6 +4019,13 @@ public class ViewerActivity extends Activity {
     }
 
     public final class PreviewCommentsBridge {
+        @JavascriptInterface
+        public void setSmoothScrolling(boolean active) {
+            runOnUiThread(() -> {
+                if (!destroyed) smoothWebRestoreActive = active;
+            });
+        }
+
         @JavascriptInterface
         public void edit(String idText) {
             runOnUiThread(() -> {
@@ -6966,6 +7434,148 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private void saveFontSettings() {
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_FONT_SIZE, Math.round(fontSize))
+                .putString(KEY_FONT_FAMILY, fontFamily)
+                .apply();
+    }
+
+    private ImageButton makeFontSettingsButton(int iconRes, int descriptionRes) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(iconRes);
+        button.setColorFilter(color(R.color.text_primary));
+        button.setContentDescription(getString(descriptionRes));
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(
+                android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                && ripple.resourceId != 0) {
+            button.setBackgroundResource(ripple.resourceId);
+        }
+        button.setPadding(dp(10), dp(10), dp(10), dp(10));
+        button.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        return button;
+    }
+
+    private void showFontSettingsDialog() {
+        hideHeader();
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackgroundResource(R.drawable.dialog_background);
+        container.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        final ImageButton decreaseButton = makeFontSettingsButton(
+                R.drawable.ic_font_decrease, R.string.font_size_decrease);
+        final ImageButton increaseButton = makeFontSettingsButton(
+                R.drawable.ic_font_increase, R.string.font_size_increase);
+        row.addView(decreaseButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        row.addView(increaseButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        final String[] familyValues = {
+                FONT_FAMILY_DEFAULT, "sans", "serif", "monospace"
+        };
+        String[] familyLabels = {
+                getString(R.string.font_family_default),
+                getString(R.string.font_family_sans),
+                getString(R.string.font_family_serif),
+                getString(R.string.font_family_monospace)
+        };
+        final Spinner familySpinner = new Spinner(this);
+        familySpinner.setMinimumWidth(0);
+        familySpinner.setContentDescription(getString(R.string.font_family_label));
+        ArrayAdapter<String> familyAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, familyLabels);
+        familyAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        familySpinner.setAdapter(familyAdapter);
+        int selectedFamily = 0;
+        for (int i = 0; i < familyValues.length; i++) {
+            if (familyValues[i].equals(fontFamily)) {
+                selectedFamily = i;
+                break;
+            }
+        }
+        familySpinner.setSelection(selectedFamily);
+        familySpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position < 0 || position >= familyValues.length) return;
+                if (familyValues[position].equals(fontFamily)) return;
+                fontFamily = familyValues[position];
+                saveFontSettings();
+                applyFontSettingsWithAnchor();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        spinnerParams.leftMargin = dp(8);
+        row.addView(familySpinner, spinnerParams);
+        container.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+
+        final Runnable updateSizeButtons = () -> {
+            int shown = Math.max(MIN_FONT_SIZE,
+                    Math.min(MAX_FONT_SIZE, Math.round(fontSize)));
+            decreaseButton.setEnabled(shown > MIN_FONT_SIZE);
+            increaseButton.setEnabled(shown < MAX_FONT_SIZE);
+            decreaseButton.setAlpha(shown > MIN_FONT_SIZE ? 1f : 0.35f);
+            increaseButton.setAlpha(shown < MAX_FONT_SIZE ? 1f : 0.35f);
+        };
+        updateSizeButtons.run();
+        decreaseButton.setOnClickListener(v -> {
+            if (fontSize > MIN_FONT_SIZE) {
+                fontSize = Math.max(MIN_FONT_SIZE, Math.round(fontSize) - 1);
+                updateSizeButtons.run();
+                saveFontSettings();
+                applyFontSettingsWithAnchor();
+            }
+        });
+        increaseButton.setOnClickListener(v -> {
+            if (fontSize < MAX_FONT_SIZE) {
+                fontSize = Math.min(MAX_FONT_SIZE, Math.round(fontSize) + 1);
+                updateSizeButtons.run();
+                saveFontSettings();
+                applyFontSettingsWithAnchor();
+            }
+        });
+
+        dialog.setContentView(container);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    Color.TRANSPARENT));
+            window.setGravity(android.view.Gravity.BOTTOM);
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.25f);
+        }
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.setOnDismissListener(d -> {
+            if (!destroyed && !isFinishing()) showHeader();
+        });
+        dialog.show();
+        if (window != null) {
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            window.setGravity(android.view.Gravity.BOTTOM);
+        }
+        container.setTranslationY(dp(90));
+        container.animate()
+                .translationY(0f)
+                .setDuration(220L)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    }
+
     private void showViewerMenu(View anchor) {
         boolean previewActive = isPreviewActive() || isHexEditing();
         PopupMenu popup = new PopupMenu(this, anchor);
@@ -7587,6 +8197,7 @@ public class ViewerActivity extends Activity {
                 if (webView != view) return;
                 previewPageReady = true;
                 applyWebInstantScrollFlag();
+                applyWebFontSettings();
                 progress.setVisibility(View.GONE);
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
                         || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2)
@@ -7916,18 +8527,45 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private int currentVisibleScrollY() {
+        if (webView != null && webView.getVisibility() == View.VISIBLE) {
+            return webView.getScrollY();
+        }
+        if (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE
+                && showsTextEditor()) {
+            return editor.getScrollY();
+        }
+        return verticalScroll != null ? verticalScroll.getScrollY() : 0;
+    }
+
+    private void applyHeaderTranslation(int offset) {
+        if (headerView == null) return;
+        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
+        if (headerFullHeight <= 0) return;
+        headerCollapseOffset = Math.max(0, Math.min(headerFullHeight, offset));
+        headerView.setTranslationY(-headerCollapseOffset);
+        headerView.setAlpha(1f);
+        headerView.setVisibility(View.VISIBLE);
+    }
+
+    private void setHeaderCollapseOffset(int offset) {
+        if (headerView == null) return;
+        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
+        if (headerFullHeight <= 0) return;
+        applyHeaderTranslation(offset);
+        headerHidden = headerCollapseOffset >= headerFullHeight;
+    }
+
     private void handleDocumentScroll(int scrollY) {
         if (destroyed || loaded == null || pinching) {
             return;
         }
-        if (suppressHeaderDuringPositionRestore) {
+        if (suppressHeaderDuringPositionRestore || suppressHeaderDuringFontSettings) {
             lastScrollY = scrollY;
             return;
         }
         if (headerAnimator != null) {
             lastScrollY = scrollY;
-            scrollDownAmount = 0;
-            scrollUpAmount = 0;
             return;
         }
         if (lastScrollY < 0) {
@@ -7936,28 +8574,17 @@ public class ViewerActivity extends Activity {
         }
         int delta = scrollY - lastScrollY;
         lastScrollY = scrollY;
-
+        if (delta == 0) return;
+        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
+        if (headerFullHeight <= 0) return;
+        if (headerHidden && headerCollapseOffset < headerFullHeight) {
+            headerCollapseOffset = headerFullHeight;
+        }
         if (scrollY <= dp(2)) {
-            scrollDownAmount = 0;
-            scrollUpAmount = 0;
-            showHeader();
+            setHeaderCollapseOffset(0);
             return;
         }
-        if (delta > 0) {
-            scrollUpAmount = 0;
-            scrollDownAmount += delta;
-            if (!headerHidden && scrollDownAmount > dp(14)) {
-                scrollDownAmount = 0;
-                hideHeader();
-            }
-        } else if (delta < 0) {
-            scrollDownAmount = 0;
-            scrollUpAmount -= delta;
-            if (headerHidden && scrollUpAmount > dp(8)) {
-                scrollUpAmount = 0;
-                showHeader();
-            }
-        }
+        setHeaderCollapseOffset(headerCollapseOffset + delta);
     }
 
     private void hideHeaderInstantlyForPositionRestore(int timeoutMs) {
@@ -7965,15 +8592,8 @@ public class ViewerActivity extends Activity {
             headerAnimator.cancel();
             headerAnimator = null;
         }
-        if (headerView != null) {
-            int measured = headerView.getHeight();
-            if (measured > 0) headerFullHeight = measured;
-            ViewGroup.LayoutParams params = headerView.getLayoutParams();
-            params.height = 0;
-            headerView.setLayoutParams(params);
-            headerView.setAlpha(0f);
-            headerView.setVisibility(View.GONE);
-        }
+        ensureHeaderFullHeight();
+        applyHeaderTranslation(headerFullHeight);
         headerHidden = true;
         suppressHeaderDuringPositionRestore = true;
         lastScrollY = -1;
@@ -7983,6 +8603,12 @@ public class ViewerActivity extends Activity {
             contentArea.removeCallbacks(endHeaderRestoreRunnable);
             contentArea.postDelayed(endHeaderRestoreRunnable, timeoutMs);
         }
+    }
+
+    private int ensureHeaderFullHeight() {
+        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
+        if (headerFullHeight <= 0) headerFullHeight = dp(56);
+        return headerFullHeight;
     }
 
     private int measureHeaderFullHeight() {
@@ -8008,93 +8634,51 @@ public class ViewerActivity extends Activity {
     }
 
     private void hideHeader() {
-        if (headerHidden) {
+        if (headerHidden && headerCollapseOffset >= ensureHeaderFullHeight()) {
             return;
         }
-        if (headerFullHeight <= 0) {
-            headerFullHeight = measureHeaderFullHeight();
-        }
-        if (headerFullHeight <= 0) {
-            return;
-        }
+        int full = ensureHeaderFullHeight();
         headerHidden = true;
-        int startHeight = headerView.getHeight();
-        if (startHeight <= 0) startHeight = headerFullHeight;
-        animateHeader(startHeight, 0);
+        animateHeaderOffset(full);
     }
 
     private void showHeader() {
-        if (!headerHidden) {
+        if (!headerHidden && headerCollapseOffset <= 0) {
             return;
         }
-        if (headerFullHeight <= 0) {
-            headerFullHeight = measureHeaderFullHeight();
-        }
-        if (headerFullHeight <= 0) {
-            headerFullHeight = dp(56);
-        }
-        if (headerFullHeight <= 0) {
-            resetHeader();
-            return;
-        }
+        ensureHeaderFullHeight();
         headerHidden = false;
-        ViewGroup.LayoutParams params = headerView.getLayoutParams();
-        params.height = 0;
-        headerView.setLayoutParams(params);
-        headerView.setAlpha(0f);
-        animateHeader(0, headerFullHeight);
+        animateHeaderOffset(0);
     }
 
-    private void animateHeader(final int startHeight, final int targetHeight) {
+    private void animateHeaderOffset(final int targetOffset) {
+        if (headerView == null) return;
+        int full = ensureHeaderFullHeight();
+        final int target = Math.max(0, Math.min(full, targetOffset));
         if (headerAnimator != null) {
             headerAnimator.cancel();
             headerAnimator = null;
         }
-        if (startHeight == targetHeight) {
-            if (targetHeight == 0) {
-                headerView.setVisibility(View.GONE);
-            } else {
-                ViewGroup.LayoutParams params = headerView.getLayoutParams();
-                params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                headerView.setLayoutParams(params);
-                headerView.setAlpha(1f);
-                headerView.setVisibility(View.VISIBLE);
-            }
+        if (headerCollapseOffset == target) {
+            applyHeaderTranslation(target);
+            headerHidden = target >= full;
             return;
         }
-
-        if (targetHeight > 0) {
-            headerView.setVisibility(View.VISIBLE);
-        }
-        final ValueAnimator animator = ValueAnimator.ofInt(startHeight, targetHeight);
+        final ValueAnimator animator = ValueAnimator.ofInt(headerCollapseOffset, target);
         animator.setDuration(180L);
         animator.setInterpolator(new DecelerateInterpolator());
-        animator.addUpdateListener(animation -> {
-            int height = (int) animation.getAnimatedValue();
-            ViewGroup.LayoutParams params = headerView.getLayoutParams();
-            params.height = height;
-            headerView.setLayoutParams(params);
-            headerView.setAlpha(headerFullHeight > 0
-                    ? Math.max(0f, Math.min(1f, (float) height / headerFullHeight)) : 1f);
-        });
+        animator.addUpdateListener(animation ->
+                applyHeaderTranslation((Integer) animation.getAnimatedValue()));
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                if (headerAnimator != animator) {
-                    return;
-                }
+                if (headerAnimator != animator) return;
                 headerAnimator = null;
-                lastScrollY = -1;
+                applyHeaderTranslation(target);
+                headerHidden = target >= full;
+                lastScrollY = currentVisibleScrollY();
                 scrollDownAmount = 0;
                 scrollUpAmount = 0;
-                if (targetHeight == 0) {
-                    headerView.setVisibility(View.GONE);
-                } else {
-                    ViewGroup.LayoutParams params = headerView.getLayoutParams();
-                    params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                    headerView.setLayoutParams(params);
-                    headerView.setAlpha(1f);
-                }
             }
         });
         headerAnimator = animator;
@@ -8107,11 +8691,15 @@ public class ViewerActivity extends Activity {
             headerAnimator = null;
         }
         headerHidden = false;
-        ViewGroup.LayoutParams params = headerView.getLayoutParams();
-        params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-        headerView.setLayoutParams(params);
-        headerView.setAlpha(1f);
-        headerView.setVisibility(View.VISIBLE);
+        headerCollapseOffset = 0;
+        if (headerView != null) {
+            ViewGroup.LayoutParams params = headerView.getLayoutParams();
+            params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            headerView.setLayoutParams(params);
+            headerView.setTranslationY(0f);
+            headerView.setAlpha(1f);
+            headerView.setVisibility(View.VISIBLE);
+        }
         lastScrollY = -1;
         scrollDownAmount = 0;
         scrollUpAmount = 0;
@@ -8132,50 +8720,9 @@ public class ViewerActivity extends Activity {
                 && SystemClock.uptimeMillis() - lastUserGestureTime <= LEGACY_GESTURE_WINDOW_MS;
     }
 
-    private boolean isTextTapTarget(MotionEvent event) {
-        if (loaded == null || loading || contentArea == null) return false;
-        if (imagePreviewWebView != null) return false;
-        if (kind == Kind.IMAGE || kind == Kind.DOT || kind == Kind.HEX || isHexEditing()) {
-            return false;
-        }
-        if (errorBox != null && errorBox.getVisibility() == View.VISIBLE) return false;
-        if (contentArea.getWidth() <= 0 || contentArea.getHeight() <= 0) return false;
-        int[] contentLocation = new int[2];
-        contentArea.getLocationOnScreen(contentLocation);
-        float x = event.getRawX();
-        float y = event.getRawY();
-        if (x < contentLocation[0]
-                || x > contentLocation[0] + contentArea.getWidth()
-                || y < contentLocation[1]
-                || y > contentLocation[1] + contentArea.getHeight()) {
-            return false;
-        }
-        if (bubbleContainer != null && bubbleContainer.getVisibility() == View.VISIBLE) {
-            int[] bubbleLocation = new int[2];
-            bubbleContainer.getLocationOnScreen(bubbleLocation);
-            if (x >= bubbleLocation[0]
-                    && x <= bubbleLocation[0] + bubbleContainer.getWidth()
-                    && y >= bubbleLocation[1]
-                    && y <= bubbleLocation[1] + bubbleContainer.getHeight()) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private void toggleHeaderFromTextTap() {
-        if (destroyed || loaded == null || loading) return;
-        if (headerHidden) {
-            showHeader();
-        } else {
-            hideHeader();
-        }
-    }
-
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         int touchAction = event.getActionMasked();
-        if (event.getPointerCount() > 1) legacyTouchHadMultiplePointers = true;
         if (transitionAnimating && touchAction == MotionEvent.ACTION_DOWN) {
             transitionSwallowTouch = true;
         }
@@ -8186,6 +8733,15 @@ public class ViewerActivity extends Activity {
                     suppressHeaderDuringPositionRestore = false;
                     if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
                 }
+                if (suppressHeaderDuringFontSettings) {
+                    suppressHeaderDuringFontSettings = false;
+                    if (contentArea != null) {
+                        contentArea.removeCallbacks(endFontSettingsHeaderSuppression);
+                    }
+                }
+                lastScrollY = currentVisibleScrollY();
+                scrollDownAmount = 0;
+                scrollUpAmount = 0;
             }
             if (touchAction == MotionEvent.ACTION_UP
                     || touchAction == MotionEvent.ACTION_CANCEL) {
@@ -8201,11 +8757,19 @@ public class ViewerActivity extends Activity {
                 suppressHeaderDuringPositionRestore = false;
                 if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
             }
+            if (suppressHeaderDuringFontSettings) {
+                suppressHeaderDuringFontSettings = false;
+                if (contentArea != null) {
+                    contentArea.removeCallbacks(endFontSettingsHeaderSuppression);
+                }
+            }
+            lastScrollY = currentVisibleScrollY();
+            scrollDownAmount = 0;
+            scrollUpAmount = 0;
             pendingWebAnchorScript = null;
             legacyTouchDownX = event.getX();
             legacyTouchDownY = event.getY();
             legacyTouchDownTime = SystemClock.uptimeMillis();
-            legacyTouchHadMultiplePointers = false;
         } else if (touchAction == MotionEvent.ACTION_UP && event.getPointerCount() == 1) {
             long now = SystemClock.uptimeMillis();
             int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
@@ -8215,9 +8779,6 @@ public class ViewerActivity extends Activity {
                 // A short stationary tap, as opposed to a scroll/fling or an
                 // automatic redirect while the page is idle.
                 lastUserGestureTime = now;
-                if (!legacyTouchHadMultiplePointers && isTextTapTarget(event)) {
-                    contentArea.post(this::toggleHeaderFromTextTap);
-                }
             }
         }
         if (event.getPointerCount() > 0) {
@@ -8298,6 +8859,8 @@ public class ViewerActivity extends Activity {
         destroyed = true;
         cancelScreenTransition();
         cancelRestoreScrollAnimation();
+        clearFontSnapshot();
+        fontSnapshotToken++;
         pendingWebAnchorScript = null;
         pendingRecordAudioAction = null;
         audioPlayer.release();

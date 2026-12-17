@@ -331,6 +331,31 @@
         return headingItems;
     };
 
+    function cancelSmoothScrollImmediately() {
+        var state = window.__appRestoreScrollState;
+        if (state) {
+            state.active = false;
+            if (state.raf) cancelAnimationFrame(state.raf);
+        }
+        window.__appRestoreScrollState = null;
+        notifySmoothScroll(false);
+    }
+
+    window.addEventListener('touchstart', function () {
+        cancelSmoothScrollImmediately();
+    }, { capture: true, passive: true });
+
+    function notifySmoothScroll(active) {
+        try {
+            if (window.PreviewComments
+                    && typeof window.PreviewComments.setSmoothScrolling === 'function') {
+                window.PreviewComments.setSmoothScrolling(!!active);
+            }
+        } catch (error) {
+            // Ignore bridge failures.
+        }
+    }
+
     function smoothScrollToY(target, instant) {
         var startY = window.pageYOffset || document.documentElement.scrollTop || 0;
         target = Math.max(0, target);
@@ -360,6 +385,7 @@
         var duration = Math.min(650, Math.max(360, Math.round(320 + dist / 10)));
         var next = { x: 0, targetY: target, active: true, raf: 0 };
         window.__appRestoreScrollState = next;
+        notifySmoothScroll(true);
         var startTime = -1;
         function step(now) {
             if (window.__appRestoreScrollState !== next || !next.active) return;
@@ -372,6 +398,7 @@
             } else {
                 next.active = false;
                 next.raf = 0;
+                notifySmoothScroll(false);
             }
         }
         next.raf = requestAnimationFrame(step);

@@ -36,6 +36,16 @@
     <string name="image_preview">Image preview</string>
     <string name="pdf">PDF</string>
     <string name="loading">Loading…</string>
+    <string name="font_settings_title">Font settings</string>
+    <string name="font_size_label">Font size</string>
+    <string name="font_family_label">Font family</string>
+    <string name="font_family_default">Default</string>
+    <string name="font_family_sans">Sans serif</string>
+    <string name="font_family_serif">Serif</string>
+    <string name="font_family_monospace">Monospace</string>
+    <string name="font_size_decrease">Decrease font size</string>
+    <string name="font_size_increase">Increase font size</string>
+    <string name="apply">Apply</string>
 
     <string name="menu_wrap">Word wrap</string>
     <string name="menu_whitespace">Show whitespace</string>

@@ -36,6 +36,16 @@
     <string name="image_preview">Просмотр изображения</string>
     <string name="pdf">PDF</string>
     <string name="loading">Загрузка…</string>
+    <string name="font_settings_title">Настройки шрифта</string>
+    <string name="font_size_label">Размер шрифта</string>
+    <string name="font_family_label">Семейство шрифта</string>
+    <string name="font_family_default">По умолчанию</string>
+    <string name="font_family_sans">Без засечек</string>
+    <string name="font_family_serif">С засечками</string>
+    <string name="font_family_monospace">Моноширинный</string>
+    <string name="font_size_decrease">Уменьшить шрифт</string>
+    <string name="font_size_increase">Увеличить шрифт</string>
+    <string name="apply">Применить</string>
 
     <string name="menu_wrap">Перенос строк</string>
     <string name="menu_whitespace">Показывать пробелы</string>

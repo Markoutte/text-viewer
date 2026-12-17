@@ -1,6 +1,15 @@
 (function () {
     'use strict';
 
+    window.addEventListener('touchstart', function () {
+        var state = window.__appRestoreScrollState;
+        if (state) {
+            state.active = false;
+            if (state.raf) cancelAnimationFrame(state.raf);
+        }
+        window.__appRestoreScrollState = null;
+    }, { capture: true, passive: true });
+
     function contentRoot() {
         return document.getElementById('content') || document.body;
     }
