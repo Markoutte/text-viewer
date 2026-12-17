@@ -4996,16 +4996,28 @@ public class ViewerActivity extends Activity {
             created.audios = new ArrayList<>(workingAudios);
         }
         final boolean[] suppressDismissSave = {false};
+        final Runnable[] hideEditorRef = new Runnable[1];
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(12), dp(20), dp(16));
+        content.setPadding(dp(20), dp(6), dp(20), dp(16));
+        content.setBackgroundColor(color(R.color.surface));
         content.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        FrameLayout handleArea = new FrameLayout(this);
+        View handleLine = new View(this);
+        handleLine.setBackgroundResource(R.drawable.comment_drag_handle);
+        FrameLayout.LayoutParams handleLineParams = new FrameLayout.LayoutParams(
+                dp(36), dp(4), android.view.Gravity.CENTER_HORIZONTAL
+                | android.view.Gravity.CENTER_VERTICAL);
+        handleArea.addView(handleLine, handleLineParams);
+        content.addView(handleArea, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
 
         final EditText input = new EditText(this);
         input.setHint(R.string.comment_hint);
@@ -5021,6 +5033,7 @@ public class ViewerActivity extends Activity {
         input.setHintTextColor(color(R.color.text_secondary));
         input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         input.setTypeface(android.graphics.Typeface.MONOSPACE);
+        input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
         final Handler textSaveHandler = new Handler(Looper.getMainLooper());
         final Runnable saveTextNow = () -> {
             DocumentComment target = targetComment[0];
@@ -5127,10 +5140,16 @@ public class ViewerActivity extends Activity {
         bookmarkButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         bookmarkButton.setClickable(true);
         bookmarkButton.setOnClickListener(v -> {
-            keepSaved[0] = !keepSaved[0];
-            editorState.keepSaved = keepSaved[0];
-            bookmarkButton.setImageResource(keepSaved[0]
-                    ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark_outline);
+            if (keepSaved[0]) {
+                keepSaved[0] = false;
+                editorState.keepSaved = false;
+                bookmarkButton.setImageResource(R.drawable.ic_bookmark_outline);
+                if (hideEditorRef[0] != null) hideEditorRef[0].run();
+            } else {
+                keepSaved[0] = true;
+                editorState.keepSaved = true;
+                bookmarkButton.setImageResource(R.drawable.ic_bookmark_filled);
+            }
         });
         FrameLayout.LayoutParams bookmarkParams = new FrameLayout.LayoutParams(
                 dp(48), dp(48), android.view.Gravity.START
@@ -5516,6 +5535,44 @@ public class ViewerActivity extends Activity {
         });
         updateHeaderRef[0].run();
 
+        final float[] handleDownY = {0f};
+        handleArea.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                handleDownY[0] = event.getRawY();
+                content.animate().cancel();
+                return true;
+            }
+            if (action == android.view.MotionEvent.ACTION_MOVE) {
+                float dy = Math.max(0f, event.getRawY() - handleDownY[0]);
+                content.setTranslationY(dy);
+                return true;
+            }
+            if (action == android.view.MotionEvent.ACTION_UP
+                    || action == android.view.MotionEvent.ACTION_CANCEL) {
+                float dy = Math.max(0f, event.getRawY() - handleDownY[0]);
+                float threshold = Math.max(dp(48), content.getHeight() * 0.12f);
+                if (action == android.view.MotionEvent.ACTION_UP && dy > threshold) {
+                    content.animate()
+                            .translationY(content.getHeight())
+                            .setDuration(170L)
+                            .setInterpolator(new DecelerateInterpolator())
+                            .withEndAction(() -> {
+                                if (hideEditorRef[0] != null) hideEditorRef[0].run();
+                            })
+                            .start();
+                } else {
+                    content.animate()
+                            .translationY(0f)
+                            .setDuration(150L)
+                            .setInterpolator(new DecelerateInterpolator())
+                            .start();
+                }
+                return true;
+            }
+            return true;
+        });
+
         dialog.setOnDismissListener(d -> {
             textSaveHandler.removeCallbacks(saveTextNow);
             if (!suppressDismissSave[0] && targetComment[0] != null
@@ -5539,24 +5596,27 @@ public class ViewerActivity extends Activity {
                 updateCommentOverlays();
             }
         });
+        hideEditorRef[0] = () -> {
+            textSaveHandler.removeCallbacks(saveTextNow);
+            audioPlayer.stop();
+            if (!keepSaved[0]) {
+                suppressDismissSave[0] = true;
+                DocumentComment target = targetComment[0];
+                targetComment[0] = null;
+                if (target != null) {
+                    int index = comments.indexOf(target);
+                    if (index >= 0) deleteCommentAt(index);
+                }
+            } else if (targetComment[0] != null) {
+                saveTextNow.run();
+            }
+            dialog.dismiss();
+        };
         dialog.setCanceledOnTouchOutside(false);
         dialog.setOnKeyListener((d, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BACK && event != null
                     && event.getAction() == KeyEvent.ACTION_UP) {
-                textSaveHandler.removeCallbacks(saveTextNow);
-                audioPlayer.stop();
-                if (!keepSaved[0]) {
-                    suppressDismissSave[0] = true;
-                    DocumentComment target = targetComment[0];
-                    targetComment[0] = null;
-                    if (target != null) {
-                        int index = comments.indexOf(target);
-                        if (index >= 0) deleteCommentAt(index);
-                    }
-                } else if (targetComment[0] != null) {
-                    saveTextNow.run();
-                }
-                dialog.dismiss();
+                if (hideEditorRef[0] != null) hideEditorRef[0].run();
                 return true;
             }
             return false;
@@ -5569,7 +5629,9 @@ public class ViewerActivity extends Activity {
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
-                    color(R.color.surface)));
+                    Color.TRANSPARENT));
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.2f);
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT);
             window.setSoftInputMode(
