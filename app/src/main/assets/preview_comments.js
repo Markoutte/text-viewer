@@ -19,7 +19,10 @@
         var style = document.createElement('style');
         style.id = 'app-comment-style';
         style.textContent =
-            '.app-comment-highlight{background:transparent;border-radius:0;}' +
+            '.app-comment-highlight{background:transparent;border-radius:0;' +
+            'text-decoration:underline;text-decoration-style:wavy;' +
+            'text-decoration-color:#FFC107;text-decoration-thickness:1.5px;' +
+            'text-underline-offset:2px;}' +
             '.app-comment-flag{display:inline-block;position:relative;width:11px;height:11px;' +
             'margin-left:2px;padding:0;border:0;border-radius:50%;' +
             'background:rgba(255,213,79,0.55);vertical-align:super;cursor:pointer;' +
@@ -106,7 +109,10 @@
             '.pdf-text-layer::selection,.pdf-text-line::selection{' +
             'background:rgba(47,111,235,0.35);}' +
             '.pdf-text-highlight{background:transparent;border-radius:0;' +
-            'color:transparent;-webkit-text-fill-color:transparent;}';
+            'color:transparent;-webkit-text-fill-color:transparent;' +
+            'text-decoration:underline;text-decoration-style:wavy;' +
+            'text-decoration-color:#FFC107;text-decoration-thickness:1.5px;' +
+            'text-underline-offset:2px;-webkit-text-decoration-color:#FFC107;}';
         (document.head || document.documentElement).appendChild(style);
     }
 
@@ -304,15 +310,35 @@
             }
         }
         if (!affected.length) return;
-        var first = affected[0];
-        var last = affected[affected.length - 1];
-        var range;
+        var wrapped = [];
+        for (var j = affected.length - 1; j >= 0; j--) {
+            var item = affected[j];
+            var textNode = item.node;
+            if (item.to < textNode.nodeValue.length) {
+                textNode.splitText(item.to);
+            }
+            if (item.from > 0) {
+                textNode = textNode.splitText(item.from);
+            }
+            var span = document.createElement('span');
+            span.className = 'app-comment-highlight';
+            span.setAttribute('data-app-comment-id', String(comment.id));
+            if (textNode.parentNode) {
+                textNode.parentNode.insertBefore(span, textNode);
+                span.appendChild(textNode);
+            }
+            wrapped[j] = textNode;
+        }
+        var first = wrapped[0];
+        var last = wrapped[wrapped.length - 1];
+        if (!first || !last) return;
+        var range = null;
         try {
             range = document.createRange();
-            range.setStart(first.node, first.from);
-            range.setEnd(last.node, last.to);
+            range.setStart(first, 0);
+            range.setEnd(last, last.nodeValue ? last.nodeValue.length : 0);
         } catch (error) {
-            return;
+            range = null;
         }
         var flag = document.createElement('button');
         flag.type = 'button';

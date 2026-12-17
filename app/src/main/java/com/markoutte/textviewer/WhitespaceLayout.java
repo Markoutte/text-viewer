@@ -70,6 +70,7 @@ public class WhitespaceLayout extends FrameLayout {
     private final Paint lineNumberPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint commentHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint commentFlagPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint commentUnderlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path commentPath = new Path();
     private final Rect visibleRect = new Rect();
     private List<DocumentComment> comments = Collections.emptyList();
@@ -367,6 +368,11 @@ public class WhitespaceLayout extends FrameLayout {
         commentHighlightPaint.setStyle(Paint.Style.FILL);
         commentFlagPaint.setColor(0x8CFFD54F);
         commentFlagPaint.setStyle(Paint.Style.FILL);
+        commentUnderlinePaint.setColor(0xFFFFC107);
+        commentUnderlinePaint.setStyle(Paint.Style.STROKE);
+        commentUnderlinePaint.setStrokeWidth(Math.max(1.2f, density * 1.5f));
+        commentUnderlinePaint.setStrokeCap(Paint.Cap.ROUND);
+        commentUnderlinePaint.setStrokeJoin(Paint.Join.ROUND);
         TextPaint textPaint = textView.getPaint();
         float textSize = textPaint.getTextSize();
         float flagRadius = density * 5f;
@@ -382,6 +388,40 @@ public class WhitespaceLayout extends FrameLayout {
             int startLine = layout.getLineForOffset(start);
             int endLine = layout.getLineForOffset(Math.max(start, end - 1));
             if (endLine < firstLine || startLine > lastLine) continue;
+
+            for (int lineNo = Math.max(startLine, firstLine);
+                 lineNo <= Math.min(endLine, lastLine); lineNo++) {
+                int lineStart = layout.getLineStart(lineNo);
+                int lineEnd = layout.getLineEnd(lineNo);
+                int from = Math.max(start, lineStart);
+                int to = Math.min(end, lineEnd);
+                if (to <= from) continue;
+                float x1 = layout.getPrimaryHorizontal(from);
+                float x2 = to >= lineEnd ? layout.getLineRight(lineNo)
+                        : layout.getPrimaryHorizontal(to);
+                if (x2 < x1) {
+                    float tmp = x1;
+                    x1 = x2;
+                    x2 = tmp;
+                }
+                if (x2 - x1 < density) continue;
+                float baseline = layout.getLineBaseline(lineNo);
+                float waveY = baseline + textSize * 0.16f + density * 2f;
+                commentPath.reset();
+                float waveWidth = density * 5f;
+                float amplitude = density * 1.6f;
+                int waves = Math.max(1, (int) Math.ceil((x2 - x1) / waveWidth));
+                float step = (x2 - x1) / waves;
+                commentPath.moveTo(x1, waveY);
+                for (int w = 0; w < waves; w++) {
+                    float sx = x1 + w * step;
+                    float ex = sx + step;
+                    float mid = (sx + ex) / 2f;
+                    commentPath.quadTo(mid, waveY + ((w & 1) == 0 ? -amplitude : amplitude),
+                            ex, waveY);
+                }
+                canvas.drawPath(commentPath, commentUnderlinePaint);
+            }
 
             int lastIndex = Math.max(start, end - 1);
             int line = layout.getLineForOffset(lastIndex);
