@@ -149,4 +149,24 @@
     <string name="color_screen">Цветной экран</string>
     <string name="no_recent_files">Нет недавних файлов</string>
     <string name="show_footnotes">Показать сноски</string>
+    <string name="canvas_notes">Поле заметок</string>
+    <string name="canvas_pen">Ручка</string>
+    <string name="canvas_pencil">Карандаш</string>
+    <string name="canvas_highlighter">Выделитель</string>
+    <string name="canvas_shapes">Фигуры</string>
+    <string name="canvas_text">Текст</string>
+    <string name="canvas_pan">Перемещение</string>
+    <string name="canvas_background">Фон</string>
+    <string name="canvas_background_dots">Точки</string>
+    <string name="canvas_background_lines">Линейки</string>
+    <string name="canvas_background_grid">Клетка</string>
+    <string name="canvas_color">Цвет</string>
+    <string name="canvas_shape_line">Линия</string>
+    <string name="canvas_shape_rectangle">Прямоугольник</string>
+    <string name="canvas_shape_ellipse">Эллипс</string>
+    <string name="canvas_shape_arrow">Стрелка</string>
+    <string name="canvas_text_hint">Введите текст</string>
+    <string name="canvas_eraser">Ластик</string>
+    <string name="canvas_vector">Кривая Безье</string>
+    <string name="canvas_finish">Завершить фигуру</string>
 </resources>

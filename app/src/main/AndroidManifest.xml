@@ -47,6 +47,13 @@
             android:theme="@style/ColorScreenTheme" />
 
         <activity
+            android:name=".CanvasActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false"
+            android:label="@string/canvas_notes"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ViewerActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true"

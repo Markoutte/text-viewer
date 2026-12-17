@@ -149,4 +149,24 @@
     <string name="color_screen">纯色屏幕</string>
     <string name="no_recent_files">暂无最近文件</string>
     <string name="show_footnotes">显示脚注</string>
+    <string name="canvas_notes">画布笔记</string>
+    <string name="canvas_pen">钢笔</string>
+    <string name="canvas_pencil">铅笔</string>
+    <string name="canvas_highlighter">荧光笔</string>
+    <string name="canvas_shapes">形状</string>
+    <string name="canvas_text">文本</string>
+    <string name="canvas_pan">平移</string>
+    <string name="canvas_background">背景</string>
+    <string name="canvas_background_dots">点阵</string>
+    <string name="canvas_background_lines">横线</string>
+    <string name="canvas_background_grid">方格</string>
+    <string name="canvas_color">颜色</string>
+    <string name="canvas_shape_line">直线</string>
+    <string name="canvas_shape_rectangle">矩形</string>
+    <string name="canvas_shape_ellipse">椭圆</string>
+    <string name="canvas_shape_arrow">箭头</string>
+    <string name="canvas_text_hint">输入文本</string>
+    <string name="canvas_eraser">橡皮擦</string>
+    <string name="canvas_vector">贝塞尔形状</string>
+    <string name="canvas_finish">完成形状</string>
 </resources>

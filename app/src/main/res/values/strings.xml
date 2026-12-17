@@ -149,4 +149,24 @@
     <string name="color_screen">Solid color screen</string>
     <string name="no_recent_files">No recent files</string>
     <string name="show_footnotes">Show footnotes</string>
+    <string name="canvas_notes">Notes canvas</string>
+    <string name="canvas_pen">Pen</string>
+    <string name="canvas_pencil">Pencil</string>
+    <string name="canvas_highlighter">Highlighter</string>
+    <string name="canvas_shapes">Shapes</string>
+    <string name="canvas_text">Text</string>
+    <string name="canvas_pan">Pan</string>
+    <string name="canvas_background">Background</string>
+    <string name="canvas_background_dots">Dots</string>
+    <string name="canvas_background_lines">Lines</string>
+    <string name="canvas_background_grid">Grid</string>
+    <string name="canvas_color">Color</string>
+    <string name="canvas_shape_line">Line</string>
+    <string name="canvas_shape_rectangle">Rectangle</string>
+    <string name="canvas_shape_ellipse">Ellipse</string>
+    <string name="canvas_shape_arrow">Arrow</string>
+    <string name="canvas_text_hint">Enter text</string>
+    <string name="canvas_eraser">Eraser</string>
+    <string name="canvas_vector">Bezier shape</string>
+    <string name="canvas_finish">Finish shape</string>
 </resources>

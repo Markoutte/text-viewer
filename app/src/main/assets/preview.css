@@ -868,7 +868,7 @@ html[data-theme="dark"] .image-stage img {
 /* ---- PDF pages ---- */
 
 body.mode-pdf {
-    padding: 8px 8px 48px;
+    padding: 64px 8px 48px;
     text-align: center;
 }
 
