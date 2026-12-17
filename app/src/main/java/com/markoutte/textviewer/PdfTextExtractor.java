@@ -44,6 +44,27 @@ final class PdfTextExtractor {
         }
     }
 
+    static final class OutlineItem {
+        final String title;
+        final int page;
+        final List<OutlineItem> children = new ArrayList<>();
+
+        OutlineItem(String title, int page) {
+            this.title = title;
+            this.page = page;
+        }
+    }
+
+    static final class Extracted {
+        final List<PageText> pages;
+        final List<OutlineItem> outline;
+
+        Extracted(List<PageText> pages, List<OutlineItem> outline) {
+            this.pages = pages;
+            this.outline = outline;
+        }
+    }
+
     static final class Line {
         final double x;
         final double y;
@@ -66,7 +87,13 @@ final class PdfTextExtractor {
     }
 
     static List<PageText> extract(byte[] data) {
-        if (data == null || data.length == 0) return Collections.emptyList();
+        return extractDocument(data).pages;
+    }
+
+    static Extracted extractDocument(byte[] data) {
+        if (data == null || data.length == 0) {
+            return new Extracted(Collections.emptyList(), Collections.emptyList());
+        }
         try {
             Parser parser = new Parser(data);
             TreeMap<Integer, Obj> objects = parser.parseObjects();
@@ -80,9 +107,15 @@ final class PdfTextExtractor {
                     result.add(new PageText(1, 1));
                 }
             }
-            return result;
+            List<OutlineItem> outline = Collections.emptyList();
+            try {
+                outline = extractOutline(objects, pages);
+            } catch (Throwable ignored) {
+                outline = Collections.emptyList();
+            }
+            return new Extracted(result, outline);
         } catch (Throwable ignored) {
-            return Collections.emptyList();
+            return new Extracted(Collections.emptyList(), Collections.emptyList());
         }
     }
 
@@ -953,10 +986,14 @@ final class PdfTextExtractor {
             }
         }
         if (catalog != null) {
-            Obj pagesRoot = resolve(catalog.dict.get("Pages"), objects);
+            Obj pagesRootRef = catalog.dict.get("Pages");
+            int pagesRootNumber = pagesRootRef != null && pagesRootRef.type == Obj.REF
+                    ? pagesRootRef.refNum : -1;
+            Obj pagesRoot = resolve(pagesRootRef, objects);
             IdentityHashMap<Obj, Boolean> visited = new IdentityHashMap<>();
             Inherited inherited = new Inherited();
-            collectPageNode(pagesRoot, objects, inherited, pages, visited, 0);
+            collectPageNode(pagesRoot, objects, inherited, pages, visited, 0,
+                    pagesRootNumber);
         }
         if (pages.isEmpty()) {
             for (Map.Entry<Integer, Obj> entry : objects.entrySet()) {
@@ -975,7 +1012,8 @@ final class PdfTextExtractor {
 
     private static void collectPageNode(Obj node, Map<Integer, Obj> objects,
                                         Inherited inherited, List<PageDef> out,
-                                        IdentityHashMap<Obj, Boolean> visited, int depth) {
+                                        IdentityHashMap<Obj, Boolean> visited, int depth,
+                                        int objectNumber) {
         if (node == null || !node.isDict() || depth > 64 || out.size() >= MAX_PAGES) return;
         if (visited.put(node, Boolean.TRUE) != null) return;
         Map<String, Obj> dict = node.dict;
@@ -996,13 +1034,18 @@ final class PdfTextExtractor {
         List<Obj> kids = dictArray(dict, "Kids", objects);
         if (kids != null && !kids.isEmpty()) {
             for (Obj kid : kids) {
-                collectPageNode(resolve(kid, objects), objects, next, out, visited, depth + 1);
+                int kidNumber = kid != null && kid.type == Obj.REF ? kid.refNum : -1;
+                collectPageNode(resolve(kid, objects), objects, next, out, visited,
+                        depth + 1, kidNumber);
                 if (out.size() >= MAX_PAGES) break;
             }
             return;
         }
         PageDef page = buildPage(dict, objects, next);
-        if (page != null) out.add(page);
+        if (page != null) {
+            page.objectNumber = objectNumber;
+            out.add(page);
+        }
     }
 
     private static PageDef buildPage(Map<String, Obj> dict, Map<Integer, Obj> objects,
@@ -1055,6 +1098,208 @@ final class PdfTextExtractor {
             result[3] = swap;
         }
         return result;
+    }
+
+    // ---------------------------------------------------------------------
+    // Document outline (bookmarks / table of contents)
+    // ---------------------------------------------------------------------
+
+    private static Obj findCatalog(Map<Integer, Obj> objects) {
+        for (Obj candidate : objects.values()) {
+            if (candidate != null && candidate.isDict()
+                    && "Catalog".equals(dictName(candidate.dict, "Type", objects))) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static List<OutlineItem> extractOutline(Map<Integer, Obj> objects,
+                                                    List<PageDef> pages) {
+        if (pages.isEmpty()) return Collections.emptyList();
+        Map<Integer, Integer> pageByObjectNumber = new HashMap<>();
+        IdentityHashMap<Map<String, Obj>, Integer> pageByDict = new IdentityHashMap<>();
+        for (int i = 0; i < pages.size(); i++) {
+            PageDef page = pages.get(i);
+            if (page.objectNumber > 0) pageByObjectNumber.put(page.objectNumber, i + 1);
+            if (page.dict != null) pageByDict.put(page.dict, i + 1);
+        }
+        Obj catalog = findCatalog(objects);
+        if (catalog == null) return Collections.emptyList();
+        Map<String, Obj> namedDestinations = new HashMap<>();
+        Map<String, Obj> dests = dictDict(catalog.dict, "Dests", objects);
+        if (dests != null) {
+            for (Map.Entry<String, Obj> entry : dests.entrySet()) {
+                if (entry.getKey() != null) {
+                    namedDestinations.put(entry.getKey(), resolve(entry.getValue(), objects));
+                }
+            }
+        }
+        Map<String, Obj> names = dictDict(catalog.dict, "Names", objects);
+        if (names != null) {
+            Obj destsTree = resolve(names.get("Dests"), objects);
+            if (destsTree != null) {
+                collectNameTreeDests(destsTree, objects, namedDestinations,
+                        new IdentityHashMap<>(), 0);
+            }
+        }
+        Obj outlines = resolve(catalog.dict.get("Outlines"), objects);
+        if (outlines == null || !outlines.isDict()) return Collections.emptyList();
+        List<OutlineItem> result = new ArrayList<>();
+        collectOutlineItems(resolve(outlines.dict.get("First"), objects), objects,
+                pageByObjectNumber, pageByDict, namedDestinations,
+                new IdentityHashMap<>(), 0, result);
+        return result;
+    }
+
+    private static void collectNameTreeDests(Obj node, Map<Integer, Obj> objects,
+                                             Map<String, Obj> out,
+                                             IdentityHashMap<Obj, Boolean> visited,
+                                             int depth) {
+        if (node == null || !node.isDict() || depth > 32) return;
+        if (visited.put(node, Boolean.TRUE) != null) return;
+        List<Obj> names = dictArray(node.dict, "Names", objects);
+        if (names != null) {
+            for (int i = 0; i + 1 < names.size(); i += 2) {
+                Obj key = resolve(names.get(i), objects);
+                if (key == null || !key.isString() || key.text == null) continue;
+                Obj value = resolve(names.get(i + 1), objects);
+                if (value != null) out.put(key.text, value);
+            }
+        }
+        List<Obj> kids = dictArray(node.dict, "Kids", objects);
+        if (kids != null) {
+            for (Obj kid : kids) {
+                collectNameTreeDests(resolve(kid, objects), objects, out, visited,
+                        depth + 1);
+            }
+        }
+    }
+
+    private static void collectOutlineItems(Obj first, Map<Integer, Obj> objects,
+                                            Map<Integer, Integer> pageByObjectNumber,
+                                            IdentityHashMap<Map<String, Obj>, Integer> pageByDict,
+                                            Map<String, Obj> namedDestinations,
+                                            IdentityHashMap<Obj, Boolean> visited,
+                                            int depth, List<OutlineItem> out) {
+        if (depth > 32 || out.size() >= 2000) return;
+        Obj item = resolve(first, objects);
+        int guard = 0;
+        while (item != null && item.isDict() && guard++ < 5000 && out.size() < 2000) {
+            if (visited.put(item, Boolean.TRUE) != null) break;
+            String title = decodePdfText(item.dict.get("Title"), objects).trim();
+            int page = outlineItemPage(item.dict, objects, pageByObjectNumber,
+                    pageByDict, namedDestinations);
+            List<OutlineItem> children = new ArrayList<>();
+            Obj childFirst = item.dict.get("First");
+            if (childFirst != null) {
+                collectOutlineItems(childFirst, objects, pageByObjectNumber,
+                        pageByDict, namedDestinations, visited, depth + 1, children);
+            }
+            if (page > 0 && !title.isEmpty()) {
+                OutlineItem node = new OutlineItem(title, page);
+                node.children.addAll(children);
+                out.add(node);
+            } else {
+                out.addAll(children);
+            }
+            Obj next = item.dict.get("Next");
+            if (next == null) break;
+            item = resolve(next, objects);
+        }
+    }
+
+    private static int outlineItemPage(Map<String, Obj> dict,
+                                       Map<Integer, Obj> objects,
+                                       Map<Integer, Integer> pageByObjectNumber,
+                                       IdentityHashMap<Map<String, Obj>, Integer> pageByDict,
+                                       Map<String, Obj> namedDestinations) {
+        if (dict.containsKey("Dest")) {
+            int page = resolveDestinationPage(dict.get("Dest"), objects,
+                    pageByObjectNumber, pageByDict, namedDestinations, 0);
+            if (page > 0) return page;
+        }
+        Obj action = resolve(dict.get("A"), objects);
+        if (action != null && action.isDict()) {
+            String type = dictName(action.dict, "S", objects);
+            if ("GoTo".equals(type) && action.dict.containsKey("D")) {
+                int page = resolveDestinationPage(action.dict.get("D"), objects,
+                        pageByObjectNumber, pageByDict, namedDestinations, 0);
+                if (page > 0) return page;
+            }
+        }
+        return 0;
+    }
+
+    private static int resolveDestinationPage(Obj destination,
+                                               Map<Integer, Obj> objects,
+                                               Map<Integer, Integer> pageByObjectNumber,
+                                               IdentityHashMap<Map<String, Obj>, Integer> pageByDict,
+                                               Map<String, Obj> namedDestinations,
+                                               int depth) {
+        if (destination == null || depth > 8) return 0;
+        Obj resolved = resolve(destination, objects);
+        if (resolved == null) return 0;
+        if (resolved.isString() || resolved.isName()) {
+            String key = resolved.text;
+            if (key == null) return 0;
+            Obj target = namedDestinations.get(key);
+            if (target == null || target == resolved) return 0;
+            return resolveDestinationPage(target, objects, pageByObjectNumber,
+                    pageByDict, namedDestinations, depth + 1);
+        }
+        if (resolved.isDict()) {
+            Obj nested = resolved.dict.get("D");
+            if (nested == null) nested = resolved.dict.get("Dest");
+            if (nested == null) return 0;
+            return resolveDestinationPage(nested, objects, pageByObjectNumber,
+                    pageByDict, namedDestinations, depth + 1);
+        }
+        if (resolved.isArray() && !resolved.array.isEmpty()) {
+            Obj first = resolved.array.get(0);
+            if (first != null && first.type == Obj.REF) {
+                Integer page = pageByObjectNumber.get(first.refNum);
+                if (page != null) return page;
+            }
+            Obj target = resolve(first, objects);
+            if (target == null) return 0;
+            if (target.isDict()) {
+                Integer page = pageByDict.get(target.dict);
+                if (page != null) return page;
+            }
+            if (target.isNumber()) {
+                int page = (int) Math.round(target.number);
+                if (page > 0) return page;
+            }
+        }
+        return 0;
+    }
+
+    private static String decodePdfText(Obj value, Map<Integer, Obj> objects) {
+        Obj resolved = resolve(value, objects);
+        if (resolved == null || !resolved.isString() || resolved.text == null) return "";
+        byte[] bytes = stringToBytes(resolved.text);
+        if (bytes.length >= 2 && (bytes[0] & 0xff) == 0xfe
+                && (bytes[1] & 0xff) == 0xff) {
+            return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16BE);
+        }
+        if (bytes.length >= 2 && (bytes[0] & 0xff) == 0xff
+                && (bytes[1] & 0xff) == 0xfe) {
+            return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16LE);
+        }
+        if (bytes.length >= 3 && (bytes[0] & 0xff) == 0xef
+                && (bytes[1] & 0xff) == 0xbb && (bytes[2] & 0xff) == 0xbf) {
+            return new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8);
+        }
+        try {
+            java.nio.charset.CharsetDecoder decoder = StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+            return decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        } catch (Exception ignored) {
+            return new String(bytes, StandardCharsets.ISO_8859_1);
+        }
     }
 
     // ---------------------------------------------------------------------

@@ -29,11 +29,12 @@ public class IconStepSliderView extends View {
         void onValueChanged(int value);
     }
 
-    private static final long HOLD_DELAY_MS = 500L;
-    private static final long REPEAT_INTERVAL_MS = 500L;
+    private static final long HOLD_DELAY_MS = 250L;
+    private static final long REPEAT_INTERVAL_MS = 250L;
     private static final float DIRECTION_THRESHOLD = 0.35f;
 
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint lineDisabledPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint buttonFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint buttonStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -92,6 +93,7 @@ public class IconStepSliderView extends View {
 
         linePaint.setColor(getResources().getColor(R.color.accent));
         linePaint.setAlpha(255);
+        lineDisabledPaint.setColor(0x408A8A8E);
 
         buttonFillPaint.setColor(getResources().getColor(R.color.surface));
         buttonFillPaint.setStyle(Paint.Style.FILL);
@@ -130,6 +132,7 @@ public class IconStepSliderView extends View {
 
     public void setValue(int value) {
         this.value = Math.max(minValue, Math.min(maxValue, value));
+        invalidate();
     }
 
     public void setOnValueChangeListener(OnValueChangeListener listener) {
@@ -168,9 +171,16 @@ public class IconStepSliderView extends View {
         if (buttonSize <= 0f) return;
 
         float lineRadius = lineHeight / 2f;
-        rect.set(0f, centerY - lineHeight / 2f,
-                getWidth(), centerY + lineHeight / 2f);
-        canvas.drawRoundRect(rect, lineRadius, lineRadius, linePaint);
+        float lineTop = centerY - lineHeight / 2f;
+        float lineBottom = centerY + lineHeight / 2f;
+        boolean canDecrease = value > minValue;
+        boolean canIncrease = value < maxValue;
+        rect.set(0f, lineTop, centerX, lineBottom);
+        canvas.drawRoundRect(rect, lineRadius, lineRadius,
+                canDecrease ? linePaint : lineDisabledPaint);
+        rect.set(centerX, lineTop, getWidth(), lineBottom);
+        canvas.drawRoundRect(rect, lineRadius, lineRadius,
+                canIncrease ? linePaint : lineDisabledPaint);
 
         float radius = buttonSize / 2f;
         canvas.drawCircle(thumbX, centerY, radius, buttonFillPaint);

@@ -146,6 +146,7 @@ public class ViewerActivity extends Activity {
     private static final String KEY_FONT_SETTINGS_VERSION = "font_settings_version";
     private static final int FONT_SETTINGS_VERSION = 3;
     private static final String FONT_PREFS = "document_font_settings";
+    private static final String MARKDOWN_FONT_PREFIX = "markdown:";
     private static final String DOC_FONT_SIZE = "font_size";
     private static final String DOC_FONT_FAMILY = "font_family";
     private static final String DOC_LINE_SPACING = "line_spacing";
@@ -371,6 +372,7 @@ public class ViewerActivity extends Activity {
     private TextView titleView;
     private TextView subtitleView;
     private View headerView;
+    private View headerOverlay;
     private ScrollView verticalScroll;
     private WrapHorizontalScrollView horizontalScroll;
     private WrapHorizontalScrollView editorScroll;
@@ -561,6 +563,7 @@ public class ViewerActivity extends Activity {
     private Bitmap fontSnapshotBitmap;
     private boolean fontSnapshotCapturing;
     private int fontSnapshotToken;
+    private long lastFontSettingsChangeAt;
     private ViewTreeObserver.OnPreDrawListener fontSnapshotPreDrawListener;
     private final Runnable fontSnapshotHideRunnable = this::clearFontSnapshot;
     private String pendingWebAnchorScript;
@@ -602,6 +605,8 @@ public class ViewerActivity extends Activity {
         titleView.setOnClickListener(v -> scrollDocumentToTop());
         subtitleView = findViewById(R.id.viewer_subtitle);
         headerView = findViewById(R.id.viewer_header);
+        headerOverlay = headerView != null && headerView.getParent() instanceof View
+                ? (View) headerView.getParent() : headerView;
         contentView = findViewById(R.id.viewer_text);
         whitespaceLayout = findViewById(R.id.viewer_text_layout);
         contentView.setSaveEnabled(false);
@@ -3306,6 +3311,15 @@ public class ViewerActivity extends Activity {
     }
 
     private void applyFontSettingsWithAnchor() {
+        long now = SystemClock.uptimeMillis();
+        boolean rapid = lastFontSettingsChangeAt > 0
+                && now - lastFontSettingsChangeAt < 400L;
+        lastFontSettingsChangeAt = now;
+        if (rapid) {
+            if (fontSnapshotView != null) clearFontSnapshot();
+            performFontSettingsWithAnchor();
+            return;
+        }
         if (fontSnapshotCapturing) return;
         if (fontSnapshotView != null) {
             performFontSettingsWithAnchor();
@@ -3454,63 +3468,82 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private String buildWebFontSettingsScript(boolean reading) {
+        boolean customFamily = fontFamily != null
+                && !FONT_FAMILY_DEFAULT.equals(fontFamily);
+        boolean customLineSpacing = lineSpacingPercent > 0;
+        boolean customMargin = pageMarginDp > 0;
+        String family = customFamily ? cssFontFamily() : null;
+        String lineHeight = customLineSpacing
+                ? String.format(java.util.Locale.US, "%.2f",
+                lineSpacingPercent / 100f) : null;
+        String margin = customMargin ? dp(pageMarginDp) + "px" : null;
+        StringBuilder script = new StringBuilder();
+        script.append("(function(){var r=document.documentElement;if(!r)return;");
+        if (family == null) {
+            script.append("r.style.removeProperty('--app-font-family');");
+        } else {
+            script.append("r.style.setProperty('--app-font-family',")
+                    .append(JSONObject.quote(family)).append(");");
+        }
+        script.append("r.style.removeProperty('--app-line-height');")
+                .append("r.style.removeProperty('--app-page-margin');");
+        StringBuilder css = new StringBuilder();
+        if (reading) {
+            if (customFamily && family != null) {
+                css.append("body,body p,body div,body span,body li,body td,"
+                        + "body th,body blockquote,body dd,body dt,body h1,"
+                        + "body h2,body h3,body h4,body h5,body h6{font-family:")
+                        .append(family).append(" !important;}");
+            }
+            if (customLineSpacing) {
+                css.append("body{line-height:").append(lineHeight)
+                        .append(" !important;}")
+                        .append("body p,body div,body section,body article,"
+                                + "body li,body td,body th,body blockquote,")
+                        .append("body dd,body dt,body pre{line-height:")
+                        .append(lineHeight).append(" !important;}");
+            }
+            if (customMargin) {
+                css.append("body{padding-left:").append(margin)
+                        .append(" !important;padding-right:").append(margin)
+                        .append(" !important;}");
+            }
+        }
+        script.append("var s=document.getElementById('app-reading-style');");
+        if (css.length() == 0) {
+            script.append("if(s&&s.parentNode)s.parentNode.removeChild(s);");
+        } else {
+            script.append("if(!s){s=document.createElement('style');")
+                    .append("s.id='app-reading-style';")
+                    .append("(document.head||r).appendChild(s);}")
+                    .append("s.textContent=")
+                    .append(JSONObject.quote(css.toString())).append(";");
+        }
+        script.append("})()");
+        return script.toString();
+    }
+
     private void applyWebFontSettings() {
         if (webView == null) return;
         try {
-            boolean customFamily = fontFamily != null
-                    && !FONT_FAMILY_DEFAULT.equals(fontFamily);
-            boolean customLineSpacing = lineSpacingPercent > 0;
-            boolean customMargin = pageMarginDp > 0;
-            String family = customFamily ? cssFontFamily() : null;
-            String lineHeight = customLineSpacing
-                    ? String.format(java.util.Locale.US, "%.2f",
-                    lineSpacingPercent / 100f) : null;
-            String margin = customMargin ? dp(pageMarginDp) + "px" : null;
             boolean reading = isReadingPreviewKind();
-            StringBuilder script = new StringBuilder();
-            script.append("(function(){var r=document.documentElement;if(!r)return;");
-            if (family == null) {
-                script.append("r.style.removeProperty('--app-font-family');");
-            } else {
-                script.append("r.style.setProperty('--app-font-family',")
-                        .append(JSONObject.quote(family)).append(");");
-            }
-            script.append("r.style.removeProperty('--app-line-height');")
-                    .append("r.style.removeProperty('--app-page-margin');");
-            StringBuilder css = new StringBuilder();
-            if (reading) {
-                if (customFamily && family != null) {
-                    css.append("body,body p,body div,body span,body li,body td,"
-                            + "body th,body blockquote,body dd,body dt,body h1,"
-                            + "body h2,body h3,body h4,body h5,body h6{font-family:")
-                            .append(family).append(" !important;}");
-                }
-                if (customLineSpacing) {
-                    css.append("body{line-height:").append(lineHeight)
-                            .append(" !important;}")
-                            .append("body p,body div,body section,body article,"
-                                    + "body li,body td,body th,body blockquote,")
-                            .append("body dd,body dt,body pre{line-height:")
-                            .append(lineHeight).append(" !important;}");
-                }
-                if (customMargin) {
-                    css.append("body{padding-left:").append(margin)
-                            .append(" !important;padding-right:").append(margin)
-                            .append(" !important;}");
+            String script = buildWebFontSettingsScript(reading);
+            webView.evaluateJavascript(script, null);
+            if (reading && kind == Kind.MARKDOWN && !editing) {
+                for (CachedDocument cached : documentCache.values()) {
+                    if (cached == null || cached.kind != Kind.MARKDOWN
+                            || cached.webView == null || cached.webView == webView
+                            || !cached.previewLoaded) {
+                        continue;
+                    }
+                    try {
+                        cached.webView.evaluateJavascript(script, null);
+                    } catch (Exception ignored) {
+                        // A cached page may already be gone.
+                    }
                 }
             }
-            script.append("var s=document.getElementById('app-reading-style');");
-            if (css.length() == 0) {
-                script.append("if(s&&s.parentNode)s.parentNode.removeChild(s);");
-            } else {
-                script.append("if(!s){s=document.createElement('style');")
-                        .append("s.id='app-reading-style';")
-                        .append("(document.head||r).appendChild(s);}")
-                        .append("s.textContent=")
-                        .append(JSONObject.quote(css.toString())).append(";");
-            }
-            script.append("})()");
-            webView.evaluateJavascript(script.toString(), null);
         } catch (Exception ignored) {
             // The page may already be gone.
         }
@@ -5756,8 +5789,11 @@ public class ViewerActivity extends Activity {
         }
         overflowButton.setEnabled(!loading);
         if (headingButton != null) {
+            boolean pdfOutline = kind == Kind.PDF && pdfSession != null
+                    && !pdfSession.getOutline().isEmpty();
             boolean showHeadings = loaded != null && !loading
-                    && (kind == Kind.MARKDOWN || kind == Kind.FB2 || kind == Kind.EPUB)
+                    && (kind == Kind.MARKDOWN || kind == Kind.FB2 || kind == Kind.EPUB
+                    || pdfOutline)
                     && isPreviewActive() && imagePreviewWebView == null;
             headingButton.setVisibility(showHeadings ? View.VISIBLE : View.GONE);
             headingButton.setEnabled(showHeadings && !saving);
@@ -6069,9 +6105,21 @@ public class ViewerActivity extends Activity {
     }
 
     private void showMarkdownHeadings() {
-        if (loaded == null || loading
-                || (kind != Kind.MARKDOWN && kind != Kind.FB2 && kind != Kind.EPUB)
-                || !isPreviewActive() || webView == null) {
+        if (loaded == null || loading || !isPreviewActive() || webView == null) {
+            return;
+        }
+        if (kind == Kind.PDF) {
+            List<PdfTextExtractor.OutlineItem> outline = pdfSession == null
+                    ? Collections.emptyList() : pdfSession.getOutline();
+            if (outline.isEmpty()) {
+                Toast.makeText(this, R.string.markdown_no_headings,
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            showHeadingsTreeDialog(buildPdfHeadingTree(outline));
+            return;
+        }
+        if (kind != Kind.MARKDOWN && kind != Kind.FB2 && kind != Kind.EPUB) {
             return;
         }
         webView.evaluateJavascript(
@@ -6094,6 +6142,7 @@ public class ViewerActivity extends Activity {
         final String text;
         final int level;
         int depth;
+        int pdfPage;
         final List<HeadingNode> children = new ArrayList<>();
         boolean expanded;
         View rowView;
@@ -6102,6 +6151,31 @@ public class ViewerActivity extends Activity {
             this.id = id;
             this.text = text;
             this.level = level;
+        }
+    }
+
+    private static List<HeadingNode> buildPdfHeadingTree(
+            List<PdfTextExtractor.OutlineItem> items) {
+        List<HeadingNode> roots = new ArrayList<>();
+        addPdfHeadingNodes(items, 0, roots);
+        return roots;
+    }
+
+    private static void addPdfHeadingNodes(List<PdfTextExtractor.OutlineItem> items,
+                                           int depth, List<HeadingNode> out) {
+        if (items == null) return;
+        for (PdfTextExtractor.OutlineItem item : items) {
+            if (item == null || item.title == null || item.title.trim().isEmpty()
+                    || item.page <= 0) {
+                continue;
+            }
+            HeadingNode node = new HeadingNode("", item.title.trim(),
+                    Math.min(6, depth + 1));
+            node.depth = depth;
+            node.pdfPage = item.page;
+            node.expanded = depth == 0;
+            addPdfHeadingNodes(item.children, depth + 1, node.children);
+            out.add(node);
         }
     }
 
@@ -6218,7 +6292,8 @@ public class ViewerActivity extends Activity {
             if (rowRipple != 0) row.setBackgroundResource(rowRipple);
             row.setOnClickListener(v -> {
                 dialog.dismiss();
-                jumpToMarkdownHeading(node.id);
+                if (node.pdfPage > 0) jumpToPdfPage(node.pdfPage);
+                else jumpToMarkdownHeading(node.id);
             });
 
             if (!node.children.isEmpty()) {
@@ -6311,6 +6386,17 @@ public class ViewerActivity extends Activity {
         webView.evaluateJavascript(
                 "(function(){return window.markdownJumpToHeading && window.markdownJumpToHeading("
                         + JSONObject.quote(id) + (large ? ",true" : "") + ");})()", null);
+    }
+
+    private void jumpToPdfPage(int page) {
+        if (webView == null || page < 1) return;
+        cancelRestoreScrollAnimation();
+        pendingWebAnchorScript = null;
+        String script = "(function(){var el=document.querySelector('.pdf-page-wrap[data-page=\""
+                + page + "\"]');if(!el)return;var y=el.getBoundingClientRect().top"
+                + "+(window.pageYOffset||document.documentElement.scrollTop||0)-8;"
+                + "window.scrollTo(0,Math.max(0,y));})()";
+        webView.evaluateJavascript(script, null);
     }
 
     private void toggleEditor() {
@@ -7828,7 +7914,8 @@ public class ViewerActivity extends Activity {
             pageMarginDp = DEFAULT_PAGE_MARGIN;
         } else {
             SharedPreferences prefs = getSharedPreferences(FONT_PREFS, MODE_PRIVATE);
-            String prefix = documentFontKeyPrefix();
+            String prefix = kind == Kind.MARKDOWN
+                    ? MARKDOWN_FONT_PREFIX : documentFontKeyPrefix();
             fontSize = clampFontSizeValue(
                     prefs.getInt(prefix + DOC_FONT_SIZE, DEFAULT_FONT_SIZE));
             fontFamily = normalizeFontFamily(defaultFontFamily(prefs, prefix));
@@ -7852,7 +7939,8 @@ public class ViewerActivity extends Activity {
                     .putInt(KEY_FONT_SIZE, size)
                     .apply();
         } else {
-            String prefix = documentFontKeyPrefix();
+            String prefix = kind == Kind.MARKDOWN
+                    ? MARKDOWN_FONT_PREFIX : documentFontKeyPrefix();
             getSharedPreferences(FONT_PREFS, MODE_PRIVATE)
                     .edit()
                     .putInt(prefix + DOC_FONT_SIZE, size)
@@ -7925,8 +8013,22 @@ public class ViewerActivity extends Activity {
         row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
     }
 
+    private boolean supportsFontSettingsKind() {
+        switch (kind) {
+            case TEXT:
+            case MARKDOWN:
+            case TODO:
+            case HTML:
+            case FB2:
+            case EPUB:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private void showFontSettingsDialog() {
-        if (editing) return;
+        if (editing || !supportsFontSettingsKind()) return;
         hideHeader();
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -8113,8 +8215,10 @@ public class ViewerActivity extends Activity {
         popup.getMenuInflater().inflate(R.menu.menu_viewer, popup.getMenu());
         popup.getMenu().findItem(R.id.action_find)
                 .setVisible(loaded != null && !loading
-                        && ((kind != Kind.IMAGE && kind != Kind.PDF) || isHexEditing()));
-        popup.getMenu().findItem(R.id.action_font_settings).setVisible(!editing);
+                        && ((kind != Kind.IMAGE) || isHexEditing()));
+        popup.getMenu().findItem(R.id.action_font_settings)
+                .setVisible(!editing && loaded != null && !loading
+                        && supportsFontSettingsKind());
         popup.getMenu().findItem(R.id.action_wrap).setChecked(wrap);
         popup.getMenu().findItem(R.id.action_wrap).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_whitespace).setChecked(showWhitespace);
@@ -9102,7 +9206,9 @@ public class ViewerActivity extends Activity {
         if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
         if (headerFullHeight <= 0) return;
         headerCollapseOffset = Math.max(0, Math.min(headerFullHeight, offset));
-        headerView.setTranslationY(-headerCollapseOffset);
+        View overlay = headerOverlay != null ? headerOverlay : headerView;
+        overlay.setTranslationY(-headerCollapseOffset);
+        if (overlay != headerView) headerView.setTranslationY(0f);
         headerView.setAlpha(1f);
         headerView.setVisibility(View.VISIBLE);
     }
@@ -9259,6 +9365,7 @@ public class ViewerActivity extends Activity {
             headerView.setAlpha(1f);
             headerView.setVisibility(View.VISIBLE);
         }
+        if (headerOverlay != null) headerOverlay.setTranslationY(0f);
         lastScrollY = -1;
         scrollDownAmount = 0;
         scrollUpAmount = 0;

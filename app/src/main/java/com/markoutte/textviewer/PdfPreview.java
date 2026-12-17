@@ -52,6 +52,7 @@ final class PdfPreview {
         private final ParcelFileDescriptor descriptor;
         private final File tempFile;
         private final List<PdfTextExtractor.PageText> pageTexts;
+        private final List<PdfTextExtractor.OutlineItem> outline;
         private final int limit;
         private final int screenTarget;
         private final float pageFactor;
@@ -59,16 +60,22 @@ final class PdfPreview {
         private boolean closed;
 
         Session(File pageDir, PdfRenderer renderer, ParcelFileDescriptor descriptor,
-                File tempFile, List<PdfTextExtractor.PageText> pageTexts, int limit,
+                File tempFile, List<PdfTextExtractor.PageText> pageTexts,
+                List<PdfTextExtractor.OutlineItem> outline, int limit,
                 int screenTarget, float pageFactor) {
             this.pageDir = pageDir;
             this.renderer = renderer;
             this.descriptor = descriptor;
             this.tempFile = tempFile;
             this.pageTexts = pageTexts;
+            this.outline = outline == null ? new ArrayList<>() : outline;
             this.limit = limit;
             this.screenTarget = screenTarget;
             this.pageFactor = pageFactor;
+        }
+
+        List<PdfTextExtractor.OutlineItem> getOutline() {
+            return outline;
         }
 
         synchronized File pageFile(int pageNumber) {
@@ -220,13 +227,17 @@ final class PdfPreview {
                 }
             }
             List<PdfTextExtractor.PageText> pageTexts = null;
+            List<PdfTextExtractor.OutlineItem> outline = null;
             try {
                 byte[] pdfBytes = readDocumentBytes(context, data, uri, file);
                 if (pdfBytes != null) {
-                    pageTexts = PdfTextExtractor.extract(pdfBytes);
+                    PdfTextExtractor.Extracted extracted =
+                            PdfTextExtractor.extractDocument(pdfBytes);
+                    pageTexts = extracted.pages;
+                    outline = extracted.outline;
                 }
             } catch (Throwable ignored) {
-                // Text selection is an enhancement; page rendering still works.
+                // Text selection and outline are enhancements; page rendering still works.
             }
             int totalPages = renderer.getPageCount();
             int limit = Math.min(totalPages, MAX_PAGES);
@@ -297,7 +308,7 @@ final class PdfPreview {
             String html = PreviewHtml.pdf(pageUrls, pageSizes, pageTexts, dark,
                     context.getString(R.string.pdf_page_alt), note);
             Session session = new Session(pageDir, renderer, descriptor, tempFile,
-                    pageTexts, limit, screenTarget, pageFactor);
+                    pageTexts, outline, limit, screenTarget, pageFactor);
             success = true;
             return new Result(html, session);
         } finally {
