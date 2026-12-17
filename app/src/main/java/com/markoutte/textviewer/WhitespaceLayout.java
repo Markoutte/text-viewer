@@ -435,7 +435,7 @@ public class WhitespaceLayout extends FrameLayout {
                         + textPaint.measureText(text, lastIndex, next);
             }
             float flagCX = x + density * 6f;
-            float flagCY = baseline - textSize * 0.35f;
+            float flagCY = baseline - textSize * 0.62f - density * 2.5f;
             boolean hasAudio = comment.audios != null && !comment.audios.isEmpty();
             commentFlagPaint.setColor(hasAudio ? 0x8C2F6FEB : 0x8CFFD54F);
             commentFlagPaint.setStyle(Paint.Style.FILL);

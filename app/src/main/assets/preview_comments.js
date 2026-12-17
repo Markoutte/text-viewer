@@ -204,21 +204,28 @@
         for (var i = 0; i < raw.length; i++) {
             var r = raw[i];
             if (r && r.width > 0 && r.height > 0) {
-                rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+                rects.push({
+                    left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+                    center: (r.top + r.bottom) / 2
+                });
             }
         }
         rects.sort(function (a, b) {
-            return Math.abs(a.top - b.top) > 2 ? (a.top - b.top) : (a.left - b.left);
+            return Math.abs(a.center - b.center) > 4
+                    ? (a.center - b.center) : (a.left - b.left);
         });
-        var merged = [];
+        var lines = [];
         for (var j = 0; j < rects.length; j++) {
             var current = rects[j];
             var target = null;
-            for (var k = merged.length - 1; k >= 0; k--) {
-                var line = merged[k];
-                if (Math.abs(line.bottom - current.bottom) <= 3
-                        && current.left <= line.right + 5
-                        && current.right >= line.left - 5) {
+            for (var k = lines.length - 1; k >= 0; k--) {
+                var line = lines[k];
+                var overlap = Math.min(line.bottom, current.bottom)
+                        - Math.max(line.top, current.top);
+                var minHeight = Math.min(line.bottom - line.top,
+                        current.bottom - current.top);
+                if (Math.abs(line.center - current.center) <= 4
+                        || (minHeight > 0 && overlap >= minHeight * 0.45)) {
                     target = line;
                     break;
                 }
@@ -228,17 +235,17 @@
                 target.right = Math.max(target.right, current.right);
                 target.top = Math.min(target.top, current.top);
                 target.bottom = Math.max(target.bottom, current.bottom);
+                target.center = (target.top + target.bottom) / 2;
             } else {
-                merged.push({
+                lines.push({
                     left: current.left, top: current.top,
-                    right: current.right, bottom: current.bottom
+                    right: current.right, bottom: current.bottom,
+                    center: current.center
                 });
             }
         }
-        merged.sort(function (a, b) {
-            return Math.abs(a.top - b.top) > 2 ? (a.top - b.top) : (a.left - b.left);
-        });
-        return merged;
+        lines.sort(function (a, b) { return a.center - b.center; });
+        return lines;
     }
 
     function positionTextCommentMarker(flag) {
@@ -273,7 +280,7 @@
         wavy.length = rects.length;
         flag._wavyElements = wavy;
         var last = rects[rects.length - 1];
-        var letterCenterY = last.top + (last.bottom - last.top) * 0.52;
+        var letterCenterY = last.top + (last.bottom - last.top) * 0.32 - 2.75;
         flag.style.left = (last.right + scrollX + 5) + 'px';
         flag.style.top = (scrollY + letterCenterY) + 'px';
     }
