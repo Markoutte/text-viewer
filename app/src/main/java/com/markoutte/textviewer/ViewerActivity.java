@@ -157,6 +157,23 @@ public class ViewerActivity extends Activity {
 
     private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV }
 
+    private static final class CachedDocument {
+        TextLoader.Result result;
+        SyntaxHighlighter.Language language;
+        CharSequence highlighted;
+        Kind kind;
+        String html;
+        boolean editable;
+        boolean editing;
+        PdfPreview.Session pdfSession;
+        ObservableWebView webView;
+        boolean previewLoaded;
+        boolean previewPageReady;
+        boolean previewCommentsReady;
+        boolean previewCommentsScriptReady;
+        RelatedImages relatedImages;
+    }
+
     private static final class PendingCommentEditor {
         int editIndex;
         int start;
@@ -387,6 +404,7 @@ public class ViewerActivity extends Activity {
     private boolean allowMarkdownPreview = true;
     private boolean darkTheme;
     private boolean previewLoaded;
+    private boolean previewPageReady;
     private SyntaxHighlighter.Language language = SyntaxHighlighter.Language.PLAIN;
     private Kind kind = Kind.TEXT;
     private CharSequence highlightedText;
@@ -422,6 +440,13 @@ public class ViewerActivity extends Activity {
     private final Runnable documentWatchRunnable = this::checkDocumentForChanges;
     private int headerFullHeight;
     private boolean headerHidden;
+    private boolean suppressHeaderDuringPositionRestore;
+    private final Runnable endHeaderRestoreRunnable = () -> {
+        suppressHeaderDuringPositionRestore = false;
+        lastScrollY = -1;
+        scrollDownAmount = 0;
+        scrollUpAmount = 0;
+    };
     private ValueAnimator headerAnimator;
     private int lastScrollY = -1;
     private int scrollDownAmount;
@@ -440,6 +465,9 @@ public class ViewerActivity extends Activity {
     private PendingCommentEditor pendingCommentEditorRestore;
     private CommentAudioRecorder audioRecorder;
     private final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
+    private final Map<String, CachedDocument> documentCache = new HashMap<>();
+    private CachedDocument pendingCachedRestore;
+    private Boolean pendingCachedEditingMode;
     private HistoryEntry pendingRestore;
     private ReloadPosition pendingReloadPosition;
     private Kind pendingReloadKind;
@@ -454,6 +482,7 @@ public class ViewerActivity extends Activity {
     private boolean hasExternalReferences;
     private volatile boolean allowExternalResources;
     private static final int MAX_HISTORY = 100;
+    private static final int MAX_CACHED_DOCUMENTS = 8;
     private final List<TextEdit> textUndoStack = new ArrayList<>();
     private final List<TextEdit> textRedoStack = new ArrayList<>();
     private final List<HexEdit> hexUndoStack = new ArrayList<>();
@@ -472,6 +501,9 @@ public class ViewerActivity extends Activity {
         setContentView(R.layout.activity_viewer);
 
         titleView = findViewById(R.id.viewer_title);
+        titleView.setClickable(true);
+        titleView.setFocusable(true);
+        titleView.setOnClickListener(v -> scrollDocumentToTop());
         subtitleView = findViewById(R.id.viewer_subtitle);
         headerView = findViewById(R.id.viewer_header);
         contentView = findViewById(R.id.viewer_text);
@@ -702,6 +734,11 @@ public class ViewerActivity extends Activity {
                 handleDocumentScroll(verticalScroll.getScrollY());
             }
         });
+        editor.getViewTreeObserver().addOnScrollChangedListener(() -> {
+            if (showsTextEditor()) {
+                handleDocumentScroll(editor.getScrollY());
+            }
+        });
 
         hadStorageAccess = StorageAccess.hasAccess(this);
         handleIntent(getIntent());
@@ -796,6 +833,7 @@ public class ViewerActivity extends Activity {
         activityResumed = false;
         audioPlayer.stop();
         saveReadingPosition();
+        saveCurrentDocumentMode();
         persistComments();
         if (documentWatchHandler != null) {
             documentWatchHandler.removeCallbacks(documentWatchRunnable);
@@ -1291,6 +1329,7 @@ public class ViewerActivity extends Activity {
 
     private void requestReload() {
         if (loading || saving) return;
+        saveReadingPosition();
         final ScrollState fallback = captureReloadScrollState();
         final ReloadPosition basePosition = captureReloadPosition(fallback, null);
         final boolean captureWebAnchor = fallback != null && fallback.mode == 1
@@ -1400,7 +1439,6 @@ public class ViewerActivity extends Activity {
     }
 
     private void loadFile(boolean keepReloadScroll) {
-        if (loaded != null) saveReadingPosition();
         if (!keepReloadScroll) {
             pendingReloadPosition = null;
             pendingReloadKind = null;
@@ -1410,14 +1448,14 @@ public class ViewerActivity extends Activity {
                 || (uri != null && "file".equalsIgnoreCase(uri.getScheme()))) {
             return;
         }
-        closeImagePreview();
         clearDocumentWatch();
+        final int token = ++loadToken;
+        loading = true;
+        closeImagePreview();
         if (isSearchVisible()) {
             closeSearch();
         }
         todoSubpageOpen = false;
-        final int token = ++loadToken;
-        loading = true;
         updateEditorControls();
         progress.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
@@ -1726,10 +1764,27 @@ public class ViewerActivity extends Activity {
         if (pdfSession != null && pdfSession != next) {
             PdfPreview.Session old = pdfSession;
             pdfSession = null;
-            old.close();
-            PdfPreview.deleteDirectory(old.pageDir);
+            if (!isPdfSessionCached(old)) {
+                old.close();
+                PdfPreview.deleteDirectory(old.pageDir);
+            }
         }
         pdfSession = next;
+    }
+
+    private boolean isPdfSessionCached(PdfPreview.Session session) {
+        if (session == null) return false;
+        for (CachedDocument cached : documentCache.values()) {
+            if (cached != null && cached.pdfSession == session) return true;
+        }
+        return false;
+    }
+
+    private void closeCachedPdfSession(PdfPreview.Session session) {
+        if (session == null || session == pdfSession || isPdfSessionCached(session)) return;
+        PdfPreview.Session old = session;
+        old.close();
+        PdfPreview.deleteDirectory(old.pageDir);
     }
 
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
@@ -1737,6 +1792,9 @@ public class ViewerActivity extends Activity {
                       boolean preserveState, PdfPreview.Session previewSession) {
         boolean preserve = preserveState && loaded != null;
         boolean keepPreview = preserve && canKeepRenderedPreview();
+        CachedDocument restoreCache = pendingCachedRestore;
+        boolean cachedPreview = restoreCache != null && restoreCache.webView != null
+                && restoreCache.previewLoaded;
         adoptPdfSession(newKind == Kind.PDF ? previewSession : null);
         loading = false;
         loaded = result;
@@ -1745,7 +1803,22 @@ public class ViewerActivity extends Activity {
         highlightedText = highlighted;
         kind = newKind;
         previewHtml = html;
-        previewLoaded = keepPreview;
+        previewLoaded = keepPreview || cachedPreview;
+        if (restoreCache != null && restoreCache.webView != null) {
+            ObservableWebView restoredView = restoreCache.webView;
+            if (restoredView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) restoredView.getParent()).removeView(restoredView);
+            }
+            webView = restoredView;
+            contentArea.addView(restoredView, 1, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            relatedImages = restoreCache.relatedImages;
+            previewPageReady = restoreCache.previewPageReady;
+            previewCommentsReady = restoreCache.previewCommentsReady;
+            previewCommentsScriptReady = restoreCache.previewCommentsScriptReady;
+            progress.setVisibility(View.GONE);
+        }
         previewText = result.text;
         hasExternalReferences = containsExternalReferences(result.text);
         if (!preserve) {
@@ -1762,6 +1835,7 @@ public class ViewerActivity extends Activity {
         }
         highlightGeneration++;
         boolean startEditing = false;
+        boolean hadRestoredDraft = !preserve && restoredDraft != null;
         if (editable) {
             if (restoredDraft != null && restoredSourceHash != null
                     && !Arrays.equals(restoredSourceHash, sha256(result.originalBytes))) {
@@ -1814,6 +1888,17 @@ public class ViewerActivity extends Activity {
             if (editable && result.isBinary() && newKind == Kind.HEX) {
                 editing = true;
             }
+            if (!preserve && !startEditing && editable && !result.isBinary()
+                    && !hadRestoredDraft) {
+                if (pendingCachedEditingMode != null) {
+                    editing = pendingCachedEditingMode;
+                } else {
+                    int savedMode = CommentStore.loadDocumentMode(
+                            this, currentCommentKey());
+                    if (savedMode >= 0) editing = savedMode != 0;
+                }
+            }
+            pendingCachedEditingMode = null;
             if (!preserve && editorInitialized && isDirty() && !editing
                     && !refreshDraftPreview()) {
                 editing = true;
@@ -1838,7 +1923,10 @@ public class ViewerActivity extends Activity {
         } else {
             banner.setVisibility(View.GONE);
         }
-        renderContent(!preserve);
+        renderContent(!preserve && !cachedPreview);
+        if (startEditing && editing && loadedEditable && !result.isBinary()) {
+            saveCurrentDocumentMode();
+        }
         if (startEditing && editing && showsTextEditor()) {
             editor.postDelayed(() -> {
                 if (destroyed || !showsTextEditor()) return;
@@ -1943,6 +2031,29 @@ public class ViewerActivity extends Activity {
             verticalScroll.post(apply);
             verticalScroll.postDelayed(apply, 120L);
         }
+    }
+
+    private void scrollDocumentToTop() {
+        if (loaded == null || loading) return;
+        if (webView != null && webView.getVisibility() == View.VISIBLE) {
+            webView.scrollTo(0, 0);
+            webView.evaluateJavascript(
+                    "(function(){window.scrollTo(0,0);"
+                            + "if(document.documentElement)document.documentElement.scrollTop=0;"
+                            + "if(document.body)document.body.scrollTop=0;"
+                            + "return true;})()", null);
+        } else if (showsTextEditor()) {
+            editor.scrollTo(0, 0);
+        } else {
+            if (horizontalScroll != null) horizontalScroll.scrollTo(0, 0);
+            if (verticalScroll != null) verticalScroll.scrollTo(0, 0);
+        }
+        suppressHeaderDuringPositionRestore = false;
+        if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
+        if (headerHidden) showHeader();
+        lastScrollY = 0;
+        scrollDownAmount = 0;
+        scrollUpAmount = 0;
     }
 
     private boolean canUndo() {
@@ -2214,6 +2325,7 @@ public class ViewerActivity extends Activity {
             applyWebTextZoom();
             if (!previewLoaded) {
                 previewLoaded = true;
+                previewPageReady = false;
                 previewCommentsReady = false;
                 previewCommentsScriptReady = false;
                 webView.removeJavascriptInterface("HexEditor");
@@ -2232,10 +2344,7 @@ public class ViewerActivity extends Activity {
                 webView.removeJavascriptInterface("PreviewLinks");
                 webView.removeJavascriptInterface("RelatedImages");
                 webView.removeJavascriptInterface("PreviewComments");
-                if (relatedImages != null) {
-                    relatedImages.disable();
-                    relatedImages = null;
-                }
+                discardRelatedImages();
                 if (isPreviewActive() && kind == Kind.MARKDOWN) {
                     configureRelatedImages(webView);
                     webView.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
@@ -2565,6 +2674,7 @@ public class ViewerActivity extends Activity {
         updateCommentOverlays();
         kind = Kind.TEXT;
         previewLoaded = false;
+        previewPageReady = false;
         zoomAnchorValid = false;
         previewAnchorValid = false;
         if (webView != null) {
@@ -5035,6 +5145,7 @@ public class ViewerActivity extends Activity {
         if (!editing) ensureEditorInitialized();
         if (editing && !refreshDraftPreview()) return;
         editing = !editing;
+        saveCurrentDocumentMode();
         previewLoaded = false;
         if (!editing) {
             ((android.view.inputmethod.InputMethodManager)
@@ -5215,8 +5326,18 @@ public class ViewerActivity extends Activity {
     private void openLinkedLocalDocument(final File file, final File root) {
         if (saving || loading) return;
         Runnable navigate = () -> {
+            String targetKey = documentKeyForFile(file);
+            saveReadingPosition();
+            cacheCurrentDocumentIfClean();
+            saveCurrentDocumentMode();
             if (loaded != null) {
                 history.add(captureHistoryEntry());
+            }
+            detachActiveWebViewForSwitch();
+            CachedDocument cached = targetKey == null ? null : documentCache.get(targetKey);
+            if (cached != null) {
+                restoreCachedDocument(null, file, root);
+                return;
             }
             startLocalDocument(file, root);
         };
@@ -5225,6 +5346,177 @@ public class ViewerActivity extends Activity {
         } else {
             navigate.run();
         }
+    }
+
+    private static String documentKeyForFile(File file) {
+        if (file == null) return null;
+        try {
+            return "file:" + file.getCanonicalPath();
+        } catch (Exception ignored) {
+            return "file:" + file.getAbsolutePath();
+        }
+    }
+
+    private static String historyEntryKey(HistoryEntry entry) {
+        if (entry == null) return null;
+        if (entry.uri != null) return "uri:" + entry.uri.toString();
+        return documentKeyForFile(entry.openedLocalFile);
+    }
+
+    private void saveCurrentDocumentMode() {
+        if (loaded == null || !loadedEditable || loaded.isBinary()) return;
+        String key = currentCommentKey();
+        if (key == null || key.startsWith("shared:")) return;
+        CommentStore.saveDocumentMode(this, key, editing);
+    }
+
+    private void cacheCurrentDocumentIfClean() {
+        if (loaded == null || loading || isDirty()) return;
+        String key = currentCommentKey();
+        if (key == null || key.startsWith("shared:")) return;
+        CachedDocument cached = new CachedDocument();
+        cached.result = loaded;
+        cached.language = language;
+        cached.highlighted = highlightedText;
+        cached.kind = kind;
+        cached.html = previewHtml;
+        cached.editable = loadedEditable;
+        cached.editing = editing;
+        cached.pdfSession = pdfSession;
+        boolean usesWebView = isPreviewActive() || isHexEditing();
+        if (usesWebView && webView != null && previewLoaded && previewPageReady) {
+            cached.webView = webView;
+            cached.previewLoaded = true;
+            cached.previewPageReady = true;
+            cached.previewCommentsReady = previewCommentsReady;
+            cached.previewCommentsScriptReady = previewCommentsScriptReady;
+            cached.relatedImages = relatedImages;
+        }
+        CachedDocument old = documentCache.put(key, cached);
+        disposeCachedDocument(old, webView, pdfSession, relatedImages);
+        trimDocumentCache(key);
+    }
+
+    private void disposeCachedDocument(CachedDocument cached, ObservableWebView activeView,
+                                       PdfPreview.Session activeSession,
+                                       RelatedImages activeRelated) {
+        if (cached == null) return;
+        if (cached.pdfSession != null && cached.pdfSession != activeSession
+                && cached.pdfSession != pdfSession) {
+            closeCachedPdfSession(cached.pdfSession);
+        }
+        if (cached.relatedImages != null && cached.relatedImages != activeRelated
+                && cached.relatedImages != relatedImages) {
+            cached.relatedImages.disable();
+        }
+        if (cached.webView != null && cached.webView != activeView && cached.webView != webView) {
+            ObservableWebView view = cached.webView;
+            cached.webView = null;
+            view.stopLoading();
+            if (view.getParent() instanceof ViewGroup) {
+                ((ViewGroup) view.getParent()).removeView(view);
+            }
+            view.destroy();
+        }
+    }
+
+    private void trimDocumentCache(String currentKey) {
+        while (documentCache.size() > MAX_CACHED_DOCUMENTS) {
+            String removeKey = null;
+            for (String key : new ArrayList<>(documentCache.keySet())) {
+                if (!key.equals(currentKey)) {
+                    removeKey = key;
+                    break;
+                }
+            }
+            if (removeKey == null) break;
+            CachedDocument removed = documentCache.remove(removeKey);
+            disposeCachedDocument(removed, webView, pdfSession, relatedImages);
+        }
+    }
+
+    private boolean isWebViewCached(ObservableWebView view) {
+        if (view == null) return false;
+        for (CachedDocument cached : documentCache.values()) {
+            if (cached != null && cached.webView == view) return true;
+        }
+        return false;
+    }
+
+    private boolean isRelatedImagesCached(RelatedImages bridge) {
+        if (bridge == null) return false;
+        for (CachedDocument cached : documentCache.values()) {
+            if (cached != null && cached.relatedImages == bridge) return true;
+        }
+        return false;
+    }
+
+    private void discardRelatedImages() {
+        if (relatedImages == null) return;
+        if (!isRelatedImagesCached(relatedImages)) {
+            relatedImages.disable();
+        }
+        relatedImages = null;
+    }
+
+    private void detachActiveWebViewForSwitch() {
+        pendingWebScroll = false;
+        pendingWebAnchorScript = null;
+        discardRelatedImages();
+        if (webView == null) return;
+        ObservableWebView old = webView;
+        webView = null;
+        previewLoaded = false;
+        previewPageReady = false;
+        previewCommentsReady = false;
+        previewCommentsScriptReady = false;
+        if (old.getParent() instanceof ViewGroup) {
+            ((ViewGroup) old.getParent()).removeView(old);
+        }
+        if (!isWebViewCached(old)) {
+            old.stopLoading();
+            old.destroy();
+        }
+    }
+
+    private boolean restoreCachedDocument(HistoryEntry historyEntry,
+                                          File localFile, File root) {
+        String key = historyEntry != null ? historyEntryKey(historyEntry)
+                : documentKeyForFile(localFile);
+        CachedDocument cached = key == null ? null : documentCache.get(key);
+        if (cached == null || cached.result == null) return false;
+        loadToken++;
+        loading = false;
+        clearDocumentWatch();
+        closeImagePreview();
+        if (isSearchVisible()) closeSearch();
+        todoSubpageOpen = false;
+        if (historyEntry != null) {
+            pendingRestore = historyEntry;
+            uri = historyEntry.uri;
+            openedLocalFile = historyEntry.openedLocalFile;
+            resolvedDocumentFile = historyEntry.resolvedDocumentFile;
+            displayName = historyEntry.displayName;
+        } else {
+            pendingRestore = null;
+            uri = null;
+            openedLocalFile = localFile;
+            resolvedDocumentFile = null;
+            displayName = localFile == null ? getString(R.string.default_file_name)
+                    : localFile.getName();
+            allowMarkdownPreview = true;
+        }
+        restoredDraft = null;
+        restoredSourceHash = null;
+        restoredConflict = false;
+        allowExternalResources = isExternalResourcesPersisted();
+        pendingCachedRestore = cached;
+        pendingCachedEditingMode = cached.editing;
+        bind(cached.result, cached.language, cached.highlighted, cached.kind,
+                cached.html, cached.editable, false, cached.pdfSession);
+        pendingCachedRestore = null;
+        pendingCachedEditingMode = null;
+        return true;
     }
 
     private HistoryEntry captureHistoryEntry() {
@@ -5335,6 +5627,12 @@ public class ViewerActivity extends Activity {
                 return;
             }
         }
+        boolean hasAnchor = (saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty())
+                || (saved.textSnippet != null && !saved.textSnippet.isEmpty());
+        if (state.y > 0 || hasAnchor) {
+            hideHeaderInstantlyForPositionRestore(
+                    currentMode == 1 && saved.webAnchorJson != null ? 2200 : 1200);
+        }
         if (currentMode == 1) {
             if (saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty()) {
                 applyReloadWebAnchor(saved);
@@ -5352,6 +5650,9 @@ public class ViewerActivity extends Activity {
         final HistoryEntry restore = pendingRestore;
         if (restore != null) {
             pendingRestore = null;
+            if (restore.scrollY > 0) {
+                hideHeaderInstantlyForPositionRestore(1200);
+            }
             if (restore.mode == 1 && webView != null) {
                 pendingWebScrollX = restore.scrollX;
                 pendingWebScrollY = restore.scrollY;
@@ -5380,6 +5681,16 @@ public class ViewerActivity extends Activity {
         pendingReloadKind = null;
         if (reloadPosition != null && reloadKind == kind
                 && isReloadScrollStateApplicable(reloadPosition.fallback)) {
+            boolean meaningful = reloadPosition.fallback.y > 0
+                    || (reloadPosition.textSnippet != null
+                    && !reloadPosition.textSnippet.isEmpty())
+                    || (reloadPosition.webAnchorJson != null
+                    && !reloadPosition.webAnchorJson.isEmpty());
+            if (meaningful) {
+                hideHeaderInstantlyForPositionRestore(
+                        reloadPosition.fallback.mode == 1
+                                && reloadPosition.webAnchorJson != null ? 2200 : 1200);
+            }
             if (reloadPosition.fallback.mode == 1) {
                 if (reloadPosition.webAnchorJson != null) {
                     applyReloadWebAnchor(reloadPosition);
@@ -5524,8 +5835,17 @@ public class ViewerActivity extends Activity {
 
     private void navigateBackInHistory() {
         if (history.isEmpty()) return;
-        hasExternalReferences = false;
         HistoryEntry entry = history.remove(history.size() - 1);
+        String targetKey = historyEntryKey(entry);
+        saveReadingPosition();
+        cacheCurrentDocumentIfClean();
+        saveCurrentDocumentMode();
+        detachActiveWebViewForSwitch();
+        CachedDocument cached = targetKey == null ? null : documentCache.get(targetKey);
+        if (cached != null && restoreCachedDocument(entry, null, null)) {
+            return;
+        }
+        hasExternalReferences = false;
         pendingRestore = entry;
         uri = entry.uri;
         openedLocalFile = entry.openedLocalFile;
@@ -5915,13 +6235,14 @@ public class ViewerActivity extends Activity {
     private void configureRelatedImages(WebView view) {
         File local = relatedLocalDir();
         if (relatedImages == null) {
+            final WebView targetView = view;
             relatedImages = new RelatedImages(local, (id, dataUrl) -> {
                 if (destroyed) return;
                 runOnUiThread(() -> {
-                    if (destroyed || webView == null) return;
+                    if (destroyed || targetView != webView) return;
                     String safeId = JSONObject.quote(id == null ? "" : id);
                     String data = dataUrl == null ? "" : dataUrl;
-                    webView.evaluateJavascript(
+                    targetView.evaluateJavascript(
                             "window.onRelatedImage && window.onRelatedImage("
                                     + safeId + ",'" + data + "')", null);
                 });
@@ -6512,7 +6833,7 @@ public class ViewerActivity extends Activity {
         view.setOverScrollMode(View.OVER_SCROLL_NEVER);
         view.setVisibility(View.GONE);
         view.setOnScrollListener(scrollY -> {
-            if (isPreviewActive()) {
+            if (webView == view && isPreviewActive()) {
                 handleDocumentScroll(scrollY);
             }
         });
@@ -6569,6 +6890,8 @@ public class ViewerActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (webView != view) return;
+                previewPageReady = true;
                 progress.setVisibility(View.GONE);
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
                         || kind == Kind.PDF || kind == Kind.IMAGE)
@@ -6894,6 +7217,10 @@ public class ViewerActivity extends Activity {
         if (destroyed || loaded == null || pinching) {
             return;
         }
+        if (suppressHeaderDuringPositionRestore) {
+            lastScrollY = scrollY;
+            return;
+        }
         if (headerAnimator != null) {
             lastScrollY = scrollY;
             scrollDownAmount = 0;
@@ -6927,6 +7254,31 @@ public class ViewerActivity extends Activity {
                 scrollUpAmount = 0;
                 showHeader();
             }
+        }
+    }
+
+    private void hideHeaderInstantlyForPositionRestore(int timeoutMs) {
+        if (headerAnimator != null) {
+            headerAnimator.cancel();
+            headerAnimator = null;
+        }
+        if (headerView != null) {
+            int measured = headerView.getHeight();
+            if (measured > 0) headerFullHeight = measured;
+            ViewGroup.LayoutParams params = headerView.getLayoutParams();
+            params.height = 0;
+            headerView.setLayoutParams(params);
+            headerView.setAlpha(0f);
+            headerView.setVisibility(View.GONE);
+        }
+        headerHidden = true;
+        suppressHeaderDuringPositionRestore = true;
+        lastScrollY = -1;
+        scrollDownAmount = 0;
+        scrollUpAmount = 0;
+        if (contentArea != null) {
+            contentArea.removeCallbacks(endHeaderRestoreRunnable);
+            contentArea.postDelayed(endHeaderRestoreRunnable, timeoutMs);
         }
     }
 
@@ -6973,11 +7325,14 @@ public class ViewerActivity extends Activity {
                 params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                 headerView.setLayoutParams(params);
                 headerView.setAlpha(1f);
+                headerView.setVisibility(View.VISIBLE);
             }
             return;
         }
 
-        headerView.setVisibility(View.VISIBLE);
+        if (targetHeight > 0) {
+            headerView.setVisibility(View.VISIBLE);
+        }
         final ValueAnimator animator = ValueAnimator.ofInt(startHeight, targetHeight);
         animator.setDuration(180L);
         animator.setInterpolator(new DecelerateInterpolator());
@@ -7048,6 +7403,10 @@ public class ViewerActivity extends Activity {
     public boolean dispatchTouchEvent(MotionEvent event) {
         int touchAction = event.getActionMasked();
         if (touchAction == MotionEvent.ACTION_DOWN) {
+            if (suppressHeaderDuringPositionRestore) {
+                suppressHeaderDuringPositionRestore = false;
+                if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
+            }
             pendingWebAnchorScript = null;
             legacyTouchDownX = event.getX();
             legacyTouchDownY = event.getY();
@@ -7152,7 +7511,10 @@ public class ViewerActivity extends Activity {
             documentWatchHandler = null;
         }
         cancelPendingSearch();
-        if (relatedImages != null) relatedImages.disable();
+        if (relatedImages != null) {
+            relatedImages.disable();
+            relatedImages = null;
+        }
         if (isFinishing() && draftFile != null) {
             //noinspection ResultOfMethodCallIgnored
             draftFile.delete();
@@ -7172,12 +7534,13 @@ public class ViewerActivity extends Activity {
             }
             overlay.destroy();
         }
-        if (webView != null) {
-            webView.stopLoading();
-            if (webView.getParent() instanceof ViewGroup) {
-                ((ViewGroup) webView.getParent()).removeView(webView);
+        ObservableWebView activeWebView = webView;
+        if (activeWebView != null) {
+            activeWebView.stopLoading();
+            if (activeWebView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) activeWebView.getParent()).removeView(activeWebView);
             }
-            webView.destroy();
+            activeWebView.destroy();
             webView = null;
         }
         PdfPreview.Session session = pdfSession;
@@ -7187,6 +7550,26 @@ public class ViewerActivity extends Activity {
             session.close();
             PdfPreview.deleteDirectory(dir);
         }
+        for (CachedDocument cached : documentCache.values()) {
+            if (cached == null) continue;
+            if (cached.pdfSession != null && cached.pdfSession != session) {
+                PdfPreview.Session cachedSession = cached.pdfSession;
+                File dir = cachedSession.pageDir;
+                cachedSession.close();
+                PdfPreview.deleteDirectory(dir);
+            }
+            if (cached.relatedImages != null) {
+                cached.relatedImages.disable();
+            }
+            if (cached.webView != null && cached.webView != activeWebView) {
+                cached.webView.stopLoading();
+                if (cached.webView.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) cached.webView.getParent()).removeView(cached.webView);
+                }
+                cached.webView.destroy();
+            }
+        }
+        documentCache.clear();
         super.onDestroy();
     }
 

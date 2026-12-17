@@ -520,6 +520,31 @@ final class CommentStore {
         return null;
     }
 
+    static synchronized int loadDocumentMode(Context context, String documentKey) {
+        if (documentKey == null) return -1;
+        SQLiteDatabase sql = db(context);
+        try (Cursor cursor = sql.query("document_modes",
+                new String[]{"editing"}, "document_key=?",
+                new String[]{documentKey}, null, null, null)) {
+            if (cursor.moveToFirst()) return cursor.getInt(0) != 0 ? 1 : 0;
+        } catch (Exception ignored) {
+            // Mode persistence is optional.
+        }
+        return -1;
+    }
+
+    static synchronized void saveDocumentMode(Context context, String documentKey,
+                                              boolean editing) {
+        if (documentKey == null) return;
+        SQLiteDatabase sql = db(context);
+        ContentValues values = new ContentValues();
+        values.put("document_key", documentKey);
+        values.put("editing", editing ? 1 : 0);
+        values.put("updated_at", System.currentTimeMillis());
+        sql.insertWithOnConflict("document_modes", null, values,
+                SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
     static synchronized void saveDocumentPosition(Context context, String documentKey,
                                                   String positionData) {
         if (documentKey == null || positionData == null) return;
