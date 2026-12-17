@@ -6085,29 +6085,195 @@ public class ViewerActivity extends Activity {
                                 Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    CharSequence[] labels = new CharSequence[headings.size()];
-                    for (int i = 0; i < headings.size(); i++) {
-                        String[] heading = headings.get(i);
-                        int level = 1;
-                        try {
-                            level = Math.max(1, Math.min(6, Integer.parseInt(heading[2])));
-                        } catch (Exception ignored) {
-                            level = 1;
-                        }
-                        StringBuilder label = new StringBuilder();
-                        for (int indent = 1; indent < level; indent++) {
-                            label.append("    ");
-                        }
-                        label.append(heading[1]);
-                        labels[i] = label.toString();
-                    }
-                    new AlertDialog.Builder(this)
-                            .setTitle(R.string.markdown_headings)
-                            .setItems(labels, (dialog, which) ->
-                                    jumpToMarkdownHeading(headings.get(which)[0]))
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+                    showHeadingsTreeDialog(buildHeadingTree(headings));
                 });
+    }
+
+    private static final class HeadingNode {
+        final String id;
+        final String text;
+        final int level;
+        int depth;
+        final List<HeadingNode> children = new ArrayList<>();
+        boolean expanded;
+        View rowView;
+
+        HeadingNode(String id, String text, int level) {
+            this.id = id;
+            this.text = text;
+            this.level = level;
+        }
+    }
+
+    private static List<HeadingNode> buildHeadingTree(List<String[]> headings) {
+        List<HeadingNode> roots = new ArrayList<>();
+        List<HeadingNode> stack = new ArrayList<>();
+        for (String[] heading : headings) {
+            int level = 1;
+            try {
+                level = Math.max(1, Math.min(6, Integer.parseInt(heading[2])));
+            } catch (Exception ignored) {
+                level = 1;
+            }
+            HeadingNode node = new HeadingNode(heading[0], heading[1], level);
+            while (!stack.isEmpty()
+                    && stack.get(stack.size() - 1).level >= level) {
+                stack.remove(stack.size() - 1);
+            }
+            if (stack.isEmpty()) {
+                node.depth = 0;
+                roots.add(node);
+            } else {
+                HeadingNode parent = stack.get(stack.size() - 1);
+                node.depth = parent.depth + 1;
+                parent.children.add(node);
+            }
+            stack.add(node);
+        }
+        for (HeadingNode root : roots) setDefaultHeadingExpansion(root);
+        return roots;
+    }
+
+    private static void setDefaultHeadingExpansion(HeadingNode node) {
+        node.expanded = node.depth == 0;
+        for (HeadingNode child : node.children) setDefaultHeadingExpansion(child);
+    }
+
+    private void showHeadingsTreeDialog(final List<HeadingNode> roots) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        final int padding = dp(10);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackgroundResource(R.drawable.dialog_background);
+        container.setPadding(padding, padding, padding, padding);
+
+        ScrollView scroll = new ScrollView(this) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int maxHeight = Math.max(dp(120),
+                        (int) (getResources().getDisplayMetrics().heightPixels * 0.62f));
+                int mode = View.MeasureSpec.getMode(heightMeasureSpec);
+                if (mode != View.MeasureSpec.EXACTLY) {
+                    heightMeasureSpec = View.MeasureSpec.makeMeasureSpec(
+                            maxHeight, View.MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            }
+        };
+        scroll.setFillViewport(false);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        addHeadingRows(dialog, list, roots);
+        for (HeadingNode root : roots) updateHeadingVisibility(root, true);
+        container.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        dialog.setContentView(container);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    Color.TRANSPARENT));
+            window.setGravity(android.view.Gravity.CENTER);
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.25f);
+        }
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
+        if (window != null) {
+            int width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(32),
+                    dp(520));
+            window.setLayout(Math.max(dp(220), width),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            window.setGravity(android.view.Gravity.CENTER);
+        }
+    }
+
+    private void addHeadingRows(final Dialog dialog, LinearLayout list,
+                                List<HeadingNode> nodes) {
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        int rowRipple = 0;
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
+                ripple, true) && ripple.resourceId != 0) {
+            rowRipple = ripple.resourceId;
+        }
+        int toggleRipple = 0;
+        if (getTheme().resolveAttribute(
+                android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                && ripple.resourceId != 0) {
+            toggleRipple = ripple.resourceId;
+        }
+        for (final HeadingNode node : nodes) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(40));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setPadding(dp(2) + node.depth * dp(16), 0, dp(4), 0);
+            if (rowRipple != 0) row.setBackgroundResource(rowRipple);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                jumpToMarkdownHeading(node.id);
+            });
+
+            if (!node.children.isEmpty()) {
+                final ImageButton toggle = new ImageButton(this);
+                toggle.setImageResource(R.drawable.ic_chevron_down);
+                toggle.setColorFilter(color(R.color.text_secondary));
+                toggle.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                toggle.setPadding(dp(5), dp(5), dp(5), dp(5));
+                if (toggleRipple != 0) toggle.setBackgroundResource(toggleRipple);
+                toggle.setRotation(node.expanded ? 0f : -90f);
+                toggle.setContentDescription(node.text);
+                toggle.setOnClickListener(v -> {
+                    node.expanded = !node.expanded;
+                    toggle.animate()
+                            .rotation(node.expanded ? 0f : -90f)
+                            .setDuration(120L)
+                            .start();
+                    for (HeadingNode child : node.children) {
+                        updateHeadingVisibility(child, node.expanded);
+                    }
+                });
+                row.addView(toggle, new LinearLayout.LayoutParams(dp(28), dp(32)));
+            } else {
+                row.addView(new View(this), new LinearLayout.LayoutParams(dp(28), dp(1)));
+            }
+
+            TextView text = new TextView(this);
+            text.setText(node.text);
+            text.setTextColor(color(R.color.text_primary));
+            text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
+                    node.level <= 1 ? 15f : 14f);
+            if (node.level <= 1) {
+                text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            }
+            text.setPadding(dp(4), dp(8), 0, dp(8));
+            text.setMaxLines(2);
+            text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(text, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            node.rowView = row;
+            list.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (!node.children.isEmpty()) addHeadingRows(dialog, list, node.children);
+        }
+    }
+
+    private static void updateHeadingVisibility(HeadingNode node, boolean visible) {
+        if (node.rowView != null) {
+            node.rowView.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+        boolean childrenVisible = visible && node.expanded;
+        for (HeadingNode child : node.children) {
+            updateHeadingVisibility(child, childrenVisible);
+        }
     }
 
     private static List<String[]> parseMarkdownHeadings(String json) {
