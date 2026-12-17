@@ -444,6 +444,7 @@ public class ViewerActivity extends Activity {
     private float legacyTouchDownX;
     private float legacyTouchDownY;
     private long legacyTouchDownTime;
+    private boolean legacyTouchHadMultiplePointers;
     private Handler documentWatchHandler;
     private boolean activityResumed;
     private boolean documentCheckRunning;
@@ -1961,6 +1962,7 @@ public class ViewerActivity extends Activity {
             banner.setVisibility(View.GONE);
         }
         renderContent(!preserve && !cachedPreview);
+        if (webView != null && previewLoaded) applyWebInstantScrollFlag();
         if (startEditing && editing && loadedEditable && !result.isBinary()) {
             saveCurrentDocumentMode();
         }
@@ -2167,6 +2169,10 @@ public class ViewerActivity extends Activity {
             scheduleSmoothRestoreScroll(state, 0, restoreScrollGeneration);
             return;
         }
+        if (!smooth && isLargeDocument() && state.mode != 1) {
+            applyScrollStateInstant(state);
+            return;
+        }
         if (state.mode == 1) {
             if (webView == null) return;
             pendingWebScrollX = state.x;
@@ -2230,6 +2236,80 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private boolean isLargeDocument() {
+        return loaded != null && loaded.lines > 1000;
+    }
+
+    private void applyWebInstantScrollFlag() {
+        if (webView == null) return;
+        try {
+            webView.evaluateJavascript(
+                    "window.__appInstantScroll="
+                            + (isLargeDocument() ? "true" : "false") + ";", null);
+        } catch (Exception ignored) {
+            // The page may already be gone.
+        }
+    }
+
+    private void applyScrollStateInstant(final ScrollState state) {
+        if (state == null) return;
+        final int mode = state.mode;
+        if (mode == 1) {
+            if (webView != null) webView.scrollTo(state.x, state.y);
+            return;
+        }
+        final int generation = restoreScrollGeneration;
+        final int[] attempts = {0};
+        final View targetView = mode == 2 ? editor : verticalScroll;
+        final Runnable[] task = new Runnable[1];
+        task[0] = () -> {
+            if (destroyed || loaded == null || generation != restoreScrollGeneration) return;
+            if (mode == 2 && !showsTextEditor()) return;
+            if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
+            boolean ready = mode == 2
+                    ? editor.getLayout() != null
+                    : contentView.getLayout() != null;
+            if (!ready && attempts[0]++ < 20) {
+                targetView.post(task[0]);
+                return;
+            }
+            int targetY = state.y;
+            if (mode == 2 && editor.getLayout() != null) {
+                int maxY = Math.max(0, editor.getLayout().getHeight()
+                        + editor.getTotalPaddingTop() + editor.getTotalPaddingBottom()
+                        - editor.getHeight());
+                targetY = Math.max(0, Math.min(maxY, targetY));
+            }
+            applyRestoreScroll(mode, state.x, targetY);
+        };
+        targetView.post(task[0]);
+    }
+
+    private void applyReloadTextAnchorInstant(final ReloadPosition position,
+                                              final TextView view) {
+        if (position == null || position.fallback == null) return;
+        final int mode = position.fallback.mode;
+        final int generation = restoreScrollGeneration;
+        final int[] attempts = {0};
+        final Runnable[] task = new Runnable[1];
+        task[0] = () -> {
+            if (destroyed || loaded == null || generation != restoreScrollGeneration) return;
+            if (mode == 2 && !showsTextEditor()) return;
+            if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
+            if (view.getLayout() == null || view.getText() == null) {
+                if (attempts[0]++ < 20) {
+                    view.post(task[0]);
+                } else {
+                    applyRestoreScroll(mode, position.fallback.x, position.fallback.y);
+                }
+                return;
+            }
+            int targetY = resolveReloadTextTarget(position, view);
+            applyRestoreScroll(mode, position.fallback.x, targetY);
+        };
+        view.post(task[0]);
+    }
+
     private void scrollDocumentToTop() {
         if (loaded == null || loading) return;
         cancelRestoreScrollAnimation();
@@ -2239,22 +2319,47 @@ public class ViewerActivity extends Activity {
         suppressHeaderDuringPositionRestore = false;
         if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
         if (headerHidden) showHeader();
+        boolean large = isLargeDocument();
         if (webView != null && webView.getVisibility() == View.VISIBLE) {
-            smoothWebRestoreActive = true;
-            try {
-                webView.evaluateJavascript(
-                        ReloadAnchorScripts.smoothScrollTo(0, 0), null);
-            } catch (Exception ignored) {
+            if (large) {
                 webView.scrollTo(0, 0);
+                try {
+                    webView.evaluateJavascript(
+                            "(function(){var s=window.__appRestoreScrollState;"
+                                    + "if(s){s.active=false;if(s.raf)cancelAnimationFrame(s.raf);}"
+                                    + "window.__appRestoreScrollState=null;window.scrollTo(0,0);"
+                                    + "if(document.documentElement)document.documentElement.scrollTop=0;"
+                                    + "if(document.body)document.body.scrollTop=0;"
+                                    + "return true;})()", null);
+                } catch (Exception ignored) {
+                    // The page may already be gone.
+                }
+            } else {
+                smoothWebRestoreActive = true;
+                try {
+                    webView.evaluateJavascript(
+                            ReloadAnchorScripts.smoothScrollTo(0, 0), null);
+                } catch (Exception ignored) {
+                    webView.scrollTo(0, 0);
+                }
             }
         } else if (showsTextEditor()) {
-            int startY = editor.getScrollY();
-            animateRestoreScroll(new ScrollState(2, 0, 0),
-                    restoreScrollDuration(startY));
+            if (large) {
+                editor.scrollTo(0, 0);
+            } else {
+                int startY = editor.getScrollY();
+                animateRestoreScroll(new ScrollState(2, 0, 0),
+                        restoreScrollDuration(startY));
+            }
         } else {
-            int startY = verticalScroll != null ? verticalScroll.getScrollY() : 0;
-            animateRestoreScroll(new ScrollState(0, 0, 0),
-                    restoreScrollDuration(startY));
+            if (large) {
+                if (horizontalScroll != null) horizontalScroll.scrollTo(0, 0);
+                if (verticalScroll != null) verticalScroll.scrollTo(0, 0);
+            } else {
+                int startY = verticalScroll != null ? verticalScroll.getScrollY() : 0;
+                animateRestoreScroll(new ScrollState(0, 0, 0),
+                        restoreScrollDuration(startY));
+            }
         }
         lastScrollY = 0;
         scrollDownAmount = 0;
@@ -5403,10 +5508,11 @@ public class ViewerActivity extends Activity {
         if (webView == null || id == null) return;
         cancelRestoreScrollAnimation();
         pendingWebAnchorScript = null;
-        smoothWebRestoreActive = true;
+        boolean large = isLargeDocument();
+        if (!large) smoothWebRestoreActive = true;
         webView.evaluateJavascript(
                 "(function(){return window.markdownJumpToHeading && window.markdownJumpToHeading("
-                        + JSONObject.quote(id) + ");})()", null);
+                        + JSONObject.quote(id) + (large ? ",true" : "") + ");})()", null);
     }
 
     private void toggleEditor() {
@@ -6140,7 +6246,7 @@ public class ViewerActivity extends Activity {
             hideHeaderInstantlyForPositionRestore(
                     currentMode == 1 && saved.webAnchorJson != null ? 2200 : 1200);
         }
-        boolean smooth = pendingCachedRestore == null;
+        boolean smooth = pendingCachedRestore == null && !isLargeDocument();
         if (currentMode == 1) {
             if (saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty()) {
                 applyReloadWebAnchor(saved, smooth);
@@ -6282,6 +6388,10 @@ public class ViewerActivity extends Activity {
         if (position == null || position.fallback == null) return;
         final int mode = position.fallback.mode;
         final TextView view = mode == 2 ? editor : contentView;
+        if (!smooth && isLargeDocument()) {
+            applyReloadTextAnchorInstant(position, view);
+            return;
+        }
         if (smooth) {
             final int[] attempts = {0};
             final int generation = restoreScrollGeneration;
@@ -7476,6 +7586,7 @@ public class ViewerActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 if (webView != view) return;
                 previewPageReady = true;
+                applyWebInstantScrollFlag();
                 progress.setVisibility(View.GONE);
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
                         || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2)
@@ -7874,41 +7985,71 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private int measureHeaderFullHeight() {
+        if (headerView == null) return 0;
+        int height = headerView.getHeight();
+        if (height > 0) return height;
+        ViewGroup.LayoutParams params = headerView.getLayoutParams();
+        int oldHeight = params.height;
+        try {
+            params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            headerView.setLayoutParams(params);
+            int width = headerView.getWidth();
+            if (width <= 0 && contentArea != null) width = contentArea.getWidth();
+            if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
+            headerView.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            return headerView.getMeasuredHeight();
+        } finally {
+            params.height = oldHeight;
+            headerView.setLayoutParams(params);
+        }
+    }
+
     private void hideHeader() {
         if (headerHidden) {
             return;
         }
         if (headerFullHeight <= 0) {
-            headerFullHeight = headerView.getHeight();
+            headerFullHeight = measureHeaderFullHeight();
         }
         if (headerFullHeight <= 0) {
             return;
         }
         headerHidden = true;
-        animateHeader(0);
+        int startHeight = headerView.getHeight();
+        if (startHeight <= 0) startHeight = headerFullHeight;
+        animateHeader(startHeight, 0);
     }
 
     private void showHeader() {
         if (!headerHidden) {
             return;
         }
-        headerHidden = false;
         if (headerFullHeight <= 0) {
-            headerFullHeight = headerView.getHeight();
+            headerFullHeight = measureHeaderFullHeight();
+        }
+        if (headerFullHeight <= 0) {
+            headerFullHeight = dp(56);
         }
         if (headerFullHeight <= 0) {
             resetHeader();
             return;
         }
-        animateHeader(headerFullHeight);
+        headerHidden = false;
+        ViewGroup.LayoutParams params = headerView.getLayoutParams();
+        params.height = 0;
+        headerView.setLayoutParams(params);
+        headerView.setAlpha(0f);
+        animateHeader(0, headerFullHeight);
     }
 
-    private void animateHeader(final int targetHeight) {
+    private void animateHeader(final int startHeight, final int targetHeight) {
         if (headerAnimator != null) {
             headerAnimator.cancel();
             headerAnimator = null;
         }
-        final int startHeight = headerView.getHeight();
         if (startHeight == targetHeight) {
             if (targetHeight == 0) {
                 headerView.setVisibility(View.GONE);
@@ -7991,9 +8132,50 @@ public class ViewerActivity extends Activity {
                 && SystemClock.uptimeMillis() - lastUserGestureTime <= LEGACY_GESTURE_WINDOW_MS;
     }
 
+    private boolean isTextTapTarget(MotionEvent event) {
+        if (loaded == null || loading || contentArea == null) return false;
+        if (imagePreviewWebView != null) return false;
+        if (kind == Kind.IMAGE || kind == Kind.DOT || kind == Kind.HEX || isHexEditing()) {
+            return false;
+        }
+        if (errorBox != null && errorBox.getVisibility() == View.VISIBLE) return false;
+        if (contentArea.getWidth() <= 0 || contentArea.getHeight() <= 0) return false;
+        int[] contentLocation = new int[2];
+        contentArea.getLocationOnScreen(contentLocation);
+        float x = event.getRawX();
+        float y = event.getRawY();
+        if (x < contentLocation[0]
+                || x > contentLocation[0] + contentArea.getWidth()
+                || y < contentLocation[1]
+                || y > contentLocation[1] + contentArea.getHeight()) {
+            return false;
+        }
+        if (bubbleContainer != null && bubbleContainer.getVisibility() == View.VISIBLE) {
+            int[] bubbleLocation = new int[2];
+            bubbleContainer.getLocationOnScreen(bubbleLocation);
+            if (x >= bubbleLocation[0]
+                    && x <= bubbleLocation[0] + bubbleContainer.getWidth()
+                    && y >= bubbleLocation[1]
+                    && y <= bubbleLocation[1] + bubbleContainer.getHeight()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void toggleHeaderFromTextTap() {
+        if (destroyed || loaded == null || loading) return;
+        if (headerHidden) {
+            showHeader();
+        } else {
+            hideHeader();
+        }
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         int touchAction = event.getActionMasked();
+        if (event.getPointerCount() > 1) legacyTouchHadMultiplePointers = true;
         if (transitionAnimating && touchAction == MotionEvent.ACTION_DOWN) {
             transitionSwallowTouch = true;
         }
@@ -8023,6 +8205,7 @@ public class ViewerActivity extends Activity {
             legacyTouchDownX = event.getX();
             legacyTouchDownY = event.getY();
             legacyTouchDownTime = SystemClock.uptimeMillis();
+            legacyTouchHadMultiplePointers = false;
         } else if (touchAction == MotionEvent.ACTION_UP && event.getPointerCount() == 1) {
             long now = SystemClock.uptimeMillis();
             int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
@@ -8032,6 +8215,9 @@ public class ViewerActivity extends Activity {
                 // A short stationary tap, as opposed to a scroll/fling or an
                 // automatic redirect while the page is idle.
                 lastUserGestureTime = now;
+                if (!legacyTouchHadMultiplePointers && isTextTapTarget(event)) {
+                    contentArea.post(this::toggleHeaderFromTextTap);
+                }
             }
         }
         if (event.getPointerCount() > 0) {

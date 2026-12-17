@@ -25,10 +25,16 @@
         return result;
     };
 
-    function smoothScrollToY(target) {
+    function smoothScrollToY(target, instant) {
         var startY = window.pageYOffset || document.documentElement.scrollTop || 0;
         target = Math.max(0, target);
         var state = window.__appRestoreScrollState;
+        if (instant || window.__appInstantScroll) {
+            if (state && state.raf) cancelAnimationFrame(state.raf);
+            window.__appRestoreScrollState = null;
+            window.scrollTo(0, target);
+            return;
+        }
         if (state && state.x === 0 && state.targetY === target
                 && (state.active || Math.abs(startY - target) <= 2)) {
             return;
@@ -65,12 +71,12 @@
         next.raf = requestAnimationFrame(step);
     }
 
-    window.markdownJumpToHeading = function (id) {
+    window.markdownJumpToHeading = function (id, instant) {
         var target = document.getElementById(id);
         if (!target) return false;
         var top = target.getBoundingClientRect().top
                 + (window.pageYOffset || document.documentElement.scrollTop || 0) - 8;
-        smoothScrollToY(Math.max(0, top));
+        smoothScrollToY(Math.max(0, top), instant === true);
         return true;
     };
 
