@@ -507,6 +507,31 @@ final class CommentStore {
         return documents;
     }
 
+    static synchronized String loadDocumentPosition(Context context, String documentKey) {
+        if (documentKey == null) return null;
+        SQLiteDatabase sql = db(context);
+        try (Cursor cursor = sql.query("document_positions",
+                new String[]{"position_data"}, "document_key=?",
+                new String[]{documentKey}, null, null, null)) {
+            if (cursor.moveToFirst()) return cursor.getString(0);
+        } catch (Exception ignored) {
+            // Position restoration is optional.
+        }
+        return null;
+    }
+
+    static synchronized void saveDocumentPosition(Context context, String documentKey,
+                                                  String positionData) {
+        if (documentKey == null || positionData == null) return;
+        SQLiteDatabase sql = db(context);
+        ContentValues values = new ContentValues();
+        values.put("document_key", documentKey);
+        values.put("position_data", positionData);
+        values.put("updated_at", System.currentTimeMillis());
+        sql.insertWithOnConflict("document_positions", null, values,
+                SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
     static String formatTimestamp(Context context, long timestamp) {
         if (timestamp <= 0) return "";
         DateFormat format = DateFormat.getDateTimeInstance(
@@ -531,161 +556,7 @@ final class CommentStore {
     }
 
     static void showAllCommentsDialog(final Activity activity) {
-        final List<DocumentComments> documents = loadAll(activity);
-        if (documents.isEmpty()) {
-            new AlertDialog.Builder(activity)
-                    .setTitle(R.string.all_comments_title)
-                    .setMessage(R.string.no_comments)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show();
-            return;
-        }
-        final AlertDialog[] dialogHolder = new AlertDialog[1];
-        float density = activity.getResources().getDisplayMetrics().density;
-        LinearLayout content = new LinearLayout(activity);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(Math.round(16 * density), Math.round(12 * density),
-                Math.round(16 * density), 0);
-
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout list = new LinearLayout(activity);
-        list.setOrientation(LinearLayout.VERTICAL);
-        int textPrimary = activity.getResources().getColor(R.color.text_primary);
-        int textSecondary = activity.getResources().getColor(R.color.text_secondary);
-        int rowBackground = selectableBackground(activity);
-
-        for (final DocumentComments document : documents) {
-            for (final DocumentComment comment : document.comments) {
-                LinearLayout card = new LinearLayout(activity);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setPadding(Math.round(12 * density), Math.round(10 * density),
-                        Math.round(8 * density), Math.round(10 * density));
-                card.setBackgroundResource(R.drawable.dialog_input_background);
-                card.setClickable(true);
-                card.setOnClickListener(v -> {
-                    if (dialogHolder[0] != null) dialogHolder[0].dismiss();
-                    openComment(activity, document.key, comment.id);
-                });
-
-                TextView body = new TextView(activity);
-                String bodyText = comment.comment == null ? "" : comment.comment;
-                if (bodyText.isEmpty()) {
-                    body.setText(activity.getString(R.string.comment_bookmark));
-                    body.setTextColor(textSecondary);
-                    body.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
-                } else {
-                    body.setText(bodyText);
-                    body.setTextColor(textPrimary);
-                }
-                body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-                card.addView(body);
-
-                String quoteText = comment.quote == null ? "" : comment.quote.trim();
-                if (!quoteText.isEmpty()) {
-                    if (quoteText.length() > 160) quoteText = quoteText.substring(0, 160) + "…";
-                    TextView quoteView = new TextView(activity);
-                    quoteView.setText("“" + quoteText + "”");
-                    quoteView.setTextColor(textSecondary);
-                    quoteView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-                    quoteView.setMaxLines(3);
-                    quoteView.setEllipsize(TextUtils.TruncateAt.END);
-                    LinearLayout.LayoutParams quoteParams = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT);
-                    quoteParams.topMargin = Math.round(4 * density);
-                    card.addView(quoteView, quoteParams);
-                }
-
-                TextView fileView = new TextView(activity);
-                fileView.setText(document.name);
-                fileView.setTextColor(textSecondary);
-                fileView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-                fileView.setMaxLines(1);
-                fileView.setEllipsize(TextUtils.TruncateAt.END);
-                LinearLayout.LayoutParams fileParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-                fileParams.topMargin = Math.round(4 * density);
-                card.addView(fileView, fileParams);
-
-                StringBuilder meta = new StringBuilder();
-                meta.append(activity.getString(R.string.comment_created,
-                        formatTimestamp(activity, comment.createdAt)));
-                if (comment.updatedAt > comment.createdAt) {
-                    meta.append(" · ").append(activity.getString(R.string.comment_updated,
-                            formatTimestamp(activity, comment.updatedAt)));
-                }
-                LinearLayout footer = new LinearLayout(activity);
-                footer.setOrientation(LinearLayout.HORIZONTAL);
-                footer.setGravity(Gravity.CENTER_VERTICAL);
-                TextView metaView = new TextView(activity);
-                metaView.setText(meta);
-                metaView.setTextColor(textSecondary);
-                metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-                metaView.setMaxLines(1);
-                metaView.setEllipsize(TextUtils.TruncateAt.END);
-                footer.addView(metaView, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT));
-
-                if (comment.audios != null && !comment.audios.isEmpty()) {
-                    ImageView micIcon = new ImageView(activity);
-                    micIcon.setImageResource(R.drawable.ic_mic);
-                    micIcon.setColorFilter(textSecondary);
-                    micIcon.setContentDescription(activity.getString(
-                            R.string.comment_audio_voice_note));
-                    LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(
-                            Math.round(18 * density), Math.round(18 * density));
-                    micParams.leftMargin = Math.round(5 * density);
-                    footer.addView(micIcon, micParams);
-                }
-                footer.addView(new android.view.View(activity),
-                        new LinearLayout.LayoutParams(0, 1, 1f));
-
-                ImageButton deleteButton = new ImageButton(activity);
-                deleteButton.setImageResource(R.drawable.ic_delete);
-                deleteButton.setContentDescription(activity.getString(R.string.delete_comment));
-                deleteButton.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
-                int deletePadding = Math.round(8 * density);
-                deleteButton.setPadding(deletePadding, deletePadding,
-                        deletePadding, deletePadding);
-                if (rowBackground != 0) deleteButton.setBackgroundResource(rowBackground);
-                deleteButton.setClickable(true);
-                deleteButton.setOnClickListener(v -> new AlertDialog.Builder(activity)
-                        .setMessage(R.string.delete_comment_confirm)
-                        .setPositiveButton(R.string.delete_comment, (dialog, which) -> {
-                            deleteCommentFromDialog(activity, comment.id);
-                            if (dialogHolder[0] != null) dialogHolder[0].dismiss();
-                            showAllCommentsDialog(activity);
-                        })
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show());
-                int deleteSize = Math.round(36 * density);
-                footer.addView(deleteButton, new LinearLayout.LayoutParams(
-                        deleteSize, deleteSize));
-                LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-                footerParams.topMargin = Math.round(2 * density);
-                card.addView(footer, footerParams);
-
-                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-                cardParams.bottomMargin = Math.round(10 * density);
-                list.addView(card, cardParams);
-            }
-        }
-        scroll.addView(list);
-        int maxHeight = Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.6f);
-        content.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, maxHeight));
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setView(content)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
-        dialogHolder[0] = dialog;
-        dialog.show();
+        activity.startActivity(new Intent(activity, AllCommentsActivity.class));
     }
 
     private static void deleteCommentFromDialog(Activity activity, long commentId) {
@@ -696,7 +567,7 @@ final class CommentStore {
         deleteComment(activity, commentId);
     }
 
-    private static void openComment(Activity activity, String documentKey, long commentId) {
+    static void openComment(Activity activity, String documentKey, long commentId) {
         if (activity instanceof ViewerActivity
                 && ((ViewerActivity) activity).jumpToStoredComment(documentKey, commentId)) {
             return;

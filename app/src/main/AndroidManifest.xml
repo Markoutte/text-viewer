@@ -33,6 +33,11 @@
         </activity>
 
         <activity
+            android:name=".AllCommentsActivity"
+            android:exported="false"
+            android:label="@string/menu_footnotes" />
+
+        <activity
             android:name=".ViewerActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true"

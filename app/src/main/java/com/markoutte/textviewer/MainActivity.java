@@ -4,11 +4,18 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.View;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
-/** Launcher screen: a single "Open file" action. */
+import java.util.List;
+
+/** Launcher screen with recent files and primary file actions. */
 public class MainActivity extends Activity {
 
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
@@ -30,10 +37,113 @@ public class MainActivity extends Activity {
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
     }
 
+    private void refreshRecentFiles() {
+        LinearLayout list = findViewById(R.id.recent_files_list);
+        if (list == null) return;
+        list.removeAllViews();
+        List<RecentFiles.Entry> entries = RecentFiles.load(this);
+        float density = getResources().getDisplayMetrics().density;
+        int primary = getResources().getColor(R.color.text_primary);
+        int secondary = getResources().getColor(R.color.text_secondary);
+        int ripple = 0;
+        TypedValue rippleValue = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
+                rippleValue, true)) {
+            ripple = rippleValue.resourceId;
+        }
+        if (entries.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText(R.string.no_recent_files);
+            empty.setTextColor(secondary);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            empty.setGravity(android.view.Gravity.CENTER);
+            empty.setPadding(0, Math.round(28 * density), 0, Math.round(28 * density));
+            list.addView(empty, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            return;
+        }
+        for (final RecentFiles.Entry entry : entries) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(Math.round(10 * density), Math.round(9 * density),
+                    Math.round(10 * density), Math.round(9 * density));
+            if (ripple != 0) row.setBackgroundResource(ripple);
+            row.setClickable(true);
+            row.setOnClickListener(v -> openRecent(entry));
+
+            TextView nameView = new TextView(this);
+            nameView.setText(entry.name == null || entry.name.isEmpty()
+                    ? getString(R.string.default_file_name) : entry.name);
+            nameView.setTextColor(primary);
+            nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            nameView.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
+            nameView.setMaxLines(1);
+            nameView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            row.addView(nameView, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            if (entry.folder != null && !entry.folder.isEmpty()) {
+                TextView folderView = new TextView(this);
+                folderView.setText(entry.folder);
+                folderView.setTextColor(secondary);
+                folderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                folderView.setMaxLines(1);
+                folderView.setEllipsize(TextUtils.TruncateAt.START);
+                row.addView(folderView, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
+            }
+
+            if (entry.openedAt > 0) {
+                TextView meta = new TextView(this);
+                meta.setText(CommentStore.formatTimestamp(this, entry.openedAt));
+                meta.setTextColor(secondary);
+                meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                meta.setMaxLines(1);
+                meta.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(meta, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
+            }
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.bottomMargin = Math.round(2 * density);
+            list.addView(row, rowParams);
+        }
+    }
+
+    private void openRecent(RecentFiles.Entry entry) {
+        if (entry == null) return;
+        try {
+            Intent intent = new Intent(this, ViewerActivity.class);
+            intent.setAction(Intent.ACTION_VIEW);
+            if (entry.uri != null) {
+                Uri uri = Uri.parse(entry.uri);
+                String name = entry.name;
+                String mime = entry.mime != null && !entry.mime.isEmpty()
+                        ? entry.mime : Util.guessMimeType(this, uri, name);
+                intent.setDataAndType(uri, mime);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } else if (entry.localPath != null) {
+                intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, entry.localPath);
+            } else {
+                return;
+            }
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         StorageAccess.rememberAccess(this);
+        refreshRecentFiles();
     }
 
     private void pickFile() {

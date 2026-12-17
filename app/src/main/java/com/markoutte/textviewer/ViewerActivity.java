@@ -767,13 +767,35 @@ public class ViewerActivity extends Activity {
             }
         }
         hadStorageAccess = access;
+        reloadCommentsFromStore();
         scheduleDocumentWatch(400L);
+    }
+
+    private void reloadCommentsFromStore() {
+        if (loaded == null || loading || activeCommentEditor != null
+                || pendingCommentEditorRestore != null) {
+            return;
+        }
+        if (!(!loaded.isBinary() || kind == Kind.PDF || kind == Kind.IMAGE)) return;
+        String key = currentCommentKey();
+        if (key == null) return;
+        List<DocumentComment> fresh = CommentStore.load(this, key);
+        comments.clear();
+        comments.addAll(fresh);
+        if (!loaded.isBinary() && kind != Kind.IMAGE) {
+            String text = showsTextEditor() ? editor.getText().toString()
+                    : (previewText != null ? previewText : loaded.text);
+            reconcileComments(text);
+        } else {
+            updateCommentOverlays();
+        }
     }
 
     @Override
     protected void onPause() {
         activityResumed = false;
         audioPlayer.stop();
+        saveReadingPosition();
         persistComments();
         if (documentWatchHandler != null) {
             documentWatchHandler.removeCallbacks(documentWatchRunnable);
@@ -1378,6 +1400,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void loadFile(boolean keepReloadScroll) {
+        if (loaded != null) saveReadingPosition();
         if (!keepReloadScroll) {
             pendingReloadPosition = null;
             pendingReloadKind = null;
@@ -1839,10 +1862,17 @@ public class ViewerActivity extends Activity {
             reconcileComments(commentText);
         }
         updateCommentOverlays();
+        boolean restoreStoredPosition = !preserve && !startEditing
+                && pendingCommentId < 0 && pendingRestore == null
+                && pendingReloadPosition == null;
         maybeOpenPendingComment();
         maybeRestorePendingCommentEditor();
         schedulePendingScrollRestore();
+        if (restoreStoredPosition) restoreSavedReadingPosition();
         resetDocumentWatchBaseline();
+        if (loaded != null && (uri != null || openedLocalFile != null)) {
+            RecentFiles.record(this, uri, openedLocalFile, displayName);
+        }
     }
 
     private void ensureEditorInitialized() {
@@ -5216,6 +5246,106 @@ public class ViewerActivity extends Activity {
         }
         return new HistoryEntry(uri, openedLocalFile, resolvedDocumentFile, displayName,
                 scrollX, scrollY, mode);
+    }
+
+    private static String serializeReloadPosition(ReloadPosition position) {
+        if (position == null || position.fallback == null) return null;
+        try {
+            JSONObject object = new JSONObject();
+            object.put("mode", position.fallback.mode);
+            object.put("x", position.fallback.x);
+            object.put("y", position.fallback.y);
+            object.put("snippet", position.textSnippet == null ? "" : position.textSnippet);
+            object.put("oldOffset", position.oldTextOffset);
+            object.put("oldLength", position.oldTextLength);
+            object.put("lineDelta", position.lineDelta);
+            object.put("webAnchor", position.webAnchorJson == null ? "" : position.webAnchorJson);
+            return object.toString();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static ReloadPosition parseReloadPosition(String json) {
+        if (json == null || json.isEmpty()) return null;
+        try {
+            JSONObject object = new JSONObject(json);
+            ScrollState state = new ScrollState(object.optInt("mode", 0),
+                    object.optInt("x", 0), object.optInt("y", 0));
+            String snippet = object.optString("snippet", "");
+            String webAnchor = object.optString("webAnchor", "");
+            return new ReloadPosition(state,
+                    snippet.isEmpty() ? null : snippet,
+                    object.optInt("oldOffset", 0),
+                    object.optInt("oldLength", 0),
+                    object.optInt("lineDelta", 0),
+                    webAnchor.isEmpty() ? null : webAnchor);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void saveReadingPosition() {
+        if (loaded == null || loading || destroyed) return;
+        String key = currentCommentKey();
+        if (key == null) return;
+        ScrollState fallback = captureReloadScrollState();
+        if (fallback == null) return;
+        ReloadPosition position = captureReloadPosition(fallback, null);
+        if (position == null) return;
+        String data = serializeReloadPosition(position);
+        if (data != null) CommentStore.saveDocumentPosition(this, key, data);
+        if (fallback.mode == 1 && webView != null) {
+            final String savedKey = key;
+            final ReloadPosition base = position;
+            try {
+                webView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
+                    String anchor = decodeEvaluateString(value);
+                    if (anchor == null) return;
+                    String updated = serializeReloadPosition(base.withWebAnchor(anchor));
+                    if (updated != null) {
+                        CommentStore.saveDocumentPosition(
+                                getApplicationContext(), savedKey, updated);
+                    }
+                });
+            } catch (Exception ignored) {
+                // The page may already be destroyed; the simple scroll offset is enough.
+            }
+        }
+    }
+
+    private void restoreSavedReadingPosition() {
+        String key = currentCommentKey();
+        if (key == null) return;
+        ReloadPosition saved = parseReloadPosition(
+                CommentStore.loadDocumentPosition(this, key));
+        if (saved == null || saved.fallback == null) return;
+        int currentMode = showsTextEditor() ? 2
+                : (webView != null && webView.getVisibility() == View.VISIBLE
+                && (isPreviewActive() || isHexEditing())) ? 1 : 0;
+        ScrollState state = saved.fallback;
+        if (state.mode != currentMode) {
+            if ((state.mode == 0 || state.mode == 2)
+                    && (currentMode == 0 || currentMode == 2)) {
+                state = new ScrollState(currentMode, state.x, state.y);
+                saved = new ReloadPosition(state, saved.textSnippet,
+                        saved.oldTextOffset, saved.oldTextLength,
+                        saved.lineDelta, saved.webAnchorJson);
+            } else {
+                return;
+            }
+        }
+        if (currentMode == 1) {
+            if (saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty()) {
+                applyReloadWebAnchor(saved);
+            } else {
+                restoreScrollState(state);
+            }
+        } else if (saved.textSnippet != null && !saved.textSnippet.isEmpty()) {
+            applyReloadTextAnchor(saved);
+        } else {
+            restoreScrollState(state);
+        }
     }
 
     private void schedulePendingScrollRestore() {

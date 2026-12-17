@@ -122,4 +122,7 @@
     <string name="comment_audio_all">Всего аудио: %1$d</string>
     <string name="comment_audio_empty">Нет записей</string>
     <string name="menu_footnotes">Сноски</string>
+    <string name="recent_files">Недавние файлы</string>
+    <string name="no_recent_files">Нет недавних файлов</string>
+    <string name="show_footnotes">Показать сноски</string>
 </resources>
