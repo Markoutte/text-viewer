@@ -2138,6 +2138,9 @@ public class ViewerActivity extends Activity {
         maybeRestorePendingCommentEditor();
         schedulePendingScrollRestore();
         if (restoreStoredPosition) restoreSavedReadingPosition();
+        if (headerHidden && !suppressHeaderDuringPositionRestore) {
+            resetHeader();
+        }
         resetDocumentWatchBaseline();
         if (loaded != null && (uri != null || openedLocalFile != null)) {
             RecentFiles.record(this, uri, openedLocalFile, displayName);
@@ -7012,6 +7015,7 @@ public class ViewerActivity extends Activity {
         allowExternalResources = isExternalResourcesPersisted();
         pendingCachedRestore = cached;
         pendingCachedEditingMode = cached.editing;
+        resetHeader();
         bind(cached.result, cached.language, cached.highlighted, cached.kind,
                 cached.html, cached.editable, false, cached.pdfSession,
                 cached.resourceRoot);
@@ -7128,9 +7132,7 @@ public class ViewerActivity extends Activity {
                 return;
             }
         }
-        boolean hasAnchor = (saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty())
-                || (saved.textSnippet != null && !saved.textSnippet.isEmpty());
-        if (state.y > 0 || hasAnchor) {
+        if (state.y > dp(2)) {
             hideHeaderInstantlyForPositionRestore(
                     currentMode == 1 && saved.webAnchorJson != null ? 2200 : 1200);
         }
@@ -7195,11 +7197,7 @@ public class ViewerActivity extends Activity {
         pendingReloadKind = null;
         if (reloadPosition != null && reloadKind == kind
                 && isReloadScrollStateApplicable(reloadPosition.fallback)) {
-            boolean meaningful = reloadPosition.fallback.y > 0
-                    || (reloadPosition.textSnippet != null
-                    && !reloadPosition.textSnippet.isEmpty())
-                    || (reloadPosition.webAnchorJson != null
-                    && !reloadPosition.webAnchorJson.isEmpty());
+            boolean meaningful = reloadPosition.fallback.y > dp(2);
             if (meaningful) {
                 hideHeaderInstantlyForPositionRestore(
                         reloadPosition.fallback.mode == 1
