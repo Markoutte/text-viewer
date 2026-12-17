@@ -38,6 +38,8 @@
     <string name="loading">Загрузка…</string>
     <string name="font_settings_title">Настройки шрифта</string>
     <string name="font_settings_reset">Сбросить настройки шрифта</string>
+    <string name="font_settings_reset_message">Сбросить размер шрифта, семейство, межстрочный интервал и поля к значениям по умолчанию?</string>
+    <string name="font_settings_reset_action">Сбросить</string>
     <string name="font_size_label">Размер шрифта</string>
     <string name="font_family_label">Семейство шрифта</string>
     <string name="font_family_default">По умолчанию</string>
@@ -46,6 +48,8 @@
     <string name="font_family_monospace">Моноширинный</string>
     <string name="font_size_decrease">Уменьшить шрифт</string>
     <string name="font_size_increase">Увеличить шрифт</string>
+    <string name="font_line_spacing_label">Межстрочный интервал</string>
+    <string name="font_margin_label">Размер полей</string>
     <string name="font_line_spacing_decrease">Уменьшить межстрочное расстояние</string>
     <string name="font_line_spacing_increase">Увеличить межстрочное расстояние</string>
     <string name="font_margin_decrease">Уменьшить размер полей</string>

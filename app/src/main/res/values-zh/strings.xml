@@ -38,6 +38,8 @@
     <string name="loading">加载中…</string>
     <string name="font_settings_title">字体设置</string>
     <string name="font_settings_reset">重置字体设置</string>
+    <string name="font_settings_reset_message">将字号、字体、行距和边距重置为默认值？</string>
+    <string name="font_settings_reset_action">重置</string>
     <string name="font_size_label">字号</string>
     <string name="font_family_label">字体</string>
     <string name="font_family_default">默认</string>
@@ -46,6 +48,8 @@
     <string name="font_family_monospace">等宽</string>
     <string name="font_size_decrease">减小字号</string>
     <string name="font_size_increase">增大字号</string>
+    <string name="font_line_spacing_label">行距</string>
+    <string name="font_margin_label">边距</string>
     <string name="font_line_spacing_decrease">减小行距</string>
     <string name="font_line_spacing_increase">增大行距</string>
     <string name="font_margin_decrease">减小边距</string>

@@ -38,6 +38,8 @@
     <string name="loading">Loading…</string>
     <string name="font_settings_title">Font settings</string>
     <string name="font_settings_reset">Reset font settings</string>
+    <string name="font_settings_reset_message">Reset font size, family, line spacing and margins to defaults?</string>
+    <string name="font_settings_reset_action">Reset</string>
     <string name="font_size_label">Font size</string>
     <string name="font_family_label">Font family</string>
     <string name="font_family_default">Default</string>
@@ -46,6 +48,8 @@
     <string name="font_family_monospace">Monospace</string>
     <string name="font_size_decrease">Decrease font size</string>
     <string name="font_size_increase">Increase font size</string>
+    <string name="font_line_spacing_label">Line spacing</string>
+    <string name="font_margin_label">Margins</string>
     <string name="font_line_spacing_decrease">Decrease line spacing</string>
     <string name="font_line_spacing_increase">Increase line spacing</string>
     <string name="font_margin_decrease">Decrease margins</string>

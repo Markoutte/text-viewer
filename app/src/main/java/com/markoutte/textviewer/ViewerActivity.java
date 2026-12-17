@@ -7759,6 +7759,11 @@ public class ViewerActivity extends Activity {
         return button;
     }
 
+    private void addFontSettingsSpacer(LinearLayout row) {
+        View spacer = new View(this);
+        row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+    }
+
     private void showFontSettingsDialog() {
         hideHeader();
         final Dialog dialog = new Dialog(this);
@@ -7766,16 +7771,12 @@ public class ViewerActivity extends Activity {
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setBackgroundResource(R.drawable.dialog_background);
-        container.setPadding(dp(4), dp(10), dp(4), dp(10));
+        container.setPadding(0, dp(10), 0, dp(10));
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        Typeface sizeTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-        final TextView decreaseButton = addFontSettingsTextButton(row, "A\u2212",
-                sizeTypeface, 16f, R.string.font_size_decrease);
-        final TextView increaseButton = addFontSettingsTextButton(row, "A+",
-                sizeTypeface, 16f, R.string.font_size_increase);
+        addFontSettingsSpacer(row);
 
         final String[] familyValues = {"sans", "serif", "monospace"};
         final int[] familyDescriptions = {
@@ -7785,21 +7786,84 @@ public class ViewerActivity extends Activity {
         final Typeface[] familyTypefaces = {
                 Typeface.SANS_SERIF, Typeface.SERIF, Typeface.MONOSPACE
         };
+        LinearLayout familyGroup = new LinearLayout(this);
+        familyGroup.setOrientation(LinearLayout.HORIZONTAL);
+        familyGroup.setBackgroundResource(R.drawable.font_family_group_background);
+        familyGroup.setPadding(dp(2), dp(2), dp(2), dp(2));
+        LinearLayout.LayoutParams familyGroupParams =
+                new LinearLayout.LayoutParams(0, dp(36));
+        familyGroupParams.width = dp(26) * familyValues.length + dp(4);
+        row.addView(familyGroup, familyGroupParams);
+        addFontSettingsSpacer(row);
+
         final TextView[] familyButtons = new TextView[familyValues.length];
         for (int i = 0; i < familyValues.length; i++) {
-            familyButtons[i] = addFontSettingsTextButton(row, "Aa",
-                    familyTypefaces[i], 17f, familyDescriptions[i]);
+            TextView option = makeFontSettingsTextButton("Aa", familyTypefaces[i],
+                    15f, familyDescriptions[i]);
+            option.setBackground(null);
+            option.setPadding(0, 0, 0, 0);
+            LinearLayout.LayoutParams optionParams =
+                    new LinearLayout.LayoutParams(dp(26),
+                            ViewGroup.LayoutParams.MATCH_PARENT);
+            familyGroup.addView(option, optionParams);
+            familyButtons[i] = option;
         }
-        final ImageButton lineDecreaseButton = addFontSettingsButton(row,
-                R.drawable.ic_line_spacing_decrease, R.string.font_line_spacing_decrease);
-        final ImageButton lineIncreaseButton = addFontSettingsButton(row,
-                R.drawable.ic_line_spacing_increase, R.string.font_line_spacing_increase);
-        final ImageButton marginDecreaseButton = addFontSettingsButton(row,
-                R.drawable.ic_margin_decrease, R.string.font_margin_decrease);
-        final ImageButton marginIncreaseButton = addFontSettingsButton(row,
-                R.drawable.ic_margin_increase, R.string.font_margin_increase);
-        final ImageButton resetButton = addFontSettingsButton(row,
-                R.drawable.ic_font_reset, R.string.font_settings_reset);
+
+        final IconStepSliderView fontSizeControl = new IconStepSliderView(this);
+        fontSizeControl.setRange(MIN_FONT_SIZE, MAX_FONT_SIZE, 1);
+        fontSizeControl.setValue(Math.round(fontSize));
+        fontSizeControl.setOnValueChangeListener(value -> {
+            fontSize = clampFontSizeValue(value);
+            saveFontSettings();
+            applyFontSettingsWithAnchor();
+        });
+        LinearLayout.LayoutParams fontSizeParams =
+                new LinearLayout.LayoutParams(dp(54), dp(48));
+        row.addView(fontSizeControl, fontSizeParams);
+        addFontSettingsSpacer(row);
+
+        final IconStepSliderView lineSpacingControl = new IconStepSliderView(this);
+        lineSpacingControl.setIconResource(R.drawable.ic_line_spacing_decrease);
+        lineSpacingControl.setContentDescription(
+                getString(R.string.font_line_spacing_label));
+        lineSpacingControl.setRange(MIN_LINE_SPACING, MAX_LINE_SPACING,
+                LINE_SPACING_STEP);
+        lineSpacingControl.setValue(lineSpacingPercent > 0
+                ? lineSpacingPercent : BASE_LINE_SPACING);
+        lineSpacingControl.setOnValueChangeListener(value -> {
+            lineSpacingPercent = clampLineSpacingValue(value);
+            saveFontSettings();
+            applyFontSettingsWithAnchor();
+        });
+        LinearLayout.LayoutParams lineParams =
+                new LinearLayout.LayoutParams(dp(54), dp(48));
+        row.addView(lineSpacingControl, lineParams);
+        addFontSettingsSpacer(row);
+
+        final IconStepSliderView marginControl = new IconStepSliderView(this);
+        marginControl.setIconResource(R.drawable.ic_margin_decrease);
+        marginControl.setContentDescription(getString(R.string.font_margin_label));
+        marginControl.setRange(MIN_PAGE_MARGIN, MAX_PAGE_MARGIN, PAGE_MARGIN_STEP);
+        marginControl.setValue(pageMarginDp > 0 ? pageMarginDp : BASE_PAGE_MARGIN);
+        marginControl.setOnValueChangeListener(value -> {
+            pageMarginDp = clampPageMarginValue(value);
+            saveFontSettings();
+            applyFontSettingsWithAnchor();
+        });
+        LinearLayout.LayoutParams marginParams =
+                new LinearLayout.LayoutParams(dp(54), dp(48));
+        row.addView(marginControl, marginParams);
+        addFontSettingsSpacer(row);
+
+        final View resetButton = new View(this);
+        resetButton.setBackgroundResource(R.drawable.reset_circle_background);
+        resetButton.setClickable(true);
+        resetButton.setFocusable(true);
+        resetButton.setContentDescription(getString(R.string.font_settings_reset));
+        LinearLayout.LayoutParams resetParams =
+                new LinearLayout.LayoutParams(dp(28), dp(28));
+        row.addView(resetButton, resetParams);
+        addFontSettingsSpacer(row);
 
         container.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
@@ -7807,40 +7871,23 @@ public class ViewerActivity extends Activity {
         final Runnable updateFontControls = new Runnable() {
             @Override
             public void run() {
-                int shown = Math.round(fontSize);
-                boolean canDecrease = shown > MIN_FONT_SIZE;
-                boolean canIncrease = shown < MAX_FONT_SIZE;
-                decreaseButton.setEnabled(canDecrease);
-                increaseButton.setEnabled(canIncrease);
-                decreaseButton.setAlpha(canDecrease ? 1f : 0.35f);
-                increaseButton.setAlpha(canIncrease ? 1f : 0.35f);
+                fontSizeControl.setValue(Math.round(fontSize));
+                lineSpacingControl.setValue(lineSpacingPercent > 0
+                        ? lineSpacingPercent : BASE_LINE_SPACING);
+                marginControl.setValue(pageMarginDp > 0
+                        ? pageMarginDp : BASE_PAGE_MARGIN);
 
                 int activeFamily = -1;
                 for (int i = 0; i < familyValues.length; i++) {
                     if (familyValues[i].equals(fontFamily)) activeFamily = i;
                 }
                 for (int i = 0; i < familyButtons.length; i++) {
-                    familyButtons[i].setTextColor(color(i == activeFamily
-                            ? R.color.accent : R.color.text_secondary));
+                    boolean selected = i == activeFamily;
+                    familyButtons[i].setTextColor(color(selected
+                            ? R.color.surface : R.color.text_secondary));
+                    familyButtons[i].setBackgroundResource(selected
+                            ? R.drawable.font_family_selected_background : 0);
                 }
-
-                int effectiveLine = lineSpacingPercent > 0
-                        ? lineSpacingPercent : BASE_LINE_SPACING;
-                boolean canDecreaseLine = effectiveLine > MIN_LINE_SPACING;
-                boolean canIncreaseLine = effectiveLine < MAX_LINE_SPACING;
-                lineDecreaseButton.setEnabled(canDecreaseLine);
-                lineIncreaseButton.setEnabled(canIncreaseLine);
-                lineDecreaseButton.setAlpha(canDecreaseLine ? 1f : 0.35f);
-                lineIncreaseButton.setAlpha(canIncreaseLine ? 1f : 0.35f);
-
-                int effectiveMargin = pageMarginDp > 0
-                        ? pageMarginDp : BASE_PAGE_MARGIN;
-                boolean canDecreaseMargin = effectiveMargin > MIN_PAGE_MARGIN;
-                boolean canIncreaseMargin = effectiveMargin < MAX_PAGE_MARGIN;
-                marginDecreaseButton.setEnabled(canDecreaseMargin);
-                marginIncreaseButton.setEnabled(canIncreaseMargin);
-                marginDecreaseButton.setAlpha(canDecreaseMargin ? 1f : 0.35f);
-                marginIncreaseButton.setAlpha(canIncreaseMargin ? 1f : 0.35f);
             }
         };
         for (int i = 0; i < familyButtons.length; i++) {
@@ -7855,67 +7902,21 @@ public class ViewerActivity extends Activity {
             });
         }
         updateFontControls.run();
-        decreaseButton.setOnClickListener(v -> {
-            int current = Math.round(fontSize);
-            if (current > MIN_FONT_SIZE) {
-                fontSize = clampFontSizeValue(current - 1);
-                updateFontControls.run();
-                saveFontSettings();
-                applyFontSettingsWithAnchor();
-            }
-        });
-        increaseButton.setOnClickListener(v -> {
-            int current = Math.round(fontSize);
-            if (current < MAX_FONT_SIZE) {
-                fontSize = clampFontSizeValue(current + 1);
-                updateFontControls.run();
-                saveFontSettings();
-                applyFontSettingsWithAnchor();
-            }
-        });
-        lineDecreaseButton.setOnClickListener(v -> {
-            int current = lineSpacingPercent > 0
-                    ? lineSpacingPercent : BASE_LINE_SPACING;
-            if (current <= MIN_LINE_SPACING) return;
-            lineSpacingPercent = clampLineSpacingValue(current - LINE_SPACING_STEP);
-            updateFontControls.run();
-            saveFontSettings();
-            applyFontSettingsWithAnchor();
-        });
-        lineIncreaseButton.setOnClickListener(v -> {
-            int current = lineSpacingPercent > 0
-                    ? lineSpacingPercent : BASE_LINE_SPACING;
-            if (current >= MAX_LINE_SPACING) return;
-            lineSpacingPercent = clampLineSpacingValue(current + LINE_SPACING_STEP);
-            updateFontControls.run();
-            saveFontSettings();
-            applyFontSettingsWithAnchor();
-        });
-        marginDecreaseButton.setOnClickListener(v -> {
-            int current = pageMarginDp > 0 ? pageMarginDp : BASE_PAGE_MARGIN;
-            if (current <= MIN_PAGE_MARGIN) return;
-            pageMarginDp = clampPageMarginValue(current - PAGE_MARGIN_STEP);
-            updateFontControls.run();
-            saveFontSettings();
-            applyFontSettingsWithAnchor();
-        });
-        marginIncreaseButton.setOnClickListener(v -> {
-            int current = pageMarginDp > 0 ? pageMarginDp : BASE_PAGE_MARGIN;
-            if (current >= MAX_PAGE_MARGIN) return;
-            pageMarginDp = clampPageMarginValue(current + PAGE_MARGIN_STEP);
-            updateFontControls.run();
-            saveFontSettings();
-            applyFontSettingsWithAnchor();
-        });
-        resetButton.setOnClickListener(v -> {
-            fontSize = DEFAULT_FONT_SIZE;
-            fontFamily = FONT_FAMILY_DEFAULT;
-            lineSpacingPercent = DEFAULT_LINE_SPACING;
-            pageMarginDp = DEFAULT_PAGE_MARGIN;
-            updateFontControls.run();
-            saveFontSettings();
-            applyFontSettingsWithAnchor();
-        });
+        resetButton.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(R.string.font_settings_reset)
+                .setMessage(R.string.font_settings_reset_message)
+                .setPositiveButton(R.string.font_settings_reset_action,
+                        (confirmDialog, which) -> {
+                            fontSize = DEFAULT_FONT_SIZE;
+                            fontFamily = FONT_FAMILY_DEFAULT;
+                            lineSpacingPercent = DEFAULT_LINE_SPACING;
+                            pageMarginDp = DEFAULT_PAGE_MARGIN;
+                            updateFontControls.run();
+                            saveFontSettings();
+                            applyFontSettingsWithAnchor();
+                        })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show());
 
         dialog.setContentView(container);
         Window window = dialog.getWindow();
