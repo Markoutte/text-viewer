@@ -331,11 +331,51 @@
         return headingItems;
     };
 
+    function smoothScrollToY(target) {
+        var startY = window.pageYOffset || document.documentElement.scrollTop || 0;
+        target = Math.max(0, target);
+        var state = window.__appRestoreScrollState;
+        if (state && state.x === 0 && state.targetY === target
+                && (state.active || Math.abs(startY - target) <= 2)) {
+            return;
+        }
+        if (state && state.raf) cancelAnimationFrame(state.raf);
+        if (!window.requestAnimationFrame) {
+            window.scrollTo(0, target);
+            window.__appRestoreScrollState = null;
+            return;
+        }
+        var dist = Math.abs(target - startY);
+        if (dist < 2) {
+            window.scrollTo(0, target);
+            window.__appRestoreScrollState = null;
+            return;
+        }
+        var duration = Math.min(650, Math.max(360, Math.round(320 + dist / 10)));
+        var next = { x: 0, targetY: target, active: true, raf: 0 };
+        window.__appRestoreScrollState = next;
+        var startTime = -1;
+        function step(now) {
+            if (window.__appRestoreScrollState !== next || !next.active) return;
+            if (startTime < 0) startTime = now;
+            var t = Math.min(1, (now - startTime) / duration);
+            var e = 1 - Math.pow(1 - t, 3);
+            window.scrollTo(0, Math.round(startY + (target - startY) * e));
+            if (t < 1) {
+                next.raf = requestAnimationFrame(step);
+            } else {
+                next.active = false;
+                next.raf = 0;
+            }
+        }
+        next.raf = requestAnimationFrame(step);
+    }
+
     window.markdownJumpToHeading = function (id) {
         var target = document.getElementById(id);
         if (!target) return false;
         var top = target.getBoundingClientRect().top + window.pageYOffset - 8;
-        window.scrollTo(0, Math.max(0, top));
+        smoothScrollToY(Math.max(0, top));
         return true;
     };
 
