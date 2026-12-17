@@ -102,6 +102,11 @@ final class DocumentKind {
         return name != null && name.toLowerCase(Locale.US).endsWith(".fb2");
     }
 
+    /** EPUB books are extracted and rendered as an HTML reading preview. */
+    static boolean isEpubName(String name) {
+        return name != null && name.toLowerCase(Locale.US).endsWith(".epub");
+    }
+
     /** HTML documents open in the WebView preview. */
     static boolean isHtmlName(String name) {
         if (name == null) {

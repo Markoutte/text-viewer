@@ -155,6 +155,7 @@ public class ViewerActivity extends Activity {
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
     private static final int FB2_MAX_BYTES = 16 * 1024 * 1024;
+    private static final int EPUB_MAX_BYTES = 32 * 1024 * 1024;
     private static final int HEX_MAX_BYTES = 1024 * 1024;
     private static final int MAX_SEARCH_MATCHES = 2000;
     private static final int REQUEST_SAVE_AS = 2002;
@@ -169,7 +170,7 @@ public class ViewerActivity extends Activity {
     private static final long MAX_WATCH_HASH_BYTES = TextLoader.MAX_BYTES;
     private static final Set<String> ACTIVE_DRAFTS = Collections.synchronizedSet(new HashSet<>());
 
-    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV, FB2 }
+    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV, FB2, EPUB }
 
     private static final class CachedDocument {
         TextLoader.Result result;
@@ -180,6 +181,7 @@ public class ViewerActivity extends Activity {
         boolean editable;
         boolean editing;
         PdfPreview.Session pdfSession;
+        File resourceRoot;
         ObservableWebView webView;
         boolean previewLoaded;
         boolean previewPageReady;
@@ -213,18 +215,25 @@ public class ViewerActivity extends Activity {
         final String html;
         final boolean editable;
         final PdfPreview.Session pdfSession;
+        final File resourceRoot;
 
         Prepared(TextLoader.Result result, Kind kind, String html, boolean editable) {
-            this(result, kind, html, editable, null);
+            this(result, kind, html, editable, null, null);
         }
 
         Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
                  PdfPreview.Session pdfSession) {
+            this(result, kind, html, editable, pdfSession, null);
+        }
+
+        Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
+                 PdfPreview.Session pdfSession, File resourceRoot) {
             this.result = result;
             this.kind = kind;
             this.html = html;
             this.editable = editable;
             this.pdfSession = pdfSession;
+            this.resourceRoot = resourceRoot;
         }
     }
 
@@ -527,6 +536,9 @@ public class ViewerActivity extends Activity {
     private final Runnable fontSnapshotHideRunnable = this::clearFontSnapshot;
     private String pendingWebAnchorScript;
     private volatile File htmlResourceRoot;
+    private volatile File epubResourceRoot;
+    private final Set<File> epubResourceRoots =
+            Collections.synchronizedSet(new HashSet<>());
     private volatile PdfPreview.Session pdfSession;
     private volatile boolean htmlPreviewActive;
     private boolean hadStorageAccess;
@@ -828,6 +840,10 @@ public class ViewerActivity extends Activity {
         if (files == null) return;
         long now = System.currentTimeMillis();
         for (File file : files) {
+            if (file.isDirectory() && file.getName().startsWith("epub-")) {
+                EpubParser.deleteDirectory(file);
+                continue;
+            }
             if (!file.isFile() || !file.getName().startsWith("draft-")
                     || !file.getName().endsWith(".txt")
                     || ACTIVE_DRAFTS.contains(file.getAbsolutePath())) {
@@ -1569,9 +1585,11 @@ public class ViewerActivity extends Activity {
                     boolean raster = DocumentKind.isRasterImageName(name);
                     boolean pdf = isPdfDocument(appContext, name, target);
                     boolean fb2 = DocumentKind.isFb2Name(name);
+                    boolean epub = DocumentKind.isEpubName(name);
                     int maxBytes = pdf ? HEX_MAX_BYTES
                             : (raster ? IMAGE_MAX_BYTES
-                            : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES));
+                            : (epub ? EPUB_MAX_BYTES
+                            : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES)));
                     TextLoader.Result result = TextLoader.load(appContext, target,
                             maxBytes, raster || pdf);
                     resolvedPath = Util.documentFile(appContext, target);
@@ -1593,9 +1611,12 @@ public class ViewerActivity extends Activity {
                             || DocumentKind.isPdfName(name);
                     boolean fb2 = DocumentKind.isFb2Name(localTarget.getName())
                             || DocumentKind.isFb2Name(name);
+                    boolean epub = DocumentKind.isEpubName(localTarget.getName())
+                            || DocumentKind.isEpubName(name);
                     int maxBytes = pdf ? HEX_MAX_BYTES
                             : (raster ? IMAGE_MAX_BYTES
-                            : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES));
+                            : (epub ? EPUB_MAX_BYTES
+                            : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES)));
                     TextLoader.Result result = TextLoader.loadFile(localTarget,
                             maxBytes, raster || pdf);
                     boolean editable = canEdit(result);
@@ -1627,7 +1648,7 @@ public class ViewerActivity extends Activity {
                 if (finalPrepared != null) {
                     bind(finalPrepared.result, finalLanguage, finalHighlighted,
                             finalPrepared.kind, finalPrepared.html, finalPrepared.editable,
-                            false, finalPrepared.pdfSession);
+                            false, finalPrepared.pdfSession, finalPrepared.resourceRoot);
                     if (target != null
                             && (finalResolvedPath == null || !finalResolvedPath.isFile())
                             && finalPrepared.kind != Kind.IMAGE
@@ -1653,7 +1674,7 @@ public class ViewerActivity extends Activity {
             detected = SyntaxHighlighter.Language.PLAIN;
         }
         bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT,
-                null, canEdit(result), false, null);
+                null, canEdit(result), false, null, null);
     }
 
     private static boolean mightUsePreview(String name) {
@@ -1668,6 +1689,7 @@ public class ViewerActivity extends Activity {
                 || lower.endsWith(".svg") || lower.equals("todo.txt")
                 || lower.equals("done.txt") || lower.endsWith(".todotxt")
                 || lower.endsWith(".todo") || lower.endsWith(".fb2")
+                || lower.endsWith(".epub")
                 || DocumentKind.isRasterImageName(name)
                 || DocumentKind.isPdfName(name);
     }
@@ -1727,6 +1749,13 @@ public class ViewerActivity extends Activity {
                              boolean editable, boolean allowExternalPreview) {
         try {
             if (result.isBinary()) {
+                if (DocumentKind.isEpubName(name)) {
+                    try {
+                        return prepareEpub(result);
+                    } catch (Exception ignored) {
+                        return prepareBinary(name, result, editable);
+                    }
+                }
                 return prepareBinary(name, result, editable);
             }
             if (DocumentKind.isFb2Name(name) && !result.truncated) {
@@ -1797,6 +1826,18 @@ public class ViewerActivity extends Activity {
             return new Prepared(result, Kind.PDF,
                     PreviewHtml.pdfError(message, darkTheme), editable);
         }
+    }
+
+    private Prepared prepareEpub(TextLoader.Result result) throws Exception {
+        if (result.data == null || result.truncated) {
+            throw new IOException("EPUB is incomplete");
+        }
+        EpubParser.Result parsed = EpubParser.parse(
+                getApplicationContext(), result.data, darkTheme);
+        epubResourceRoots.add(parsed.resourceRoot);
+        TextLoader.Result decoded = TextLoader.fromSharedText(parsed.plainText, null);
+        return new Prepared(decoded, Kind.EPUB, parsed.html, false, null,
+                parsed.resourceRoot);
     }
 
     private Prepared prepareBinary(String name, TextLoader.Result result, boolean editable) {
@@ -1882,8 +1923,11 @@ public class ViewerActivity extends Activity {
 
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
                       CharSequence highlighted, Kind newKind, String html, boolean editable,
-                      boolean preserveState, PdfPreview.Session previewSession) {
+                      boolean preserveState, PdfPreview.Session previewSession,
+                      File resourceRoot) {
         cancelRestoreScrollAnimation();
+        epubResourceRoot = newKind == Kind.EPUB ? resourceRoot : null;
+        if (resourceRoot != null) epubResourceRoots.add(resourceRoot);
         boolean preserve = preserveState && loaded != null;
         boolean keepPreview = preserve && canKeepRenderedPreview();
         CachedDocument restoreCache = pendingCachedRestore;
@@ -2661,9 +2705,11 @@ public class ViewerActivity extends Activity {
             WebSettings webSettings = webView.getSettings();
             boolean zoomable = (kind == Kind.IMAGE || kind == Kind.PDF)
                     && !isHexEditing();
-            boolean htmlPage = kind == Kind.HTML && !isHexEditing();
+            boolean htmlPage = (kind == Kind.HTML || kind == Kind.EPUB) && !isHexEditing();
             htmlPreviewActive = htmlPage;
-            if (htmlPage) {
+            if (kind == Kind.EPUB) {
+                htmlResourceRoot = epubResourceRoot;
+            } else if (htmlPage) {
                 htmlResourceRoot = relatedLocalDir();
             } else {
                 htmlResourceRoot = null;
@@ -2717,7 +2763,8 @@ public class ViewerActivity extends Activity {
                     webView.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
                 }
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
-                        || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2)) {
+                        || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2
+                        || kind == Kind.EPUB)) {
                     webView.addJavascriptInterface(new PreviewCommentsBridge(), "PreviewComments");
                 }
                 String html;
@@ -3037,6 +3084,7 @@ public class ViewerActivity extends Activity {
         editing = false;
         highlightedText = null;
         previewHtml = null;
+        epubResourceRoot = null;
         comments.clear();
         updateCommentOverlays();
         kind = Kind.TEXT;
@@ -3791,7 +3839,8 @@ public class ViewerActivity extends Activity {
         }
         if (kind == Kind.PDF) return true;
         return !loaded.isBinary()
-                && (kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.FB2);
+                && (kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.FB2
+                || kind == Kind.EPUB);
     }
 
     private String loadPreviewCommentsScript() {
@@ -3929,7 +3978,8 @@ public class ViewerActivity extends Activity {
             webView.evaluateJavascript(call.toString(), null);
             return;
         }
-        if (kind != Kind.MARKDOWN && kind != Kind.HTML && kind != Kind.FB2) return;
+        if (kind != Kind.MARKDOWN && kind != Kind.HTML && kind != Kind.FB2
+                && kind != Kind.EPUB) return;
         String json = buildPreviewCommentsJson();
         String quoted = JSONObject.quote(json);
         StringBuilder applyCall = new StringBuilder();
@@ -3977,7 +4027,8 @@ public class ViewerActivity extends Activity {
     private void scrollToComment(DocumentComment comment) {
         if (comment == null) return;
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
-                || kind == Kind.IMAGE || kind == Kind.FB2) && isPreviewActive()) {
+                || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB)
+                && isPreviewActive()) {
             if (previewCommentsReady && webView != null) {
                 webView.evaluateJavascript(
                         "window.__appOpenComment && window.__appOpenComment("
@@ -3999,7 +4050,8 @@ public class ViewerActivity extends Activity {
     private void maybeOpenPendingComment() {
         if (pendingCommentId < 0 || loaded == null) return;
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
-                || kind == Kind.IMAGE || kind == Kind.FB2) && isPreviewActive()) {
+                || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB)
+                && isPreviewActive()) {
             if (previewCommentsReady) {
                 DocumentComment target = findCommentById(pendingCommentId);
                 pendingCommentId = -1;
@@ -5593,7 +5645,7 @@ public class ViewerActivity extends Activity {
         overflowButton.setEnabled(!loading);
         if (headingButton != null) {
             boolean showHeadings = loaded != null && !loading
-                    && (kind == Kind.MARKDOWN || kind == Kind.FB2)
+                    && (kind == Kind.MARKDOWN || kind == Kind.FB2 || kind == Kind.EPUB)
                     && isPreviewActive() && imagePreviewWebView == null;
             headingButton.setVisibility(showHeadings ? View.VISIBLE : View.GONE);
             headingButton.setEnabled(showHeadings && !saving);
@@ -5906,15 +5958,15 @@ public class ViewerActivity extends Activity {
 
     private void showMarkdownHeadings() {
         if (loaded == null || loading
-                || (kind != Kind.MARKDOWN && kind != Kind.FB2)
+                || (kind != Kind.MARKDOWN && kind != Kind.FB2 && kind != Kind.EPUB)
                 || !isPreviewActive() || webView == null) {
             return;
         }
         webView.evaluateJavascript(
                 "(function(){return window.markdownGetHeadings ? window.markdownGetHeadings() : [];})()",
                 value -> {
-                    if (destroyed || (kind != Kind.MARKDOWN && kind != Kind.FB2)
-                            || !isPreviewActive()) return;
+                    if (destroyed || (kind != Kind.MARKDOWN && kind != Kind.FB2
+                            && kind != Kind.EPUB) || !isPreviewActive()) return;
                     final List<String[]> headings = parseMarkdownHeadings(value);
                     if (headings.isEmpty()) {
                         Toast.makeText(this, R.string.markdown_no_headings,
@@ -6462,6 +6514,7 @@ public class ViewerActivity extends Activity {
         cached.editable = loadedEditable;
         cached.editing = editing;
         cached.pdfSession = pdfSession;
+        cached.resourceRoot = epubResourceRoot;
         boolean usesWebView = isPreviewActive() || isHexEditing();
         if (usesWebView && webView != null && previewLoaded && previewPageReady) {
             cached.webView = webView;
@@ -6594,7 +6647,8 @@ public class ViewerActivity extends Activity {
         pendingCachedRestore = cached;
         pendingCachedEditingMode = cached.editing;
         bind(cached.result, cached.language, cached.highlighted, cached.kind,
-                cached.html, cached.editable, false, cached.pdfSession);
+                cached.html, cached.editable, false, cached.pdfSession,
+                cached.resourceRoot);
         pendingCachedRestore = null;
         pendingCachedEditingMode = null;
         return true;
@@ -7328,7 +7382,7 @@ public class ViewerActivity extends Activity {
                     bind(saved, detected, saved.isBinary() ? null
                                     : makeHighlightedText(detected, saved.text),
                             prepared.kind, prepared.html, editableSaved, true,
-                            prepared.pdfSession);
+                            prepared.pdfSession, prepared.resourceRoot);
                     if (!saved.isBinary() && selectionStart >= 0 && selectionEnd >= 0) {
                         editor.setSelection(Math.min(selectionStart, editor.length()),
                                 Math.min(selectionEnd, editor.length()));
@@ -8200,8 +8254,8 @@ public class ViewerActivity extends Activity {
                 applyWebFontSettings();
                 progress.setVisibility(View.GONE);
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
-                        || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2)
-                        && imagePreviewWebView == null) {
+                        || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2
+                        || kind == Kind.EPUB) && imagePreviewWebView == null) {
                     previewCommentsReady = true;
                     previewCommentsScriptReady = false;
                     view.postDelayed(ViewerActivity.this::refreshPreviewComments, 80L);
@@ -8365,17 +8419,40 @@ public class ViewerActivity extends Activity {
                 return blockedResourceResponse();
             }
         }
+        String path = uri.getPath();
         File root = htmlResourceRoot;
-        if (root == null) return blockedResourceResponse();
-        File file = resolveHtmlResource(root, uri.getPath());
-        if (file == null || !isAllowedHtmlResourceName(file.getName())) {
-            return blockedResourceResponse();
+        if (root != null) {
+            File file = resolveHtmlResource(root, path);
+            if (file != null && isAllowedHtmlResourceName(file.getName())) {
+                try {
+                    return new WebResourceResponse(mimeTypeForName(file.getName()),
+                            "UTF-8", new FileInputStream(file));
+                } catch (Exception e) {
+                    return blockedResourceResponse();
+                }
+            }
+        }
+        WebResourceResponse asset = previewAssetResponse(path);
+        if (asset != null) return asset;
+        return blockedResourceResponse();
+    }
+
+    /** Serves the bundled preview stylesheet/scripts for HTML/EPUB preview pages. */
+    private WebResourceResponse previewAssetResponse(String path) {
+        if (path == null) return null;
+        String asset;
+        if ("/preview.css".equals(path) || "/i18n.js".equals(path)
+                || "/fb2.js".equals(path) || "/preview_comments.js".equals(path)) {
+            asset = path.substring(1);
+        } else {
+            return null;
         }
         try {
-            return new WebResourceResponse(mimeTypeForName(file.getName()), "UTF-8",
-                    new FileInputStream(file));
+            String mime = mimeTypeForName(asset);
+            String encoding = "preview.css".equals(asset) ? "utf-8" : "UTF-8";
+            return new WebResourceResponse(mime, encoding, getAssets().open(asset));
         } catch (Exception e) {
-            return blockedResourceResponse();
+            return null;
         }
     }
 
@@ -8933,6 +9010,12 @@ public class ViewerActivity extends Activity {
             }
         }
         documentCache.clear();
+        synchronized (epubResourceRoots) {
+            for (File root : new ArrayList<>(epubResourceRoots)) {
+                EpubParser.deleteDirectory(root);
+            }
+            epubResourceRoots.clear();
+        }
         super.onDestroy();
     }
 

@@ -1702,3 +1702,83 @@ body.mode-fb2 #content {
     vertical-align: super;
     text-decoration: none;
 }
+
+
+/* EPUB preview */
+body.mode-epub {
+    padding: 16px 24px 48px;
+}
+
+body.mode-epub #content {
+    max-width: 760px;
+    margin: 0 auto;
+    overflow-wrap: anywhere;
+    word-wrap: break-word;
+}
+
+body.mode-epub #content * {
+    max-width: 100% !important;
+    min-width: 0 !important;
+}
+
+body.mode-epub #content img {
+    height: auto !important;
+}
+
+body.mode-epub #content table {
+    max-width: 100% !important;
+    table-layout: auto;
+}
+
+body.mode-epub #content pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.epub-book-title {
+    font-size: 1.65em;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: center;
+    margin: 8px 0 6px;
+}
+
+.epub-authors {
+    color: var(--muted);
+    text-align: center;
+    margin: 0 0 14px;
+}
+
+.epub-cover {
+    text-align: center;
+    margin: 14px 0 20px;
+}
+
+.epub-cover img {
+    max-width: 100%;
+    max-height: 70vh;
+    height: auto;
+}
+
+.epub-chapter {
+    margin-bottom: 1.4em;
+}
+
+.epub-image,
+.mode-epub img,
+.mode-epub svg {
+    max-width: 100%;
+    height: auto;
+}
+
+.mode-epub table {
+    border-collapse: collapse;
+    max-width: 100%;
+}
+
+.mode-epub td,
+.mode-epub th {
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    vertical-align: top;
+}

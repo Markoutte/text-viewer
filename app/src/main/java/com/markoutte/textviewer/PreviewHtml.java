@@ -59,6 +59,31 @@ final class PreviewHtml {
         return html.toString();
     }
 
+    static String epub(String contentHtml, java.util.List<String> cssLinks, boolean dark) {
+        StringBuilder html = new StringBuilder(contentHtml.length() + 2048);
+        head(html, dark, "mode-epub");
+        html.append("<style>")
+                .append("html{overflow-x:hidden;}")
+                .append("body.mode-epub{overflow-x:hidden;max-width:100vw;}")
+                .append("</style>");
+        if (cssLinks != null) {
+            for (String link : cssLinks) {
+                if (link == null || link.isEmpty()) continue;
+                if (link.startsWith("inline:")) {
+                    html.append("<style>").append(link.substring("inline:".length()))
+                            .append("</style>");
+                } else {
+                    html.append("<link rel=\"stylesheet\" href=\"")
+                            .append(link.replace("\"", "&quot;")).append("\">");
+                }
+            }
+        }
+        html.append(contentHtml)
+                .append("<script src=\"fb2.js\"></script>")
+                .append("</body></html>");
+        return html.toString();
+    }
+
     static String dot(String source, boolean dark) {
         StringBuilder html = new StringBuilder(source.length() + 2048);
         head(html, dark, "mode-dot");

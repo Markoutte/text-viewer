@@ -70,6 +70,7 @@
                 <data android:mimeType="application/x-markdown" />
                 <data android:mimeType="text/vnd.graphviz" />
                 <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
                 <data android:mimeType="application/x-fictionbook+xml" />
                 <data android:mimeType="application/fb2+xml" />
                 <data android:mimeType="application/x-httpd-php" />
@@ -102,6 +103,7 @@
                 <data android:pathPattern=".*\\.md" />
                 <data android:pathPattern=".*\\.pdf" />
                 <data android:pathPattern=".*\\.fb2" />
+                <data android:pathPattern=".*\\.epub" />
                 <data android:pathPattern=".*\\.dot" />
                 <data android:pathPattern=".*\\.gv" />
                 <data android:pathPattern=".*\\.todo" />
