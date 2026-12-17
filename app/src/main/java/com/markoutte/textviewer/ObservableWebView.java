@@ -89,18 +89,17 @@ public class ObservableWebView extends WebView {
         public boolean onCreateActionMode(ActionMode mode, Menu menu) {
             if (!delegate.onCreateActionMode(mode, menu)) return false;
             selectionActionModeActive = true;
-            MenuItem item = menu.add(Menu.NONE, R.id.action_add_comment, Menu.NONE,
+            MenuItem item = Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
                     getContext().getString(R.string.menu_footnote));
-            item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
-                    | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
-            item.setVisible(selectionCommentsEnabled);
+            if (item != null) item.setVisible(selectionCommentsEnabled);
             return true;
         }
 
         @Override
         public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
             boolean result = delegate.onPrepareActionMode(mode, menu);
-            MenuItem item = menu.findItem(R.id.action_add_comment);
+            MenuItem item = Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
+                    getContext().getString(R.string.menu_footnote));
             if (item != null) item.setVisible(selectionCommentsEnabled);
             return result;
         }
@@ -135,18 +134,17 @@ public class ObservableWebView extends WebView {
         public boolean onCreateActionMode(ActionMode mode, Menu menu) {
             if (!delegate.onCreateActionMode(mode, menu)) return false;
             selectionActionModeActive = true;
-            MenuItem item = menu.add(Menu.NONE, R.id.action_add_comment, Menu.NONE,
+            MenuItem item = Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
                     getContext().getString(R.string.menu_footnote));
-            item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
-                    | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
-            item.setVisible(selectionCommentsEnabled);
+            if (item != null) item.setVisible(selectionCommentsEnabled);
             return true;
         }
 
         @Override
         public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
             boolean result = delegate.onPrepareActionMode(mode, menu);
-            MenuItem item = menu.findItem(R.id.action_add_comment);
+            MenuItem item = Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
+                    getContext().getString(R.string.menu_footnote));
             if (item != null) item.setVisible(selectionCommentsEnabled);
             return result;
         }

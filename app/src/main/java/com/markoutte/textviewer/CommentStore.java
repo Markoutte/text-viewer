@@ -14,6 +14,7 @@ import android.util.TypedValue;
 import android.view.ViewGroup;
 import android.view.Gravity;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -614,10 +615,6 @@ final class CommentStore {
                     meta.append(" · ").append(activity.getString(R.string.comment_updated,
                             formatTimestamp(activity, comment.updatedAt)));
                 }
-                if (comment.audios != null && !comment.audios.isEmpty()) {
-                    meta.append(" · ").append(activity.getString(R.string.comment_audio_all,
-                            comment.audios.size()));
-                }
                 LinearLayout footer = new LinearLayout(activity);
                 footer.setOrientation(LinearLayout.HORIZONTAL);
                 footer.setGravity(Gravity.CENTER_VERTICAL);
@@ -628,7 +625,22 @@ final class CommentStore {
                 metaView.setMaxLines(1);
                 metaView.setEllipsize(TextUtils.TruncateAt.END);
                 footer.addView(metaView, new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                if (comment.audios != null && !comment.audios.isEmpty()) {
+                    ImageView micIcon = new ImageView(activity);
+                    micIcon.setImageResource(R.drawable.ic_mic);
+                    micIcon.setColorFilter(textSecondary);
+                    micIcon.setContentDescription(activity.getString(
+                            R.string.comment_audio_voice_note));
+                    LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(
+                            Math.round(18 * density), Math.round(18 * density));
+                    micParams.leftMargin = Math.round(5 * density);
+                    footer.addView(micIcon, micParams);
+                }
+                footer.addView(new android.view.View(activity),
+                        new LinearLayout.LayoutParams(0, 1, 1f));
 
                 ImageButton deleteButton = new ImageButton(activity);
                 deleteButton.setImageResource(R.drawable.ic_delete);

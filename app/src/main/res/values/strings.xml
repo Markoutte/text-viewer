@@ -121,4 +121,5 @@
     <string name="comment_audio_permission_denied">Microphone permission is required</string>
     <string name="comment_audio_all">Total audio: %1$d</string>
     <string name="comment_audio_empty">No recordings</string>
+    <string name="menu_footnotes">Footnotes</string>
 </resources>

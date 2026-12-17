@@ -6,6 +6,8 @@ import android.net.Uri;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.webkit.MimeTypeMap;
 
 import java.io.File;
@@ -17,12 +19,39 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.List;
 import java.util.Set;
 
 /** Formatting and ContentResolver helpers. */
 final class Util {
 
     private Util() {
+    }
+
+    /** Adds or repositions an action mode item right after the first existing action. */
+    static MenuItem ensureActionAfterFirst(Menu menu, int itemId, CharSequence title) {
+        if (menu == null) return null;
+        MenuItem existing = menu.findItem(itemId);
+        int existingIndex = -1;
+        for (int i = 0; i < menu.size(); i++) {
+            if (menu.getItem(i).getItemId() == itemId) {
+                existingIndex = i;
+                break;
+            }
+        }
+        if (existing != null && existingIndex == 1) return existing;
+        int order = Menu.NONE;
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            if (item.getItemId() == itemId) continue;
+            order = item.getOrder();
+            break;
+        }
+        if (existing != null) menu.removeItem(itemId);
+        MenuItem item = menu.add(Menu.NONE, itemId, order, title);
+        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
+                | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
+        return item;
     }
 
     static String queryDisplayName(Context context, Uri uri) {

@@ -3554,16 +3554,15 @@ public class ViewerActivity extends Activity {
         return new ActionMode.Callback() {
             @Override
             public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-                MenuItem add = menu.add(Menu.NONE, R.id.action_add_comment,
-                        Menu.NONE, R.string.menu_footnote);
-                add.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
-                        | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
+                Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
+                        getString(R.string.menu_footnote));
                 return true;
             }
 
             @Override
             public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-                MenuItem add = menu.findItem(R.id.action_add_comment);
+                MenuItem add = Util.ensureActionAfterFirst(menu,
+                        R.id.action_add_comment, getString(R.string.menu_footnote));
                 if (add != null) add.setVisible(canAddCommentFrom(sourceView));
                 return true;
             }

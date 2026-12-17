@@ -522,6 +522,7 @@
             waveformWrap.addEventListener('click', function (event) {
                 event.preventDefault();
                 event.stopPropagation();
+                if (Date.now() < suppressPopupClickUntil) return;
                 handleWaveformTap(comment.id, singleAudio.id, waveformWrap);
             });
             popup.appendChild(waveformWrap);
@@ -674,14 +675,18 @@
         var tracking = false;
         popup.addEventListener('touchstart', function (event) {
             if (popup.__dismissing) return;
+            popup.__touchWaveform = null;
             if (event.target && event.target.closest
-                    && event.target.closest('.app-comment-popup-audio, .app-comment-popup-waveform, a')) {
+                    && event.target.closest('.app-comment-popup-audio, a')) {
                 tracking = false;
                 return;
             }
             if (!event.touches || event.touches.length !== 1) {
                 tracking = false;
                 return;
+            }
+            if (event.target && event.target.closest) {
+                popup.__touchWaveform = event.target.closest('.app-comment-popup-waveform');
             }
             var touch = event.touches[0];
             startX = touch.clientX;
@@ -714,6 +719,7 @@
             if (!commentId) return;
             var threshold = Math.max(56, popup.offsetWidth * 0.35);
             if (Math.abs(dx) >= threshold) {
+                popup.__touchWaveform = null;
                 var direction = dx >= 0 ? 1 : -1;
                 var target = direction * (window.innerWidth + popup.offsetWidth + 80);
                 popup.__dismissing = true;
@@ -727,12 +733,22 @@
             } else if (distance < 14 && duration <= 800) {
                 restorePopupPosition(popup);
                 suppressPopupClickUntil = Date.now() + 500;
-                handlePopupTap(popup);
+                var waveformTarget = popup.__touchWaveform;
+                popup.__touchWaveform = null;
+                if (waveformTarget) {
+                    handleWaveformTap(commentId,
+                            waveformTarget.getAttribute('data-app-audio-id'),
+                            waveformTarget);
+                } else {
+                    handlePopupTap(popup);
+                }
             } else {
+                popup.__touchWaveform = null;
                 restorePopupPosition(popup);
             }
         }, { passive: false });
         popup.addEventListener('touchcancel', function () {
+            popup.__touchWaveform = null;
             if (!tracking) return;
             tracking = false;
             if (!popup.__dismissing) restorePopupPosition(popup);
