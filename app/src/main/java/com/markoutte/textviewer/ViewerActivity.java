@@ -51,7 +51,9 @@ import android.view.PixelCopy;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewConfiguration;
 import android.view.ViewTreeObserver;
+import android.view.VelocityTracker;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
@@ -68,6 +70,7 @@ import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.OverScroller;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -169,6 +172,7 @@ public class ViewerActivity extends Activity {
     private static final int MAX_PAGE_MARGIN = 64;
     private static final int PAGE_MARGIN_STEP = 8;
     private static final String FONT_FAMILY_DEFAULT = "default";
+    private static final float EDITOR_LINE_SPACING_MULTIPLIER = 1.4f;
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
     private static final int FB2_MAX_BYTES = 16 * 1024 * 1024;
@@ -451,14 +455,15 @@ public class ViewerActivity extends Activity {
     private int baseContentPaddingTop;
     private int baseContentPaddingRight;
     private int baseContentPaddingBottom;
-    private int baseEditorPaddingLeft;
-    private int baseEditorPaddingTop;
-    private int baseEditorPaddingRight;
-    private int baseEditorPaddingBottom;
     private float baseContentLineSpacingExtra;
     private float baseContentLineSpacingMultiplier = 1f;
-    private float baseEditorLineSpacingExtra;
-    private float baseEditorLineSpacingMultiplier = 1f;
+    private Typeface jetBrainsMonoTypeface;
+    private OverScroller editorFlingScroller;
+    private VelocityTracker editorVelocityTracker;
+    private int editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
+    private float editorDownY;
+    private boolean editorDragStarted;
+    private boolean editorFlingActive;
     private boolean wrap;
     private boolean showWhitespace;
     private boolean showLineNumbers;
@@ -673,14 +678,9 @@ public class ViewerActivity extends Activity {
         baseContentPaddingTop = contentView.getPaddingTop();
         baseContentPaddingRight = contentView.getPaddingRight();
         baseContentPaddingBottom = contentView.getPaddingBottom();
-        baseEditorPaddingLeft = editor.getPaddingLeft();
-        baseEditorPaddingTop = editor.getPaddingTop();
-        baseEditorPaddingRight = editor.getPaddingRight();
-        baseEditorPaddingBottom = editor.getPaddingBottom();
         baseContentLineSpacingExtra = contentView.getLineSpacingExtra();
         baseContentLineSpacingMultiplier = contentView.getLineSpacingMultiplier();
-        baseEditorLineSpacingExtra = editor.getLineSpacingExtra();
-        baseEditorLineSpacingMultiplier = editor.getLineSpacingMultiplier();
+        editor.setLineSpacing(0f, EDITOR_LINE_SPACING_MULTIPLIER);
         whitespaceLayout.setOnCommentClickListener(this::showCommentDetails);
         editorLayout.setOnCommentClickListener(this::showCommentDetails);
         contentView.setCustomSelectionActionModeCallback(
@@ -862,13 +862,7 @@ public class ViewerActivity extends Activity {
                 }
             });
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            editor.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-                if (showsTextEditor()) {
-                    handleDocumentScroll(scrollY);
-                }
-            });
-        }
+        installEditorFling();
 
         hadStorageAccess = StorageAccess.hasAccess(this);
         handleIntent(getIntent());
@@ -3396,6 +3390,18 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private Typeface monospaceTypeface() {
+        if (jetBrainsMonoTypeface == null) {
+            try {
+                jetBrainsMonoTypeface = Typeface.createFromAsset(
+                        getAssets(), "fonts/JetBrainsMono-Regular.ttf");
+            } catch (Exception ignored) {
+                jetBrainsMonoTypeface = Typeface.MONOSPACE;
+            }
+        }
+        return jetBrainsMonoTypeface;
+    }
+
     private void applyFontSettings() {
         Typeface typeface;
         switch (fontFamily == null ? FONT_FAMILY_DEFAULT : fontFamily) {
@@ -3406,10 +3412,10 @@ public class ViewerActivity extends Activity {
                 typeface = Typeface.SERIF;
                 break;
             case "monospace":
-                typeface = Typeface.MONOSPACE;
+                typeface = monospaceTypeface();
                 break;
             default:
-                typeface = Typeface.MONOSPACE;
+                typeface = monospaceTypeface();
                 break;
         }
         if (contentView != null) contentView.setTypeface(typeface);
@@ -3438,19 +3444,6 @@ public class ViewerActivity extends Activity {
                     customMargin ? customHorizontal : baseContentPaddingRight,
                     baseContentPaddingBottom);
         }
-        if (editor != null) {
-            if (customLineSpacing) {
-                editor.setLineSpacing(0f, multiplier);
-            } else {
-                editor.setLineSpacing(baseEditorLineSpacingExtra,
-                        baseEditorLineSpacingMultiplier);
-            }
-            editor.setPadding(
-                    customMargin ? customHorizontal : baseEditorPaddingLeft,
-                    baseEditorPaddingTop,
-                    customMargin ? customHorizontal : baseEditorPaddingRight,
-                    baseEditorPaddingBottom);
-        }
     }
 
     private boolean isReadingPreviewKind() {
@@ -3465,7 +3458,7 @@ public class ViewerActivity extends Activity {
             case "serif":
                 return "Georgia, \"Times New Roman\", Times, serif";
             case "monospace":
-                return "ui-monospace, SFMono-Regular, Menlo, \"Roboto Mono\", monospace";
+                return "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, \"Roboto Mono\", monospace";
             default:
                 return null;
         }
@@ -6402,6 +6395,108 @@ public class ViewerActivity extends Activity {
         webView.evaluateJavascript(script, null);
     }
 
+    private void installEditorFling() {
+        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        final int minFling = ViewConfiguration.get(this).getScaledMinimumFlingVelocity();
+        final int maxFling = ViewConfiguration.get(this).getScaledMaximumFlingVelocity();
+        editor.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                cancelEditorFling();
+                if (editorVelocityTracker != null) editorVelocityTracker.recycle();
+                editorVelocityTracker = VelocityTracker.obtain();
+                editorVelocityTracker.addMovement(event);
+                editorActivePointerId = event.getPointerId(0);
+                editorDownY = event.getY();
+                editorDragStarted = false;
+                return false;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (editorVelocityTracker != null) {
+                    editorVelocityTracker.addMovement(event);
+                    int index = event.findPointerIndex(editorActivePointerId);
+                    if (index >= 0
+                            && Math.abs(event.getY(index) - editorDownY) > touchSlop) {
+                        editorDragStarted = true;
+                    }
+                }
+                return false;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                if (editorVelocityTracker != null) {
+                    editorVelocityTracker.addMovement(event);
+                    if (editorDragStarted) {
+                        editorVelocityTracker.computeCurrentVelocity(1000, maxFling);
+                        float velocityY = editorVelocityTracker.getYVelocity(
+                                editorActivePointerId);
+                        if (Math.abs(velocityY) >= minFling) {
+                            startEditorFling(velocityY);
+                        }
+                    }
+                    editorVelocityTracker.recycle();
+                    editorVelocityTracker = null;
+                }
+                editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
+                editorDragStarted = false;
+                return false;
+            }
+            if (action == MotionEvent.ACTION_CANCEL) {
+                if (editorVelocityTracker != null) {
+                    editorVelocityTracker.recycle();
+                    editorVelocityTracker = null;
+                }
+                editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
+                editorDragStarted = false;
+            }
+            return false;
+        });
+    }
+
+    private final Runnable editorFlingRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!editorFlingActive || editorFlingScroller == null || editor == null) return;
+            if (!editorFlingScroller.computeScrollOffset()) {
+                editorFlingActive = false;
+                return;
+            }
+            int x = editorFlingScroller.getCurrX();
+            int y = editorFlingScroller.getCurrY();
+            if (editor.getScrollX() != x || editor.getScrollY() != y) {
+                editor.scrollTo(x, y);
+                if (editorLayout != null) editorLayout.invalidate();
+            }
+            editor.postOnAnimation(this);
+        }
+    };
+
+    private void startEditorFling(float velocityY) {
+        if (editor == null) return;
+        Layout layout = editor.getLayout();
+        if (layout == null) return;
+        int padding = editor.getTotalPaddingTop() + editor.getTotalPaddingBottom();
+        int maxY = Math.max(0, layout.getHeight() - (editor.getHeight() - padding));
+        if (maxY <= 0 || editor.getLayout() == null) return;
+        if (editorFlingScroller == null) {
+            editorFlingScroller = new OverScroller(this);
+        } else {
+            editorFlingScroller.abortAnimation();
+        }
+        int startY = Math.max(0, Math.min(maxY, editor.getScrollY()));
+        editorFlingScroller.fling(editor.getScrollX(), startY, 0,
+                -Math.round(velocityY), 0, 0, 0, maxY);
+        editorFlingActive = true;
+        editor.removeCallbacks(editorFlingRunnable);
+        editor.postOnAnimation(editorFlingRunnable);
+    }
+
+    private void cancelEditorFling() {
+        if (!editorFlingActive && editorFlingScroller == null) return;
+        editorFlingActive = false;
+        if (editorFlingScroller != null) editorFlingScroller.abortAnimation();
+        if (editor != null) editor.removeCallbacks(editorFlingRunnable);
+    }
+
     private void toggleEditor() {
         if (loaded == null || saving) return;
         closeImagePreview();
@@ -6414,6 +6509,7 @@ public class ViewerActivity extends Activity {
         }
         if (!editing) ensureEditorInitialized();
         if (editing && !refreshDraftPreview()) return;
+        cancelEditorFling();
         editing = !editing;
         saveCurrentDocumentMode();
         loadFontSettingsForCurrentMode();
@@ -8046,7 +8142,7 @@ public class ViewerActivity extends Activity {
                 R.string.font_family_monospace
         };
         final Typeface[] familyTypefaces = {
-                Typeface.SANS_SERIF, Typeface.SERIF, Typeface.MONOSPACE
+                Typeface.SANS_SERIF, Typeface.SERIF, monospaceTypeface()
         };
         LinearLayout familyGroup = new LinearLayout(this);
         familyGroup.setOrientation(LinearLayout.HORIZONTAL);
@@ -8942,7 +9038,8 @@ public class ViewerActivity extends Activity {
         String path = uri.getPath();
         if (path == null) return blockedResourceResponse();
         if ("/preview.css".equals(path) || "/i18n.js".equals(path)
-                || "/preview_comments.js".equals(path)) {
+                || "/preview_comments.js".equals(path)
+                || "/fonts/JetBrainsMono-Regular.ttf".equals(path)) {
             String asset = path.substring(1);
             try {
                 String mime = mimeTypeForName(asset);
@@ -9026,7 +9123,8 @@ public class ViewerActivity extends Activity {
         if (path == null) return null;
         String asset;
         if ("/preview.css".equals(path) || "/i18n.js".equals(path)
-                || "/fb2.js".equals(path) || "/preview_comments.js".equals(path)) {
+                || "/fb2.js".equals(path) || "/preview_comments.js".equals(path)
+                || "/fonts/JetBrainsMono-Regular.ttf".equals(path)) {
             asset = path.substring(1);
         } else {
             return null;
@@ -9128,6 +9226,10 @@ public class ViewerActivity extends Activity {
                 if ("svg".equals(ext)) return "image/svg+xml";
                 if ("json".equals(ext)) return "application/json";
                 if ("wasm".equals(ext)) return "application/wasm";
+                if ("ttf".equals(ext)) return "font/ttf";
+                if ("otf".equals(ext)) return "font/otf";
+                if ("woff".equals(ext)) return "font/woff";
+                if ("woff2".equals(ext)) return "font/woff2";
                 String detected = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
                 if (detected != null) return detected;
             }
@@ -9525,6 +9627,11 @@ public class ViewerActivity extends Activity {
         cancelRestoreScrollAnimation();
         clearFontSnapshot();
         fontSnapshotToken++;
+        cancelEditorFling();
+        if (editorVelocityTracker != null) {
+            editorVelocityTracker.recycle();
+            editorVelocityTracker = null;
+        }
         pendingWebAnchorScript = null;
         pendingRecordAudioAction = null;
         audioPlayer.release();

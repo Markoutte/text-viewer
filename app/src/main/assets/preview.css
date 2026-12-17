@@ -1,3 +1,11 @@
+@font-face {
+    font-family: "JetBrains Mono";
+    src: url("fonts/JetBrainsMono-Regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
 :root {
     --bg: #ffffff;
     --text: #1c1c1e;
@@ -85,7 +93,7 @@ strong {
 }
 
 code, kbd, samp, pre {
-    font-family: ui-monospace, SFMono-Regular, Menlo, "Roboto Mono", monospace;
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, "Roboto Mono", monospace;
 }
 
 code {
@@ -254,7 +262,7 @@ kbd {
 
 .math-error {
     color: #b3261e;
-    font-family: ui-monospace, monospace;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
 }
 
 /* ---- todo.txt ---- */
@@ -1446,7 +1454,7 @@ body.mode-dot {
 .dot-error-detail {
     margin-bottom: 10px;
     color: var(--muted);
-    font-family: ui-monospace, monospace;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
     font-size: 0.9em;
     white-space: pre-wrap;
 }
@@ -1538,7 +1546,7 @@ body.mode-hex {
 .hex-rows {
     position: absolute;
     left: 0;
-    font-family: ui-monospace, SFMono-Regular, Menlo, "Roboto Mono", monospace;
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, "Roboto Mono", monospace;
     font-size: 12px;
     line-height: 1.5;
     white-space: pre;
