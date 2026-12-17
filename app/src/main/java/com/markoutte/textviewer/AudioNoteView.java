@@ -1,6 +1,7 @@
 package com.markoutte.textviewer;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -10,6 +11,8 @@ import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 
 /** Green waveform card for one voice note in the comment editor. */
 final class AudioNoteView extends View {
@@ -32,7 +35,6 @@ final class AudioNoteView extends View {
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint buttonPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path clipPath = new Path();
     private final RectF cardRect = new RectF();
     private final float[] waveform;
     private final Drawable transcribeIcon;
@@ -45,7 +47,12 @@ final class AudioNoteView extends View {
     private float downX;
     private float downY;
     private float lastDx;
+    private float swipeStartDx;
     private boolean swiping;
+    private ImageView swipeOverlay;
+    private Bitmap swipeBitmap;
+    private float swipeBaseX;
+    private int swipeAnimationGeneration;
     private final int touchSlop;
 
     AudioNoteView(Context context, CommentAudio audio, Listener listener) {
@@ -56,13 +63,10 @@ final class AudioNoteView extends View {
         touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         setClickable(true);
         setFocusable(false);
-        // A single software layer avoids hardware-layer ghosting while the card
-        // is translated horizontally during a swipe-to-delete gesture.
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         boolean dark = ThemeUtil.isNight(context);
         int foreground = dark ? Color.WHITE : Color.parseColor("#1C1C1E");
         int iconColor = dark ? Color.parseColor("#121212") : Color.WHITE;
-        fillPaint.setColor(Color.TRANSPARENT);
+        fillPaint.setColor(context.getResources().getColor(R.color.surface));
         fillPaint.setStyle(Paint.Style.FILL);
         progressPaint.setColor((foreground & 0x00FFFFFF) | ((dark ? 0x33 : 0x22) << 24));
         progressPaint.setStyle(Paint.Style.FILL);
@@ -154,15 +158,13 @@ final class AudioNoteView extends View {
         if (width <= 0 || height <= 0) return;
         float radius = dp(10f);
         cardRect.set(0, 0, width, height);
-        clipPath.reset();
-        clipPath.addRoundRect(cardRect, radius, radius, Path.Direction.CW);
-
-        canvas.save();
-        canvas.clipPath(clipPath);
+        canvas.drawRoundRect(cardRect, radius, radius, fillPaint);
         if (progress > 0f) {
-            canvas.drawRect(0, 0, width * progress, height, progressPaint);
+            canvas.save();
+            canvas.clipRect(0f, 0f, width * progress, height);
+            canvas.drawRoundRect(cardRect, radius, radius, progressPaint);
+            canvas.restore();
         }
-        canvas.restore();
 
         float padding = dp(10f);
         float buttonRadius = dp(15f);
@@ -280,12 +282,122 @@ final class AudioNoteView extends View {
         }
     }
 
+    private void clearSwipeOverlay() {
+        cancelSwipeAnimator();
+        if (getAlpha() != 1f) {
+            setAlpha(1f);
+            if (getParent() instanceof View) {
+                ((View) getParent()).invalidate();
+            }
+        }
+        if (swipeOverlay != null) {
+            if (swipeOverlay.getParent() instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) swipeOverlay.getParent()).removeView(swipeOverlay);
+            }
+            swipeOverlay.setImageDrawable(null);
+            swipeOverlay = null;
+        }
+        if (swipeBitmap != null) {
+            if (!swipeBitmap.isRecycled()) swipeBitmap.recycle();
+            swipeBitmap = null;
+        }
+    }
+
+    private void startSwipeOverlay() {
+        clearSwipeOverlay();
+        int width = getWidth();
+        int height = getHeight();
+        if (width <= 0 || height <= 0) return;
+        View rootView = getRootView();
+        if (!(rootView instanceof android.view.ViewGroup)) return;
+        Bitmap bitmap;
+        try {
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            draw(canvas);
+        } catch (Throwable ignored) {
+            return;
+        }
+        int[] viewLocation = new int[2];
+        getLocationInWindow(viewLocation);
+        int[] rootLocation = new int[2];
+        rootView.getLocationInWindow(rootLocation);
+        ImageView overlay = new ImageView(getContext());
+        overlay.setImageBitmap(bitmap);
+        overlay.setScaleType(ImageView.ScaleType.FIT_XY);
+        overlay.setClickable(false);
+        overlay.setFocusable(false);
+        swipeBaseX = viewLocation[0] - rootLocation[0];
+        overlay.setX(swipeBaseX);
+        overlay.setY(viewLocation[1] - rootLocation[1]);
+        try {
+            if (rootView instanceof FrameLayout) {
+                ((FrameLayout) rootView).addView(overlay,
+                        new FrameLayout.LayoutParams(width, height));
+            } else {
+                ((android.view.ViewGroup) rootView).addView(overlay,
+                        new android.view.ViewGroup.LayoutParams(width, height));
+            }
+        } catch (Throwable ignored) {
+            if (!bitmap.isRecycled()) bitmap.recycle();
+            return;
+        }
+        swipeOverlay = overlay;
+        swipeBitmap = bitmap;
+        setAlpha(0f);
+        if (getParent() instanceof View) {
+            ((View) getParent()).invalidate();
+        }
+    }
+
+    private void cancelSwipeAnimator() {
+        swipeAnimationGeneration++;
+        if (swipeOverlay != null) {
+            swipeOverlay.animate().cancel();
+        }
+    }
+
+    private void animateSwipeTo(final float targetOffset, long duration,
+                                final boolean deleteAfter) {
+        cancelSwipeAnimator();
+        final ImageView overlay = swipeOverlay;
+        if (overlay == null) {
+            if (deleteAfter) listener.onSwipeDelete(audio, this);
+            else clearSwipeOverlay();
+            return;
+        }
+        final float targetX = swipeBaseX + targetOffset;
+        if (Math.abs(overlay.getX() - targetX) < 0.5f) {
+            clearSwipeOverlay();
+            if (deleteAfter) listener.onSwipeDelete(audio, AudioNoteView.this);
+            return;
+        }
+        final int generation = swipeAnimationGeneration;
+        overlay.animate()
+                .x(targetX)
+                .setDuration(duration)
+                .setInterpolator(new DecelerateInterpolator(1.5f))
+                .withLayer()
+                .withEndAction(() -> {
+                    if (generation != swipeAnimationGeneration) return;
+                    if (swipeOverlay != overlay) return;
+                    clearSwipeOverlay();
+                    if (deleteAfter) listener.onSwipeDelete(audio, AudioNoteView.this);
+                })
+                .start();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        clearSwipeOverlay();
+        super.onDetachedFromWindow();
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                animate().cancel();
-                setTranslationX(0f);
+                clearSwipeOverlay();
                 downX = event.getX();
                 downY = event.getY();
                 lastDx = 0f;
@@ -296,16 +408,16 @@ final class AudioNoteView extends View {
                 float dy = event.getY() - downY;
                 if (!swiping && Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) {
                     swiping = true;
+                    swipeStartDx = dx;
                     if (getParent() != null) {
                         getParent().requestDisallowInterceptTouchEvent(true);
                     }
+                    startSwipeOverlay();
                 }
                 if (swiping) {
-                    lastDx = dx;
-                    setTranslationX(dx);
-                    invalidate();
-                    if (getParent() instanceof View) {
-                        ((View) getParent()).invalidate();
+                    lastDx = dx - swipeStartDx;
+                    if (swipeOverlay != null) {
+                        swipeOverlay.setX(swipeBaseX + lastDx);
                     }
                 }
                 return true;
@@ -313,18 +425,15 @@ final class AudioNoteView extends View {
             case MotionEvent.ACTION_UP:
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 if (swiping) {
+                    lastDx = event.getX() - downX - swipeStartDx;
+                    if (swipeOverlay != null) swipeOverlay.setX(swipeBaseX + lastDx);
                     float threshold = Math.max(dp(56f), getWidth() * 0.35f);
                     if (Math.abs(lastDx) >= threshold) {
-                        float direction = lastDx >= 0 ? 1f : -1f;
-                        animate().cancel();
-                        animate().translationX(direction * (getWidth() + dp(80f)))
-                                .setDuration(180L)
-                                .setInterpolator(new DecelerateInterpolator())
-                                .withEndAction(() -> listener.onSwipeDelete(audio, this))
-                                .start();
+                        int direction = lastDx >= 0 ? 1 : -1;
+                        animateSwipeTo(direction * (getWidth() + dp(80f)),
+                                190L, true);
                     } else {
-                        animate().cancel();
-                        animate().translationX(0f).setDuration(180L).start();
+                        animateSwipeTo(0f, 230L, false);
                     }
                 } else {
                     handleTap(event.getX(), event.getY());
@@ -333,8 +442,7 @@ final class AudioNoteView extends View {
             case MotionEvent.ACTION_CANCEL:
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 if (swiping) {
-                    animate().cancel();
-                    animate().translationX(0f).setDuration(160L).start();
+                    animateSwipeTo(0f, 220L, false);
                 }
                 return true;
             default:

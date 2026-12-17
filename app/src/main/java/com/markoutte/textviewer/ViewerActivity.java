@@ -4373,8 +4373,10 @@ public class ViewerActivity extends Activity {
         final ScrollView audioScroll = new ScrollView(this);
         audioScroll.setVisibility(View.GONE);
         audioScroll.setVerticalScrollBarEnabled(true);
+        audioScroll.setBackgroundColor(color(R.color.surface));
         final LinearLayout audioList = new LinearLayout(this);
         audioList.setOrientation(LinearLayout.VERTICAL);
+        audioList.setBackgroundColor(color(R.color.surface));
         audioList.setPadding(0, dp(4), 0, dp(4));
         audioScroll.addView(audioList, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
