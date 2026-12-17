@@ -120,4 +120,5 @@
     <string name="comment_audio_recording_failed">Не удалось записать аудио</string>
     <string name="comment_audio_permission_denied">Нужно разрешение на микрофон</string>
     <string name="comment_audio_all">Всего аудио: %1$d</string>
+    <string name="comment_audio_empty">Нет записей</string>
 </resources>

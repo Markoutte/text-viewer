@@ -262,6 +262,18 @@ final class CommentStore {
         SQLiteDatabase sql = db(context);
         sql.beginTransaction();
         try {
+            List<long[]> oldRows = new ArrayList<>();
+            List<String> oldPaths = new ArrayList<>();
+            try (Cursor cursor = sql.query("comment_audio",
+                    new String[]{"id", "path"}, "comment_id=?",
+                    new String[]{String.valueOf(commentId)}, null, null, null)) {
+                while (cursor.moveToNext()) {
+                    oldRows.add(new long[]{cursor.getLong(0)});
+                    oldPaths.add(cursor.getString(1));
+                }
+            } catch (Exception ignored) {
+                // Continue with inserts below if existing rows cannot be listed.
+            }
             Set<Long> desiredIds = new HashSet<>();
             if (desired != null) {
                 for (CommentAudio audio : desired) {
@@ -285,14 +297,13 @@ final class CommentStore {
                     }
                 }
             }
-            if (original != null) {
-                for (CommentAudio audio : original) {
-                    if (audio == null || audio.id <= 0 || desiredIds.contains(audio.id)) {
-                        continue;
-                    }
+            for (int i = 0; i < oldRows.size(); i++) {
+                long id = oldRows.get(i)[0];
+                if (!desiredIds.contains(id)) {
                     sql.delete("comment_audio", "id=?",
-                            new String[]{String.valueOf(audio.id)});
-                    deleteAudioFile(context, audio.path);
+                            new String[]{String.valueOf(id)});
+                    String path = i < oldPaths.size() ? oldPaths.get(i) : null;
+                    deleteAudioFile(context, path);
                 }
             }
             sql.setTransactionSuccessful();

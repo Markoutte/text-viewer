@@ -120,4 +120,5 @@
     <string name="comment_audio_recording_failed">Could not record audio</string>
     <string name="comment_audio_permission_denied">Microphone permission is required</string>
     <string name="comment_audio_all">Total audio: %1$d</string>
+    <string name="comment_audio_empty">No recordings</string>
 </resources>

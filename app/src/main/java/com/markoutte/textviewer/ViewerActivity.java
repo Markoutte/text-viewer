@@ -168,6 +168,8 @@ public class ViewerActivity extends Activity {
         String quote;
         String existing;
         String inputText;
+        long commentId;
+        boolean keepSaved = true;
         boolean listExpanded;
         List<CommentAudio> originalAudios = new ArrayList<>();
         List<CommentAudio> workingAudios = new ArrayList<>();
@@ -3719,6 +3721,8 @@ public class ViewerActivity extends Activity {
             object.put("quote", state.quote == null ? "" : state.quote);
             object.put("existing", state.existing == null ? "" : state.existing);
             object.put("inputText", state.inputText == null ? "" : state.inputText);
+            object.put("commentId", state.commentId);
+            object.put("keepSaved", state.keepSaved);
             object.put("listExpanded", state.listExpanded);
             JSONArray audios = new JSONArray();
             for (CommentAudio audio : state.workingAudios) {
@@ -3754,6 +3758,8 @@ public class ViewerActivity extends Activity {
             state.quote = object.optString("quote", "");
             state.existing = object.optString("existing", "");
             state.inputText = object.optString("inputText", "");
+            state.commentId = object.optLong("commentId", 0);
+            state.keepSaved = object.optBoolean("keepSaved", true);
             state.listExpanded = object.optBoolean("listExpanded", false);
             JSONArray audios = object.optJSONArray("audios");
             if (audios != null) {
@@ -3837,12 +3843,52 @@ public class ViewerActivity extends Activity {
         editorState.inputText = initialText == null ? "" : initialText;
         editorState.originalAudios = originalAudios;
         editorState.workingAudios = workingAudios;
+        if (editingComment != null) {
+            editorState.commentId = editingComment.id;
+        } else if (useRestore && restoreState != null) {
+            editorState.commentId = restoreState.commentId;
+            editorState.keepSaved = restoreState.keepSaved;
+        } else {
+            editorState.keepSaved = true;
+        }
         activeCommentEditor = editorState;
-        final boolean[] committed = {false};
+
+        final DocumentComment[] targetComment = {editingComment};
+        if (targetComment[0] == null && editorState.commentId > 0) {
+            targetComment[0] = findCommentById(editorState.commentId);
+        }
+        if (targetComment[0] == null) {
+            String initialBody = initialText == null ? "" : initialText;
+            String key = currentCommentKey();
+            DocumentComment created = CommentStore.addComment(this, key,
+                    displayName, start, end, quote, initialBody, occurrence,
+                    anchorPage, anchorX, anchorY);
+            if (created == null) {
+                created = new DocumentComment(System.nanoTime(),
+                        start, end, quote, initialBody);
+                created.occurrence = occurrence;
+                created.anchorPage = anchorPage;
+                created.anchorX = anchorX;
+                created.anchorY = anchorY;
+                created.createdAt = System.currentTimeMillis();
+                created.updatedAt = created.createdAt;
+            }
+            comments.add(created);
+            Collections.sort(comments, (left, right) ->
+                    Integer.compare(left.start, right.start));
+            targetComment[0] = created;
+            editorState.commentId = created.id;
+            updateCommentAnchorContextFromText(created, start, end);
+            if (created.id > 0 && !workingAudios.isEmpty()) {
+                CommentStore.syncCommentAudio(this, created.id, null, workingAudios);
+            }
+            created.audios = new ArrayList<>(workingAudios);
+        }
+        final boolean[] suppressDismissSave = {false};
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(12), dp(20), 0);
+        content.setPadding(dp(20), dp(12), dp(20), dp(16));
         content.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -3864,6 +3910,15 @@ public class ViewerActivity extends Activity {
         input.setHintTextColor(color(R.color.text_secondary));
         input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         input.setTypeface(android.graphics.Typeface.MONOSPACE);
+        final Handler textSaveHandler = new Handler(Looper.getMainLooper());
+        final Runnable saveTextNow = () -> {
+            DocumentComment target = targetComment[0];
+            if (target == null || target.id <= 0) return;
+            String body = input.getText() == null ? "" : input.getText().toString();
+            if (body.equals(target.comment)) return;
+            CommentStore.updateCommentText(this, target, target.comment, body);
+            updateCommentOverlays();
+        };
         final java.util.List<Object> commentSpans = new java.util.ArrayList<>();
         final boolean[] highlightingComment = {false};
         final Runnable applyMarkdownHighlight = () -> {
@@ -3910,6 +3965,8 @@ public class ViewerActivity extends Activity {
                     editorState.inputText = s == null ? "" : s.toString();
                 }
                 applyMarkdownHighlight.run();
+                textSaveHandler.removeCallbacks(saveTextNow);
+                textSaveHandler.postDelayed(saveTextNow, 350L);
             }
         });
         if (initialText != null) {
@@ -3922,42 +3979,86 @@ public class ViewerActivity extends Activity {
 
         final Handler audioHandler = new Handler(Looper.getMainLooper());
 
-        // Bottom-right floating dictaphone row (link left of the record button),
-        // followed by the animated audio list and the bottom action bar.
-        LinearLayout audioHeaderRow = new LinearLayout(this);
-        audioHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
-        audioHeaderRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        audioHeaderRow.setPadding(0, dp(2), dp(4), dp(2));
-
-        final TextView audioLink = new TextView(this);
-        audioLink.setTextColor(color(R.color.accent));
-        audioLink.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
-        audioLink.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        audioLink.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
-        audioLink.setPadding(0, dp(10), dp(8), dp(10));
-        audioLink.setClickable(true);
-        audioLink.setVisibility(View.INVISIBLE);
+        // Centered floating dictaphone button with an expand/collapse chevron
+        // pinned to the right edge; the recordings panel slides out below.
+        FrameLayout audioHeaderRow = new FrameLayout(this);
+        int headerHeight = dp(68);
+        audioHeaderRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, headerHeight));
 
         final ImageButton recordButton = new ImageButton(this);
         recordButton.setImageResource(R.drawable.ic_mic);
         recordButton.setContentDescription(getString(R.string.comment_audio_record));
         recordButton.setBackgroundResource(R.drawable.mic_button_background);
-        int micPadding = dp(14);
+        int micPadding = dp(16);
         recordButton.setPadding(micPadding, micPadding, micPadding, micPadding);
         recordButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         recordButton.setClickable(true);
         recordButton.setElevation(dp(3));
-        int micSize = dp(56);
-        LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(micSize, micSize);
-        micParams.leftMargin = dp(6);
-        audioHeaderRow.addView(audioLink, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        int micSize = dp(64);
+        FrameLayout.LayoutParams micParams = new FrameLayout.LayoutParams(
+                micSize, micSize, android.view.Gravity.CENTER);
         audioHeaderRow.addView(recordButton, micParams);
+
+        final boolean[] keepSaved = {editorState.keepSaved};
+        final ImageButton bookmarkButton = new ImageButton(this);
+        bookmarkButton.setImageResource(keepSaved[0]
+                ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark_outline);
+        bookmarkButton.setColorFilter(color(R.color.accent));
+        bookmarkButton.setContentDescription(getString(R.string.comment_bookmark));
+        android.util.TypedValue bookmarkRipple = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(
+                android.R.attr.selectableItemBackgroundBorderless, bookmarkRipple, true)
+                && bookmarkRipple.resourceId != 0) {
+            bookmarkButton.setBackgroundResource(bookmarkRipple.resourceId);
+        }
+        bookmarkButton.setPadding(dp(10), dp(10), dp(10), dp(10));
+        bookmarkButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        bookmarkButton.setClickable(true);
+        bookmarkButton.setOnClickListener(v -> {
+            keepSaved[0] = !keepSaved[0];
+            editorState.keepSaved = keepSaved[0];
+            bookmarkButton.setImageResource(keepSaved[0]
+                    ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark_outline);
+        });
+        FrameLayout.LayoutParams bookmarkParams = new FrameLayout.LayoutParams(
+                dp(48), dp(48), android.view.Gravity.START
+                | android.view.Gravity.CENTER_VERTICAL);
+        audioHeaderRow.addView(bookmarkButton, bookmarkParams);
+
+        final RecordingWaveView recordingWave = new RecordingWaveView(
+                this, color(R.color.accent));
+        recordingWave.setVisibility(View.GONE);
+        recordingWave.setAlpha(0f);
+        FrameLayout.LayoutParams waveParams = new FrameLayout.LayoutParams(
+                dp(64), dp(44), android.view.Gravity.START
+                | android.view.Gravity.CENTER_VERTICAL);
+        audioHeaderRow.addView(recordingWave, waveParams);
+
+        final ImageButton expandButton = new ImageButton(this);
+        expandButton.setImageResource(R.drawable.ic_chevron_up);
+        expandButton.setContentDescription(getString(R.string.comment_audio_empty));
+        expandButton.setColorFilter(color(R.color.accent));
+        android.util.TypedValue expandRipple = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(
+                android.R.attr.selectableItemBackgroundBorderless, expandRipple, true)
+                && expandRipple.resourceId != 0) {
+            expandButton.setBackgroundResource(expandRipple.resourceId);
+        }
+        expandButton.setPadding(dp(10), dp(10), dp(10), dp(10));
+        expandButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        expandButton.setClickable(true);
+        int expandSize = dp(44);
+        FrameLayout.LayoutParams expandParams = new FrameLayout.LayoutParams(
+                expandSize, expandSize,
+                android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        audioHeaderRow.addView(expandButton, expandParams);
         content.addView(audioHeaderRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, headerHeight));
 
         final ScrollView audioScroll = new ScrollView(this);
         audioScroll.setVisibility(View.GONE);
+        audioScroll.setVerticalScrollBarEnabled(true);
         final LinearLayout audioList = new LinearLayout(this);
         audioList.setOrientation(LinearLayout.VERTICAL);
         audioList.setPadding(0, dp(4), 0, dp(4));
@@ -4044,26 +4145,45 @@ public class ViewerActivity extends Activity {
         };
 
         updateHeaderRef[0] = () -> {
-            int count = workingAudios.size();
-            audioLink.setVisibility(count > 0 ? View.VISIBLE : View.INVISIBLE);
-            audioLink.setText(getString(R.string.comment_audio_all, count));
+            expandButton.setImageResource(listExpanded[0]
+                    ? R.drawable.ic_chevron_down : R.drawable.ic_chevron_up);
+        };
+        final Runnable syncAudios = () -> {
+            DocumentComment target = targetComment[0];
+            if (target == null || target.id <= 0) return;
+            CommentStore.syncCommentAudio(this, target.id, null, workingAudios);
+            target.audios = new ArrayList<>(workingAudios);
+            updateCommentOverlays();
         };
         rebuildListRef[0] = () -> {
             audioViews.clear();
             audioList.removeAllViews();
-            for (CommentAudio audio : workingAudios) {
-                AudioNoteView noteView = new AudioNoteView(this, audio, noteListener);
-                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, cardHeight);
-                cardParams.bottomMargin = cardGap;
-                audioList.addView(noteView, cardParams);
-                audioViews.put(audio, noteView);
+            if (workingAudios.isEmpty()) {
+                TextView empty = new TextView(this);
+                empty.setText(R.string.comment_audio_empty);
+                empty.setTextColor(color(R.color.text_secondary));
+                empty.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
+                empty.setGravity(android.view.Gravity.CENTER);
+                empty.setPadding(0, dp(12), 0, dp(12));
+                audioList.addView(empty, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else {
+                for (CommentAudio audio : workingAudios) {
+                    AudioNoteView noteView = new AudioNoteView(this, audio, noteListener);
+                    LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, cardHeight);
+                    cardParams.bottomMargin = cardGap;
+                    audioList.addView(noteView, cardParams);
+                    audioViews.put(audio, noteView);
+                }
             }
             refreshPlaybackRef[0].run();
         };
         updateListHeightRef[0] = () -> {
             if (!listExpanded[0]) return;
-            int desired = Math.min(maxListHeight,
+            int desired = workingAudios.isEmpty() ? dp(56)
+                    : Math.min(maxListHeight,
                     workingAudios.size() * (cardHeight + cardGap) + dp(8));
             if (listAnimator[0] != null) listAnimator[0].cancel();
             listAnimator[0] = animateViewHeight(audioScroll, audioScrollParams,
@@ -4077,24 +4197,19 @@ public class ViewerActivity extends Activity {
             }
             workingAudios.remove(audio);
             audioViews.remove(audio);
+            syncAudios.run();
             updateHeaderRef[0].run();
-            if (workingAudios.isEmpty()) {
-                listExpanded[0] = false;
-                editorState.listExpanded = false;
-                if (listAnimator[0] != null) listAnimator[0].cancel();
-                audioScrollParams.height = 0;
-                audioScroll.setVisibility(View.GONE);
-            } else if (listExpanded[0]) {
+            if (listExpanded[0]) {
                 rebuildListRef[0].run();
                 updateListHeightRef[0].run();
             }
         };
 
-        audioLink.setOnClickListener(v -> {
-            if (workingAudios.isEmpty()) return;
+        expandButton.setOnClickListener(v -> {
             if (listExpanded[0]) {
                 listExpanded[0] = false;
                 editorState.listExpanded = false;
+                updateHeaderRef[0].run();
                 if (listAnimator[0] != null) listAnimator[0].cancel();
                 listAnimator[0] = animateViewHeight(audioScroll, audioScrollParams,
                         audioScrollParams.height, 0, 200L,
@@ -4104,8 +4219,10 @@ public class ViewerActivity extends Activity {
             } else {
                 listExpanded[0] = true;
                 editorState.listExpanded = true;
+                updateHeaderRef[0].run();
                 rebuildListRef[0].run();
-                int desired = Math.min(maxListHeight,
+                int desired = workingAudios.isEmpty() ? dp(56)
+                        : Math.min(maxListHeight,
                         workingAudios.size() * (cardHeight + cardGap) + dp(8));
                 audioScrollParams.height = 0;
                 audioScroll.setVisibility(View.VISIBLE);
@@ -4138,6 +4255,17 @@ public class ViewerActivity extends Activity {
                     audioRecorder = recorder;
                     recordingSamples.clear();
                     recordButton.setAlpha(0.65f);
+                    recordingWave.animate().cancel();
+                    recordingWave.setVisibility(View.VISIBLE);
+                    recordingWave.setAlpha(0f);
+                    recordingWave.setTranslationX(-dp(12));
+                    recordingWave.animate().alpha(1f).translationX(0f)
+                            .setDuration(180L).start();
+                    recordingWave.startWave();
+                    bookmarkButton.animate().cancel();
+                    bookmarkButton.animate().alpha(0f).setDuration(120L)
+                            .withEndAction(() -> bookmarkButton.setVisibility(View.GONE))
+                            .start();
                     audioHandler.postDelayed(samplerRef[0], 70L);
                 } else {
                     Toast.makeText(ViewerActivity.this,
@@ -4158,16 +4286,28 @@ public class ViewerActivity extends Activity {
             long duration = audioRecorder.stop();
             audioRecorder = null;
             recordButton.setAlpha(1f);
+            recordingWave.stopWave();
+            recordingWave.animate().cancel();
+            recordingWave.animate().alpha(0f).setDuration(160L)
+                    .withEndAction(() -> recordingWave.setVisibility(View.GONE))
+                    .start();
+            bookmarkButton.animate().cancel();
+            bookmarkButton.setVisibility(View.VISIBLE);
+            bookmarkButton.setAlpha(0f);
+            bookmarkButton.animate().alpha(1f).setDuration(160L).start();
             if (duration >= 0 && recordedFile != null && recordedFile.isFile()) {
                 String waveform = buildWaveformString(recordingSamples);
                 CommentAudio audio = new CommentAudio(0, 0,
                         recordedFile.getAbsolutePath(), duration, waveform,
                         System.currentTimeMillis());
                 workingAudios.add(audio);
+                syncAudios.run();
                 updateHeaderRef[0].run();
                 if (listExpanded[0]) {
                     rebuildListRef[0].run();
                     updateListHeightRef[0].run();
+                } else {
+                    expandButton.performClick();
                 }
             } else {
                 Toast.makeText(ViewerActivity.this,
@@ -4200,89 +4340,12 @@ public class ViewerActivity extends Activity {
         });
         updateHeaderRef[0].run();
 
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
-        actions.setPadding(0, dp(2), 0, dp(4));
-
-        if (editIndex >= 0) {
-            TextView delete = createCommentDialogButton(
-                    R.string.delete_comment, 0xFFB3261E);
-            delete.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            actions.addView(delete, deleteParams);
-            delete.setOnClickListener(v -> {
-                audioPlayer.stop();
-                if (audioRecorder != null) {
-                    audioRecorder.cancel();
-                    audioRecorder = null;
-                }
-                deleteCommentAt(editIndex);
-                dialog.dismiss();
-            });
-        } else {
-            actions.addView(new View(this), new LinearLayout.LayoutParams(
-                    0, 1, 1f));
-        }
-        TextView cancel = createCommentDialogButton(
-                android.R.string.cancel, color(R.color.accent));
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        actions.addView(cancel);
-        TextView save = createCommentDialogButton(
-                R.string.save, color(R.color.accent));
-        save.setOnClickListener(v -> {
-            if (audioRecorder != null && audioRecorder.isRecording()) {
-                stopRecordingAndAppend.run();
-            }
-            audioPlayer.stop();
-            String body = input.getText().toString().trim();
-            DocumentComment target = null;
-            if (editIndex >= 0 && editIndex < comments.size()) {
-                DocumentComment comment = comments.get(editIndex);
-                CommentStore.updateCommentText(this, comment,
-                        comment.comment, body);
-                target = comment;
-            } else {
-                String key = currentCommentKey();
-                DocumentComment created = CommentStore.addComment(this, key,
-                        displayName, start, end, quote, body, occurrence,
-                        anchorPage, anchorX, anchorY);
-                if (created == null) {
-                    created = new DocumentComment(System.nanoTime(),
-                            start, end, quote, body);
-                    created.occurrence = occurrence;
-                    created.anchorPage = anchorPage;
-                    created.anchorX = anchorX;
-                    created.anchorY = anchorY;
-                    created.createdAt = System.currentTimeMillis();
-                    created.updatedAt = created.createdAt;
-                }
-                comments.add(created);
-                Collections.sort(comments, (left, right) ->
-                        Integer.compare(left.start, right.start));
-                target = created;
-            }
-            if (target != null && target.id > 0) {
-                CommentStore.syncCommentAudio(this, target.id,
-                        originalAudios, workingAudios);
-            }
-            if (target != null) {
-                target.audios = new ArrayList<>(workingAudios);
-                int anchorStart = editIndex >= 0 ? target.start : start;
-                int anchorEnd = editIndex >= 0 ? target.end : end;
-                updateCommentAnchorContextFromText(target, anchorStart, anchorEnd);
-            }
-            committed[0] = true;
-            updateCommentOverlays();
-            dialog.dismiss();
-        });
-        actions.addView(save);
-        content.addView(actions, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
         dialog.setOnDismissListener(d -> {
+            textSaveHandler.removeCallbacks(saveTextNow);
+            if (!suppressDismissSave[0] && targetComment[0] != null
+                    && !isChangingConfigurations()) {
+                saveTextNow.run();
+            }
             audioHandler.removeCallbacksAndMessages(null);
             if (audioRecorder != null) {
                 audioRecorder.cancel();
@@ -4291,13 +4354,36 @@ public class ViewerActivity extends Activity {
             audioPlayer.stop();
             if (listAnimator[0] != null) listAnimator[0].cancel();
             if (activeCommentEditor == editorState) activeCommentEditor = null;
-            if (!committed[0] && !isChangingConfigurations()) {
+            if (!isChangingConfigurations()) {
                 for (CommentAudio audio : workingAudios) {
                     if (audio != null && audio.id <= 0) {
                         CommentStore.deleteAudioFile(ViewerActivity.this, audio.path);
                     }
                 }
+                updateCommentOverlays();
             }
+        });
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_BACK && event != null
+                    && event.getAction() == KeyEvent.ACTION_UP) {
+                textSaveHandler.removeCallbacks(saveTextNow);
+                audioPlayer.stop();
+                if (!keepSaved[0]) {
+                    suppressDismissSave[0] = true;
+                    DocumentComment target = targetComment[0];
+                    targetComment[0] = null;
+                    if (target != null) {
+                        int index = comments.indexOf(target);
+                        if (index >= 0) deleteCommentAt(index);
+                    }
+                } else if (targetComment[0] != null) {
+                    saveTextNow.run();
+                }
+                dialog.dismiss();
+                return true;
+            }
+            return false;
         });
 
         dialog.setContentView(content, new ViewGroup.LayoutParams(
@@ -4313,12 +4399,10 @@ public class ViewerActivity extends Activity {
             window.setSoftInputMode(
                     android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
-        if (restoreExpanded && !workingAudios.isEmpty()) {
-            audioLink.post(() -> {
-                if (!destroyed && dialog.isShowing()
-                        && audioLink.getVisibility() == View.VISIBLE) {
-                    audioLink.performClick();
-                }
+        updateHeaderRef[0].run();
+        if (restoreExpanded) {
+            expandButton.post(() -> {
+                if (!destroyed && dialog.isShowing()) expandButton.performClick();
             });
         }
     }

@@ -140,7 +140,7 @@ final class AudioNoteView extends View {
         canvas.restore();
 
         float padding = dp(10f);
-        float buttonRadius = dp(12f);
+        float buttonRadius = dp(15f);
         float buttonCenterX = padding + buttonRadius;
         float centerY = height / 2f;
         String duration = CommentStore.formatAudioDuration(audio.duration);
@@ -169,9 +169,9 @@ final class AudioNoteView extends View {
         // Play / pause button
         canvas.drawCircle(buttonCenterX, centerY, buttonRadius, buttonPaint);
         if (playing) {
-            float barW = dp(3.2f);
-            float barH = dp(10f);
-            float gap = dp(3.5f);
+            float barW = dp(4f);
+            float barH = dp(13f);
+            float gap = dp(4.5f);
             canvas.drawRoundRect(buttonCenterX - gap / 2f - barW, centerY - barH / 2f,
                     buttonCenterX - gap / 2f, centerY + barH / 2f,
                     dp(1f), dp(1f), iconPaint);
@@ -180,7 +180,7 @@ final class AudioNoteView extends View {
                     dp(1f), dp(1f), iconPaint);
         } else {
             Path triangle = new Path();
-            float size = dp(10f);
+            float size = dp(13.5f);
             float left = buttonCenterX - size * 0.32f;
             triangle.moveTo(left, centerY - size / 2f);
             triangle.lineTo(left + size * 0.85f, centerY);
@@ -196,7 +196,7 @@ final class AudioNoteView extends View {
 
     private boolean isPlayButtonTap(float x, float y) {
         float padding = dp(10f);
-        float buttonRadius = dp(12f);
+        float buttonRadius = dp(15f);
         float cx = padding + buttonRadius;
         float cy = getHeight() / 2f;
         float hit = buttonRadius + dp(8f);
@@ -209,7 +209,7 @@ final class AudioNoteView extends View {
             return;
         }
         float padding = dp(10f);
-        float buttonRadius = dp(12f);
+        float buttonRadius = dp(15f);
         String duration = CommentStore.formatAudioDuration(audio.duration);
         float durationWidth = textPaint.measureText(duration);
         float waveStart = padding + buttonRadius * 2f + dp(8f);
@@ -228,13 +228,15 @@ final class AudioNoteView extends View {
                 downY = event.getY();
                 lastDx = 0f;
                 swiping = false;
-                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 return true;
             case MotionEvent.ACTION_MOVE: {
                 float dx = event.getX() - downX;
                 float dy = event.getY() - downY;
                 if (!swiping && Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) {
                     swiping = true;
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    }
                 }
                 if (swiping) {
                     lastDx = dx;
