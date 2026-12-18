@@ -179,4 +179,24 @@
     <string name="canvas_eraser">Eraser</string>
     <string name="canvas_vector">Bezier shape</string>
     <string name="canvas_finish">Finish shape</string>
+    <string name="processing_task_cache">Caching</string>
+    <string name="menu_cached_data">Cached data</string>
+    <string name="cached_data_title">Cached documents</string>
+    <string name="cached_data_empty">No cached document data.</string>
+    <string name="cached_data_clear_all">Clear all</string>
+    <string name="cached_data_clear_confirm_title">Clear all caches?</string>
+    <string name="cached_data_clear_confirm_message">Delete cached data for all documents?</string>
+    <string name="cached_data_delete">Delete</string>
+    <string name="cached_data_delete_confirm_title">Delete cache?</string>
+    <string name="cached_data_delete_confirm_message">Delete cached data for this document?</string>
+    <string name="cached_data_document_cached">Document: saved in cache (%1$s)</string>
+    <string name="cached_data_document_not_cached">Document: original file is used</string>
+    <string name="cached_data_pages">Pages: %1$d</string>
+    <string name="cached_data_text">Text layer: %1$d pages, %2$d lines</string>
+    <string name="cached_data_outline">Table of contents: %1$d items</string>
+    <string name="cached_data_size">Cache size: %1$s</string>
+    <string name="cached_data_updated">Saved: %1$s</string>
+    <string name="cached_data_total">Total: %1$d documents, %2$s</string>
+    <string name="cached_data_deleted">Cache deleted</string>
+    <string name="cached_data_cleared">All caches cleared</string>
 </resources>

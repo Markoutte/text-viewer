@@ -62,6 +62,8 @@ final class PdfPreview {
         private volatile int streamProgress;
         private volatile int pageTreeProgress;
         private volatile int extractedPageCount;
+        private volatile boolean cacheFinished;
+        private volatile int cacheProgress;
         private final int limit;
         private final int screenTarget;
         private final float pageFactor;
@@ -71,7 +73,7 @@ final class PdfPreview {
         Session(File pageDir, PdfRenderer renderer, ParcelFileDescriptor descriptor,
                 File tempFile, List<PdfTextExtractor.PageText> pageTexts,
                 List<PdfTextExtractor.OutlineItem> outline, int limit,
-                int screenTarget, float pageFactor) {
+                int screenTarget, float pageFactor, boolean cachedResult) {
             this.pageDir = pageDir;
             this.renderer = renderer;
             this.descriptor = descriptor;
@@ -89,6 +91,16 @@ final class PdfPreview {
             this.limit = limit;
             this.screenTarget = screenTarget;
             this.pageFactor = pageFactor;
+            if (cachedResult) {
+                documentPrepared = true;
+                parseProgress = 100;
+                streamProgress = 100;
+                pageTreeProgress = 100;
+                outlineReady = true;
+                textFinished = true;
+                cacheFinished = true;
+                cacheProgress = 100;
+            }
         }
 
         interface TextListener {
@@ -127,6 +139,27 @@ final class PdfPreview {
 
         boolean isOutlineReady() {
             return outlineReady;
+        }
+
+        boolean isCacheFinished() {
+            return cacheFinished;
+        }
+
+        int getCacheProgress() {
+            return Math.max(0, Math.min(100, cacheProgress));
+        }
+
+        void setCacheProgress(int percent) {
+            if (closed) return;
+            int clamped = Math.max(0, Math.min(100, percent));
+            if (clamped > cacheProgress) cacheProgress = clamped;
+        }
+
+        void markCacheFinished() {
+            if (closed) return;
+            cacheProgress = 100;
+            cacheFinished = true;
+            notifyTextListener();
         }
 
         boolean isDocumentPrepared() {
@@ -331,7 +364,8 @@ final class PdfPreview {
     }
 
     static Result renderHtml(Context context, byte[] data, Uri uri, File file,
-                             boolean dark, int preferredPage) throws IOException {
+                             boolean dark, int preferredPage, String cacheKey,
+                             String cacheName, String cacheFingerprint) throws IOException {
         File tempFile = null;
         ParcelFileDescriptor descriptor = null;
         PdfRenderer renderer = null;
@@ -367,14 +401,12 @@ final class PdfPreview {
                     throw seekableOrInvalid;
                 }
             }
-            final List<PdfTextExtractor.PageText> pageTexts = null;
-            final List<PdfTextExtractor.OutlineItem> outline = Collections.emptyList();
             int totalPages = renderer.getPageCount();
             int limit = totalPages;
             pageDir = createPageDirectory(context);
             if (limit <= 0) {
                 String html = PreviewHtml.pdf(new ArrayList<String>(), new ArrayList<int[]>(),
-                        pageTexts, dark, context.getString(R.string.pdf_page_alt),
+                        null, dark, context.getString(R.string.pdf_page_alt),
                         context.getString(R.string.pdf_no_pages));
                 try {
                     renderer.close();
@@ -394,6 +426,16 @@ final class PdfPreview {
                 success = true;
                 return new Result(html, null);
             }
+            PdfDocumentCache.Loaded cached = null;
+            if (cacheKey != null && !cacheKey.isEmpty()
+                    && cacheFingerprint != null && !cacheFingerprint.isEmpty()) {
+                cached = PdfDocumentCache.load(context, cacheKey, cacheFingerprint, limit);
+            }
+            final boolean fromCache = cached != null;
+            final List<PdfTextExtractor.PageText> initialPages =
+                    fromCache ? cached.pages : null;
+            final List<PdfTextExtractor.OutlineItem> initialOutline =
+                    fromCache ? cached.outline : Collections.emptyList();
             int screenWidth = 0;
             try {
                 android.util.DisplayMetrics metrics = context.getResources().getDisplayMetrics();
@@ -447,10 +489,11 @@ final class PdfPreview {
                 pageSizes.add(new int[]{width, height});
             }
             String note = null;
-            String html = PreviewHtml.pdf(pageUrls, pageSizes, pageTexts, dark,
+            String html = PreviewHtml.pdf(pageUrls, pageSizes, null, dark,
                     context.getString(R.string.pdf_page_alt), note);
             Session session = new Session(pageDir, renderer, descriptor, tempFile,
-                    pageTexts, outline, limit, screenTarget, pageFactor);
+                    initialPages, initialOutline, limit, screenTarget, pageFactor,
+                    fromCache);
             if (preferredPage > 0 && preferredPage <= limit) {
                 session.setPriorityPage(preferredPage - 1);
                 final Session prewarmSession = session;
@@ -467,58 +510,91 @@ final class PdfPreview {
             final byte[] sourceData = data;
             final Uri sourceUri = uri;
             final File sourceFile = file;
-            new Thread(() -> {
-                try {
-                    android.os.Process.setThreadPriority(
-                            android.os.Process.THREAD_PRIORITY_BACKGROUND);
-                } catch (Throwable ignored) {
-                    // Continue with the default priority if this fails.
-                }
-                boolean outlineStarted = false;
-                try {
-                    byte[] pdfBytes = readDocumentBytes(
-                            appContext, sourceData, sourceUri, sourceFile);
-                    if (pdfBytes != null) {
-                        final PdfTextExtractor.Document document =
-                                PdfTextExtractor.openDocument(pdfBytes,
-                                        session::setDocumentStageProgress);
-                        session.setDocumentPrepared();
-                        outlineStarted = true;
-                        new Thread(() -> {
-                            try {
-                                android.os.Process.setThreadPriority(
-                                        android.os.Process.THREAD_PRIORITY_BACKGROUND);
-                            } catch (Throwable ignored) {
-                                // Continue with the default priority if this fails.
+            if (!fromCache) {
+                final Context cacheContext = appContext;
+                final String finalCacheKey = cacheKey;
+                final String finalCacheName = cacheName;
+                final String finalCacheFingerprint = cacheFingerprint;
+                new Thread(() -> {
+                    try {
+                        android.os.Process.setThreadPriority(
+                                android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                    } catch (Throwable ignored) {
+                        // Continue with the default priority if this fails.
+                    }
+                    PdfTextExtractor.Document document = null;
+                    Thread outlineThread = null;
+                    boolean outlineStarted = false;
+                    try {
+                        byte[] pdfBytes = readDocumentBytes(
+                                appContext, sourceData, sourceUri, sourceFile);
+                        if (pdfBytes != null) {
+                            document = PdfTextExtractor.openDocument(pdfBytes,
+                                    session::setDocumentStageProgress);
+                            final PdfTextExtractor.Document outlineDocument = document;
+                            session.setDocumentPrepared();
+                            outlineStarted = true;
+                            outlineThread = new Thread(() -> {
+                                try {
+                                    android.os.Process.setThreadPriority(
+                                            android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                                } catch (Throwable ignored) {
+                                    // Continue with the default priority if this fails.
+                                }
+                                try {
+                                    session.setOutline(outlineDocument.extractOutline());
+                                } catch (Throwable ignored) {
+                                    session.setOutline(Collections.emptyList());
+                                }
+                            }, "pdf-outline-extract");
+                            outlineThread.start();
+                            int total = document.getPageCount();
+                            boolean[] extracted = new boolean[total];
+                            int remaining = total;
+                            while (remaining > 0 && !session.isClosed()) {
+                                int page = nearestUnextracted(extracted,
+                                        session.getPriorityPage());
+                                if (page < 0) break;
+                                session.setPageText(page, document.extractPage(page));
+                                extracted[page] = true;
+                                remaining--;
                             }
-                            try {
-                                session.setOutline(document.extractOutline());
-                            } catch (Throwable ignored) {
-                                session.setOutline(Collections.emptyList());
-                            }
-                        }, "pdf-outline-extract").start();
-                        int total = document.getPageCount();
-                        boolean[] extracted = new boolean[total];
-                        int remaining = total;
-                        while (remaining > 0 && !session.isClosed()) {
-                            int page = nearestUnextracted(extracted,
-                                    session.getPriorityPage());
-                            if (page < 0) break;
-                            session.setPageText(page, document.extractPage(page));
-                            extracted[page] = true;
-                            remaining--;
+                        } else {
+                            session.setOutline(Collections.emptyList());
                         }
-                    } else {
-                        session.setOutline(Collections.emptyList());
+                    } catch (Throwable ignored) {
+                        // Text selection and outline are enhancements; page rendering still works.
+                        if (!outlineStarted) {
+                            session.setOutline(Collections.emptyList());
+                        }
                     }
-                } catch (Throwable ignored) {
-                    // Text selection and outline are enhancements; page rendering still works.
-                    if (!outlineStarted) {
-                        session.setOutline(Collections.emptyList());
+                    if (outlineThread != null) {
+                        try {
+                            outlineThread.join();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
                     }
-                }
-                session.markTextFinished();
-            }, "pdf-text-extract").start();
+                    if (document != null && !session.isClosed()
+                            && session.getExtractedPageCount() >= document.getPageCount()
+                            && session.isOutlineReady()
+                            && finalCacheKey != null && !finalCacheKey.isEmpty()
+                            && finalCacheFingerprint != null
+                            && !finalCacheFingerprint.isEmpty()) {
+                        try {
+                            PdfDocumentCache.save(cacheContext, finalCacheKey,
+                                    finalCacheFingerprint, finalCacheName,
+                                    session.getPageTexts(), session.getOutline(),
+                                    sourceData, sourceUri, sourceFile,
+                                    session::setCacheProgress);
+                        } catch (Throwable ignored) {
+                            // Caching is an optional enhancement.
+                        }
+                    }
+                    session.markCacheFinished();
+                    session.markTextFinished();
+                }, "pdf-text-extract").start();
+            }
             success = true;
             return new Result(html, session);
         } finally {

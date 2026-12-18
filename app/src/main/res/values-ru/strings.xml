@@ -179,4 +179,24 @@
     <string name="canvas_eraser">Ластик</string>
     <string name="canvas_vector">Кривая Безье</string>
     <string name="canvas_finish">Завершить фигуру</string>
+    <string name="processing_task_cache">Кэширование</string>
+    <string name="menu_cached_data">Кэшированные данные</string>
+    <string name="cached_data_title">Кэшированные документы</string>
+    <string name="cached_data_empty">Кэшированных данных документов нет.</string>
+    <string name="cached_data_clear_all">Очистить все</string>
+    <string name="cached_data_clear_confirm_title">Очистить все кэши?</string>
+    <string name="cached_data_clear_confirm_message">Удалить кэшированные данные всех документов?</string>
+    <string name="cached_data_delete">Удалить</string>
+    <string name="cached_data_delete_confirm_title">Удалить кэш?</string>
+    <string name="cached_data_delete_confirm_message">Удалить кэшированные данные этого документа?</string>
+    <string name="cached_data_document_cached">Документ: сохранён в кэше (%1$s)</string>
+    <string name="cached_data_document_not_cached">Документ: используется исходный файл</string>
+    <string name="cached_data_pages">Страниц: %1$d</string>
+    <string name="cached_data_text">Текстовый слой: %1$d стр., %2$d строк</string>
+    <string name="cached_data_outline">Оглавление: %1$d пунктов</string>
+    <string name="cached_data_size">Размер кэша: %1$s</string>
+    <string name="cached_data_updated">Сохранено: %1$s</string>
+    <string name="cached_data_total">Всего: %1$d документов, %2$s</string>
+    <string name="cached_data_deleted">Кэш удалён</string>
+    <string name="cached_data_cleared">Все кэши очищены</string>
 </resources>

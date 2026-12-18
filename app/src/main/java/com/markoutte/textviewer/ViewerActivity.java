@@ -1640,6 +1640,34 @@ public class ViewerActivity extends Activity {
         return null;
     }
 
+    private static String pdfSourceFingerprint(TextLoader.Result result, File sourceFile) {
+        if (result == null) return null;
+        long size = result.totalSize > 0 ? result.totalSize : result.bytesRead;
+        long modified = sourceFile != null ? sourceFile.lastModified() : 0L;
+        StringBuilder builder = new StringBuilder();
+        builder.append(size).append(':').append(modified);
+        byte[] data = result.data;
+        if (data != null && data.length > 0) {
+            try {
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                int sample = Math.min(65536, data.length);
+                digest.update(data, 0, sample);
+                if (data.length > sample) {
+                    digest.update(data, data.length - sample, sample);
+                }
+                digest.update(Long.toString(size).getBytes(StandardCharsets.UTF_8));
+                byte[] hash = digest.digest();
+                builder.append(':');
+                for (int i = 0; i < Math.min(16, hash.length); i++) {
+                    builder.append(String.format(Locale.US, "%02x", hash[i] & 0xff));
+                }
+            } catch (Exception ignored) {
+                // Fall back to size and modification time.
+            }
+        }
+        return builder.toString();
+    }
+
     private static int savedPdfPageForOpen(Context context, Uri target, File localFile) {
         String key = documentKeyForOpen(target, localFile);
         if (key == null) return 0;
@@ -2029,9 +2057,11 @@ public class ViewerActivity extends Activity {
                     && result.data.length <= HEX_MAX_BYTES) {
                 data = result.data;
             }
+            String cacheKey = documentKeyForOpen(sourceUri, sourceFile);
+            String cacheFingerprint = pdfSourceFingerprint(result, sourceFile);
             PdfPreview.Result rendered = PdfPreview.renderHtml(
                     getApplicationContext(), data, sourceUri, sourceFile, darkTheme,
-                    preferredPage);
+                    preferredPage, cacheKey, name, cacheFingerprint);
             return new Prepared(result, Kind.PDF, rendered.html, editable,
                     rendered.session);
         } catch (Throwable failure) {
@@ -2296,6 +2326,8 @@ public class ViewerActivity extends Activity {
                 getString(R.string.processing_task_text), extracted, total));
         tasks.add(new ProcessingProgressView.Task(
                 getString(R.string.processing_task_layers), applied, total));
+        tasks.add(new ProcessingProgressView.Task(
+                getString(R.string.processing_task_cache), session.getCacheProgress(), 100));
         progress.setTasks(tasks);
     }
 
@@ -2307,6 +2339,7 @@ public class ViewerActivity extends Activity {
             return;
         }
         if (!session.isTextFinished() || !session.isOutlineReady()
+                || !session.isCacheFinished()
                 || pdfTextUiScheduled || pdfTextSelectionActive) {
             return;
         }
@@ -8882,6 +8915,10 @@ public class ViewerActivity extends Activity {
         }
         if (id == R.id.action_font_settings) {
             showFontSettingsDialog();
+            return true;
+        }
+        if (id == R.id.action_cached_data) {
+            PdfDocumentCache.showManagerDialog(this);
             return true;
         }
         if (id == R.id.action_wrap) {

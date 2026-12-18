@@ -179,4 +179,24 @@
     <string name="canvas_eraser">橡皮擦</string>
     <string name="canvas_vector">贝塞尔形状</string>
     <string name="canvas_finish">完成形状</string>
+    <string name="processing_task_cache">缓存</string>
+    <string name="menu_cached_data">缓存数据</string>
+    <string name="cached_data_title">已缓存文档</string>
+    <string name="cached_data_empty">没有缓存的文档数据。</string>
+    <string name="cached_data_clear_all">清除全部</string>
+    <string name="cached_data_clear_confirm_title">清除所有缓存？</string>
+    <string name="cached_data_clear_confirm_message">删除所有文档的缓存数据？</string>
+    <string name="cached_data_delete">删除</string>
+    <string name="cached_data_delete_confirm_title">删除缓存？</string>
+    <string name="cached_data_delete_confirm_message">删除此文档的缓存数据？</string>
+    <string name="cached_data_document_cached">文档：已保存到缓存（%1$s）</string>
+    <string name="cached_data_document_not_cached">文档：使用原始文件</string>
+    <string name="cached_data_pages">页数：%1$d</string>
+    <string name="cached_data_text">文本层：%1$d 页，%2$d 行</string>
+    <string name="cached_data_outline">目录：%1$d 项</string>
+    <string name="cached_data_size">缓存大小：%1$s</string>
+    <string name="cached_data_updated">保存时间：%1$s</string>
+    <string name="cached_data_total">总计：%1$d 个文档，%2$s</string>
+    <string name="cached_data_deleted">缓存已删除</string>
+    <string name="cached_data_cleared">所有缓存已清除</string>
 </resources>
