@@ -398,6 +398,25 @@
         }
     }
 
+    function focusCodeBlock(pre) {
+        if (!pre) return;
+        var code = pre.querySelector('code') || pre;
+        if (!code.firstChild) {
+            code.appendChild(document.createTextNode(' '));
+        }
+        content.focus();
+        var range = document.createRange();
+        range.selectNodeContents(code);
+        range.collapse(false);
+        var selection = window.getSelection ? window.getSelection() : null;
+        if (selection) {
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        try { savedRange = range.cloneRange(); } catch (error) { /* ignore */ }
+        scheduleChange();
+    }
+
     function initTableToolbar() {
         if (tableToolbar) return;
         tableToolbar = document.createElement('div');
@@ -710,7 +729,17 @@
                     var selection = window.getSelection ? window.getSelection() : null;
                     var text = selection && !selection.isCollapsed
                             ? selection.toString() : 'code';
-                    insertHtml('<code>' + escapeHtml(text) + '</code>&nbsp;');
+                    var marker = 'code-' + Date.now() + '-'
+                            + Math.random().toString(36).slice(2);
+                    insertHtml('<pre data-note-new="' + marker + '"><code>'
+                            + escapeHtml(text) + '</code></pre><p><br></p>');
+                    var codeBlock = content.querySelector(
+                            'pre[data-note-new="' + marker + '"]');
+                    if (!codeBlock) codeBlock = content.querySelector('pre:last-of-type');
+                    if (codeBlock) {
+                        codeBlock.removeAttribute('data-note-new');
+                        focusCodeBlock(codeBlock);
+                    }
                     break;
                 }
                 case 'table': insertTable(); break;

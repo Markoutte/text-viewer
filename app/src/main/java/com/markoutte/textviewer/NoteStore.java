@@ -48,10 +48,26 @@ final class NoteStore {
     static String displayName(File file) {
         if (file == null) return "";
         String name = file.getName();
-        if (name.toLowerCase(java.util.Locale.US).endsWith(EXTENSION)) {
+        boolean note = name.toLowerCase(java.util.Locale.US).endsWith(EXTENSION);
+        if (note) {
             name = name.substring(0, name.length() - EXTENSION.length());
+            String stripped = name.replaceFirst(
+                    "(?: \\(\\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}-\\d{2}\\)"
+                            + "(?: \\(\\d+\\))?"
+                            + "| \\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}-\\d{2}"
+                            + "(?: \\(\\d+\\))?)$", "");
+            if (!stripped.isEmpty()) name = stripped;
         }
         return name;
+    }
+
+    private static String noteTimestamp() {
+        return new SimpleDateFormat("yyyy-MM-dd HH-mm-ss", java.util.Locale.US)
+                .format(new Date());
+    }
+
+    private static String timestampedName(String name) {
+        return name + " (" + noteTimestamp() + ")";
     }
 
     static List<File> children(File dir) {
@@ -99,7 +115,7 @@ final class NoteStore {
             name = name.substring(0, name.length() - EXTENSION.length()).trim();
             if (name.isEmpty()) name = "Note";
         }
-        File target = uniqueFile(base, name, EXTENSION);
+        File target = uniqueFile(base, timestampedName(name), EXTENSION);
         try (FileOutputStream out = new FileOutputStream(target)) {
             out.write(new byte[0]);
             return target;
@@ -126,8 +142,8 @@ final class NoteStore {
                 name = name.substring(0, name.length() - EXTENSION.length()).trim();
                 if (name.isEmpty()) name = "Note";
             }
-            if ((name + EXTENSION).equals(file.getName())) return file;
             suffix = EXTENSION;
+            name = timestampedName(name);
         }
         File target = uniqueFile(parent, name, suffix);
         if (target.equals(file)) return file;
@@ -138,11 +154,9 @@ final class NoteStore {
         File root = root(context);
         File base = parent == null ? root : parent;
         if (!isInside(root, base) || !base.isDirectory()) base = root;
-        String stamp = new SimpleDateFormat("yyyy-MM-dd HH-mm-ss", java.util.Locale.US)
-                .format(new Date());
+        String stamp = "(" + noteTimestamp() + ")";
         String name = context.getString(R.string.notes_untitled, stamp);
-        File target = new File(base, name + EXTENSION);
-        if (target.exists()) target = uniqueFile(base, name, EXTENSION);
+        File target = uniqueFile(base, name, EXTENSION);
         try (FileOutputStream out = new FileOutputStream(target)) {
             out.write(new byte[0]);
             return target;

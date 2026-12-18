@@ -800,6 +800,7 @@ public class NotesActivity extends Activity {
         Arrays.sort(files, (left, right) ->
                 left.getName().compareToIgnoreCase(right.getName()));
         byte[] buffer = new byte[8192];
+        Set<String> usedNames = new HashSet<>();
         for (File file : files) {
             if (file.getName().startsWith(".")) continue;
             String entryName = prefix + file.getName();
@@ -808,6 +809,14 @@ public class NotesActivity extends Activity {
                 zip.closeEntry();
                 zipNotesDirectory(file, entryName + "/", zip);
             } else if (NoteStore.isNoteFile(file)) {
+                String baseName = NoteStore.displayName(file);
+                String visibleName = baseName + ".note";
+                int suffix = 2;
+                while (!usedNames.add(visibleName.toLowerCase(Locale.ROOT))) {
+                    visibleName = baseName + " (" + suffix + ").note";
+                    suffix++;
+                }
+                entryName = prefix + visibleName;
                 zip.putNextEntry(new ZipEntry(entryName));
                 try (FileInputStream in = new FileInputStream(file)) {
                     int read;
