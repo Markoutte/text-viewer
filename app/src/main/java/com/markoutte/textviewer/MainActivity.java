@@ -28,6 +28,8 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
+    private static final String ACTION_NEW_NOTE =
+            "com.markoutte.textviewer.action.NEW_NOTE";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -35,6 +37,7 @@ public class MainActivity extends Activity {
         AppLog.log("UI", "MainActivity.onCreate");
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
+        if (handleNewNoteShortcut(getIntent())) return;
         setContentView(R.layout.activity_main);
 
         View openButton = findViewById(R.id.open_file_button);
@@ -53,6 +56,28 @@ public class MainActivity extends Activity {
         TextView appInfo = findViewById(R.id.app_info);
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleNewNoteShortcut(intent);
+    }
+
+    private boolean handleNewNoteShortcut(Intent intent) {
+        if (intent == null || !ACTION_NEW_NOTE.equals(intent.getAction())) return false;
+        intent.setAction(null);
+        File created = NoteStore.createUntitledNote(this, NoteStore.root(this));
+        if (created == null) {
+            Toast.makeText(this, R.string.notes_create_failed, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        Intent editor = new Intent(this, NoteEditorActivity.class);
+        editor.putExtra(NoteEditorActivity.EXTRA_NOTE_PATH, created.getAbsolutePath());
+        startActivity(editor);
+        finish();
+        return true;
     }
 
     private void showColorPickerDialog() {

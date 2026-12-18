@@ -11,6 +11,7 @@ import android.text.InputType;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -99,13 +100,33 @@ public class NoteEditorActivity extends Activity {
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
         webView.addJavascriptInterface(new NoteBridge(), "NoteEditor");
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (destroyed || view != webView) return;
+                focusEditor(view);
             }
         });
+    }
+
+    private void focusEditor(WebView view) {
+        view.requestFocus();
+        view.evaluateJavascript(
+                "window.noteFocus ? window.noteFocus() : "
+                        + "(function(){var c=document.getElementById('note-content');"
+                        + " if(c) c.focus();})()", null);
+        view.postDelayed(() -> {
+            if (destroyed || webView == null) return;
+            webView.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(
+                    INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT);
+            }
+        }, 150L);
     }
 
     private void buildFormatBar(LinearLayout bar) {
@@ -305,6 +326,7 @@ public class NoteEditorActivity extends Activity {
         finishing = true;
         savePendingNow();
         if (webView == null || destroyed) {
+            deleteNoteIfEmpty();
             finish();
             return;
         }
@@ -317,13 +339,38 @@ public class NoteEditorActivity extends Activity {
         webView.evaluateJavascript(
                 "window.noteGetMarkdown ? window.noteGetMarkdown() : ''",
                 value -> {
+                    if (finished[0]) return;
                     String markdown = decodeJsString(value);
                     if (markdown != null && noteFile != null) {
-                        persistMarkdown(markdown);
+                        if (markdown.trim().isEmpty()) {
+                            deleteEmptyNote();
+                        } else {
+                            persistMarkdown(markdown);
+                        }
+                    } else {
+                        deleteNoteIfEmpty();
                     }
                     finishNow.run();
                 });
-        handler.postDelayed(finishNow, 350L);
+        handler.postDelayed(() -> {
+            if (finished[0]) return;
+            deleteNoteIfEmpty();
+            finishNow.run();
+        }, 350L);
+    }
+
+    private void deleteNoteIfEmpty() {
+        if (noteFile == null) return;
+        if (pendingMarkdown != null && pendingMarkdown.trim().isEmpty()) {
+            deleteEmptyNote();
+        }
+    }
+
+    private void deleteEmptyNote() {
+        if (noteFile != null) NoteStore.delete(noteFile);
+        noteFile = null;
+        pendingMarkdown = "";
+        pendingDirty = false;
     }
 
     private static String decodeJsString(String raw) {

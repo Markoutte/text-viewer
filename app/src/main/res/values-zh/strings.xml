@@ -215,6 +215,7 @@
     <string name="notes_root">笔记</string>
     <string name="notes_create_in">新建位置：%1$s</string>
     <string name="notes_new_folder">新建文件夹</string>
+    <string name="shortcut_new_note_short">新建笔记</string>
     <string name="notes_new_note">新建笔记</string>
     <string name="notes_folder_name_hint">文件夹名称</string>
     <string name="notes_note_name_hint">笔记名称</string>

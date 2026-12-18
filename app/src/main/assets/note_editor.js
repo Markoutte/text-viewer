@@ -426,6 +426,11 @@
         content.focus();
     };
 
+    window.noteFocus = function () {
+        restoreSelection();
+        return true;
+    };
+
     window.noteInsertLink = function (url) {
         restoreSelection();
         var cleanUrl = String(url == null ? '' : url).trim();

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_note"
+        android:enabled="true"
+        android:icon="@drawable/ic_note_add"
+        android:shortcutShortLabel="@string/shortcut_new_note_short"
+        android:shortcutLongLabel="@string/notes_new_note"
+        android:shortcutDisabledMessage="@string/notes_new_note">
+        <intent
+            android:action="com.markoutte.textviewer.action.NEW_NOTE"
+            android:targetPackage="com.markoutte.textviewer"
+            android:targetClass="com.markoutte.textviewer.MainActivity" />
+    </shortcut>
+</shortcuts>
