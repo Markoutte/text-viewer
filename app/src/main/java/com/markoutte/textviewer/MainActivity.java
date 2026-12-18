@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
         }
         Intent editor = new Intent(this, NoteEditorActivity.class);
         editor.putExtra(NoteEditorActivity.EXTRA_NOTE_PATH, created.getAbsolutePath());
+        editor.putExtra(NoteEditorActivity.EXTRA_NEW_NOTE, true);
         startActivity(editor);
         finish();
         return true;

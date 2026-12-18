@@ -603,7 +603,7 @@ public class NotesActivity extends Activity {
         if (preview.title != null) bodyParams.topMargin = dp(3);
         card.addView(body, bodyParams);
 
-        card.setOnClickListener(v -> openNote(note));
+        card.setOnClickListener(v -> openNote(note, false));
         card.setOnLongClickListener(v -> {
             showItemMenu(note);
             return true;
@@ -624,23 +624,26 @@ public class NotesActivity extends Activity {
         }
     }
 
-    private static NotePreview buildNotePreview(String markdown, String fallbackName) {
+    private NotePreview buildNotePreview(String markdown, String displayName) {
         String source = markdown == null ? "" : markdown
                 .replace("\r\n", "\n").replace('\r', '\n');
         String[] rawLines = source.split("\n", -1);
-        String title = null;
+        String name = displayName == null ? "" : displayName.trim();
+        String title = name.isEmpty() || isUntitledDefaultName(name) ? null : name;
         List<String> bodyLines = new ArrayList<>();
         boolean firstContentSeen = false;
         for (String raw : rawLines) {
             String trimmed = raw == null ? "" : raw.trim();
             if (trimmed.isEmpty()) continue;
-            if (!firstContentSeen) {
-                firstContentSeen = true;
+            boolean first = !firstContentSeen;
+            firstContentSeen = true;
+            if (first) {
                 String heading = extractHeading(trimmed);
                 if (heading != null) {
-                    String cleaned = cleanInlineMarkdown(heading);
-                    if (!cleaned.isEmpty()) {
-                        title = cleaned;
+                    String cleanedHeading = cleanInlineMarkdown(heading);
+                    if (!cleanedHeading.isEmpty() && (title == null
+                            || cleanedHeading.equalsIgnoreCase(title))) {
+                        if (title == null) title = cleanedHeading;
                         continue;
                     }
                 }
@@ -651,11 +654,14 @@ public class NotesActivity extends Activity {
             if (trimmed.startsWith("```")) continue;
             String line = cleanPreviewLine(trimmed);
             if (line.isEmpty()) continue;
+            if (title != null && bodyLines.isEmpty() && line.equalsIgnoreCase(title)) {
+                continue;
+            }
             bodyLines.add(line);
             if (bodyLines.size() >= (title != null ? 2 : 3)) break;
         }
         if (bodyLines.isEmpty() && title == null) {
-            String fallback = cleanInlineMarkdown(fallbackName);
+            String fallback = cleanInlineMarkdown(name);
             if (!fallback.isEmpty()) bodyLines.add(fallback);
         }
         StringBuilder body = new StringBuilder();
@@ -664,6 +670,20 @@ public class NotesActivity extends Activity {
             body.append(bodyLines.get(i));
         }
         return new NotePreview(title, body.toString());
+    }
+
+    private boolean isUntitledDefaultName(String name) {
+        if (name == null) return false;
+        String marker = getString(R.string.notes_untitled, 0);
+        int digit = marker.lastIndexOf('0');
+        String prefix = digit >= 0 ? marker.substring(0, digit) : marker;
+        if (!name.startsWith(prefix)) return false;
+        String tail = name.substring(prefix.length()).trim();
+        if (tail.isEmpty()) return false;
+        for (int i = 0; i < tail.length(); i++) {
+            if (!Character.isDigit(tail.charAt(i))) return false;
+        }
+        return true;
     }
 
     private static String extractHeading(String line) {
@@ -701,9 +721,10 @@ public class NotesActivity extends Activity {
         return cleaned.replaceAll("\\s+", " ").trim();
     }
 
-    private void openNote(File note) {
+    private void openNote(File note, boolean isNew) {
         Intent intent = new Intent(this, NoteEditorActivity.class);
         intent.putExtra(NoteEditorActivity.EXTRA_NOTE_PATH, note.getAbsolutePath());
+        if (isNew) intent.putExtra(NoteEditorActivity.EXTRA_NEW_NOTE, true);
         startActivity(intent);
     }
 
@@ -716,7 +737,7 @@ public class NotesActivity extends Activity {
         }
         expandedFolders.add(canonical(selectedFolder));
         renderTree();
-        openNote(created);
+        openNote(created, true);
     }
 
     private void promptCreate(final boolean folder) {
@@ -763,7 +784,7 @@ public class NotesActivity extends Activity {
                     } else {
                         expandedFolders.add(canonical(selectedFolder));
                         renderTree();
-                        openNote(created);
+                        openNote(created, true);
                     }
                 }));
         dialog.getWindow();

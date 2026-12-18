@@ -33,6 +33,7 @@ import java.io.File;
 public class NoteEditorActivity extends Activity {
 
     static final String EXTRA_NOTE_PATH = "com.markoutte.textviewer.extra.NOTE_PATH";
+    static final String EXTRA_NEW_NOTE = "com.markoutte.textviewer.extra.NEW_NOTE";
 
     private File noteFile;
     private WebView webView;
@@ -43,6 +44,7 @@ public class NoteEditorActivity extends Activity {
     private boolean finishing;
     private boolean destroyed;
     private boolean autoNamingEnabled;
+    private boolean autoFocusEditor;
     private String lastAutoTitle;
 
     private final Runnable saveRunnable = new Runnable() {
@@ -57,6 +59,8 @@ public class NoteEditorActivity extends Activity {
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
         String path = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_NOTE_PATH);
+        autoFocusEditor = getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_NEW_NOTE, false);
         File root = NoteStore.root(this);
         noteFile = path == null ? null : new File(path);
         if (noteFile == null || !NoteStore.isInside(root, noteFile)
@@ -107,7 +111,7 @@ public class NoteEditorActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (destroyed || view != webView) return;
-                focusEditor(view);
+                if (autoFocusEditor) focusEditor(view);
             }
         });
     }

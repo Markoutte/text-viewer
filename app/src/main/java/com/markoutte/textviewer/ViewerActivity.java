@@ -5606,7 +5606,7 @@ public class ViewerActivity extends Activity {
         final boolean[] suppressDismissSave = {false};
         final Runnable[] hideEditorRef = new Runnable[1];
 
-        LinearLayout content = new LinearLayout(this);
+        SwipeDownDismissLayout content = new SwipeDownDismissLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(6), dp(20), dp(16));
         content.setBackgroundColor(color(R.color.surface));
@@ -5641,7 +5641,7 @@ public class ViewerActivity extends Activity {
         input.setHintTextColor(color(R.color.text_secondary));
         input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         input.setTypeface(android.graphics.Typeface.SANS_SERIF);
-        input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
+        input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f);
         final Handler textSaveHandler = new Handler(Looper.getMainLooper());
         final Runnable saveTextNow = () -> {
             DocumentComment target = targetComment[0];
@@ -5733,36 +5733,28 @@ public class ViewerActivity extends Activity {
         audioHeaderRow.addView(recordButton, micParams);
 
         final boolean[] keepSaved = {editorState.keepSaved};
-        final ImageButton bookmarkButton = new ImageButton(this);
-        bookmarkButton.setImageResource(keepSaved[0]
-                ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark_outline);
-        bookmarkButton.setColorFilter(color(R.color.accent));
-        bookmarkButton.setContentDescription(getString(R.string.comment_bookmark));
-        android.util.TypedValue bookmarkRipple = new android.util.TypedValue();
+        final ImageButton deleteButton = new ImageButton(this);
+        deleteButton.setImageResource(R.drawable.ic_delete);
+        deleteButton.setColorFilter(color(R.color.danger));
+        deleteButton.setContentDescription(getString(R.string.delete_comment));
+        android.util.TypedValue deleteRipple = new android.util.TypedValue();
         if (getTheme().resolveAttribute(
-                android.R.attr.selectableItemBackgroundBorderless, bookmarkRipple, true)
-                && bookmarkRipple.resourceId != 0) {
-            bookmarkButton.setBackgroundResource(bookmarkRipple.resourceId);
+                android.R.attr.selectableItemBackgroundBorderless, deleteRipple, true)
+                && deleteRipple.resourceId != 0) {
+            deleteButton.setBackgroundResource(deleteRipple.resourceId);
         }
-        bookmarkButton.setPadding(dp(10), dp(10), dp(10), dp(10));
-        bookmarkButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        bookmarkButton.setClickable(true);
-        bookmarkButton.setOnClickListener(v -> {
-            if (keepSaved[0]) {
-                keepSaved[0] = false;
-                editorState.keepSaved = false;
-                bookmarkButton.setImageResource(R.drawable.ic_bookmark_outline);
-                if (hideEditorRef[0] != null) hideEditorRef[0].run();
-            } else {
-                keepSaved[0] = true;
-                editorState.keepSaved = true;
-                bookmarkButton.setImageResource(R.drawable.ic_bookmark_filled);
-            }
+        deleteButton.setPadding(dp(10), dp(10), dp(10), dp(10));
+        deleteButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        deleteButton.setClickable(true);
+        deleteButton.setOnClickListener(v -> {
+            keepSaved[0] = false;
+            editorState.keepSaved = false;
+            if (hideEditorRef[0] != null) hideEditorRef[0].run();
         });
-        FrameLayout.LayoutParams bookmarkParams = new FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams deleteParams = new FrameLayout.LayoutParams(
                 dp(48), dp(48), android.view.Gravity.START
                 | android.view.Gravity.CENTER_VERTICAL);
-        audioHeaderRow.addView(bookmarkButton, bookmarkParams);
+        audioHeaderRow.addView(deleteButton, deleteParams);
 
         final RecordingWaveView recordingWave = new RecordingWaveView(
                 this, color(R.color.accent));
@@ -6065,9 +6057,9 @@ public class ViewerActivity extends Activity {
                     recordingWave.animate().alpha(1f).translationX(0f)
                             .setDuration(180L).start();
                     recordingWave.startWave();
-                    bookmarkButton.animate().cancel();
-                    bookmarkButton.animate().alpha(0f).setDuration(120L)
-                            .withEndAction(() -> bookmarkButton.setVisibility(View.GONE))
+                    deleteButton.animate().cancel();
+                    deleteButton.animate().alpha(0f).setDuration(120L)
+                            .withEndAction(() -> deleteButton.setVisibility(View.GONE))
                             .start();
                     audioHandler.postDelayed(samplerRef[0], 70L);
                 } else {
@@ -6094,10 +6086,10 @@ public class ViewerActivity extends Activity {
             recordingWave.animate().alpha(0f).setDuration(160L)
                     .withEndAction(() -> recordingWave.setVisibility(View.GONE))
                     .start();
-            bookmarkButton.animate().cancel();
-            bookmarkButton.setVisibility(View.VISIBLE);
-            bookmarkButton.setAlpha(0f);
-            bookmarkButton.animate().alpha(1f).setDuration(160L).start();
+            deleteButton.animate().cancel();
+            deleteButton.setVisibility(View.VISIBLE);
+            deleteButton.setAlpha(0f);
+            deleteButton.animate().alpha(1f).setDuration(160L).start();
             if (duration >= 0 && recordedFile != null && recordedFile.isFile()) {
                 String waveform = buildWaveformString(recordingSamples);
                 CommentAudio audio = new CommentAudio(0, 0,
@@ -6145,44 +6137,6 @@ public class ViewerActivity extends Activity {
         });
         updateHeaderRef[0].run();
 
-        final float[] handleDownY = {0f};
-        handleArea.setOnTouchListener((v, event) -> {
-            int action = event.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_DOWN) {
-                handleDownY[0] = event.getRawY();
-                content.animate().cancel();
-                return true;
-            }
-            if (action == android.view.MotionEvent.ACTION_MOVE) {
-                float dy = Math.max(0f, event.getRawY() - handleDownY[0]);
-                content.setTranslationY(dy);
-                return true;
-            }
-            if (action == android.view.MotionEvent.ACTION_UP
-                    || action == android.view.MotionEvent.ACTION_CANCEL) {
-                float dy = Math.max(0f, event.getRawY() - handleDownY[0]);
-                float threshold = Math.max(dp(48), content.getHeight() * 0.12f);
-                if (action == android.view.MotionEvent.ACTION_UP && dy > threshold) {
-                    content.animate()
-                            .translationY(content.getHeight())
-                            .setDuration(170L)
-                            .setInterpolator(new DecelerateInterpolator())
-                            .withEndAction(() -> {
-                                if (hideEditorRef[0] != null) hideEditorRef[0].run();
-                            })
-                            .start();
-                } else {
-                    content.animate()
-                            .translationY(0f)
-                            .setDuration(150L)
-                            .setInterpolator(new DecelerateInterpolator())
-                            .start();
-                }
-                return true;
-            }
-            return true;
-        });
-
         dialog.setOnDismissListener(d -> {
             textSaveHandler.removeCallbacks(saveTextNow);
             if (!suppressDismissSave[0] && targetComment[0] != null
@@ -6222,6 +6176,9 @@ public class ViewerActivity extends Activity {
             }
             dialog.dismiss();
         };
+        content.setOnDismissListener(() -> {
+            if (hideEditorRef[0] != null) hideEditorRef[0].run();
+        });
         dialog.setCanceledOnTouchOutside(false);
         dialog.setOnKeyListener((d, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BACK && event != null
@@ -6245,8 +6202,18 @@ public class ViewerActivity extends Activity {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT);
             window.setSoftInputMode(
-                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                            | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         }
+        input.requestFocus();
+        input.post(() -> {
+            if (destroyed || !dialog.isShowing()) return;
+            InputMethodManager imm = (InputMethodManager) getSystemService(
+                    Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
         updateHeaderRef[0].run();
         if (restoreExpanded) {
             expandButton.post(() -> {
