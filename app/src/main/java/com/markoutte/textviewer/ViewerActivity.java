@@ -584,7 +584,14 @@ public class ViewerActivity extends Activity {
     private final Set<File> epubResourceRoots =
             Collections.synchronizedSet(new HashSet<>());
     private volatile PdfPreview.Session pdfSession;
+    private volatile int pdfPriorityPage = 1;
+    private final Runnable pdfSelectionExtractionResume = () -> {
+        PdfPreview.Session session = pdfSession;
+        if (session != null) session.setTextExtractionPaused(false);
+        AppLog.log("PDF", "selection extraction pause timeout");
+    };
     private final Set<Integer> appliedPdfTextPages = new HashSet<>();
+    private boolean pdfProgressCompleteLogged;
     private boolean pdfTextUiScheduled;
     private boolean pdfTextRefreshScheduled;
     private volatile boolean pdfTextSelectionActive;
@@ -638,6 +645,8 @@ public class ViewerActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        AppLog.init(getApplicationContext());
+        AppLog.log("UI", "ViewerActivity.onCreate");
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_viewer);
@@ -1766,6 +1775,8 @@ public class ViewerActivity extends Activity {
         subtitleView.setVisibility(View.VISIBLE);
         resetHeader();
 
+        AppLog.log("FILE", "open name=" + displayName + " uri=" + uri
+                + " local=" + openedLocalFile);
         final Uri target = uri;
         final File localTarget = openedLocalFile;
         final boolean allowExternalAtLoad = allowExternalResources;
@@ -1777,6 +1788,7 @@ public class ViewerActivity extends Activity {
             });
         }
         new Thread(() -> {
+            final long loadStartedAt = System.currentTimeMillis();
             Prepared prepared = null;
             Exception failure = null;
             File resolvedPath = localTarget;
@@ -1861,6 +1873,10 @@ public class ViewerActivity extends Activity {
                 resolvedDocumentFile = finalResolvedPath;
                 loadedFallbackCopy = finalFallbackCopy;
                 if (finalPrepared != null) {
+                    AppLog.log("FILE", "loaded kind=" + finalPrepared.kind
+                            + " bytes=" + (finalPrepared.result == null ? -1
+                            : finalPrepared.result.totalSize)
+                            + " loadMs=" + (System.currentTimeMillis() - loadStartedAt));
                     bind(finalPrepared.result, finalLanguage, finalHighlighted,
                             finalPrepared.kind, finalPrepared.html, finalPrepared.editable,
                             false, finalPrepared.pdfSession, finalPrepared.resourceRoot);
@@ -2169,11 +2185,14 @@ public class ViewerActivity extends Activity {
             }
         }
         pdfSession = next;
+        pdfPriorityPage = 1;
         appliedPdfTextPages.clear();
+        pdfProgressCompleteLogged = false;
         pdfTextUiScheduled = false;
         pdfTextRefreshScheduled = false;
         pdfTextSelectionActive = false;
         if (contentArea != null) {
+            contentArea.removeCallbacks(pdfSelectionExtractionResume);
             contentArea.removeCallbacks(pdfTextUiRunnable);
             contentArea.removeCallbacks(pdfTextRefreshRunnable);
         }
@@ -2238,24 +2257,18 @@ public class ViewerActivity extends Activity {
         try {
             final int maxLayers = 6;
             List<JSONObject> layers = new ArrayList<>();
-            boolean more = false;
-            for (int i = 0; i < pages.size(); i++) {
-                PdfTextExtractor.PageText pageText = pages.get(i);
-                if (pageText == null) continue;
-                int pageNumber = i + 1;
-                if (appliedPdfTextPages.contains(pageNumber)) continue;
-                if (layers.size() >= maxLayers) {
-                    more = true;
-                    break;
-                }
-                appliedPdfTextPages.add(pageNumber);
-                String layerHtml = PreviewHtml.pdfTextLayerHtml(pageText);
-                if (layerHtml == null || layerHtml.isEmpty()) continue;
-                JSONObject item = new JSONObject();
-                item.put("page", pageNumber);
-                item.put("html", layerHtml);
-                layers.add(item);
+            int total = pages.size();
+            int priorityPage = pdfPriorityPage;
+            if (priorityPage > 0) {
+                int center = priorityPage - 1;
+                int start = Math.max(0, center - 3);
+                int end = Math.min(total, center + 4);
+                collectPdfTextLayers(pages, start, end, maxLayers, layers);
             }
+            if (layers.size() < maxLayers) {
+                collectPdfTextLayers(pages, 0, total, maxLayers, layers);
+            }
+            boolean more = hasUnappliedPdfTextPages(pages);
             if (layers.isEmpty()) {
                 if (more) scheduleNextPdfTextBatch();
                 return;
@@ -2273,6 +2286,33 @@ public class ViewerActivity extends Activity {
         } catch (Exception ignored) {
             // Text layer injection is an enhancement.
         }
+    }
+
+    private void collectPdfTextLayers(List<PdfTextExtractor.PageText> pages,
+                                      int start, int end, int maxLayers,
+                                      List<JSONObject> layers) throws Exception {
+        for (int i = start; i < end && layers.size() < maxLayers; i++) {
+            PdfTextExtractor.PageText pageText = pages.get(i);
+            if (pageText == null) continue;
+            int pageNumber = i + 1;
+            if (appliedPdfTextPages.contains(pageNumber)) continue;
+            appliedPdfTextPages.add(pageNumber);
+            String layerHtml = PreviewHtml.pdfTextLayerHtml(pageText);
+            if (layerHtml == null || layerHtml.isEmpty()) continue;
+            JSONObject item = new JSONObject();
+            item.put("page", pageNumber);
+            item.put("html", layerHtml);
+            layers.add(item);
+        }
+    }
+
+    private boolean hasUnappliedPdfTextPages(List<PdfTextExtractor.PageText> pages) {
+        for (int i = 0; i < pages.size(); i++) {
+            if (pages.get(i) != null && !appliedPdfTextPages.contains(i + 1)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void scheduleNextPdfTextBatch() {
@@ -2354,6 +2394,11 @@ public class ViewerActivity extends Activity {
             if (pages.get(i) != null && !appliedPdfTextPages.contains(i + 1)) {
                 return;
             }
+        }
+        if (!pdfProgressCompleteLogged) {
+            pdfProgressCompleteLogged = true;
+            AppLog.log("PDF", "progress complete pages=" + pages.size()
+                    + " textFinished=" + session.isTextFinished());
         }
         progress.hideIndicator();
     }
@@ -2566,6 +2611,7 @@ public class ViewerActivity extends Activity {
                     openedLocalFile != null ? openedLocalFile : resolvedDocumentFile,
                     loadedFallbackCopy, displayName);
         }
+        AppLog.log("UI", "bind kind=" + kind + " name=" + displayName);
         if (kind == Kind.PDF && pdfSession != null) {
             updatePdfProcessingTasks();
         } else {
@@ -4664,6 +4710,8 @@ public class ViewerActivity extends Activity {
                 if (destroyed || kind != Kind.PDF) return;
                 try {
                     int page = Integer.parseInt(pageText);
+                    AppLog.log("PDF", "visible page=" + page);
+                    if (page > 0) pdfPriorityPage = page;
                     PdfPreview.Session session = pdfSession;
                     if (session != null && page > 0) session.setPriorityPage(page - 1);
                 } catch (Exception ignored) {
@@ -4677,7 +4725,16 @@ public class ViewerActivity extends Activity {
             runOnUiThread(() -> {
                 if (destroyed || kind != Kind.PDF) return;
                 boolean selecting = "1".equals(active) || "true".equalsIgnoreCase(active);
+                AppLog.log("PDF", "selecting=" + selecting);
                 pdfTextSelectionActive = selecting;
+                PdfPreview.Session session = pdfSession;
+                if (session != null) session.setTextExtractionPaused(selecting);
+                if (contentArea != null) {
+                    contentArea.removeCallbacks(pdfSelectionExtractionResume);
+                    if (selecting) {
+                        contentArea.postDelayed(pdfSelectionExtractionResume, 60000L);
+                    }
+                }
                 if (!selecting && !pdfTextUiScheduled) {
                     pdfTextUiScheduled = true;
                     if (contentArea != null) {
@@ -4687,6 +4744,12 @@ public class ViewerActivity extends Activity {
                     }
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void logEvent(String name, String detail) {
+            AppLog.log("JS/" + (name == null || name.isEmpty() ? "event" : name),
+                    detail == null ? "" : detail);
         }
 
         @JavascriptInterface
@@ -8928,6 +8991,10 @@ public class ViewerActivity extends Activity {
             PdfDocumentCache.showManagerDialog(this);
             return true;
         }
+        if (id == R.id.action_event_log) {
+            AppLog.showDialog(this);
+            return true;
+        }
         if (id == R.id.action_wrap) {
             wrap = !wrap;
             getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -9487,6 +9554,7 @@ public class ViewerActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (webView != view) return;
+                AppLog.log("WEB", "onPageFinished kind=" + kind);
                 previewPageReady = true;
                 applyWebInstantScrollFlag();
                 applyWebFontSettings();
@@ -9501,6 +9569,7 @@ public class ViewerActivity extends Activity {
                 }
                 if (kind == Kind.PDF) {
                     appliedPdfTextPages.clear();
+                    pdfProgressCompleteLogged = false;
                     pdfTextSelectionActive = false;
                 }
                 maybeApplyPdfTextLayers();
@@ -10027,6 +10096,7 @@ public class ViewerActivity extends Activity {
         if (action == MotionEvent.ACTION_POINTER_DOWN) {
             if (!pdfPinchActive) {
                 pdfPinchActive = true;
+                AppLog.log("PDF", "pinch start");
                 pdfZoomHeaderRemainder = 0f;
                 if (headerAnimator != null) {
                     headerAnimator.cancel();
@@ -10066,6 +10136,7 @@ public class ViewerActivity extends Activity {
                 pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
                 pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
                 lastScrollY = currentVisibleScrollY();
+                AppLog.log("PDF", "pinch end");
             } else if (liftedId == pdfPinchPointerId0 || liftedId == pdfPinchPointerId1) {
                 pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
                 pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
@@ -10321,6 +10392,7 @@ public class ViewerActivity extends Activity {
         cancelEditorFling();
         if (contentArea != null) {
             contentArea.removeCallbacks(processingProgressPoller);
+            contentArea.removeCallbacks(pdfSelectionExtractionResume);
             contentArea.removeCallbacks(pdfTextUiRunnable);
             contentArea.removeCallbacks(pdfTextRefreshRunnable);
         }

@@ -199,4 +199,14 @@
     <string name="cached_data_total">Total: %1$d documents, %2$s</string>
     <string name="cached_data_deleted">Cache deleted</string>
     <string name="cached_data_cleared">All caches cleared</string>
+    <string name="open_event_log">Open event log</string>
+    <string name="event_log_title">Event log</string>
+    <string name="event_log_empty">The event log is empty.</string>
+    <string name="event_log_copy">Copy</string>
+    <string name="event_log_copied">Log copied to clipboard</string>
+    <string name="event_log_share">Share</string>
+    <string name="event_log_truncated">Showing the latest log entries.</string>
+    <string name="event_log_clear">Clear log</string>
+    <string name="event_log_cleared">Event log cleared</string>
+    <string name="event_log_close">Close log</string>
 </resources>

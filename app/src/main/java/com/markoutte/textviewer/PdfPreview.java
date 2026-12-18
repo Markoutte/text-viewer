@@ -69,6 +69,7 @@ final class PdfPreview {
         private final float pageFactor;
         private final Map<Integer, String> extensions = new HashMap<>();
         private volatile boolean closed;
+        private volatile boolean textExtractionPaused;
 
         Session(File pageDir, PdfRenderer renderer, ParcelFileDescriptor descriptor,
                 File tempFile, List<PdfTextExtractor.PageText> pageTexts,
@@ -269,8 +270,14 @@ final class PdfPreview {
                 return jpg;
             }
             try {
-                return renderPageLocked(pageNumber);
+                long started = System.currentTimeMillis();
+                File rendered = renderPageLocked(pageNumber);
+                AppLog.log("PDF", "full render page=" + pageNumber
+                        + " ms=" + (System.currentTimeMillis() - started)
+                        + " ok=" + (rendered != null));
+                return rendered;
             } catch (Throwable ignored) {
+                AppLog.log("PDF", "full render page=" + pageNumber + " failed");
                 return null;
             }
         }
@@ -289,8 +296,14 @@ final class PdfPreview {
             File existing = new File(pageDir, "thumb-" + pageNumber + ".jpg");
             if (existing.isFile()) return existing;
             try {
-                return renderPreviewPageLocked(pageNumber);
+                long started = System.currentTimeMillis();
+                File rendered = renderPreviewPageLocked(pageNumber);
+                AppLog.log("PDF", "preview render page=" + pageNumber
+                        + " ms=" + (System.currentTimeMillis() - started)
+                        + " ok=" + (rendered != null));
+                return rendered;
             } catch (Throwable ignored) {
+                AppLog.log("PDF", "preview render page=" + pageNumber + " failed");
                 return null;
             }
         }
@@ -413,6 +426,14 @@ final class PdfPreview {
             }
         }
 
+        void setTextExtractionPaused(boolean paused) {
+            textExtractionPaused = paused;
+        }
+
+        boolean isTextExtractionPaused() {
+            return textExtractionPaused;
+        }
+
         synchronized void close() {
             if (closed) return;
             closed = true;
@@ -432,6 +453,7 @@ final class PdfPreview {
     static Result renderHtml(Context context, byte[] data, Uri uri, File file,
                              boolean dark, int preferredPage, String cacheKey,
                              String cacheName, String cacheFingerprint) throws IOException {
+        long htmlStarted = System.currentTimeMillis();
         File tempFile = null;
         ParcelFileDescriptor descriptor = null;
         PdfRenderer renderer = null;
@@ -495,7 +517,10 @@ final class PdfPreview {
             PdfDocumentCache.Loaded cached = null;
             if (cacheKey != null && !cacheKey.isEmpty()
                     && cacheFingerprint != null && !cacheFingerprint.isEmpty()) {
+                long cacheStarted = System.currentTimeMillis();
                 cached = PdfDocumentCache.load(context, cacheKey, cacheFingerprint, limit);
+                AppLog.log("PDF", "cache lookup hit=" + (cached != null)
+                        + " ms=" + (System.currentTimeMillis() - cacheStarted));
             }
             final boolean fromCache = cached != null;
             final List<PdfTextExtractor.PageText> initialPages =
@@ -589,6 +614,8 @@ final class PdfPreview {
                     } catch (Throwable ignored) {
                         // Continue with the default priority if this fails.
                     }
+                    long textStarted = System.currentTimeMillis();
+                    AppLog.log("PDF", "text extraction start");
                     PdfTextExtractor.Document document = null;
                     Thread outlineThread = null;
                     boolean outlineStarted = false;
@@ -596,8 +623,11 @@ final class PdfPreview {
                         byte[] pdfBytes = readDocumentBytes(
                                 appContext, sourceData, sourceUri, sourceFile);
                         if (pdfBytes != null) {
+                            long parseStarted = System.currentTimeMillis();
                             document = PdfTextExtractor.openDocument(pdfBytes,
                                     session::setDocumentStageProgress);
+                            AppLog.log("PDF", "parsed bytes=" + pdfBytes.length
+                                    + " ms=" + (System.currentTimeMillis() - parseStarted));
                             final PdfTextExtractor.Document outlineDocument = document;
                             session.setDocumentPrepared();
                             outlineStarted = true;
@@ -608,10 +638,16 @@ final class PdfPreview {
                                 } catch (Throwable ignored) {
                                     // Continue with the default priority if this fails.
                                 }
+                                long outlineAt = System.currentTimeMillis();
                                 try {
-                                    session.setOutline(outlineDocument.extractOutline());
+                                    List<PdfTextExtractor.OutlineItem> items =
+                                            outlineDocument.extractOutline();
+                                    session.setOutline(items);
+                                    AppLog.log("PDF", "outline ready items=" + items.size()
+                                            + " ms=" + (System.currentTimeMillis() - outlineAt));
                                 } catch (Throwable ignored) {
                                     session.setOutline(Collections.emptyList());
+                                    AppLog.log("PDF", "outline failed");
                                 }
                             }, "pdf-outline-extract");
                             outlineThread.start();
@@ -619,6 +655,15 @@ final class PdfPreview {
                             boolean[] extracted = new boolean[total];
                             int remaining = total;
                             while (remaining > 0 && !session.isClosed()) {
+                                if (session.isTextExtractionPaused()) {
+                                    try {
+                                        Thread.sleep(20L);
+                                    } catch (InterruptedException e) {
+                                        Thread.currentThread().interrupt();
+                                        break;
+                                    }
+                                    continue;
+                                }
                                 int page = nearestUnextracted(extracted,
                                         session.getPriorityPage());
                                 if (page < 0) break;
@@ -642,6 +687,9 @@ final class PdfPreview {
                             Thread.currentThread().interrupt();
                         }
                     }
+                    AppLog.log("PDF", "text extraction done pages="
+                            + session.getExtractedPageCount()
+                            + " ms=" + (System.currentTimeMillis() - textStarted));
                     if (document != null && !session.isClosed()
                             && session.getExtractedPageCount() >= document.getPageCount()
                             && session.isOutlineReady()
@@ -649,11 +697,14 @@ final class PdfPreview {
                             && finalCacheFingerprint != null
                             && !finalCacheFingerprint.isEmpty()) {
                         try {
-                            PdfDocumentCache.save(cacheContext, finalCacheKey,
+                            long cacheSaveStarted = System.currentTimeMillis();
+                            boolean saved = PdfDocumentCache.save(cacheContext, finalCacheKey,
                                     finalCacheFingerprint, finalCacheName,
                                     session.getPageTexts(), session.getOutline(),
                                     sourceData, sourceUri, sourceFile,
                                     session::setCacheProgress);
+                            AppLog.log("PDF", "cache save ok=" + saved
+                                    + " ms=" + (System.currentTimeMillis() - cacheSaveStarted));
                         } catch (Throwable ignored) {
                             // Caching is an optional enhancement.
                         }
@@ -662,6 +713,8 @@ final class PdfPreview {
                     session.markTextFinished();
                 }, "pdf-text-extract").start();
             }
+            AppLog.log("PDF", "renderHtml pages=" + limit + " fromCache=" + fromCache
+                    + " ms=" + (System.currentTimeMillis() - htmlStarted));
             success = true;
             return new Result(html, session);
         } finally {

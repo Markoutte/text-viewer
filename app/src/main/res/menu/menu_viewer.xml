@@ -33,6 +33,10 @@
         android:showAsAction="never"
         android:title="@string/font_settings_title" />
     <item
+        android:id="@+id/action_event_log"
+        android:showAsAction="never"
+        android:title="@string/open_event_log" />
+    <item
         android:id="@+id/action_cached_data"
         android:showAsAction="never"
         android:title="@string/menu_cached_data" />

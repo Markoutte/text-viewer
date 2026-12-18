@@ -199,4 +199,14 @@
     <string name="cached_data_total">总计：%1$d 个文档，%2$s</string>
     <string name="cached_data_deleted">缓存已删除</string>
     <string name="cached_data_cleared">所有缓存已清除</string>
+    <string name="open_event_log">打开事件日志</string>
+    <string name="event_log_title">事件日志</string>
+    <string name="event_log_empty">事件日志为空。</string>
+    <string name="event_log_copy">复制</string>
+    <string name="event_log_copied">日志已复制到剪贴板</string>
+    <string name="event_log_share">分享</string>
+    <string name="event_log_truncated">仅显示最新日志记录。</string>
+    <string name="event_log_clear">清空日志</string>
+    <string name="event_log_cleared">事件日志已清空</string>
+    <string name="event_log_close">关闭日志</string>
 </resources>

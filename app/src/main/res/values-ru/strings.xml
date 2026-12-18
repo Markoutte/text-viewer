@@ -199,4 +199,14 @@
     <string name="cached_data_total">Всего: %1$d документов, %2$s</string>
     <string name="cached_data_deleted">Кэш удалён</string>
     <string name="cached_data_cleared">Все кэши очищены</string>
+    <string name="open_event_log">Открыть журнал событий</string>
+    <string name="event_log_title">Журнал событий</string>
+    <string name="event_log_empty">Журнал событий пуст.</string>
+    <string name="event_log_copy">Копировать</string>
+    <string name="event_log_copied">Журнал скопирован в буфер обмена</string>
+    <string name="event_log_share">Поделиться</string>
+    <string name="event_log_truncated">Показаны последние записи журнала.</string>
+    <string name="event_log_clear">Очистить журнал</string>
+    <string name="event_log_cleared">Журнал событий очищен</string>
+    <string name="event_log_close">Закрыть журнал</string>
 </resources>
