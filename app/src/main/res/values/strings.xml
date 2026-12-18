@@ -210,4 +210,5 @@
     <string name="event_log_cleared">Event log cleared</string>
     <string name="event_log_close">Close log</string>
     <string name="pdf_page_control_desc">Page %1$d of %2$d</string>
+    <string name="event_log_enabled">Enable event log</string>
 </resources>

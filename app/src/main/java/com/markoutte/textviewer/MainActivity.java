@@ -47,8 +47,6 @@ public class MainActivity extends Activity {
         colorScreenButton.setOnClickListener(v -> showColorPickerDialog());
         View canvasButton = findViewById(R.id.canvas_notes_button);
         canvasButton.setOnClickListener(v -> startActivity(new Intent(this, CanvasActivity.class)));
-        View openLogButton = findViewById(R.id.open_log_button);
-        openLogButton.setOnClickListener(v -> AppLog.showDialog(this));
         TextView appInfo = findViewById(R.id.app_info);
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));

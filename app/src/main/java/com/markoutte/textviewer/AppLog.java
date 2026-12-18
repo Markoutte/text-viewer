@@ -14,6 +14,7 @@ import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.CheckBox;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -42,6 +43,8 @@ final class AppLog {
     private static final long TRIM_KEEP_BYTES = 256L * 1024L;
     private static final int MAX_QUEUED_LINES = 4000;
     private static final int MAX_DISPLAY_CHARS = 60_000;
+    private static final String PREFS_NAME = "app_log";
+    private static final String PREF_ENABLED = "enabled";
 
     private static final ConcurrentLinkedQueue<String> QUEUE = new ConcurrentLinkedQueue<>();
     private static final AtomicBoolean SCHEDULED = new AtomicBoolean(false);
@@ -54,16 +57,39 @@ final class AppLog {
     private static final ThreadLocal<SimpleDateFormat> TIME_FORMAT = ThreadLocal.withInitial(
             () -> new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US));
     private static volatile Context appContext;
+    private static volatile boolean enabled;
+    private static volatile boolean prefsLoaded;
 
     private AppLog() {
     }
 
-    static void init(Context context) {
+    static synchronized void init(Context context) {
+        if (context == null) return;
+        appContext = context.getApplicationContext();
+        if (!prefsLoaded && appContext != null) {
+            enabled = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean(PREF_ENABLED, false);
+            prefsLoaded = true;
+        }
+    }
+
+    static synchronized boolean isEnabled(Context context) {
+        if (appContext == null || !prefsLoaded) init(context);
+        return enabled;
+    }
+
+    static synchronized void setEnabled(Context context, boolean value) {
+        if (appContext == null || !prefsLoaded) init(context);
+        if (appContext == null) return;
         if (context != null) appContext = context.getApplicationContext();
+        enabled = value;
+        prefsLoaded = true;
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putBoolean(PREF_ENABLED, value).apply();
     }
 
     static void log(String tag, String message) {
-        if (appContext == null || message == null) return;
+        if (appContext == null || !enabled || message == null) return;
         if (QUEUE.size() >= MAX_QUEUED_LINES) return;
         String timestamp = TIME_FORMAT.get().format(new Date());
         String safeTag = tag == null || tag.isEmpty() ? "APP" : tag;
@@ -223,8 +249,13 @@ final class AppLog {
         int padding = dp(activity, 16);
 
         LinearLayout header = new LinearLayout(activity);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setOrientation(LinearLayout.VERTICAL);
+        int headerHorizontalPadding = dp(activity, 20);
+        header.setPadding(headerHorizontalPadding, dp(activity, 6),
+                headerHorizontalPadding, dp(activity, 2));
+        LinearLayout titleRow = new LinearLayout(activity);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView titleView = new TextView(activity);
         titleView.setText(R.string.event_log_title);
         titleView.setTextColor(activity.getResources().getColor(R.color.text_primary));
@@ -232,21 +263,30 @@ final class AppLog {
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        header.addView(titleView, new LinearLayout.LayoutParams(
+        titleRow.addView(titleView, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        CheckBox enabledCheck = new CheckBox(activity);
+        enabledCheck.setContentDescription(activity.getString(R.string.event_log_enabled));
+        enabledCheck.setChecked(isEnabled(activity));
+        enabledCheck.setPadding(dp(activity, 4), dp(activity, 8),
+                dp(activity, 4), dp(activity, 8));
+        titleRow.addView(enabledCheck, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(activity, 40)));
         ImageButton copyButton = createLogActionButton(activity, R.drawable.ic_copy,
                 R.string.event_log_copy, R.color.accent);
-        header.addView(copyButton);
+        titleRow.addView(copyButton);
         ImageButton shareButton = createLogActionButton(activity, R.drawable.ic_share,
                 R.string.event_log_share, R.color.accent);
-        header.addView(shareButton);
+        titleRow.addView(shareButton);
         ImageButton clearButton = createLogActionButton(activity, R.drawable.ic_delete,
                 R.string.event_log_clear, 0);
-        header.addView(clearButton);
+        titleRow.addView(clearButton);
         ImageButton closeButton = createLogActionButton(activity, R.drawable.ic_close,
                 R.string.event_log_close, R.color.text_secondary);
-        header.addView(closeButton);
+        titleRow.addView(closeButton);
+        header.addView(titleRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView textView = new TextView(activity);
         textView.setText(displayText);
@@ -299,13 +339,17 @@ final class AppLog {
                     Toast.LENGTH_SHORT).show();
         });
         closeButton.setOnClickListener(v -> dialog.dismiss());
+        enabledCheck.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            setEnabled(activity, isChecked);
+            if (isChecked) log("UI", "event log enabled");
+        });
 
         dialog.show();
         Window window = dialog.getWindow();
         if (window != null) {
             WindowManager.LayoutParams params = window.getAttributes();
             DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
-            int width = Math.min(Math.round(metrics.widthPixels * 0.92f), dp(activity, 560));
+            int width = Math.min(Math.round(metrics.widthPixels * 0.94f), dp(activity, 560));
             params.width = width;
             params.height = WindowManager.LayoutParams.WRAP_CONTENT;
             window.setAttributes(params);

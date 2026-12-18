@@ -5634,7 +5634,7 @@ public class ViewerActivity extends Activity {
         input.setTextColor(color(R.color.text_primary));
         input.setHintTextColor(color(R.color.text_secondary));
         input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
-        input.setTypeface(android.graphics.Typeface.MONOSPACE);
+        input.setTypeface(android.graphics.Typeface.SANS_SERIF);
         input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
         final Handler textSaveHandler = new Handler(Looper.getMainLooper());
         final Runnable saveTextNow = () -> {
