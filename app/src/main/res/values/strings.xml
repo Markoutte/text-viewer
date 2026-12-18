@@ -255,7 +255,7 @@
     <string name="note_quote">Quote</string>
     <string name="note_code">Code</string>
     <string name="note_link">Link</string>
-    <string name="notes_untitled">Untitled %1$d</string>
+    <string name="notes_untitled">Untitled %1$s</string>
     <string name="note_table">Table</string>
     <string name="note_todo">To-do</string>
 </resources>

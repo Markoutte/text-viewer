@@ -8,9 +8,11 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.List;
 
 /** Stores in-app notes as Markdown files with the .note extension. */
@@ -136,15 +138,11 @@ final class NoteStore {
         File root = root(context);
         File base = parent == null ? root : parent;
         if (!isInside(root, base) || !base.isDirectory()) base = root;
-        SharedPreferences prefs = context.getSharedPreferences("notes", Context.MODE_PRIVATE);
-        int number = prefs.getInt("untitled_counter", 0);
-        File target;
-        do {
-            number++;
-            String name = context.getString(R.string.notes_untitled, number);
-            target = new File(base, name + EXTENSION);
-        } while (target.exists());
-        prefs.edit().putInt("untitled_counter", number).apply();
+        String stamp = new SimpleDateFormat("yyyy-MM-dd HH-mm-ss", java.util.Locale.US)
+                .format(new Date());
+        String name = context.getString(R.string.notes_untitled, stamp);
+        File target = new File(base, name + EXTENSION);
+        if (target.exists()) target = uniqueFile(base, name, EXTENSION);
         try (FileOutputStream out = new FileOutputStream(target)) {
             out.write(new byte[0]);
             return target;

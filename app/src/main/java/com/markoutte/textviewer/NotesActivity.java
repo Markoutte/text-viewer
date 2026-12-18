@@ -685,16 +685,20 @@ public class NotesActivity extends Activity {
 
     private boolean isUntitledDefaultName(String name) {
         if (name == null) return false;
-        String marker = getString(R.string.notes_untitled, 0);
-        int digit = marker.lastIndexOf('0');
-        String prefix = digit >= 0 ? marker.substring(0, digit) : marker;
-        if (!name.startsWith(prefix)) return false;
+        String prefix = getString(R.string.notes_untitled, "").trim();
+        if (prefix.isEmpty() || !name.startsWith(prefix)) return false;
         String tail = name.substring(prefix.length()).trim();
-        if (tail.isEmpty()) return false;
+        if (tail.isEmpty()) return true;
+        boolean digitsOnly = true;
         for (int i = 0; i < tail.length(); i++) {
-            if (!Character.isDigit(tail.charAt(i))) return false;
+            if (!Character.isDigit(tail.charAt(i))) {
+                digitsOnly = false;
+                break;
+            }
         }
-        return true;
+        if (digitsOnly) return true;
+        return tail.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}-\\d{2}"
+                + "( \\(\\d+\\))?");
     }
 
     private static String extractHeading(String line) {
@@ -922,7 +926,10 @@ public class NotesActivity extends Activity {
         dialog.setOnShowListener(d -> dialog.getButton(DialogInterface.BUTTON_POSITIVE)
                 .setOnClickListener(v -> {
                     String name = input.getText() == null ? "" : input.getText().toString();
-                    if (name.trim().isEmpty()) return;
+                    if (name.trim().isEmpty()) {
+                        dialog.dismiss();
+                        return;
+                    }
                     File created;
                     if (folder) {
                         created = NoteStore.createFolder(this, selectedFolder, name);
@@ -972,8 +979,14 @@ public class NotesActivity extends Activity {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT);
-        input.setText(NoteStore.displayName(file));
-        input.setSelection(input.getText().length());
+        String currentName = NoteStore.displayName(file);
+        if (isUntitledDefaultName(currentName)) {
+            input.setHint(currentName);
+            input.setText("");
+        } else {
+            input.setText(currentName);
+            input.setSelection(input.getText().length());
+        }
         FrameLayout wrapper = new FrameLayout(this);
         int pad = dp(20);
         wrapper.setPadding(pad, dp(6), pad, 0);
