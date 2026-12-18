@@ -2,6 +2,8 @@ package com.markoutte.textviewer;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -356,6 +358,20 @@ public class NoteEditorActivity extends Activity {
             runOnUiThread(() -> {
                 if (destroyed || finishing) return;
                 updateHeadingControl(level);
+            });
+        }
+
+        @JavascriptInterface
+        public void copyText(final String text) {
+            runOnUiThread(() -> {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(
+                        Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText(
+                            getString(R.string.note_copied), text == null ? "" : text));
+                    Toast.makeText(NoteEditorActivity.this, R.string.note_copied,
+                            Toast.LENGTH_SHORT).show();
+                }
             });
         }
     }

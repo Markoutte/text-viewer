@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
 import android.util.AttributeSet;
+import android.util.Base64;
 import android.util.TypedValue;
 import android.view.MotionEvent;
 import android.view.View;
@@ -15,6 +16,7 @@ import android.view.ViewConfiguration;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -56,6 +58,7 @@ public class InfiniteCanvasView extends View {
     private float offsetX;
     private float offsetY;
     private boolean stateRestored;
+    private boolean previewMode;
     private final float density;
 
     private NoteItem activeItem;
@@ -246,6 +249,10 @@ public class InfiniteCanvasView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        if (previewMode) {
+            drawPreview(canvas);
+            return;
+        }
         canvas.drawColor(backgroundPaint.getColor());
         drawBackground(canvas);
 
@@ -663,6 +670,7 @@ public class InfiniteCanvasView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (previewMode) return false;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             cancelActiveGesture();
@@ -964,8 +972,407 @@ public class InfiniteCanvasView extends View {
     }
 
     // ---------------------------------------------------------------------
+    // SVG export
+    // ---------------------------------------------------------------------
+
+    public String buildSvg() {
+        float pad = dp(24f);
+        float[] b = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+        Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG);
+        measure.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        for (NoteItem item : items) includeSvgBounds(b, item, measure);
+        if (b[0] == Float.MAX_VALUE) {
+            b[0] = screenToWorldX(0f);
+            b[1] = screenToWorldY(0f);
+            b[2] = screenToWorldX(Math.max(1, getWidth()));
+            b[3] = screenToWorldY(Math.max(1, getHeight()));
+        }
+        float minX = b[0] - pad;
+        float minY = b[1] - pad;
+        float maxX = b[2] + pad;
+        float maxY = b[3] + pad;
+        float width = Math.max(1f, maxX - minX);
+        float height = Math.max(1f, maxY - minY);
+        StringBuilder svg = new StringBuilder(8192);
+        svg.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        svg.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
+                .append(svgNum(width)).append("\" height=\"").append(svgNum(height))
+                .append("\" viewBox=\"").append(svgNum(minX)).append(' ')
+                .append(svgNum(minY)).append(' ').append(svgNum(width)).append(' ')
+                .append(svgNum(height)).append("\" data-canvas-background=\"")
+                .append(background == null ? "DOTS" : background.name()).append("\">\n");
+        String stateJson = serializeState();
+        if (stateJson != null) {
+            svg.append("<metadata id=\"esp-canvas-state\">")
+                    .append(Base64.encodeToString(stateJson.getBytes(StandardCharsets.UTF_8),
+                            Base64.NO_WRAP))
+                    .append("</metadata>\n");
+        }
+        int bg = backgroundPaint.getColor();
+        svg.append("<rect x=\"").append(svgNum(minX)).append("\" y=\"")
+                .append(svgNum(minY)).append("\" width=\"").append(svgNum(width))
+                .append("\" height=\"").append(svgNum(height)).append("\" fill=\"")
+                .append(svgColor(bg)).append("\" fill-opacity=\"")
+                .append(svgOpacity(Color.alpha(bg))).append("\"/>\n");
+        if (background != null) {
+            float spacing = dp(32f);
+            int gridColor = getResources().getColor(R.color.text_secondary);
+            int gridAlpha = background == Background.DOTS ? 70 : 55;
+            svg.append("<defs><pattern id=\"canvas-bg\" width=\"").append(svgNum(spacing))
+                    .append("\" height=\"").append(svgNum(spacing))
+                    .append("\" patternUnits=\"userSpaceOnUse\">");
+            if (background == Background.DOTS) {
+                svg.append("<circle cx=\"0\" cy=\"0\" r=\"").append(svgNum(dp(1.2f)))
+                        .append("\" fill=\"").append(svgColor(gridColor))
+                        .append("\" fill-opacity=\"").append(svgOpacity(gridAlpha))
+                        .append("\"/>");
+            } else {
+                float lineWidth = Math.max(1f, density * 0.8f);
+                svg.append("<path d=\"M0,0 H").append(svgNum(spacing)).append("\" fill=\"none\" stroke=\"")
+                        .append(svgColor(gridColor)).append("\" stroke-opacity=\"")
+                        .append(svgOpacity(gridAlpha)).append("\" stroke-width=\"")
+                        .append(svgNum(lineWidth)).append("\"/>");
+                if (background == Background.GRID) {
+                    svg.append("<path d=\"M0,0 V").append(svgNum(spacing))
+                            .append("\" fill=\"none\" stroke=\"").append(svgColor(gridColor))
+                            .append("\" stroke-opacity=\"").append(svgOpacity(gridAlpha))
+                            .append("\" stroke-width=\"").append(svgNum(lineWidth))
+                            .append("\"/>");
+                }
+            }
+            svg.append("</pattern></defs>\n");
+            svg.append("<rect x=\"").append(svgNum(minX)).append("\" y=\"")
+                    .append(svgNum(minY)).append("\" width=\"").append(svgNum(width))
+                    .append("\" height=\"").append(svgNum(height))
+                    .append("\" fill=\"url(#canvas-bg)\"/>\n");
+        }
+        for (NoteItem item : items) appendSvgItem(svg, item);
+        svg.append("</svg>\n");
+        return svg.toString();
+    }
+
+    private void includeSvgBounds(float[] b, NoteItem item, Paint measure) {
+        if (item == null || item.type == null) return;
+        if ("stroke".equals(item.type) && item.points != null) {
+            float pad = item.width / 2f;
+            for (int i = 0; i + 1 < item.points.length; i += 2) {
+                includePoint(b, item.points[i], item.points[i + 1], pad);
+            }
+        } else if ("shape".equals(item.type)) {
+            float pad = item.width / 2f;
+            includePoint(b, item.x1, item.y1, pad);
+            includePoint(b, item.x2, item.y2, pad);
+            if ("arrow".equals(item.shape)) {
+                double angle = Math.atan2(item.y2 - item.y1, item.x2 - item.x1);
+                float head = Math.max(dp(12f), item.width * 3.2f);
+                float a1 = (float) (angle + Math.PI * 0.82);
+                float a2 = (float) (angle - Math.PI * 0.82);
+                includePoint(b, item.x2 + (float) Math.cos(a1) * head,
+                        item.y2 + (float) Math.sin(a1) * head, pad);
+                includePoint(b, item.x2 + (float) Math.cos(a2) * head,
+                        item.y2 + (float) Math.sin(a2) * head, pad);
+            }
+        } else if ("vector".equals(item.type) && item.points != null) {
+            float pad = item.width / 2f;
+            for (int i = 0; i + 5 < item.points.length; i += 6) {
+                includePoint(b, item.points[i], item.points[i + 1], pad);
+                includePoint(b, item.points[i] + item.points[i + 2],
+                        item.points[i + 1] + item.points[i + 3], pad);
+                includePoint(b, item.points[i] + item.points[i + 4],
+                        item.points[i + 1] + item.points[i + 5], pad);
+            }
+        } else if ("text".equals(item.type) && item.text != null && !item.text.isEmpty()) {
+            measure.setTextSize(item.fontSize);
+            Paint.FontMetrics fm = measure.getFontMetrics();
+            float lineHeight = (fm.descent - fm.ascent) * 1.2f;
+            String[] lines = item.text.split("\\n", -1);
+            float maxWidth = 0f;
+            for (String line : lines) maxWidth = Math.max(maxWidth, measure.measureText(line));
+            b[0] = Math.min(b[0], item.x1);
+            b[1] = Math.min(b[1], item.y1);
+            b[2] = Math.max(b[2], item.x1 + maxWidth);
+            b[3] = Math.max(b[3], item.y1 + Math.max(1, lines.length) * lineHeight);
+        }
+    }
+
+    private static void includePoint(float[] b, float x, float y, float pad) {
+        if (!Float.isFinite(x) || !Float.isFinite(y)) return;
+        b[0] = Math.min(b[0], x - pad);
+        b[1] = Math.min(b[1], y - pad);
+        b[2] = Math.max(b[2], x + pad);
+        b[3] = Math.max(b[3], y + pad);
+    }
+
+    private void appendSvgItem(StringBuilder svg, NoteItem item) {
+        if (item == null || item.type == null) return;
+        if ("stroke".equals(item.type)) {
+            if (item.points == null || item.points.length < 2) return;
+            int alpha;
+            if ("highlighter".equals(item.tool)) {
+                alpha = 0x66;
+            } else if ("pencil".equals(item.tool)) {
+                alpha = Math.min(Color.alpha(item.color), 185);
+            } else {
+                alpha = Color.alpha(item.color);
+            }
+            String color = svgColor(item.color);
+            if (item.points.length == 2) {
+                svg.append("<circle cx=\"").append(svgNum(item.points[0]))
+                        .append("\" cy=\"").append(svgNum(item.points[1]))
+                        .append("\" r=\"").append(svgNum(item.width / 2f))
+                        .append("\" fill=\"").append(color).append("\" fill-opacity=\"")
+                        .append(svgOpacity(alpha)).append("\"/>\n");
+                return;
+            }
+            String d = svgStrokePath(item.points);
+            if (d.isEmpty()) return;
+            appendSvgStroke(svg, d, color, alpha, item.width);
+        } else if ("shape".equals(item.type)) {
+            String color = svgColor(item.color);
+            int alpha = Color.alpha(item.color);
+            float left = Math.min(item.x1, item.x2);
+            float right = Math.max(item.x1, item.x2);
+            float top = Math.min(item.y1, item.y2);
+            float bottom = Math.max(item.y1, item.y2);
+            if ("rectangle".equals(item.shape)) {
+                svg.append("<rect x=\"").append(svgNum(left)).append("\" y=\"")
+                        .append(svgNum(top)).append("\" width=\"")
+                        .append(svgNum(right - left)).append("\" height=\"")
+                        .append(svgNum(bottom - top)).append("\" fill=\"none\" stroke=\"")
+                        .append(color).append("\" stroke-opacity=\"")
+                        .append(svgOpacity(alpha)).append("\" stroke-width=\"")
+                        .append(svgNum(item.width))
+                        .append("\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n");
+            } else if ("ellipse".equals(item.shape)) {
+                svg.append("<ellipse cx=\"").append(svgNum((left + right) / 2f))
+                        .append("\" cy=\"").append(svgNum((top + bottom) / 2f))
+                        .append("\" rx=\"").append(svgNum((right - left) / 2f))
+                        .append("\" ry=\"").append(svgNum((bottom - top) / 2f))
+                        .append("\" fill=\"none\" stroke=\"").append(color)
+                        .append("\" stroke-opacity=\"").append(svgOpacity(alpha))
+                        .append("\" stroke-width=\"").append(svgNum(item.width))
+                        .append("\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n");
+            } else {
+                svg.append("<line x1=\"").append(svgNum(item.x1)).append("\" y1=\"")
+                        .append(svgNum(item.y1)).append("\" x2=\"").append(svgNum(item.x2))
+                        .append("\" y2=\"").append(svgNum(item.y2))
+                        .append("\" stroke=\"").append(color).append("\" stroke-opacity=\"")
+                        .append(svgOpacity(alpha)).append("\" stroke-width=\"")
+                        .append(svgNum(item.width))
+                        .append("\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n");
+                if ("arrow".equals(item.shape)) {
+                    double angle = Math.atan2(item.y2 - item.y1, item.x2 - item.x1);
+                    float head = Math.max(dp(12f), item.width * 3.2f);
+                    float a1 = (float) (angle + Math.PI * 0.82);
+                    float a2 = (float) (angle - Math.PI * 0.82);
+                    for (double a : new double[]{a1, a2}) {
+                        svg.append("<line x1=\"").append(svgNum(item.x2))
+                                .append("\" y1=\"").append(svgNum(item.y2))
+                                .append("\" x2=\"").append(svgNum((float) (item.x2 + Math.cos(a) * head)))
+                                .append("\" y2=\"").append(svgNum((float) (item.y2 + Math.sin(a) * head)))
+                                .append("\" stroke=\"").append(color)
+                                .append("\" stroke-opacity=\"").append(svgOpacity(alpha))
+                                .append("\" stroke-width=\"").append(svgNum(item.width))
+                                .append("\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n");
+                    }
+                }
+            }
+        } else if ("vector".equals(item.type)) {
+            if (item.points == null || item.points.length < 12) return;
+            String d = svgVectorPath(item.points, item.closed);
+            if (d.isEmpty()) return;
+            appendSvgStroke(svg, d, svgColor(item.color), Color.alpha(item.color), item.width);
+        } else if ("text".equals(item.type) && item.text != null && !item.text.isEmpty()) {
+            Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+            text.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            text.setTextSize(item.fontSize);
+            Paint.FontMetrics fm = text.getFontMetrics();
+            float lineHeight = (fm.descent - fm.ascent) * 1.2f;
+            float baseline = item.y1 - fm.ascent;
+            String[] lines = item.text.split("\\n", -1);
+            for (String line : lines) {
+                svg.append("<text x=\"").append(svgNum(item.x1)).append("\" y=\"")
+                        .append(svgNum(baseline)).append("\" font-family=\"sans-serif\" font-size=\"")
+                        .append(svgNum(item.fontSize)).append("\" fill=\"")
+                        .append(svgColor(item.color)).append("\" fill-opacity=\"")
+                        .append(svgOpacity(Color.alpha(item.color)))
+                        .append("\" xml:space=\"preserve\">").append(escapeXml(line))
+                        .append("</text>\n");
+                baseline += lineHeight;
+            }
+        }
+    }
+
+    private static void appendSvgStroke(StringBuilder svg, String d, String color,
+                                        int alpha, float width) {
+        svg.append("<path d=\"").append(d).append("\" fill=\"none\" stroke=\"")
+                .append(color).append("\" stroke-opacity=\"").append(svgOpacity(alpha))
+                .append("\" stroke-width=\"").append(svgNum(width))
+                .append("\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n");
+    }
+
+    private static String svgStrokePath(float[] pts) {
+        int count = pts.length / 2;
+        if (count <= 0) return "";
+        StringBuilder d = new StringBuilder();
+        d.append("M").append(svgNum(pts[0])).append(' ').append(svgNum(pts[1]));
+        if (count == 1) return d.toString();
+        for (int i = 1; i < count - 1; i++) {
+            float x = pts[i * 2];
+            float y = pts[i * 2 + 1];
+            float nx = pts[(i + 1) * 2];
+            float ny = pts[(i + 1) * 2 + 1];
+            d.append(" Q").append(svgNum(x)).append(' ').append(svgNum(y)).append(' ')
+                    .append(svgNum((x + nx) / 2f)).append(' ').append(svgNum((y + ny) / 2f));
+        }
+        d.append(" L").append(svgNum(pts[(count - 1) * 2])).append(' ')
+                .append(svgNum(pts[(count - 1) * 2 + 1]));
+        return d.toString();
+    }
+
+    private static String svgVectorPath(float[] pts, boolean closed) {
+        int count = pts.length / 6;
+        if (count <= 0) return "";
+        StringBuilder d = new StringBuilder();
+        d.append("M").append(svgNum(pts[0])).append(' ').append(svgNum(pts[1]));
+        for (int i = 0; i < count - 1; i++) {
+            int a = i * 6;
+            int b = (i + 1) * 6;
+            d.append(" C").append(svgNum(pts[a] + pts[a + 4])).append(' ')
+                    .append(svgNum(pts[a + 1] + pts[a + 5])).append(' ')
+                    .append(svgNum(pts[b] + pts[b + 2])).append(' ')
+                    .append(svgNum(pts[b + 1] + pts[b + 3])).append(' ')
+                    .append(svgNum(pts[b])).append(' ').append(svgNum(pts[b + 1]));
+        }
+        if (closed && count > 1) {
+            int a = (count - 1) * 6;
+            d.append(" C").append(svgNum(pts[a] + pts[a + 4])).append(' ')
+                    .append(svgNum(pts[a + 1] + pts[a + 5])).append(' ')
+                    .append(svgNum(pts[2])).append(' ').append(svgNum(pts[3])).append(' ')
+                    .append(svgNum(pts[0])).append(' ').append(svgNum(pts[1])).append(" Z");
+        }
+        return d.toString();
+    }
+
+    private static String svgColor(int color) {
+        return String.format(Locale.US, "#%06X", color & 0x00FFFFFF);
+    }
+
+    private static String svgOpacity(int alpha) {
+        return String.format(Locale.US, "%.3f", Math.max(0, Math.min(255, alpha)) / 255f);
+    }
+
+    private static String svgNum(float value) {
+        if (!Float.isFinite(value)) return "0";
+        String s = String.format(Locale.US, "%.2f", value);
+        if (s.indexOf('.') >= 0) {
+            s = s.replaceAll("0+$", "");
+            s = s.replaceAll("\\.$", "");
+        }
+        return "-0".equals(s) ? "0" : s;
+    }
+
+    private static String escapeXml(String value) {
+        if (value == null) return "";
+        return value.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;").replace("\"", "&quot;")
+                .replace("'", "&apos;");
+    }
+
+    // ---------------------------------------------------------------------
     // Persistence
     // ---------------------------------------------------------------------
+
+    public void setPreviewMode(boolean value) {
+        previewMode = value;
+        if (value) {
+            setFocusable(false);
+            setClickable(false);
+        }
+        invalidate();
+    }
+
+    public boolean restoreFromSvg(String svg) {
+        if (svg != null) {
+            String open = "<metadata id=\"esp-canvas-state\">";
+            String close = "</metadata>";
+            int start = svg.indexOf(open);
+            if (start >= 0) {
+                int end = svg.indexOf(close, start + open.length());
+                if (end > start) {
+                    try {
+                        String encoded = svg.substring(start + open.length(), end).trim();
+                        byte[] data = Base64.decode(encoded, Base64.DEFAULT);
+                        if (restoreState(new String(data, StandardCharsets.UTF_8))) {
+                            return true;
+                        }
+                    } catch (Exception ignored) {
+                        // Fall through to an empty canvas.
+                    }
+                }
+            }
+        }
+        items.clear();
+        undoStack.clear();
+        redoStack.clear();
+        parseBackgroundFromSvg(svg);
+        scale = 1f;
+        offsetX = dp(24f);
+        offsetY = dp(24f);
+        stateRestored = true;
+        invalidate();
+        return true;
+    }
+
+    private void parseBackgroundFromSvg(String svg) {
+        background = Background.DOTS;
+        if (svg == null) return;
+        int marker = svg.indexOf("data-canvas-background=\"");
+        if (marker < 0) return;
+        int start = marker + "data-canvas-background=\"".length();
+        int end = svg.indexOf('"', start);
+        if (end > start) {
+            background = parseBackground(svg.substring(start, end));
+        }
+    }
+
+    private float[] computeContentBounds() {
+        float[] b = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+        Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG);
+        measure.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        for (NoteItem item : items) includeSvgBounds(b, item, measure);
+        if (b[0] == Float.MAX_VALUE) return null;
+        return b;
+    }
+
+    private void drawPreview(Canvas canvas) {
+        canvas.drawColor(backgroundPaint.getColor());
+        float[] b = computeContentBounds();
+        if (b == null) return;
+        float viewW = getWidth();
+        float viewH = getHeight();
+        if (viewW <= 0f || viewH <= 0f) return;
+        float contentW = Math.max(1f, b[2] - b[0]);
+        float contentH = Math.max(1f, b[3] - b[1]);
+        float fitScale = Math.max(viewW / contentW, viewH / contentH);
+        float px = (viewW - contentW * fitScale) / 2f - b[0] * fitScale;
+        float py = (viewH - contentH * fitScale) / 2f - b[1] * fitScale;
+        float oldScale = scale;
+        float oldOffsetX = offsetX;
+        float oldOffsetY = offsetY;
+        scale = fitScale;
+        offsetX = px;
+        offsetY = py;
+        drawBackground(canvas);
+        canvas.save();
+        canvas.translate(offsetX, offsetY);
+        canvas.scale(scale, scale);
+        for (NoteItem item : items) drawItem(canvas, item);
+        canvas.restore();
+        scale = oldScale;
+        offsetX = oldOffsetX;
+        offsetY = oldOffsetY;
+    }
 
     public String serializeState() {
         try {

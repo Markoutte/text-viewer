@@ -3,9 +3,11 @@ package com.markoutte.textviewer;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -18,10 +20,12 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -29,7 +33,9 @@ import java.util.Map;
 /** Infinite drawing notes screen with backgrounds, drawing tools, shapes and text objects. */
 public class CanvasActivity extends Activity implements InfiniteCanvasView.Listener {
 
-    private static final String NOTE_FILE = "canvas_note.json";
+    static final String EXTRA_CANVAS_PATH =
+            "com.markoutte.textviewer.extra.CANVAS_PATH";
+    private static final int REQUEST_SAVE_SVG = 6001;
 
     private InfiniteCanvasView canvas;
     private ImageButton undoButton;
@@ -40,6 +46,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int currentColor;
     private File noteFile;
+    private String pendingSvg;
 
     private final Runnable saveRunnable = this::saveNote;
 
@@ -47,7 +54,16 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     protected void onCreate(Bundle savedInstanceState) {
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
-        noteFile = new File(getFilesDir(), NOTE_FILE);
+        String path = getIntent() == null ? null
+                : getIntent().getStringExtra(EXTRA_CANVAS_PATH);
+        File notesRoot = NoteStore.root(this);
+        noteFile = path == null ? null : new File(path);
+        if (noteFile == null || !NoteStore.isInside(notesRoot, noteFile)
+                || !NoteStore.isCanvasFile(noteFile)) {
+            Toast.makeText(this, R.string.notes_open_failed, Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
         currentColor = getResources().getColor(R.color.text_primary);
 
         LinearLayout root = new LinearLayout(this);
@@ -86,6 +102,10 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                 v -> showColorDialog());
         colorButton.setColorFilter(currentColor);
         topBar.addView(colorButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        ImageButton exportButton = makeButton(R.drawable.ic_save, R.string.canvas_save_svg,
+                v -> exportSvg());
+        exportButton.setColorFilter(color(R.color.text_secondary));
+        topBar.addView(exportButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
         root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
 
@@ -333,35 +353,74 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                 .show();
     }
 
+    private void exportSvg() {
+        String svg = canvas.buildSvg();
+        if (svg == null || svg.isEmpty()) {
+            Toast.makeText(this, R.string.canvas_save_svg_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        pendingSvg = svg;
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType("image/svg+xml");
+        create.putExtra(Intent.EXTRA_TITLE, getString(R.string.canvas_export_name));
+        create.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(create, REQUEST_SAVE_SVG);
+        } catch (Exception e) {
+            pendingSvg = null;
+            Toast.makeText(this, R.string.canvas_save_svg_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_SAVE_SVG) return;
+        String svg = pendingSvg;
+        pendingSvg = null;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null || svg == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        boolean success = false;
+        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out != null) {
+                out.write(svg.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                success = true;
+            }
+        } catch (Exception ignored) {
+            // Report below.
+        }
+        Toast.makeText(this, success ? R.string.canvas_save_svg_success
+                : R.string.canvas_save_svg_failed, Toast.LENGTH_SHORT).show();
+    }
+
     private void scheduleSave() {
         handler.removeCallbacks(saveRunnable);
         handler.postDelayed(saveRunnable, 400L);
     }
 
     private void loadNote() {
-        if (!noteFile.isFile()) return;
-        try (FileInputStream input = new FileInputStream(noteFile)) {
-            byte[] bytes = readAll(input);
-            canvas.restoreState(new String(bytes, StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
-            // Start with an empty note if the stored file cannot be read.
+        if (noteFile == null || !noteFile.isFile()) return;
+        String content = NoteStore.read(noteFile);
+        if (content.trim().startsWith("{")) {
+            canvas.restoreState(content);
+        } else {
+            canvas.restoreFromSvg(content);
         }
-    }
-
-    private static byte[] readAll(FileInputStream input) throws Exception {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        byte[] buffer = new byte[16 * 1024];
-        int read;
-        while ((read = input.read(buffer)) != -1) out.write(buffer, 0, read);
-        return out.toByteArray();
     }
 
     private void saveNote() {
         handler.removeCallbacks(saveRunnable);
-        String json = canvas.serializeState();
-        if (json == null) return;
+        if (noteFile == null) return;
+        String svg = canvas.buildSvg();
+        if (svg == null) return;
         try (FileOutputStream output = new FileOutputStream(noteFile)) {
-            output.write(json.getBytes(StandardCharsets.UTF_8));
+            output.write(svg.getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {
             // Autosave failures should not interrupt drawing.
         }

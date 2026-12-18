@@ -92,17 +92,6 @@
             android:src="@drawable/ic_notebook"
             android:tint="@color/accent" />
 
-        <ImageButton
-            android:id="@+id/canvas_notes_button"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/canvas_notes"
-            android:padding="10dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_canvas_notes"
-            android:tint="@color/accent" />
     </LinearLayout>
 
     <TextView

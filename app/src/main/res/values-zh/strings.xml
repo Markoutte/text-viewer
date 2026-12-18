@@ -178,6 +178,12 @@
     <string name="canvas_text_hint">输入文本</string>
     <string name="canvas_eraser">橡皮擦</string>
     <string name="canvas_vector">贝塞尔形状</string>
+    <string name="canvas_save_svg">保存为 SVG</string>
+    <string name="canvas_new">新建画布</string>
+    <string name="canvas_default_name">画布</string>
+    <string name="canvas_export_name">画布.svg</string>
+    <string name="canvas_save_svg_success">SVG 已保存</string>
+    <string name="canvas_save_svg_failed">无法保存 SVG</string>
     <string name="canvas_finish">完成形状</string>
     <string name="processing_task_cache">缓存</string>
     <string name="menu_cached_data">缓存数据</string>
@@ -256,6 +262,7 @@
     <string name="note_code">代码</string>
     <string name="note_link">链接</string>
     <string name="notes_untitled">未命名 %1$s</string>
+    <string name="note_copied">已复制到剪贴板</string>
     <string name="note_table">表格</string>
     <string name="note_todo">待办</string>
 </resources>

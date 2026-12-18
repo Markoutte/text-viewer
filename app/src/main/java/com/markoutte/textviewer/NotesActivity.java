@@ -72,6 +72,7 @@ public class NotesActivity extends Activity {
     private ImageButton searchButton;
     private View newFolderButton;
     private View newNoteButton;
+    private View newCanvasButton;
     private boolean searchActive;
     private boolean updatingSearchField;
     private String searchQuery = "";
@@ -108,8 +109,10 @@ public class NotesActivity extends Activity {
         actionPill = findViewById(R.id.notes_action_pill);
         newFolderButton = findViewById(R.id.notes_new_folder);
         newNoteButton = findViewById(R.id.notes_new_note);
+        newCanvasButton = findViewById(R.id.notes_new_canvas);
         newFolderButton.setOnClickListener(v -> promptCreate(true));
         newNoteButton.setOnClickListener(v -> createNewNote());
+        newCanvasButton.setOnClickListener(v -> createNewCanvas());
         searchInput = findViewById(R.id.notes_search_input);
         searchButton = findViewById(R.id.notes_search);
         searchButton.setOnClickListener(v -> {
@@ -296,7 +299,7 @@ public class NotesActivity extends Activity {
                     addFilteredDirectoryChildren(child, depth + 1);
                     if (tree.getChildCount() > before) addFolderEndWave(child, depth);
                 }
-            } else if (NoteStore.isNoteFile(child)
+            } else if (NoteStore.isNoteLikeFile(child)
                     && matchingNotes.contains(canonical(child))) {
                 addNoteRow(child);
             }
@@ -372,6 +375,7 @@ public class NotesActivity extends Activity {
         }, null);
         newFolderButton.setVisibility(View.GONE);
         newNoteButton.setVisibility(View.GONE);
+        newCanvasButton.setVisibility(View.GONE);
         searchInput.setVisibility(View.VISIBLE);
         searchButton.setImageResource(R.drawable.ic_close);
         searchButton.setContentDescription(getString(R.string.search_close));
@@ -408,6 +412,7 @@ public class NotesActivity extends Activity {
         });
         newFolderButton.setVisibility(View.VISIBLE);
         newNoteButton.setVisibility(View.VISIBLE);
+        newCanvasButton.setVisibility(View.VISIBLE);
         searchInput.setVisibility(View.GONE);
         searchButton.setImageResource(R.drawable.ic_search);
         searchButton.setContentDescription(getString(R.string.notes_search_hint));
@@ -442,7 +447,7 @@ public class NotesActivity extends Activity {
                     expandedFolders.add(key);
                     any = true;
                 }
-            } else if (NoteStore.isNoteFile(child) && noteMatchesQuery(child, lowerQuery)) {
+            } else if (NoteStore.isNoteLikeFile(child) && noteMatchesQuery(child, lowerQuery)) {
                 matchingNotes.add(canonical(child));
                 any = true;
             }
@@ -454,7 +459,11 @@ public class NotesActivity extends Activity {
         if (NoteStore.displayName(note).toLowerCase(Locale.ROOT).contains(lowerQuery)) {
             return true;
         }
-        return NoteStore.read(note).toLowerCase(Locale.ROOT).contains(lowerQuery);
+        String content = NoteStore.read(note);
+        if (NoteStore.isCanvasFile(note)) {
+            content = content.replaceAll("(?s)<metadata[^>]*>.*?</metadata>", " ");
+        }
+        return content.toLowerCase(Locale.ROOT).contains(lowerQuery);
     }
 
     private void addDirectoryChildren(File dir, int depth) {
@@ -468,7 +477,7 @@ public class NotesActivity extends Activity {
                         addFolderEndWave(child, depth);
                     }
                 }
-            } else if (NoteStore.isNoteFile(child)) {
+            } else if (NoteStore.isNoteLikeFile(child)) {
                 addNoteRow(child);
             }
         }
@@ -586,11 +595,16 @@ public class NotesActivity extends Activity {
     }
 
     private void addNoteRow(final File note) {
+        if (NoteStore.isCanvasFile(note)) {
+            addCanvasRow(note);
+            return;
+        }
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setFocusable(true);
         card.setBackgroundResource(R.drawable.note_card_background);
+        card.setMinimumHeight(dp(84));
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
 
         NotePreview preview = buildNotePreview(NoteStore.read(note),
@@ -623,6 +637,32 @@ public class NotesActivity extends Activity {
         card.addView(body, bodyParams);
 
         card.setOnClickListener(v -> openNote(note, false));
+        card.setOnLongClickListener(v -> {
+            showItemMenu(note);
+            return true;
+        });
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(8);
+        tree.addView(card, cardParams);
+    }
+
+    private void addCanvasRow(final File note) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setBackgroundResource(R.drawable.note_card_background);
+        card.setMinimumHeight(dp(84));
+        card.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        InfiniteCanvasView preview = new InfiniteCanvasView(this);
+        preview.setPreviewMode(true);
+        preview.restoreFromSvg(NoteStore.read(note));
+        card.addView(preview, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(68)));
+
+        card.setOnClickListener(v -> openCanvas(note));
         card.setOnLongClickListener(v -> {
             showItemMenu(note);
             return true;
@@ -808,12 +848,13 @@ public class NotesActivity extends Activity {
                 zip.putNextEntry(new ZipEntry(entryName + "/"));
                 zip.closeEntry();
                 zipNotesDirectory(file, entryName + "/", zip);
-            } else if (NoteStore.isNoteFile(file)) {
+            } else if (NoteStore.isNoteLikeFile(file)) {
                 String baseName = NoteStore.displayName(file);
-                String visibleName = baseName + ".note";
+                String ext = NoteStore.isCanvasFile(file) ? ".svg" : ".note";
+                String visibleName = baseName + ext;
                 int suffix = 2;
                 while (!usedNames.add(visibleName.toLowerCase(Locale.ROOT))) {
-                    visibleName = baseName + " (" + suffix + ").note";
+                    visibleName = baseName + " (" + suffix + ")" + ext;
                     suffix++;
                 }
                 entryName = prefix + visibleName;
@@ -893,6 +934,24 @@ public class NotesActivity extends Activity {
         }
         actions[actions.length - 1] = action;
         chooser.putExtra(Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS, actions);
+    }
+
+    private void createNewCanvas() {
+        if (selectedFolder == null || !selectedFolder.isDirectory()) selectedFolder = root;
+        File created = NoteStore.createUntitledCanvas(this, selectedFolder);
+        if (created == null) {
+            Toast.makeText(this, R.string.notes_create_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        expandedFolders.add(canonical(selectedFolder));
+        renderTree();
+        openCanvas(created);
+    }
+
+    private void openCanvas(File canvasFile) {
+        Intent intent = new Intent(this, CanvasActivity.class);
+        intent.putExtra(CanvasActivity.EXTRA_CANVAS_PATH, canvasFile.getAbsolutePath());
+        startActivity(intent);
     }
 
     private void openNote(File note, boolean isNew) {

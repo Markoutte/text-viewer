@@ -178,6 +178,12 @@
     <string name="canvas_text_hint">Enter text</string>
     <string name="canvas_eraser">Eraser</string>
     <string name="canvas_vector">Bezier shape</string>
+    <string name="canvas_save_svg">Save as SVG</string>
+    <string name="canvas_new">New canvas</string>
+    <string name="canvas_default_name">Canvas</string>
+    <string name="canvas_export_name">Canvas.svg</string>
+    <string name="canvas_save_svg_success">SVG saved</string>
+    <string name="canvas_save_svg_failed">Could not save SVG</string>
     <string name="canvas_finish">Finish shape</string>
     <string name="processing_task_cache">Caching</string>
     <string name="menu_cached_data">Cached data</string>
@@ -256,6 +262,7 @@
     <string name="note_code">Code</string>
     <string name="note_link">Link</string>
     <string name="notes_untitled">Untitled %1$s</string>
+    <string name="note_copied">Copied to clipboard</string>
     <string name="note_table">Table</string>
     <string name="note_todo">To-do</string>
 </resources>

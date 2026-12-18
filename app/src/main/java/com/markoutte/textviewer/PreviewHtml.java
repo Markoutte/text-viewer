@@ -59,6 +59,17 @@ final class PreviewHtml {
                 .append("#note-table-toolbar button:active{background:rgba(127,127,127,.25);}")
                 .append("#note-table-toolbar button:disabled{opacity:.35;}")
                 .append("#note-table-toolbar button.danger{color:#e53935;}")
+                .append("#note-content pre{position:relative;padding-right:44px;"
+                        + "white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;}")
+                .append("#note-content pre code{white-space:pre-wrap;"
+                        + "overflow-wrap:anywhere;word-break:break-word;}")
+                .append(".note-code-copy{position:absolute;top:6px;right:6px;width:30px;"
+                        + "height:30px;padding:0;border:0;border-radius:8px;"
+                        + "background:rgba(127,127,127,.18);color:var(--text);"
+                        + "display:flex;align-items:center;justify-content:center;"
+                        + "cursor:pointer;z-index:2;}")
+                .append(".note-code-copy svg{width:16px;height:16px;display:block;}")
+                .append(".note-code-copy:active{background:rgba(127,127,127,.35);}")
                 .append("</style>")
                 .append("<main id=\"note-content\" contenteditable=\"true\" spellcheck=\"true\" "
                         + "data-placeholder=\"");

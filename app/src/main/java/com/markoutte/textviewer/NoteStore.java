@@ -19,6 +19,7 @@ import java.util.List;
 final class NoteStore {
 
     static final String EXTENSION = ".note";
+    static final String SVG_EXTENSION = ".svg";
 
     private NoteStore() {
     }
@@ -45,12 +46,26 @@ final class NoteStore {
                 && file.getName().toLowerCase(java.util.Locale.US).endsWith(EXTENSION);
     }
 
+    static boolean isCanvasFile(File file) {
+        return file != null && file.isFile()
+                && file.getName().toLowerCase(java.util.Locale.US).endsWith(SVG_EXTENSION);
+    }
+
+    static boolean isNoteLikeFile(File file) {
+        return isNoteFile(file) || isCanvasFile(file);
+    }
+
     static String displayName(File file) {
         if (file == null) return "";
         String name = file.getName();
-        boolean note = name.toLowerCase(java.util.Locale.US).endsWith(EXTENSION);
-        if (note) {
-            name = name.substring(0, name.length() - EXTENSION.length());
+        String lower = name.toLowerCase(java.util.Locale.US);
+        boolean known = lower.endsWith(EXTENSION) || lower.endsWith(SVG_EXTENSION);
+        if (known) {
+            if (lower.endsWith(EXTENSION)) {
+                name = name.substring(0, name.length() - EXTENSION.length());
+            } else {
+                name = name.substring(0, name.length() - SVG_EXTENSION.length());
+            }
             String stripped = name.replaceFirst(
                     "(?: \\(\\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}-\\d{2}\\)"
                             + "(?: \\(\\d+\\))?"
@@ -77,7 +92,7 @@ final class NoteStore {
         if (files == null) return result;
         for (File file : files) {
             if (file.getName().startsWith(".")) continue;
-            if (file.isDirectory() || isNoteFile(file)) result.add(file);
+            if (file.isDirectory() || isNoteLikeFile(file)) result.add(file);
         }
         Collections.sort(result, new Comparator<File>() {
             @Override
@@ -138,11 +153,15 @@ final class NoteStore {
             if (new File(parent, name).equals(file)) return file;
             if (new File(parent, name).exists()) suffix = null;
         } else {
-            if (name.toLowerCase(java.util.Locale.US).endsWith(EXTENSION)) {
+            String ext = isCanvasFile(file) ? SVG_EXTENSION : EXTENSION;
+            String lower = name.toLowerCase(java.util.Locale.US);
+            if (lower.endsWith(EXTENSION)) {
                 name = name.substring(0, name.length() - EXTENSION.length()).trim();
-                if (name.isEmpty()) name = "Note";
+            } else if (lower.endsWith(SVG_EXTENSION)) {
+                name = name.substring(0, name.length() - SVG_EXTENSION.length()).trim();
             }
-            suffix = EXTENSION;
+            if (name.isEmpty()) name = "Note";
+            suffix = ext;
             name = timestampedName(name);
         }
         File target = uniqueFile(parent, name, suffix);
@@ -159,6 +178,23 @@ final class NoteStore {
         File target = uniqueFile(base, name, EXTENSION);
         try (FileOutputStream out = new FileOutputStream(target)) {
             out.write(new byte[0]);
+            return target;
+        } catch (IOException ignored) {
+            return null;
+        }
+    }
+
+    static File createUntitledCanvas(Context context, File parent) {
+        File root = root(context);
+        File base = parent == null ? root : parent;
+        if (!isInside(root, base) || !base.isDirectory()) base = root;
+        String stamp = "(" + noteTimestamp() + ")";
+        String name = context.getString(R.string.canvas_default_name) + " " + stamp;
+        File target = uniqueFile(base, name, SVG_EXTENSION);
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\""
+                + " viewBox=\"0 0 512 512\" data-canvas-background=\"DOTS\"></svg>\n";
+        try (FileOutputStream out = new FileOutputStream(target)) {
+            out.write(svg.getBytes(StandardCharsets.UTF_8));
             return target;
         } catch (IOException ignored) {
             return null;

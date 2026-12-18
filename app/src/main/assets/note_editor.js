@@ -65,6 +65,7 @@
     markTaskItems();
     notifyHeadingLevel(true);
     initTableToolbar();
+    ensureCodeCopyButtons();
 
     var savedRange = null;
     document.addEventListener('selectionchange', function () {
@@ -178,7 +179,12 @@
                 }).join('\n') + '\n\n';
             }
             case 'pre': {
-                var code = String(node.textContent || '').replace(/\n$/, '');
+                var clone = node.cloneNode(true);
+                var copyButtons = clone.querySelectorAll('.note-code-copy');
+                for (var ci = 0; ci < copyButtons.length; ci++) {
+                    copyButtons[ci].remove();
+                }
+                var code = String(clone.textContent || '').replace(/\n$/, '');
                 return '```\n' + code + '\n```\n\n';
             }
             case 'hr': return '\n---\n\n';
@@ -308,6 +314,7 @@
 
     content.addEventListener('input', function () {
         markTaskItems();
+        ensureCodeCopyButtons();
         notifyHeadingLevel(false);
         scheduleChange();
     });
@@ -395,6 +402,74 @@
             document.execCommand('insertHTML', false, html);
         } catch (error) {
             content.innerHTML += html;
+        }
+    }
+
+    function copyCodeLabel() {
+        var lang = (document.documentElement.lang || 'en').toLowerCase().slice(0, 2);
+        if (lang === 'ru') return 'Копировать';
+        if (lang === 'zh') return '复制';
+        return 'Copy code';
+    }
+
+    function copyCodeBlock(pre) {
+        if (!pre) return;
+        var clone = pre.cloneNode(true);
+        var buttons = clone.querySelectorAll('.note-code-copy');
+        for (var i = 0; i < buttons.length; i++) buttons[i].remove();
+        var text = String(clone.textContent || '');
+        try {
+            if (window.NoteEditor && typeof window.NoteEditor.copyText === 'function') {
+                window.NoteEditor.copyText(text);
+                return;
+            }
+        } catch (error) { /* fall through to clipboard API */ }
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text);
+            }
+        } catch (error) { /* ignore */ }
+    }
+
+    function ensureCodeCopyButtons() {
+        if (!content) return;
+        var pres = content.querySelectorAll('pre');
+        var copyIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
+                + 'fill="none" stroke="currentColor" stroke-width="2" '
+                + 'stroke-linecap="round" stroke-linejoin="round">'
+                + '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>'
+                + '<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2">'
+                + '</path></svg>';
+        for (var i = 0; i < pres.length; i++) {
+            var pre = pres[i];
+            var existing = false;
+            for (var j = 0; j < pre.children.length; j++) {
+                if (pre.children[j].classList
+                        && pre.children[j].classList.contains('note-code-copy')) {
+                    existing = true;
+                    break;
+                }
+            }
+            if (existing) continue;
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'note-code-copy';
+            button.contentEditable = 'false';
+            button.tabIndex = -1;
+            button.title = copyCodeLabel();
+            button.setAttribute('aria-label', copyCodeLabel());
+            button.innerHTML = copyIcon;
+            button.addEventListener('mousedown', function (event) {
+                event.preventDefault();
+            });
+            (function (block) {
+                button.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    copyCodeBlock(block);
+                });
+            })(pre);
+            pre.appendChild(button);
         }
     }
 
@@ -739,6 +814,7 @@
                     if (codeBlock) {
                         codeBlock.removeAttribute('data-note-new');
                         focusCodeBlock(codeBlock);
+                        ensureCodeCopyButtons();
                     }
                     break;
                 }

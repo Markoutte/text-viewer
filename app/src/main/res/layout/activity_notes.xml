@@ -139,6 +139,17 @@
                 android:src="@drawable/ic_note_add"
                 android:tint="@color/accent" />
 
+            <ImageButton
+                android:id="@+id/notes_new_canvas"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/canvas_new"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_canvas_notes"
+                android:tint="@color/accent" />
+
             <EditText
                 android:id="@+id/notes_search_input"
                 android:layout_width="0dp"

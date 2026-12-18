@@ -178,6 +178,12 @@
     <string name="canvas_text_hint">Введите текст</string>
     <string name="canvas_eraser">Ластик</string>
     <string name="canvas_vector">Кривая Безье</string>
+    <string name="canvas_save_svg">Сохранить как SVG</string>
+    <string name="canvas_new">Новый холст</string>
+    <string name="canvas_default_name">Холст</string>
+    <string name="canvas_export_name">Холст.svg</string>
+    <string name="canvas_save_svg_success">SVG сохранён</string>
+    <string name="canvas_save_svg_failed">Не удалось сохранить SVG</string>
     <string name="canvas_finish">Завершить фигуру</string>
     <string name="processing_task_cache">Кэширование</string>
     <string name="menu_cached_data">Кэшированные данные</string>
@@ -256,6 +262,7 @@
     <string name="note_code">Код</string>
     <string name="note_link">Ссылка</string>
     <string name="notes_untitled">Без названия %1$s</string>
+    <string name="note_copied">Скопировано в буфер обмена</string>
     <string name="note_table">Таблица</string>
     <string name="note_todo">Задача</string>
 </resources>
