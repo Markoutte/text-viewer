@@ -147,6 +147,7 @@
     <string name="menu_footnotes">Footnotes</string>
     <string name="recent_files">Recent files</string>
     <string name="color_screen">Solid color screen</string>
+    <string name="recent_copy_no_path">Path not saved, this is a copy</string>
     <string name="no_recent_files">No recent files</string>
     <string name="show_footnotes">Show footnotes</string>
     <string name="canvas_notes">Notes canvas</string>

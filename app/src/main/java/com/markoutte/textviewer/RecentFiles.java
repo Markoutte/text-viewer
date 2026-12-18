@@ -21,6 +21,7 @@ final class RecentFiles {
     static final class Entry {
         String uri;
         String localPath;
+        String cachePath;
         String name;
         String folder;
         String mime;
@@ -42,15 +43,22 @@ final class RecentFiles {
                 Entry entry = new Entry();
                 entry.uri = emptyToNull(item.optString("uri", ""));
                 entry.localPath = emptyToNull(item.optString("localPath", ""));
+                entry.cachePath = emptyToNull(item.optString("cachePath", ""));
                 entry.name = item.optString("name", "");
                 entry.folder = item.optString("folder", "");
                 entry.mime = item.optString("mime", "");
                 entry.openedAt = item.optLong("openedAt", 0L);
-                if (entry.uri == null && entry.localPath == null) continue;
-                if (entry.folder == null || entry.folder.isEmpty()) {
+                if (entry.uri == null && entry.localPath == null
+                        && entry.cachePath == null) continue;
+                if (entry.folder == null || entry.folder.isEmpty()
+                        || isAppPrivatePath(context, entry.folder)) {
                     Uri parsedUri = entry.uri == null ? null : Uri.parse(entry.uri);
                     File localFile = entry.localPath == null ? null : new File(entry.localPath);
                     entry.folder = resolveFolder(context, parsedUri, localFile);
+                    if (entry.folder.isEmpty() && (entry.cachePath != null
+                            || isAppPrivatePath(context, entry.localPath))) {
+                        entry.folder = context.getString(R.string.recent_copy_no_path);
+                    }
                 }
                 result.add(entry);
             }
@@ -61,6 +69,11 @@ final class RecentFiles {
     }
 
     static synchronized void record(Context context, Uri uri, File localFile, String name) {
+        record(context, uri, localFile, null, name);
+    }
+
+    static synchronized void record(Context context, Uri uri, File localFile,
+                                    File cacheFile, String name) {
         String uriText = uri == null ? null : uri.toString();
         String localPath = null;
         if (localFile != null) {
@@ -70,7 +83,15 @@ final class RecentFiles {
                 localPath = localFile.getAbsolutePath();
             }
         }
-        if (uriText == null && localPath == null) return;
+        String cachePath = null;
+        if (cacheFile != null && cacheFile.isFile()) {
+            try {
+                cachePath = cacheFile.getCanonicalPath();
+            } catch (Exception ignored) {
+                cachePath = cacheFile.getAbsolutePath();
+            }
+        }
+        if (uriText == null && localPath == null && cachePath == null) return;
         List<Entry> entries = load(context);
         String key = uriText != null ? "uri:" + uriText : "file:" + localPath;
         for (int i = entries.size() - 1; i >= 0; i--) {
@@ -82,10 +103,15 @@ final class RecentFiles {
         Entry entry = new Entry();
         entry.uri = uriText;
         entry.localPath = localPath;
+        entry.cachePath = cachePath;
         entry.name = name == null || name.trim().isEmpty()
                 ? (uri == null ? "?" : Util.queryDisplayName(context, uri)) : name;
         if (entry.name == null || entry.name.trim().isEmpty()) entry.name = "?";
         entry.folder = resolveFolder(context, uri, localFile);
+        if (entry.folder.isEmpty() && (cachePath != null
+                || isAppPrivatePath(context, localPath))) {
+            entry.folder = context.getString(R.string.recent_copy_no_path);
+        }
         entry.mime = uri == null ? "" : Util.guessMimeType(context, uri, entry.name);
         entry.openedAt = System.currentTimeMillis();
         entries.add(0, entry);
@@ -100,6 +126,7 @@ final class RecentFiles {
                 JSONObject item = new JSONObject();
                 item.put("uri", entry.uri == null ? "" : entry.uri);
                 item.put("localPath", entry.localPath == null ? "" : entry.localPath);
+                item.put("cachePath", entry.cachePath == null ? "" : entry.cachePath);
                 item.put("name", entry.name == null ? "" : entry.name);
                 item.put("folder", entry.folder == null ? "" : entry.folder);
                 item.put("mime", entry.mime == null ? "" : entry.mime);
@@ -113,8 +140,30 @@ final class RecentFiles {
         }
     }
 
+    private static boolean isAppPrivatePath(Context context, String path) {
+        if (path == null || path.isEmpty()) return false;
+        try {
+            File candidate = new File(path);
+            String canonical = candidate.getCanonicalPath();
+            for (File root : new File[]{context.getFilesDir(), context.getCacheDir()}) {
+                if (root == null) continue;
+                String rootPath = root.getCanonicalPath();
+                if (canonical.equals(rootPath)
+                        || canonical.startsWith(rootPath + File.separator)) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+            // Not an app-private path.
+        }
+        return false;
+    }
+
     private static String resolveFolder(Context context, Uri uri, File localFile) {
         File file = localFile;
+        if (file != null && isAppPrivatePath(context, file.getAbsolutePath())) {
+            file = null;
+        }
         if (file == null && uri != null) {
             try {
                 file = Util.documentFile(context, uri);

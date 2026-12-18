@@ -24,7 +24,6 @@ import java.util.zip.Inflater;
 final class PdfTextExtractor {
 
     private static final int MAX_OBJECTS = 200_000;
-    private static final int MAX_PAGES = 40;
     private static final int MAX_DECODED_STREAM = 16 * 1024 * 1024;
     private static final int MAX_CONTENT_BYTES = 8 * 1024 * 1024;
     private static final int MAX_GLYPHS_PER_PAGE = 80_000;
@@ -65,6 +64,47 @@ final class PdfTextExtractor {
         }
     }
 
+    /** A parsed PDF whose pages can be extracted incrementally and in any order. */
+    static final class Document {
+        private final TreeMap<Integer, Obj> objects;
+        private final List<PageDef> pages;
+
+        Document(TreeMap<Integer, Obj> objects, List<PageDef> pages) {
+            this.objects = objects;
+            this.pages = pages;
+        }
+
+        int getPageCount() {
+            return pages.size();
+        }
+
+        List<OutlineItem> extractOutline() {
+            try {
+                return PdfTextExtractor.extractOutline(objects, pages);
+            } catch (Throwable ignored) {
+                return Collections.emptyList();
+            }
+        }
+
+        PageText extractPage(int index) {
+            if (index < 0 || index >= pages.size()) return new PageText(1, 1);
+            try {
+                return PdfTextExtractor.extractPage(objects, pages.get(index));
+            } catch (Throwable ignored) {
+                return new PageText(1, 1);
+            }
+        }
+    }
+
+    static Document openDocument(byte[] data) throws Exception {
+        if (data == null || data.length == 0) return new Document(new TreeMap<>(), new ArrayList<>());
+        Parser parser = new Parser(data);
+        TreeMap<Integer, Obj> objects = parser.parseObjects();
+        expandObjectStreams(objects);
+        List<PageDef> pages = collectPages(objects);
+        return new Document(objects, pages);
+    }
+
     static final class Line {
         final double x;
         final double y;
@@ -95,25 +135,12 @@ final class PdfTextExtractor {
             return new Extracted(Collections.emptyList(), Collections.emptyList());
         }
         try {
-            Parser parser = new Parser(data);
-            TreeMap<Integer, Obj> objects = parser.parseObjects();
-            expandObjectStreams(objects);
-            List<PageDef> pages = collectPages(objects);
+            Document document = openDocument(data);
             List<PageText> result = new ArrayList<>();
-            for (int i = 0; i < pages.size() && i < MAX_PAGES; i++) {
-                try {
-                    result.add(extractPage(objects, pages.get(i)));
-                } catch (Throwable ignored) {
-                    result.add(new PageText(1, 1));
-                }
+            for (int i = 0; i < document.getPageCount(); i++) {
+                result.add(document.extractPage(i));
             }
-            List<OutlineItem> outline = Collections.emptyList();
-            try {
-                outline = extractOutline(objects, pages);
-            } catch (Throwable ignored) {
-                outline = Collections.emptyList();
-            }
-            return new Extracted(result, outline);
+            return new Extracted(result, document.extractOutline());
         } catch (Throwable ignored) {
             return new Extracted(Collections.emptyList(), Collections.emptyList());
         }
@@ -1014,7 +1041,7 @@ final class PdfTextExtractor {
                                         Inherited inherited, List<PageDef> out,
                                         IdentityHashMap<Obj, Boolean> visited, int depth,
                                         int objectNumber) {
-        if (node == null || !node.isDict() || depth > 64 || out.size() >= MAX_PAGES) return;
+        if (node == null || !node.isDict() || depth > 64) return;
         if (visited.put(node, Boolean.TRUE) != null) return;
         Map<String, Obj> dict = node.dict;
         Inherited next = new Inherited();
@@ -1037,7 +1064,6 @@ final class PdfTextExtractor {
                 int kidNumber = kid != null && kid.type == Obj.REF ? kid.refNum : -1;
                 collectPageNode(resolve(kid, objects), objects, next, out, visited,
                         depth + 1, kidNumber);
-                if (out.size() >= MAX_PAGES) break;
             }
             return;
         }

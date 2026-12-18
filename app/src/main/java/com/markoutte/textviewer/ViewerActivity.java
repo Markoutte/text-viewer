@@ -438,6 +438,8 @@ public class ViewerActivity extends Activity {
     private String restoredDraft;
     private boolean restoredEditing;
     private File draftFile;
+    private File loadedFallbackCopy;
+    private boolean currentUriPersisted;
     private String previewText;
     private byte[] restoredSourceHash;
     private boolean restoredConflict;
@@ -578,6 +580,22 @@ public class ViewerActivity extends Activity {
     private final Set<File> epubResourceRoots =
             Collections.synchronizedSet(new HashSet<>());
     private volatile PdfPreview.Session pdfSession;
+    private final Set<Integer> appliedPdfTextPages = new HashSet<>();
+    private boolean pdfTextUiScheduled;
+    private boolean pdfTextRefreshScheduled;
+    private volatile boolean pdfTextSelectionActive;
+    private final Runnable pdfTextUiRunnable = () -> {
+        pdfTextUiScheduled = false;
+        if (destroyed || kind != Kind.PDF) return;
+        updateEditorControls();
+        maybeApplyPdfTextLayers();
+    };
+    private final Runnable pdfTextRefreshRunnable = () -> {
+        pdfTextRefreshScheduled = false;
+        if (destroyed || kind != Kind.PDF || !isPreviewActive()) return;
+        if (!comments.isEmpty()) refreshPreviewComments();
+        refreshSearchIfVisible();
+    };
     private volatile boolean htmlPreviewActive;
     private boolean hadStorageAccess;
     private boolean hasExternalReferences;
@@ -1011,8 +1029,9 @@ public class ViewerActivity extends Activity {
             String localPath = intent.getStringExtra(EXTRA_LOCAL_PATH);
             if (localPath != null) {
                 File localFile = new File(localPath);
-                if (StorageAccess.hasAccess(this) && localFile.isFile()
-                        && Util.isAllowedStorageFile(localFile)) {
+                boolean appPrivate = isAppPrivateFile(localFile);
+                if ((appPrivate || StorageAccess.hasAccess(this)) && localFile.isFile()
+                        && (appPrivate || Util.isAllowedStorageFile(localFile))) {
                     openedLocalFile = localFile;
                     displayName = localFile.getName();
                     allowExternalResources = isExternalResourcesPersisted();
@@ -1047,7 +1066,7 @@ public class ViewerActivity extends Activity {
         if (displayName == null || displayName.trim().isEmpty()) {
             displayName = getString(R.string.default_file_name);
         }
-        persistPermission(uri);
+        currentUriPersisted = persistPermission(uri);
         allowExternalResources = isExternalResourcesPersisted();
         loadFile();
     }
@@ -1068,17 +1087,45 @@ public class ViewerActivity extends Activity {
         return extra instanceof Uri ? (Uri) extra : null;
     }
 
-    private void persistPermission(Uri target) {
+    private boolean persistPermission(Uri target) {
         if (target == null || !"content".equals(target.getScheme())) {
-            return;
+            return false;
         }
         try {
             int flags = getIntent().getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            if (flags != 0) getContentResolver().takePersistableUriPermission(target, flags);
+            if (flags != 0) {
+                try {
+                    getContentResolver().takePersistableUriPermission(target, flags);
+                } catch (Exception ignored) {
+                    // The provider may only offer a one-shot grant; use a recent copy.
+                }
+            }
+            for (android.content.UriPermission permission
+                    : getContentResolver().getPersistedUriPermissions()) {
+                if (target.equals(permission.getUri()) && permission.isReadPermission()) {
+                    return true;
+                }
+            }
         } catch (Exception ignored) {
-            // The provider may only offer a one-shot grant; the cached copy is the fallback.
+            // Treat as a transient grant.
         }
+        return false;
+    }
+
+    private boolean isAppPrivateFile(File file) {
+        if (file == null) return false;
+        try {
+            String canonical = file.getCanonicalPath();
+            for (File root : new File[]{getFilesDir(), getCacheDir()}) {
+                if (root == null) continue;
+                String rootPath = root.getCanonicalPath();
+                if (canonical.startsWith(rootPath + File.separator)) return true;
+            }
+        } catch (Exception ignored) {
+            // Not an app-private path.
+        }
+        return false;
     }
 
     private void clearDocumentWatch() {
@@ -1580,6 +1627,7 @@ public class ViewerActivity extends Activity {
         }
         clearDocumentWatch();
         final int token = ++loadToken;
+        loadedFallbackCopy = null;
         loading = true;
         closeImagePreview();
         if (isSearchVisible()) {
@@ -1615,6 +1663,7 @@ public class ViewerActivity extends Activity {
             Prepared prepared = null;
             Exception failure = null;
             File resolvedPath = localTarget;
+            File fallbackCopy = null;
             if (target != null) {
                 try {
                     boolean raster = DocumentKind.isRasterImageName(name);
@@ -1630,6 +1679,9 @@ public class ViewerActivity extends Activity {
                     TextLoader.Result result = TextLoader.load(appContext, target,
                             maxBytes, raster || pdf);
                     resolvedPath = Util.documentFile(appContext, target);
+                    if (!currentUriPersisted && !result.truncated) {
+                        fallbackCopy = writeRecentCopy(appContext, target, name, result);
+                    }
                     boolean editable = canEdit(result);
                     if (pdf) {
                         prepared = preparePdf(name, result, target, resolvedPath, editable);
@@ -1673,6 +1725,7 @@ public class ViewerActivity extends Activity {
             }
             final Prepared finalPrepared = prepared;
             final File finalResolvedPath = resolvedPath;
+            final File finalFallbackCopy = fallbackCopy;
             final SyntaxHighlighter.Language finalLanguage = prepared != null
                     && !prepared.result.isBinary()
                     ? SyntaxHighlighter.detect(name) : SyntaxHighlighter.Language.PLAIN;
@@ -1685,6 +1738,7 @@ public class ViewerActivity extends Activity {
                     return;
                 }
                 resolvedDocumentFile = finalResolvedPath;
+                loadedFallbackCopy = finalFallbackCopy;
                 if (finalPrepared != null) {
                     bind(finalPrepared.result, finalLanguage, finalHighlighted,
                             finalPrepared.kind, finalPrepared.html, finalPrepared.editable,
@@ -1742,6 +1796,37 @@ public class ViewerActivity extends Activity {
                     context.getContentResolver().getType(target));
         } catch (Exception ignored) {
             return false;
+        }
+    }
+
+    private static File writeRecentCopy(Context context, Uri uri, String name,
+                                        TextLoader.Result result) {
+        if (uri == null || result == null || result.truncated) return null;
+        byte[] bytes = result.originalBytes != null ? result.originalBytes : result.data;
+        if (bytes == null || bytes.length == 0) return null;
+        try {
+            byte[] digest = sha256((uri.toString() + "|" + (name == null ? "" : name))
+                    .getBytes(StandardCharsets.UTF_8));
+            StringBuilder keyBuilder = new StringBuilder();
+            for (int i = 0; i < Math.min(8, digest.length); i++) {
+                keyBuilder.append(String.format(Locale.US, "%02x", digest[i] & 0xff));
+            }
+            File root = new File(context.getFilesDir(), "shared-docs");
+            File dir = new File(root, keyBuilder.toString());
+            if (!dir.isDirectory() && !dir.mkdirs()) return null;
+            String safeName = name == null ? "document" : name;
+            safeName = safeName.replace('/', '_').replace('\\', '_').trim();
+            if (safeName.isEmpty() || ".".equals(safeName) || "..".equals(safeName)) {
+                safeName = "document";
+            }
+            if (safeName.length() > 140) safeName = safeName.substring(0, 140);
+            File target = new File(dir, safeName);
+            try (FileOutputStream out = new FileOutputStream(target)) {
+                out.write(bytes);
+            }
+            return target;
+        } catch (Exception ignored) {
+            return null;
         }
     }
 
@@ -1960,6 +2045,120 @@ public class ViewerActivity extends Activity {
             }
         }
         pdfSession = next;
+        appliedPdfTextPages.clear();
+        pdfTextUiScheduled = false;
+        pdfTextRefreshScheduled = false;
+        pdfTextSelectionActive = false;
+        if (contentArea != null) {
+            contentArea.removeCallbacks(pdfTextUiRunnable);
+            contentArea.removeCallbacks(pdfTextRefreshRunnable);
+        }
+        if (next != null) {
+            next.setTextListener(session -> runOnUiThread(() -> {
+                if (destroyed || pdfSession != session || kind != Kind.PDF) return;
+                if (!pdfTextUiScheduled) {
+                    pdfTextUiScheduled = true;
+                    if (contentArea != null) {
+                        contentArea.postDelayed(pdfTextUiRunnable, 120L);
+                    } else {
+                        pdfTextUiRunnable.run();
+                    }
+                }
+            }));
+        }
+    }
+
+    private void maybeLoadPdfVisibleImages() {
+        if (kind != Kind.PDF || webView == null || !isPreviewActive()
+                || !previewPageReady) {
+            return;
+        }
+        final ObservableWebView target = webView;
+        boolean restoring = pendingWebScroll || pendingWebAnchorScript != null;
+        long delay = restoring ? 200L : 50L;
+        target.postDelayed(() -> {
+            if (destroyed || webView != target || kind != Kind.PDF
+                    || !isPreviewActive()) {
+                return;
+            }
+            try {
+                target.evaluateJavascript(
+                        "window.__appPdfLoadVisibleImages && window.__appPdfLoadVisibleImages()",
+                        null);
+            } catch (Exception ignored) {
+                // Page may already be gone.
+            }
+        }, delay);
+    }
+
+    private void schedulePdfTextRefresh(PdfPreview.Session session) {
+        if (destroyed || pdfSession != session) return;
+        if (pdfTextRefreshScheduled) return;
+        pdfTextRefreshScheduled = true;
+        if (contentArea != null) {
+            contentArea.postDelayed(pdfTextRefreshRunnable, 280L);
+        } else {
+            pdfTextRefreshRunnable.run();
+        }
+    }
+
+    private void maybeApplyPdfTextLayers() {
+        if (kind != Kind.PDF || pdfSession == null || webView == null
+                || !isPreviewActive() || !previewPageReady
+                || pdfTextSelectionActive) {
+            return;
+        }
+        final PdfPreview.Session session = pdfSession;
+        List<PdfTextExtractor.PageText> pages = session.getPageTexts();
+        if (pages == null || pages.isEmpty() || webView == null) return;
+        try {
+            final int maxLayers = 6;
+            List<JSONObject> layers = new ArrayList<>();
+            boolean more = false;
+            for (int i = 0; i < pages.size(); i++) {
+                PdfTextExtractor.PageText pageText = pages.get(i);
+                if (pageText == null) continue;
+                int pageNumber = i + 1;
+                if (appliedPdfTextPages.contains(pageNumber)) continue;
+                if (layers.size() >= maxLayers) {
+                    more = true;
+                    break;
+                }
+                appliedPdfTextPages.add(pageNumber);
+                String layerHtml = PreviewHtml.pdfTextLayerHtml(pageText);
+                if (layerHtml == null || layerHtml.isEmpty()) continue;
+                JSONObject item = new JSONObject();
+                item.put("page", pageNumber);
+                item.put("html", layerHtml);
+                layers.add(item);
+            }
+            if (layers.isEmpty()) {
+                if (more) scheduleNextPdfTextBatch();
+                return;
+            }
+            JSONArray chunk = new JSONArray();
+            for (int i = 0; i < layers.size(); i++) chunk.put(layers.get(i));
+            webView.evaluateJavascript(
+                    "window.__appSetPdfTextLayers && window.__appSetPdfTextLayers("
+                            + chunk.toString() + ")", null);
+            if (more) {
+                scheduleNextPdfTextBatch();
+            } else {
+                schedulePdfTextRefresh(session);
+            }
+        } catch (Exception ignored) {
+            // Text layer injection is an enhancement.
+        }
+    }
+
+    private void scheduleNextPdfTextBatch() {
+        if (destroyed || pdfTextUiScheduled) return;
+        pdfTextUiScheduled = true;
+        if (contentArea != null) {
+            contentArea.postDelayed(pdfTextUiRunnable, 35L);
+        } else {
+            pdfTextUiRunnable.run();
+        }
     }
 
     private boolean isPdfSessionCached(PdfPreview.Session session) {
@@ -2159,8 +2358,11 @@ public class ViewerActivity extends Activity {
         }
         resetDocumentWatchBaseline();
         if (loaded != null && (uri != null || openedLocalFile != null)) {
-            RecentFiles.record(this, uri, openedLocalFile, displayName);
+            RecentFiles.record(this, uri,
+                    openedLocalFile != null ? openedLocalFile : resolvedDocumentFile,
+                    loadedFallbackCopy, displayName);
         }
+        maybeApplyPdfTextLayers();
     }
 
     private void ensureEditorInitialized() {
@@ -2763,6 +2965,10 @@ public class ViewerActivity extends Activity {
         boolean preview = isPreviewActive() || isHexEditing();
         if (preview) {
             ensureWebView();
+            if (webView != null) {
+                webView.setSelectionCommentsEnabled(canCommentInPreview());
+                webView.setSelectionEditEnabled(canCommentInPreview() && !comments.isEmpty());
+            }
             WebSettings webSettings = webView.getSettings();
             boolean zoomable = (kind == Kind.IMAGE || kind == Kind.PDF)
                     && !isHexEditing();
@@ -4238,6 +4444,37 @@ public class ViewerActivity extends Activity {
         public void setSmoothScrolling(boolean active) {
             runOnUiThread(() -> {
                 if (!destroyed) smoothWebRestoreActive = active;
+            });
+        }
+
+        @JavascriptInterface
+        public void setPdfPage(String pageText) {
+            runOnUiThread(() -> {
+                if (destroyed || kind != Kind.PDF) return;
+                try {
+                    int page = Integer.parseInt(pageText);
+                    PdfPreview.Session session = pdfSession;
+                    if (session != null && page > 0) session.setPriorityPage(page - 1);
+                } catch (Exception ignored) {
+                    // Ignore malformed page notifications.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setPdfSelecting(String active) {
+            runOnUiThread(() -> {
+                if (destroyed || kind != Kind.PDF) return;
+                boolean selecting = "1".equals(active) || "true".equalsIgnoreCase(active);
+                pdfTextSelectionActive = selecting;
+                if (!selecting && !pdfTextUiScheduled) {
+                    pdfTextUiScheduled = true;
+                    if (contentArea != null) {
+                        contentArea.post(pdfTextUiRunnable);
+                    } else {
+                        pdfTextUiRunnable.run();
+                    }
+                }
             });
         }
 
@@ -7196,6 +7433,7 @@ public class ViewerActivity extends Activity {
         restoredDraft = null;
         restoredSourceHash = null;
         restoredConflict = false;
+        loadedFallbackCopy = null;
         allowExternalResources = isExternalResourcesPersisted();
         pendingCachedRestore = cached;
         pendingCachedEditingMode = cached.editing;
@@ -7320,7 +7558,8 @@ public class ViewerActivity extends Activity {
             hideHeaderInstantlyForPositionRestore(
                     currentMode == 1 && saved.webAnchorJson != null ? 2200 : 1200);
         }
-        boolean smooth = pendingCachedRestore == null && !isLargeDocument();
+        boolean smooth = pendingCachedRestore == null && !isLargeDocument()
+                && kind != Kind.PDF;
         if (currentMode == 1) {
             if (saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty()) {
                 applyReloadWebAnchor(saved, smooth);
@@ -9030,6 +9269,12 @@ public class ViewerActivity extends Activity {
                     previewCommentsScriptReady = false;
                     view.postDelayed(ViewerActivity.this::refreshPreviewComments, 80L);
                 }
+                if (kind == Kind.PDF) {
+                    appliedPdfTextPages.clear();
+                    pdfTextSelectionActive = false;
+                }
+                maybeApplyPdfTextLayers();
+                maybeLoadPdfVisibleImages();
                 if (pendingWebScroll) {
                     if (pendingWebScrollSmooth) {
                         view.postDelayed(() -> {
@@ -9143,7 +9388,7 @@ public class ViewerActivity extends Activity {
             PdfPreview.Session session = pdfSession;
             if (session == null) return blockedResourceResponse();
             String name = path.substring("/pages/".length());
-            if (!name.matches("page-[0-9]{1,3}")) {
+            if (!name.matches("page-[0-9]{1,7}")) {
                 return blockedResourceResponse();
             }
             int pageNumber;
@@ -9731,6 +9976,10 @@ public class ViewerActivity extends Activity {
         clearFontSnapshot();
         fontSnapshotToken++;
         cancelEditorFling();
+        if (contentArea != null) {
+            contentArea.removeCallbacks(pdfTextUiRunnable);
+            contentArea.removeCallbacks(pdfTextRefreshRunnable);
+        }
         if (editorVelocityTracker != null) {
             editorVelocityTracker.recycle();
             editorVelocityTracker = null;

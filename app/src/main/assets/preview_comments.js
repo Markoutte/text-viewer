@@ -884,13 +884,6 @@
         }
         var selection = window.getSelection ? window.getSelection() : null;
         if (selection && !selection.isCollapsed) return null;
-        if (window.PreviewComments && typeof window.PreviewComments.addPdf === 'function') {
-            var pageWrap = target.closest('.pdf-page-wrap');
-            if (pageWrap && !target.closest('.pdf-text-line')) {
-                var pdfImage = pageWrap.querySelector('img.pdf-page');
-                if (pdfImage) return { type: 'pdf', host: pageWrap, image: pdfImage };
-            }
-        }
         if (window.PreviewComments && typeof window.PreviewComments.addImage === 'function'
                 && document.body && document.body.classList
                 && document.body.classList.contains('mode-image')) {
@@ -919,11 +912,9 @@
         if (selection && !selection.isCollapsed) return;
         suppressClickUntil = Date.now() + 700;
         try {
-            if (candidate.type === 'pdf') {
-                window.PreviewComments.addPdf(
-                        String(candidate.host.getAttribute('data-page')),
-                        String(x), String(y));
-            } else {
+            if (candidate.type === 'image'
+                    && window.PreviewComments
+                    && typeof window.PreviewComments.addImage === 'function') {
                 window.PreviewComments.addImage(String(x), String(y));
             }
         } catch (error) {
@@ -1001,25 +992,71 @@
         });
     }
 
-    function layoutPdfTextLayers() {
-        var wraps = document.querySelectorAll('.pdf-page-wrap');
+    function applyPendingPdfAspect(wrap) {
+        var image = pdfWrapImage(wrap);
+        if (image && image.__pdfPendingAspect) {
+            image.style.aspectRatio = image.__pdfPendingAspect;
+            image.__pdfPendingAspect = null;
+        }
+    }
+
+    function layoutPdfTextLayerWrap(wrap) {
+        layoutPdfTextLayers([wrap]);
+    }
+
+    function layoutPdfTextLayers(wraps) {
+        if (!wraps) wraps = getPdfWraps();
+        else if (wraps.nodeType === 1) wraps = [wraps];
+        if (!wraps || !wraps.length) return;
+        if (hasActivePdfSelection()) {
+            for (var q = 0; q < wraps.length; q++) queuePdfWrapLayout(wraps[q]);
+            return;
+        }
+        var unique = [];
         for (var i = 0; i < wraps.length; i++) {
-            var wrap = wraps[i];
-            var image = wrap.querySelector('img.pdf-page');
+            var candidate = wraps[i];
+            if (!candidate || candidate.__pdfLayoutSeen) continue;
+            candidate.__pdfLayoutSeen = true;
+            unique.push(candidate);
+        }
+        for (var a = 0; a < unique.length; a++) applyPendingPdfAspect(unique[a]);
+        var states = [];
+        for (var u = 0; u < unique.length; u++) {
+            var wrap = unique[u];
+            wrap.__pdfLayoutSeen = false;
+            var image = pdfWrapImage(wrap);
             var layer = wrap.querySelector('.pdf-text-layer');
-            if (!image || !layer) continue;
-            if (!image.__pdfLayoutBound) {
-                image.__pdfLayoutBound = true;
-                image.addEventListener('load', layoutPdfTextLayers);
+            if (!image || !layer) {
+                wrap.__pdfNeedsLayout = false;
+                continue;
             }
             var pageWidth = parseFloat(layer.getAttribute('data-page-width')) || 0;
             var pageHeight = parseFloat(layer.getAttribute('data-page-height')) || 0;
-            if (!(pageWidth > 0) || !(pageHeight > 0)) continue;
+            if (!(pageWidth > 0) || !(pageHeight > 0)) {
+                wrap.__pdfNeedsLayout = false;
+                continue;
+            }
             var rect = image.getBoundingClientRect();
-            if (!(rect.width > 0) || !(rect.height > 0)) continue;
-            var scaleX = rect.width / pageWidth;
-            var scaleY = rect.height / pageHeight;
-            var lines = layer.querySelectorAll('.pdf-text-line');
+            if (!(rect.width > 0) || !(rect.height > 0)) {
+                wrap.__pdfNeedsLayout = true;
+                continue;
+            }
+            states.push({
+                wrap: wrap,
+                layer: layer,
+                rectWidth: rect.width,
+                rectHeight: rect.height,
+                pageWidth: pageWidth,
+                pageHeight: pageHeight,
+                scaleX: rect.width / pageWidth,
+                scaleY: rect.height / pageHeight
+            });
+        }
+        var measure = [];
+        for (var s = 0; s < states.length; s++) {
+            var state = states[s];
+            var lines = state.layer.querySelectorAll('.pdf-text-line');
+            var avgScale = (state.scaleX + state.scaleY) / 2;
             for (var j = 0; j < lines.length; j++) {
                 var line = lines[j];
                 var logicalX = parseFloat(line.getAttribute('data-x')) || 0;
@@ -1027,22 +1064,53 @@
                 var logicalSize = parseFloat(line.getAttribute('data-size')) || 0;
                 var targetWidth = parseFloat(line.getAttribute('data-width')) || 0;
                 var angle = parseFloat(line.getAttribute('data-angle')) || 0;
-                line.style.left = (logicalX * scaleX) + 'px';
-                line.style.top = (logicalY * scaleY) + 'px';
-                line.style.fontSize = (logicalSize * ((scaleX + scaleY) / 2) * 0.84) + 'px';
-                line.style.letterSpacing = '0px';
-                line.style.transform = Math.abs(angle) > 0.01
+                var left = (logicalX * state.scaleX) + 'px';
+                var top = (logicalY * state.scaleY) + 'px';
+                var font = (logicalSize * avgScale * 0.84) + 'px';
+                var transform = Math.abs(angle) > 0.01
                         ? ('rotate(' + angle + 'deg)') : '';
-                var naturalWidth = line.scrollWidth || 0;
-                var fittedWidth = targetWidth * scaleX;
+                var layoutKey = [left, top, font, transform, state.rectWidth,
+                    state.rectHeight, targetWidth, state.pageWidth,
+                    state.pageHeight].join('|');
+                if (line.__pdfLayoutKey === layoutKey) continue;
+                line.style.left = left;
+                line.style.top = top;
+                line.style.fontSize = font;
+                line.style.letterSpacing = '0px';
+                line.style.transform = transform;
                 var length = String(line.textContent || '').length;
-                if (naturalWidth > 0 && fittedWidth > 0 && length > 1) {
-                    var spacing = (fittedWidth - naturalWidth) / (length - 1);
-                    if (spacing > 12) spacing = 12;
-                    if (spacing < -4) spacing = -4;
-                    line.style.letterSpacing = spacing + 'px';
+                if (length > 1 && targetWidth > 0) {
+                    measure.push({
+                        line: line,
+                        length: length,
+                        targetWidth: targetWidth,
+                        scaleX: state.scaleX,
+                        layoutKey: layoutKey
+                    });
+                } else {
+                    line.__pdfLayoutKey = layoutKey;
                 }
             }
+        }
+        var spacings = [];
+        for (var m = 0; m < measure.length; m++) {
+            var item = measure[m];
+            var naturalWidth = item.line.scrollWidth || 0;
+            var fittedWidth = item.targetWidth * item.scaleX;
+            var spacing = 0;
+            if (naturalWidth > 0 && fittedWidth > 0 && item.length > 1) {
+                spacing = (fittedWidth - naturalWidth) / (item.length - 1);
+                if (spacing > 12) spacing = 12;
+                if (spacing < -4) spacing = -4;
+            }
+            spacings.push({ line: item.line, spacing: spacing, layoutKey: item.layoutKey });
+        }
+        for (var p = 0; p < spacings.length; p++) {
+            spacings[p].line.style.letterSpacing = spacings[p].spacing + 'px';
+            spacings[p].line.__pdfLayoutKey = spacings[p].layoutKey;
+        }
+        for (var t = 0; t < states.length; t++) {
+            states[t].wrap.__pdfNeedsLayout = false;
         }
     }
 
@@ -1154,12 +1222,16 @@
         return { quote: quote, occurrence: occurrence, page: page, x: x, y: y, pdf: true };
     }
 
-    function unwrapPdfHighlights(root) {
+    function unwrapPdfHighlights(root, affectedWraps) {
         var spans = root.querySelectorAll('.pdf-text-highlight');
         for (var i = spans.length - 1; i >= 0; i--) {
             var span = spans[i];
             var parent = span.parentNode;
             if (!parent) continue;
+            if (affectedWraps && span.closest) {
+                var affectedWrap = span.closest('.pdf-page-wrap');
+                if (affectedWrap) affectedWraps.push(affectedWrap);
+            }
             parent.replaceChild(document.createTextNode(span.textContent || ''), span);
         }
         var lines = root.querySelectorAll('.pdf-text-line');
@@ -1268,6 +1340,12 @@
     };
 
     window.__appApplyPdfComments = function (json) {
+        if (hasActivePdfSelection()) {
+            pendingPdfCommentsJson = json;
+            pdfSelectionActive = true;
+            return;
+        }
+        pendingPdfCommentsJson = null;
         var comments = [];
         try {
             comments = JSON.parse(json || '[]');
@@ -1283,12 +1361,19 @@
         }
         var popup = document.getElementById('app-comment-popup');
         if (popup && popup.parentNode) popup.parentNode.removeChild(popup);
-        unwrapPdfHighlights(document);
+        var affectedWraps = [];
+        function markAffected(wrap) {
+            if (!wrap) return;
+            for (var a = 0; a < affectedWraps.length; a++) {
+                if (affectedWraps[a] === wrap) return;
+            }
+            affectedWraps.push(wrap);
+        }
+        unwrapPdfHighlights(document, affectedWraps);
         for (var j = 0; j < comments.length; j++) {
             var comment = comments[j];
             if (!comment.anchorPage) continue;
-            var wrap = document.querySelector(
-                    '.pdf-page-wrap[data-page="' + String(comment.anchorPage) + '"]');
+            var wrap = findPdfWrapByPage(comment.anchorPage);
             if (!wrap) continue;
             var flag = document.createElement('button');
             flag.type = 'button';
@@ -1303,11 +1388,13 @@
         for (var k = 0; k < comments.length; k++) {
             var item = comments[k];
             if (!item || !item.anchorPage) continue;
-            var pageWrap = document.querySelector(
-                    '.pdf-page-wrap[data-page="' + String(item.anchorPage) + '"]');
-            if (pageWrap) applyPdfTextComment(pageWrap, item);
+            var pageWrap = findPdfWrapByPage(item.anchorPage);
+            if (pageWrap) {
+                applyPdfTextComment(pageWrap, item);
+                markAffected(pageWrap);
+            }
         }
-        layoutPdfTextLayers();
+        if (affectedWraps.length) layoutPdfTextLayers(affectedWraps);
     };
 
     window.__appApplyImageComments = function (json) {
@@ -1389,27 +1476,507 @@
         return JSON.stringify({ quote: quote, occurrence: occurrence });
     };
 
+    var pdfPageNotifyRaf = 0;
+    var lastNotifiedPdfPage = 0;
+    var pdfWrapCache = null;
+    var pdfWrapByPage = null;
+    var pendingPdfTextLayers = [];
+    var pendingPdfTextDrainTimer = 0;
+    var pendingPdfCommentsJson = null;
+    var pdfSelectionActive = false;
+    var pdfSelectingReported = false;
+    var pendingPdfImageLoad = false;
+    var deferredPdfLayoutWraps = [];
+
+    function isPdfMode() {
+        return !!(document.body && document.body.classList
+                && document.body.classList.contains('mode-pdf'));
+    }
+
+    function hasActivePdfSelection() {
+        if (!isPdfMode()) return false;
+        var selection = window.getSelection ? window.getSelection() : null;
+        return !!(selection && !selection.isCollapsed && selection.rangeCount > 0);
+    }
+
+    function getPdfWraps() {
+        if (pdfWrapCache) return pdfWrapCache;
+        var nodes = document.querySelectorAll('.pdf-page-wrap');
+        pdfWrapCache = [];
+        pdfWrapByPage = {};
+        for (var i = 0; i < nodes.length; i++) {
+            var wrap = nodes[i];
+            wrap.__pdfIndex = i;
+            wrap.__pdfImg = wrap.querySelector('img.pdf-page');
+            if (wrap.__pdfNeedsLayout === undefined) wrap.__pdfNeedsLayout = true;
+            var page = parseInt(wrap.getAttribute('data-page'), 10) || 0;
+            if (page > 0) pdfWrapByPage[page] = wrap;
+            pdfWrapCache.push(wrap);
+        }
+        return pdfWrapCache;
+    }
+
+    function findPdfWrapByPage(page) {
+        page = parseInt(page, 10) || 0;
+        if (page <= 0 || !isPdfMode()) return null;
+        var wraps = getPdfWraps();
+        if (page <= wraps.length) {
+            var candidate = wraps[page - 1];
+            if (candidate
+                    && (parseInt(candidate.getAttribute('data-page'), 10) || 0) === page) {
+                return candidate;
+            }
+        }
+        return pdfWrapByPage ? pdfWrapByPage[page] || null : null;
+    }
+
+    function pdfWrapImage(wrap) {
+        if (!wrap) return null;
+        if (wrap.__pdfImg && wrap.__pdfImg.parentNode === wrap) return wrap.__pdfImg;
+        wrap.__pdfImg = wrap.querySelector('img.pdf-page');
+        return wrap.__pdfImg;
+    }
+
+    function pdfViewportMetrics() {
+        var scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+        var viewHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+        return { scrollY: scrollY, viewHeight: viewHeight, middle: scrollY + viewHeight / 2 };
+    }
+
+    function findPdfWrapAtViewportCenter(wraps) {
+        if (!wraps.length) return { index: -1, wrap: null };
+        var viewWidth = window.innerWidth || document.documentElement.clientWidth || 1;
+        var viewHeight = window.innerHeight || document.documentElement.clientHeight || 1;
+        if (document.elementFromPoint) {
+            var xs = [viewWidth / 2, Math.max(1, viewWidth * 0.25),
+                Math.max(1, viewWidth * 0.75)];
+            var ys = [viewHeight / 2, viewHeight * 0.45, viewHeight * 0.55,
+                viewHeight * 0.35, viewHeight * 0.65];
+            for (var xi = 0; xi < xs.length; xi++) {
+                for (var yi = 0; yi < ys.length; yi++) {
+                    var el = document.elementFromPoint(xs[xi], ys[yi]);
+                    var wrap = el && el.closest ? el.closest('.pdf-page-wrap') : null;
+                    if (wrap && typeof wrap.__pdfIndex === 'number') {
+                        return { index: wrap.__pdfIndex, wrap: wrap };
+                    }
+                }
+            }
+        }
+        var metrics = pdfViewportMetrics();
+        var chosen = wraps[0];
+        var chosenIndex = 0;
+        for (var i = 0; i < wraps.length; i++) {
+            var rect = wraps[i].getBoundingClientRect();
+            var top = rect.top + metrics.scrollY;
+            var bottom = rect.bottom + metrics.scrollY;
+            if (metrics.middle < top) break;
+            chosen = wraps[i];
+            chosenIndex = i;
+            if (metrics.middle <= bottom) break;
+        }
+        return { index: chosenIndex, wrap: chosen };
+    }
+
+    function pdfCurrentPageAndWraps() {
+        if (!isPdfMode()) return null;
+        var wraps = getPdfWraps();
+        if (!wraps.length) return null;
+        var metrics = pdfViewportMetrics();
+        var hit = findPdfWrapAtViewportCenter(wraps);
+        var chosen = hit.wrap || wraps[0];
+        var index = hit.index >= 0 ? hit.index : 0;
+        return {
+            wraps: wraps,
+            scrollY: metrics.scrollY,
+            viewHeight: metrics.viewHeight,
+            middle: metrics.middle,
+            index: index,
+            wrap: chosen,
+            page: parseInt(chosen.getAttribute('data-page'), 10) || 0
+        };
+    }
+
+    function isPdfWrapNearViewport(wrap) {
+        if (!wrap || !wrap.getBoundingClientRect) return false;
+        var viewHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+        var rect = wrap.getBoundingClientRect();
+        return rect.bottom >= -viewHeight * 0.65 && rect.top <= viewHeight * 1.65;
+    }
+
+    function queuePdfWrapLayout(wrap) {
+        if (!wrap) return;
+        wrap.__pdfNeedsLayout = true;
+        if (hasActivePdfSelection()) {
+            pdfSelectionActive = true;
+            if (!wrap.__pdfLayoutQueued) {
+                wrap.__pdfLayoutQueued = true;
+                deferredPdfLayoutWraps.push(wrap);
+            }
+            return;
+        }
+        layoutPdfTextLayers([wrap]);
+    }
+
+    function bindPdfImageAspect(img) {
+        if (!img || img.__pdfAspectBound) return;
+        img.__pdfAspectBound = true;
+        img.addEventListener('load', function () {
+            if (!(img.naturalWidth > 0 && img.naturalHeight > 0)) return;
+            var ratio = img.naturalWidth + ' / ' + img.naturalHeight;
+            var wrap = img.closest ? img.closest('.pdf-page-wrap') : null;
+            if (hasActivePdfSelection()) {
+                img.__pdfPendingAspect = ratio;
+                if (wrap) queuePdfWrapLayout(wrap);
+                return;
+            }
+            img.style.aspectRatio = ratio;
+            if (wrap) {
+                wrap.__pdfNeedsLayout = true;
+                layoutPdfTextLayers([wrap]);
+            }
+            if (!hasActivePdfSelection()) layoutTextCommentMarkers();
+        }, { once: true });
+    }
+
+    function loadPdfImage(img) {
+        if (!img || img.getAttribute('data-pdf-loaded') === '1') return;
+        if (hasActivePdfSelection()) {
+            pendingPdfImageLoad = true;
+            pdfSelectionActive = true;
+            return;
+        }
+        var src = img.getAttribute('data-src');
+        if (!src) return;
+        bindPdfImageAspect(img);
+        img.setAttribute('data-pdf-loaded', '1');
+        img.src = src;
+    }
+
+    function schedulePdfImageLoad(img, delay) {
+        if (!img || img.getAttribute('data-pdf-loaded') === '1' || img.__pdfLoadTimer) return;
+        img.__pdfLoadTimer = setTimeout(function () {
+            img.__pdfLoadTimer = 0;
+            if (hasActivePdfSelection()) {
+                pendingPdfImageLoad = true;
+                pdfSelectionActive = true;
+                return;
+            }
+            loadPdfImage(img);
+        }, Math.max(0, delay));
+    }
+
+    function loadPdfVisibleImagesWithInfo(info) {
+        if (!info || !info.wraps || !info.wraps.length) return;
+        if (hasActivePdfSelection()) {
+            pendingPdfImageLoad = true;
+            pdfSelectionActive = true;
+            return;
+        }
+        var scrollY = info.scrollY;
+        var viewHeight = info.viewHeight;
+        var limitTop = scrollY - viewHeight * 0.65;
+        var limitBottom = scrollY + viewHeight * 1.65;
+        var candidates = [];
+        var needLayout = [];
+        var seenLayout = {};
+        var currentPage = info.page;
+
+        function consider(index, knownRect) {
+            var wrap = info.wraps[index];
+            if (!wrap) return;
+            var rect = knownRect || wrap.getBoundingClientRect();
+            var top = rect.top + scrollY;
+            var bottom = rect.bottom + scrollY;
+            if (bottom < limitTop || top > limitBottom) return;
+            if (wrap.__pdfNeedsLayout && !seenLayout[index]) {
+                seenLayout[index] = true;
+                needLayout.push(wrap);
+            }
+            var img = pdfWrapImage(wrap);
+            if (!img || img.getAttribute('data-pdf-loaded') === '1') return;
+            var wrapCenter = (top + bottom) / 2;
+            candidates.push({
+                img: img,
+                distance: Math.abs(wrapCenter - info.middle),
+                page: parseInt(wrap.getAttribute('data-page'), 10) || 0
+            });
+        }
+
+        var idx = info.index >= 0 ? info.index : 0;
+        consider(idx);
+        for (var up = idx - 1; up >= 0; up--) {
+            var upRect = info.wraps[up].getBoundingClientRect();
+            if (upRect.bottom + scrollY < limitTop) break;
+            consider(up, upRect);
+        }
+        for (var down = idx + 1; down < info.wraps.length; down++) {
+            var downRect = info.wraps[down].getBoundingClientRect();
+            if (downRect.top + scrollY > limitBottom) break;
+            consider(down, downRect);
+        }
+        if (needLayout.length) layoutPdfTextLayers(needLayout);
+        candidates.sort(function (a, b) {
+            if (a.page === currentPage && b.page !== currentPage) return -1;
+            if (b.page === currentPage && a.page !== currentPage) return 1;
+            return a.distance - b.distance;
+        });
+        for (var c = 0; c < candidates.length; c++) {
+            if (c === 0) loadPdfImage(candidates[c].img);
+            else schedulePdfImageLoad(candidates[c].img, 80 + c * 60);
+        }
+    }
+
+    function loadPdfVisibleImages() {
+        if (!isPdfMode()) return;
+        var info = pdfCurrentPageAndWraps();
+        if (!info) return;
+        if (hasActivePdfSelection()) {
+            pendingPdfImageLoad = true;
+            pdfSelectionActive = true;
+            return;
+        }
+        loadPdfVisibleImagesWithInfo(info);
+    }
+
+    window.__appPdfLoadVisibleImages = loadPdfVisibleImages;
+
+    function notifyCurrentPdfPageWithInfo(info) {
+        if (!info) return;
+        var page = info.page;
+        if (page <= 0 || page === lastNotifiedPdfPage) return;
+        lastNotifiedPdfPage = page;
+        try {
+            if (window.PreviewComments
+                    && typeof window.PreviewComments.setPdfPage === 'function') {
+                window.PreviewComments.setPdfPage(String(page));
+            }
+        } catch (error) {
+            // Native bridge is unavailable.
+        }
+    }
+
+    function schedulePdfPageNotification() {
+        if (pdfPageNotifyRaf) return;
+        var raf = window.requestAnimationFrame
+                ? window.requestAnimationFrame.bind(window)
+                : function (callback) { return setTimeout(callback, 50); };
+        pdfPageNotifyRaf = raf(function () {
+            pdfPageNotifyRaf = 0;
+            if (!isPdfMode()) return;
+            var info = pdfCurrentPageAndWraps();
+            if (!info) return;
+            notifyCurrentPdfPageWithInfo(info);
+            if (hasActivePdfSelection()) {
+                pendingPdfImageLoad = true;
+                pdfSelectionActive = true;
+                return;
+            }
+            loadPdfVisibleImagesWithInfo(info);
+        });
+    }
+
+    function applyPdfTextLayersNow(layers) {
+        if (!layers || !layers.length || !isPdfMode()) return;
+        if (hasActivePdfSelection()) {
+            for (var q = 0; q < layers.length; q++) pendingPdfTextLayers.push(layers[q]);
+            pdfSelectionActive = true;
+            return;
+        }
+        var changedWraps = [];
+        var seenChanged = {};
+        for (var i = 0; i < layers.length; i++) {
+            var item = layers[i];
+            if (!item || !item.page) continue;
+            var wrap = findPdfWrapByPage(item.page);
+            if (!wrap) continue;
+            var old = wrap.querySelector('.pdf-text-layer');
+            if (old && old.parentNode) old.parentNode.removeChild(old);
+            if (!item.html) continue;
+            var holder = document.createElement('div');
+            holder.innerHTML = item.html;
+            var layer = holder.firstElementChild || holder.firstChild;
+            if (!layer) continue;
+            wrap.appendChild(layer);
+            wrap.__pdfNeedsLayout = true;
+            var comments = window.__appComments || [];
+            for (var c = 0; c < comments.length; c++) {
+                var comment = comments[c];
+                if (!comment || !comment.anchorPage) continue;
+                if ((parseInt(comment.anchorPage, 10) || 0)
+                        !== (parseInt(item.page, 10) || 0)) continue;
+                applyPdfTextComment(wrap, comment);
+            }
+            var key = typeof wrap.__pdfIndex === 'number' ? wrap.__pdfIndex : item.page;
+            if (!seenChanged[key]) {
+                seenChanged[key] = true;
+                changedWraps.push(wrap);
+            }
+        }
+        var nearWraps = [];
+        for (var w = 0; w < changedWraps.length; w++) {
+            if (isPdfWrapNearViewport(changedWraps[w])) nearWraps.push(changedWraps[w]);
+        }
+        if (nearWraps.length) layoutPdfTextLayers(nearWraps);
+        if (!hasActivePdfSelection()) layoutTextCommentMarkers();
+        schedulePdfPageNotification();
+    }
+
+    function takePdfTextBatch() {
+        if (pendingPdfTextLayers.length <= 8) return pendingPdfTextLayers.splice(0);
+        var info = pdfCurrentPageAndWraps();
+        if (info && info.index >= 0) {
+            var minPage = info.index - 2;
+            var maxPage = info.index + 4;
+            var picked = [];
+            var rest = [];
+            for (var i = 0; i < pendingPdfTextLayers.length; i++) {
+                var item = pendingPdfTextLayers[i];
+                var pageIndex = (parseInt(item && item.page, 10) || 0) - 1;
+                if (pageIndex >= minPage && pageIndex <= maxPage && picked.length < 8) {
+                    picked.push(item);
+                } else {
+                    rest.push(item);
+                }
+            }
+            if (picked.length) {
+                pendingPdfTextLayers = rest;
+                return picked;
+            }
+        }
+        return pendingPdfTextLayers.splice(0, 8);
+    }
+
+    function schedulePdfTextDrain(delay) {
+        if (pendingPdfTextDrainTimer) return;
+        pendingPdfTextDrainTimer = setTimeout(function () {
+            pendingPdfTextDrainTimer = 0;
+            drainPendingPdfTextLayers();
+        }, Math.max(0, delay || 0));
+    }
+
+    function drainPendingPdfTextLayers() {
+        if (!pendingPdfTextLayers.length) return;
+        if (hasActivePdfSelection()) {
+            pdfSelectionActive = true;
+            return;
+        }
+        var batch = takePdfTextBatch();
+        applyPdfTextLayersNow(batch);
+        if (pendingPdfTextLayers.length) schedulePdfTextDrain(8);
+    }
+
+    window.__appSetPdfTextLayers = function (layers) {
+        if (!layers || !layers.length || !isPdfMode()) return;
+        for (var i = 0; i < layers.length; i++) pendingPdfTextLayers.push(layers[i]);
+        if (hasActivePdfSelection()) {
+            pdfSelectionActive = true;
+            return;
+        }
+        schedulePdfTextDrain(0);
+    };
+
+    function flushPendingPdfWork() {
+        if (!isPdfMode()) return;
+        if (pendingPdfCommentsJson !== null) {
+            var json = pendingPdfCommentsJson;
+            pendingPdfCommentsJson = null;
+            window.__appApplyPdfComments(json);
+        }
+        if (pendingPdfTextLayers.length && !hasActivePdfSelection()) {
+            schedulePdfTextDrain(0);
+        }
+        var deferred = deferredPdfLayoutWraps;
+        deferredPdfLayoutWraps = [];
+        var near = [];
+        for (var i = 0; i < deferred.length; i++) {
+            var wrap = deferred[i];
+            wrap.__pdfLayoutQueued = false;
+            applyPendingPdfAspect(wrap);
+            if (isPdfWrapNearViewport(wrap)) near.push(wrap);
+        }
+        if (near.length) layoutPdfTextLayers(near);
+        if (pendingPdfImageLoad) {
+            pendingPdfImageLoad = false;
+            loadPdfVisibleImages();
+        }
+        schedulePdfPageNotification();
+    }
+
+    function reportPdfSelecting(active) {
+        if (pdfSelectingReported === active) return;
+        pdfSelectingReported = active;
+        try {
+            if (window.PreviewComments
+                    && typeof window.PreviewComments.setPdfSelecting === 'function') {
+                window.PreviewComments.setPdfSelecting(active ? '1' : '0');
+            }
+        } catch (error) {
+            // Native bridge is unavailable.
+        }
+    }
+
+    function syncPdfSelectionPause() {
+        if (!isPdfMode()) {
+            pdfSelectionActive = false;
+            reportPdfSelecting(false);
+            return;
+        }
+        if (hasActivePdfSelection()) {
+            pdfSelectionActive = true;
+            reportPdfSelecting(true);
+            if (pendingPdfTextDrainTimer) {
+                clearTimeout(pendingPdfTextDrainTimer);
+                pendingPdfTextDrainTimer = 0;
+            }
+            return;
+        }
+        reportPdfSelecting(false);
+        if (!pdfSelectionActive) return;
+        pdfSelectionActive = false;
+        flushPendingPdfWork();
+    }
+
     if (typeof window !== 'undefined') {
+        if (document.addEventListener) {
+            document.addEventListener('selectionchange', syncPdfSelectionPause,
+                    { passive: true });
+            document.addEventListener('touchend', function () {
+                setTimeout(syncPdfSelectionPause, 80);
+            }, { passive: true });
+            document.addEventListener('mouseup', function () {
+                setTimeout(syncPdfSelectionPause, 80);
+            }, { passive: true });
+        }
+        window.addEventListener('scroll', schedulePdfPageNotification, { passive: true });
         window.addEventListener('resize', function () {
-            layoutPdfTextLayers();
+            var wraps = getPdfWraps();
+            for (var i = 0; i < wraps.length; i++) {
+                wraps[i].__pdfNeedsLayout = true;
+            }
+            if (hasActivePdfSelection()) {
+                pdfSelectionActive = true;
+                return;
+            }
             layoutTextCommentMarkers();
+            schedulePdfPageNotification();
         });
         window.addEventListener('load', function () {
-            layoutPdfTextLayers();
             layoutTextCommentMarkers();
+            schedulePdfPageNotification();
         });
         document.addEventListener('load', function (event) {
-            if (event && event.target && event.target.tagName === 'IMG') {
+            if (event && event.target && event.target.tagName === 'IMG'
+                    && !hasActivePdfSelection()) {
                 layoutTextCommentMarkers();
             }
         }, true);
         setTimeout(function () {
-            layoutPdfTextLayers();
             layoutTextCommentMarkers();
+            schedulePdfPageNotification();
         }, 0);
         setTimeout(function () {
-            layoutPdfTextLayers();
             layoutTextCommentMarkers();
+            schedulePdfPageNotification();
         }, 150);
     }
 })();

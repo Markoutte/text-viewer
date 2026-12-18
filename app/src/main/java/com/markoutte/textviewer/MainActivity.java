@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Color;
+import java.io.File;
+import java.io.InputStream;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.graphics.Typeface;
@@ -166,7 +168,7 @@ public class MainActivity extends Activity {
         try {
             Intent intent = new Intent(this, ViewerActivity.class);
             intent.setAction(Intent.ACTION_VIEW);
-            if (entry.uri != null) {
+            if (entry.uri != null && canOpenRecentUri(Uri.parse(entry.uri))) {
                 Uri uri = Uri.parse(entry.uri);
                 String name = entry.name;
                 String mime = entry.mime != null && !entry.mime.isEmpty()
@@ -174,14 +176,33 @@ public class MainActivity extends Activity {
                 intent.setDataAndType(uri, mime);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                         | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            } else if (entry.localPath != null) {
+            } else if (entry.cachePath != null && new File(entry.cachePath).isFile()) {
+                intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, entry.cachePath);
+            } else if (entry.localPath != null && new File(entry.localPath).isFile()) {
                 intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, entry.localPath);
+            } else if (entry.uri != null) {
+                Uri uri = Uri.parse(entry.uri);
+                String name = entry.name;
+                String mime = entry.mime != null && !entry.mime.isEmpty()
+                        ? entry.mime : Util.guessMimeType(this, uri, name);
+                intent.setDataAndType(uri, mime);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             } else {
                 return;
             }
             startActivity(intent);
         } catch (Exception e) {
             Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean canOpenRecentUri(Uri uri) {
+        if (uri == null) return false;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            return input != null;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

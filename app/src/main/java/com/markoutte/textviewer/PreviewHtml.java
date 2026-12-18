@@ -161,44 +161,22 @@ final class PreviewHtml {
             int[] size = pageSizes != null && i < pageSizes.size()
                     ? pageSizes.get(i) : null;
             html.append("<div class=\"pdf-page-wrap\" data-page=\"")
-                    .append(i + 1).append("\"><img class=\"pdf-page\" src=\"")
-                    .append(pageUrls.get(i)).append("\"");
+                    .append(i + 1)
+                    .append("\"><img class=\"pdf-page\" src=\"")
+                    .append("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+                    .append("\" data-src=\"").append(pageUrls.get(i)).append("\"");
             if (size != null && size.length >= 2 && size[0] > 0 && size[1] > 0) {
                 html.append(" width=\"").append(size[0])
                         .append("\" height=\"").append(size[1])
                         .append("\" style=\"aspect-ratio:")
                         .append(size[0]).append(" / ").append(size[1]).append("\"");
             }
-            html.append(" loading=\"lazy\" decoding=\"async\" alt=\"");
+            html.append(" decoding=\"async\" alt=\"");
             escapeHtml(html, alt);
             html.append("\">");
             PdfTextExtractor.PageText pageText =
                     pageTexts != null && i < pageTexts.size() ? pageTexts.get(i) : null;
-            if (pageText != null && pageText.width > 0 && pageText.height > 0
-                    && !pageText.lines.isEmpty()) {
-                html.append("<div class=\"pdf-text-layer\" data-page-width=\"")
-                        .append(Math.round(pageText.width))
-                        .append("\" data-page-height=\"")
-                        .append(Math.round(pageText.height))
-                        .append("\">");
-                for (PdfTextExtractor.Line line : pageText.lines) {
-                    if (line.text == null || line.text.trim().isEmpty()) continue;
-                    html.append("<div class=\"pdf-text-line\" data-x=\"")
-                            .append(fmtPage(line.x))
-                            .append("\" data-y=\"")
-                            .append(fmtPage(line.y))
-                            .append("\" data-size=\"")
-                            .append(fmtPage(line.height))
-                            .append("\" data-width=\"")
-                            .append(fmtPage(line.width))
-                            .append("\" data-angle=\"")
-                            .append(fmtPage(line.rotate))
-                            .append("\">");
-                    escapeHtml(html, line.text);
-                    html.append("</div>");
-                }
-                html.append("</div>");
-            }
+            html.append(pdfTextLayerHtml(pageText));
             html.append("</div>");
         }
         if (note != null && !note.isEmpty()) {
@@ -207,6 +185,37 @@ final class PreviewHtml {
             html.append("</p>");
         }
         html.append("</main><script src=\"preview_comments.js\"></script></body></html>");
+        return html.toString();
+    }
+
+    static String pdfTextLayerHtml(PdfTextExtractor.PageText pageText) {
+        if (pageText == null || pageText.width <= 0 || pageText.height <= 0
+                || pageText.lines.isEmpty()) {
+            return "";
+        }
+        StringBuilder html = new StringBuilder(1024);
+        html.append("<div class=\"pdf-text-layer\" data-page-width=\"")
+                .append(Math.round(pageText.width))
+                .append("\" data-page-height=\"")
+                .append(Math.round(pageText.height))
+                .append("\">");
+        for (PdfTextExtractor.Line line : pageText.lines) {
+            if (line.text == null || line.text.trim().isEmpty()) continue;
+            html.append("<div class=\"pdf-text-line\" data-x=\"")
+                    .append(fmtPage(line.x))
+                    .append("\" data-y=\"")
+                    .append(fmtPage(line.y))
+                    .append("\" data-size=\"")
+                    .append(fmtPage(line.height))
+                    .append("\" data-width=\"")
+                    .append(fmtPage(line.width))
+                    .append("\" data-angle=\"")
+                    .append(fmtPage(line.rotate))
+                    .append("\">");
+            escapeHtml(html, line.text);
+            html.append("</div>");
+        }
+        html.append("</div>");
         return html.toString();
     }
 
