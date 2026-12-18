@@ -33,6 +33,10 @@ public class IconStepSliderView extends View {
         void onDragStateChanged(boolean dragging);
     }
 
+    public interface OnVerticalActionListener {
+        void onVerticalAction();
+    }
+
     private static final long HOLD_DELAY_MS = 250L;
     private static final long REPEAT_INTERVAL_MS = 250L;
     private static final long MIN_REPEAT_INTERVAL_MS = 20L;
@@ -47,6 +51,7 @@ public class IconStepSliderView extends View {
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private Drawable iconDrawable;
+    private Drawable verticalActionIconDrawable;
     private float iconSize;
 
     private int minValue = 9;
@@ -55,6 +60,7 @@ public class IconStepSliderView extends View {
     private int value = 15;
     private OnValueChangeListener listener;
     private OnDragStateListener dragStateListener;
+    private OnVerticalActionListener verticalActionListener;
     private String label;
     private boolean acceleratingRepeat;
     private int repeatStepCount;
@@ -69,7 +75,9 @@ public class IconStepSliderView extends View {
 
     private int activePointerId = MotionEvent.INVALID_POINTER_ID;
     private boolean dragging;
+    private boolean verticalActionArmed;
     private float downX;
+    private float downY;
     private float startThumbX;
     private int edgeDirection;
     private ValueAnimator returnAnimator;
@@ -155,6 +163,17 @@ public class IconStepSliderView extends View {
         this.dragStateListener = listener;
     }
 
+    public void setVerticalActionIcon(int resId, OnVerticalActionListener listener) {
+        Drawable drawable = getResources().getDrawable(resId);
+        if (drawable != null) {
+            drawable = drawable.mutate();
+            drawable.setTint(getResources().getColor(R.color.accent));
+        }
+        verticalActionIconDrawable = drawable;
+        verticalActionListener = listener;
+        invalidate();
+    }
+
     public void setTextLabel(String label) {
         this.label = label;
         invalidate();
@@ -218,13 +237,15 @@ public class IconStepSliderView extends View {
         canvas.drawCircle(thumbX, centerY, radius, buttonFillPaint);
         canvas.drawCircle(thumbX, centerY, radius, buttonStrokePaint);
 
-        if (iconDrawable != null) {
+        Drawable activeIcon = verticalActionArmed
+                ? verticalActionIconDrawable : iconDrawable;
+        if (activeIcon != null) {
             float halfIcon = iconSize / 2f;
-            iconDrawable.setBounds(Math.round(thumbX - halfIcon),
+            activeIcon.setBounds(Math.round(thumbX - halfIcon),
                     Math.round(centerY - halfIcon),
                     Math.round(thumbX + halfIcon),
                     Math.round(centerY + halfIcon));
-            iconDrawable.draw(canvas);
+            activeIcon.draw(canvas);
         } else {
             String text = label != null && !label.isEmpty() ? label : "Aa";
             iconPaint.setTextSize(sp(14f));
@@ -309,9 +330,11 @@ public class IconStepSliderView extends View {
                 }
                 activePointerId = event.getPointerId(0);
                 dragging = true;
+                verticalActionArmed = false;
                 edgeDirection = 0;
                 repeatStepCount = 0;
                 downX = event.getX();
+                downY = event.getY();
                 startThumbX = thumbX;
                 cancelReturnAnimation();
                 removeCallbacks(repeatRunnable);
@@ -327,7 +350,41 @@ public class IconStepSliderView extends View {
                 int index = findActivePointer(event);
                 if (index < 0) return true;
                 float x = event.getX(index);
-                thumbX = startThumbX + (x - downX);
+                float y = event.getY(index);
+                float totalDx = x - downX;
+                float upward = downY - y;
+                if (verticalActionListener != null) {
+                    float verticalThreshold = Math.max(dp(10f), buttonSize * 0.25f);
+                    if (verticalActionArmed) {
+                        if (upward < verticalThreshold * 0.35f) {
+                            verticalActionArmed = false;
+                            invalidate();
+                        }
+                        return true;
+                    }
+                    if (upward >= verticalThreshold && upward > Math.abs(totalDx)) {
+                        verticalActionArmed = true;
+                        edgeDirection = 0;
+                        repeatStepCount = 0;
+                        removeCallbacks(repeatRunnable);
+                        thumbX = centerX;
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        invalidate();
+                        return true;
+                    }
+                    if (upward >= verticalThreshold * 0.5f
+                            && upward >= Math.abs(totalDx) * 0.8f) {
+                        if (edgeDirection != 0) {
+                            edgeDirection = 0;
+                            repeatStepCount = 0;
+                            removeCallbacks(repeatRunnable);
+                        }
+                        thumbX = centerX;
+                        invalidate();
+                        return true;
+                    }
+                }
+                thumbX = startThumbX + totalDx;
                 thumbX = Math.max(centerX - maxTravel,
                         Math.min(centerX + maxTravel, thumbX));
                 float displacement = (thumbX - centerX) / maxTravel;
@@ -354,7 +411,11 @@ public class IconStepSliderView extends View {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
                 if (!dragging) return false;
+                boolean triggerVerticalAction = verticalActionArmed
+                        && event.getActionMasked() == MotionEvent.ACTION_UP
+                        && verticalActionListener != null;
                 dragging = false;
+                verticalActionArmed = false;
                 edgeDirection = 0;
                 repeatStepCount = 0;
                 activePointerId = MotionEvent.INVALID_POINTER_ID;
@@ -367,6 +428,9 @@ public class IconStepSliderView extends View {
                 animateThumbToCenter();
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                     performClick();
+                }
+                if (triggerVerticalAction) {
+                    verticalActionListener.onVerticalAction();
                 }
                 return true;
             }

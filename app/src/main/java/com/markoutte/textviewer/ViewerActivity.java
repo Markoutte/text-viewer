@@ -717,6 +717,11 @@ public class ViewerActivity extends Activity {
                     updatePdfPageControlLabel(pdfCurrentPage);
                 }
             });
+            pdfPageSlider.setVerticalActionIcon(R.drawable.ic_chapters, () -> {
+                if (kind == Kind.PDF && !destroyed && !isFinishing()) {
+                    showMarkdownHeadings();
+                }
+            });
         }
         undoButton = findViewById(R.id.viewer_undo);
         redoButton = findViewById(R.id.viewer_redo);
@@ -6433,11 +6438,9 @@ public class ViewerActivity extends Activity {
         }
         overflowButton.setEnabled(!loading);
         if (headingButton != null) {
-            boolean pdfOutline = kind == Kind.PDF && pdfSession != null
-                    && !pdfSession.getOutline().isEmpty();
             boolean showHeadings = loaded != null && !loading
                     && (kind == Kind.MARKDOWN || kind == Kind.FB2 || kind == Kind.EPUB
-                    || kind == Kind.DOCX || pdfOutline)
+                    || kind == Kind.DOCX)
                     && isPreviewActive() && imagePreviewWebView == null;
             headingButton.setVisibility(showHeadings ? View.VISIBLE : View.GONE);
             headingButton.setEnabled(showHeadings && !saving);
