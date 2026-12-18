@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Custom classic-style icon drawn for ESPm -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -6,8 +7,16 @@
     android:viewportHeight="24">
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
+        android:strokeColor="#FF000000"
         android:strokeWidth="1.8"
+        android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M3.5,3.5 H12 V12 H3.5 Z M11,11 H20.5 V20.5 H11 Z" />
+        android:pathData="M3.5,5 H13.5 V15 H3.5 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M14.5,12.5 C16,10.5 19,10.5 20.5,12.5 C22,14.5 21.5,17.5 19.5,19.5 C17.5,21.5 14.5,20.5 13.5,18 C12.8,16 13.3,14.3 14.5,12.5 Z" />
 </vector>

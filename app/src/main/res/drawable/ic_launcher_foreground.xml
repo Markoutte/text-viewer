@@ -1,25 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- App icon from Markoutte/edit-split-preview (ESP), without white outline -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFF7F7F4"
-        android:pathData="M37,30 L61,30 L71,40 L71,78 L37,78 Z" />
-    <path
-        android:fillColor="#FFDEDEDE"
-        android:pathData="M61,30 L61,40 L71,40 Z" />
-    <path
-        android:fillColor="#FF9E9E9E"
-        android:pathData="M44,48 H64 V51 H44 Z" />
-    <path
-        android:fillColor="#FF9E9E9E"
-        android:pathData="M44,55 H64 V58 H44 Z" />
-    <path
-        android:fillColor="#FF9E9E9E"
-        android:pathData="M44,62 H58 V65 H44 Z" />
-    <path
-        android:fillColor="#FF5B8DEF"
-        android:pathData="M44,69 H61 V72 H44 Z" />
+    <group
+        android:translateX="18"
+        android:translateY="18"
+        android:scaleX="0.5625"
+        android:scaleY="0.5625">
+        <path
+            android:fillColor="#FF3584E4"
+            android:pathData="M0,0 H64 V128 H0 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M64,0 H128 V128 H64 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="8"
+            android:strokeLineCap="round"
+            android:pathData="M22,42 H56" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="8"
+            android:strokeLineCap="round"
+            android:pathData="M22,64 H44" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="8"
+            android:strokeLineCap="round"
+            android:pathData="M22,86 H50" />
+    </group>
 </vector>

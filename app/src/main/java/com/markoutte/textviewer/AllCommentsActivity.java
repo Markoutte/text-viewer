@@ -143,6 +143,7 @@ public class AllCommentsActivity extends Activity {
 
                 ImageButton deleteButton = new ImageButton(this);
                 deleteButton.setImageResource(R.drawable.ic_delete);
+                deleteButton.setColorFilter(getResources().getColor(R.color.danger));
                 deleteButton.setContentDescription(getString(R.string.delete_comment));
                 deleteButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
                 int deletePadding = Math.round(8 * density);

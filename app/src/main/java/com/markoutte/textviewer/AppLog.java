@@ -280,7 +280,7 @@ final class AppLog {
                 R.string.event_log_share, R.color.accent);
         titleRow.addView(shareButton);
         ImageButton clearButton = createLogActionButton(activity, R.drawable.ic_delete,
-                R.string.event_log_clear, 0);
+                R.string.event_log_clear, R.color.danger);
         titleRow.addView(clearButton);
         ImageButton closeButton = createLogActionButton(activity, R.drawable.ic_close,
                 R.string.event_log_close, R.color.text_secondary);

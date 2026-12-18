@@ -52,7 +52,7 @@
             <TextView android:id="@+id/viewer_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="middle" android:gravity="center" android:maxLines="1" android:textColor="@color/text_secondary" android:textSize="11sp" android:visibility="gone" />
         </LinearLayout>
 
-        <ImageButton android:id="@+id/viewer_external_warning" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/allow_external_resources" android:padding="10dp" android:src="@drawable/ic_external_warning" android:visibility="gone" />
+        <ImageButton android:id="@+id/viewer_external_warning" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/allow_external_resources" android:padding="10dp" android:src="@drawable/ic_external_warning" android:tint="@color/warning" android:visibility="gone" />
 
         <ImageButton android:id="@+id/viewer_headings" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/markdown_headings" android:padding="10dp" android:src="@drawable/ic_chapters" android:tint="@color/text_secondary" android:visibility="gone" />
 

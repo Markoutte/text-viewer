@@ -16,7 +16,9 @@
 
     <color name="banner_bg">#FFFFF8E6</color>
     <color name="banner_text">#FF7A5B12</color>
-    <color name="icon_bg">#FF1A1A1A</color>
+    <color name="icon_bg">#FFFFFFFF</color>
+    <color name="danger">#FFE53935</color>
+    <color name="warning">#FFFFC107</color>
 
     <!-- Muted syntax palette, readable on white. -->
     <color name="syntax_keyword">#FF7A4E9E</color>

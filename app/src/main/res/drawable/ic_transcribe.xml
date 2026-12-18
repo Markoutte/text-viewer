@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Custom classic-style icon drawn for ESPm -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M19,3H5C3.9,3 3,3.9 3,5v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2zM7,7h2v2H7V7zM7,11h2v2H7v-2zM7,15h2v2H7v-2zM17,17H11v-2h6v2zM17,13H11v-2h6v2zM17,9H11V7h6v2z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M4,5 H20 C20.6,5 21,5.4 21,6 V16 C21,16.6 20.6,17 20,17 H11 L7,21 V17 H4 C3.4,17 3,16.6 3,16 V6 C3,5.4 3.4,5 4,5 Z M7,9 H17 M7,13 H14" />
 </vector>
