@@ -524,10 +524,14 @@ public class NotesActivity extends Activity {
             String key = canonical(folder);
             if (expandedFolders.contains(key)) {
                 expandedFolders.remove(key);
+                if (selectedFolder != null
+                        && NoteStore.isInside(folder, selectedFolder)) {
+                    selectedFolder = root;
+                }
             } else {
                 expandedFolders.add(key);
+                selectedFolder = folder;
             }
-            selectedFolder = folder;
             renderTree();
         });
         row.setOnLongClickListener(v -> {
@@ -559,13 +563,8 @@ public class NotesActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(36));
         row.setPadding(dp(10), 0, dp(10), dp(2));
-        TypedValue ripple = new TypedValue();
-        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
-                ripple, true)) {
-            row.setBackgroundResource(ripple.resourceId);
-        }
         row.setClickable(true);
-        row.setFocusable(true);
+        row.setFocusable(false);
         row.setContentDescription(getString(
                 R.string.notes_collapse_folder, folder.getName()));
         if (depth > 0) {
@@ -576,7 +575,10 @@ public class NotesActivity extends Activity {
                 0, dp(24), 1f));
         row.setOnClickListener(v -> {
             expandedFolders.remove(canonical(folder));
-            selectedFolder = folder;
+            if (selectedFolder != null
+                    && NoteStore.isInside(folder, selectedFolder)) {
+                selectedFolder = root;
+            }
             renderTree();
         });
         tree.addView(row, new LinearLayout.LayoutParams(
@@ -1001,13 +1003,36 @@ public class NotesActivity extends Activity {
         dialog.setOnShowListener(d -> dialog.getButton(DialogInterface.BUTTON_POSITIVE)
                 .setOnClickListener(v -> {
                     String name = input.getText() == null ? "" : input.getText().toString();
-                    if (name.trim().isEmpty()) return;
-                    boolean wasSelected = selectedFolder != null
-                            && NoteStore.isInside(file, selectedFolder);
-                    if (NoteStore.rename(file, name)) {
-                        if (wasSelected) selectedFolder = root;
-                        expandedFolders.clear();
-                        expandedFolders.add(canonical(root));
+                    if (name.trim().isEmpty()) {
+                        dialog.dismiss();
+                        return;
+                    }
+                    boolean renamingFolder = file.isDirectory();
+                    String oldPath = canonical(file);
+                    String selectedPath = selectedFolder == null
+                            ? null : canonical(selectedFolder);
+                    File renamed = NoteStore.renameTo(file, name);
+                    if (renamed != null) {
+                        if (renamingFolder) {
+                            String newPath = canonical(renamed);
+                            Set<String> remapped = new HashSet<>();
+                            for (String path : expandedFolders) {
+                                if (path.equals(oldPath)
+                                        || path.startsWith(oldPath + File.separator)) {
+                                    remapped.add(newPath + path.substring(oldPath.length()));
+                                } else {
+                                    remapped.add(path);
+                                }
+                            }
+                            expandedFolders.clear();
+                            expandedFolders.addAll(remapped);
+                            if (selectedPath != null
+                                    && (selectedPath.equals(oldPath)
+                                    || selectedPath.startsWith(oldPath + File.separator))) {
+                                selectedFolder = new File(
+                                        newPath + selectedPath.substring(oldPath.length()));
+                            }
+                        }
                         renderTree();
                     } else {
                         Toast.makeText(this, R.string.notes_rename_failed,
