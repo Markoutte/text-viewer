@@ -3,22 +3,31 @@ package com.markoutte.textviewer;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.annotation.TargetApi;
 import android.content.Intent;
+import android.graphics.Insets;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
-import android.transition.AutoTransition;
+import android.transition.ChangeBounds;
+import android.transition.Fade;
 import android.transition.Transition;
 import android.transition.TransitionManager;
+import android.transition.TransitionSet;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.view.animation.PathInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -56,11 +65,18 @@ public class NotesActivity extends Activity {
     private final Set<String> savedExpandedFolders = new HashSet<>();
     private File savedSelectedFolder;
     private int savedScrollY;
+    private int systemBarBottomInset;
+    private boolean imeAnimationActive;
+    private long imeAnimationStartMs;
+    private long imeAnimationDurationMs;
+    private int imeAnimationSamples;
+    private int lastImeBottom;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
+        AppLog.init(getApplicationContext());
         setContentView(R.layout.activity_notes);
         NoteStore.cleanupSampleNotes(this);
         root = NoteStore.root(this);
@@ -97,6 +113,104 @@ public class NotesActivity extends Activity {
                 if (!updatingSearchField) updateSearchFilter(s == null ? "" : s.toString());
             }
         });
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            setupImeAnimation();
+        }
+    }
+
+    @TargetApi(Build.VERSION_CODES.R)
+    private void setupImeAnimation() {
+        getWindow().setDecorFitsSystemWindows(false);
+        View rootView = findViewById(R.id.notes_root);
+        if (rootView == null) return;
+        rootView.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            systemBarBottomInset = bars.bottom;
+            applyPillImeInset(insets.getInsets(WindowInsets.Type.ime()).bottom);
+            return insets;
+        });
+        rootView.setWindowInsetsAnimationCallback(
+                new WindowInsetsAnimation.Callback(
+                        WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+                    @Override
+                    public WindowInsetsAnimation.Bounds onStart(
+                            WindowInsetsAnimation animation,
+                            WindowInsetsAnimation.Bounds bounds) {
+                        if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                            imeAnimationActive = true;
+                            imeAnimationStartMs = SystemClock.uptimeMillis();
+                            imeAnimationDurationMs = animation.getDurationMillis();
+                            imeAnimationSamples = 0;
+                            AppLog.log("IME", "anim start duration="
+                                    + imeAnimationDurationMs + "ms ime=" + lastImeBottom
+                                    + " lift=" + Math.round(Math.max(0,
+                                    lastImeBottom - systemBarBottomInset))
+                                    + " frac=" + formatAnimValue(animation.getFraction())
+                                    + " interp="
+                                    + formatAnimValue(animation.getInterpolatedFraction()));
+                        }
+                        return bounds;
+                    }
+
+                    @Override
+                    public WindowInsets onProgress(WindowInsets insets,
+                                                   List<WindowInsetsAnimation> runningAnimations) {
+                        int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                        if (imeAnimationActive && imeAnimationSamples < 80) {
+                            WindowInsetsAnimation imeAnim = null;
+                            for (WindowInsetsAnimation anim : runningAnimations) {
+                                if ((anim.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                                    imeAnim = anim;
+                                    break;
+                                }
+                            }
+                            long elapsed = Math.max(0L,
+                                    SystemClock.uptimeMillis() - imeAnimationStartMs);
+                            if (imeAnim != null) {
+                                AppLog.log("IME", "progress t=" + elapsed + "ms"
+                                        + " frac=" + formatAnimValue(imeAnim.getFraction())
+                                        + " interp="
+                                        + formatAnimValue(imeAnim.getInterpolatedFraction())
+                                        + " ime=" + imeBottom
+                                        + " lift=" + Math.round(Math.max(0,
+                                        imeBottom - systemBarBottomInset)));
+                            }
+                            imeAnimationSamples++;
+                        }
+                        applyPillImeInset(imeBottom);
+                        return insets;
+                    }
+
+                    @Override
+                    public void onEnd(WindowInsetsAnimation animation) {
+                        if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0
+                                && imeAnimationActive) {
+                            long elapsed = Math.max(0L,
+                                    SystemClock.uptimeMillis() - imeAnimationStartMs);
+                            AppLog.log("IME", "anim end t=" + elapsed + "ms"
+                                    + " duration=" + imeAnimationDurationMs + "ms"
+                                    + " frac=" + formatAnimValue(animation.getFraction())
+                                    + " interp="
+                                    + formatAnimValue(animation.getInterpolatedFraction())
+                                    + " ime=" + lastImeBottom
+                                    + " samples=" + imeAnimationSamples);
+                            imeAnimationActive = false;
+                        }
+                    }
+                });
+    }
+
+    private static String formatAnimValue(float value) {
+        return String.format(Locale.US, "%.3f", value);
+    }
+
+    private void applyPillImeInset(int imeBottom) {
+        lastImeBottom = imeBottom;
+        if (actionPill == null) return;
+        float lift = Math.max(0, imeBottom - systemBarBottomInset);
+        actionPill.setTranslationY(-lift);
     }
 
     @Override
@@ -172,22 +286,32 @@ public class NotesActivity extends Activity {
         }
     }
 
-    private void animatePillChange(Runnable onEnd) {
+    private void animatePillChange(boolean opening, Runnable onStart, Runnable onEnd) {
         if (actionPill == null || !(actionPill.getParent() instanceof ViewGroup)) {
+            if (onStart != null) onStart.run();
             if (onEnd != null) onEnd.run();
             return;
         }
-        AutoTransition transition = new AutoTransition();
-        transition.setDuration(120L);
-        if (onEnd != null) {
+        PathInterpolator interpolator = opening
+                ? new PathInterpolator(0.2f, 0.2f, 0f, 1f)
+                : new PathInterpolator(0.3f, 0f, 0.1f, 1f);
+        TransitionSet transition = new TransitionSet()
+                .setOrdering(TransitionSet.ORDERING_TOGETHER)
+                .setDuration(300L)
+                .setInterpolator(interpolator);
+        transition.addTransition(new Fade(Fade.OUT));
+        transition.addTransition(new ChangeBounds());
+        transition.addTransition(new Fade(Fade.IN));
+        if (onStart != null || onEnd != null) {
             transition.addListener(new Transition.TransitionListener() {
                 @Override
                 public void onTransitionStart(Transition t) {
+                    if (onStart != null) onStart.run();
                 }
 
                 @Override
                 public void onTransitionEnd(Transition t) {
-                    onEnd.run();
+                    if (onEnd != null) onEnd.run();
                 }
 
                 @Override
@@ -219,15 +343,16 @@ public class NotesActivity extends Activity {
         searchQuery = "";
         matchingNotes.clear();
         matchingFolders.clear();
-        animatePillChange(() -> {
+        animatePillChange(true, () -> {
             if (!searchActive) return;
+            AppLog.log("IME", "show request at pill anim start");
             searchInput.requestFocus();
             InputMethodManager imm = (InputMethodManager) getSystemService(
                     INPUT_METHOD_SERVICE);
             if (imm != null) {
                 imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
             }
-        });
+        }, null);
         newFolderButton.setVisibility(View.GONE);
         newNoteButton.setVisibility(View.GONE);
         searchInput.setVisibility(View.VISIBLE);
@@ -256,11 +381,12 @@ public class NotesActivity extends Activity {
         if (savedSelectedFolder != null) selectedFolder = savedSelectedFolder;
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (imm != null) {
+            AppLog.log("IME", "hide request");
             imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
         }
         searchInput.clearFocus();
         renderTree();
-        animatePillChange(() -> {
+        animatePillChange(false, null, () -> {
             if (scroll != null) scroll.scrollTo(0, savedScrollY);
         });
         newFolderButton.setVisibility(View.VISIBLE);
