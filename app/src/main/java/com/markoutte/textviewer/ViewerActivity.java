@@ -43,6 +43,7 @@ import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.view.ActionMode;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -596,6 +597,8 @@ public class ViewerActivity extends Activity {
     private int pdfCurrentPage = 1;
     private int pdfTotalPages;
     private boolean pdfPageControlDragging;
+    private boolean pdfPageControlLandscape;
+    private boolean pdfPageControlLandscapeConfigured;
     private final Runnable pdfSelectionExtractionResume = () -> {
         PdfPreview.Session session = pdfSession;
         if (session != null) session.setTextExtractionPaused(false);
@@ -720,6 +723,16 @@ public class ViewerActivity extends Activity {
             pdfPageSlider.setVerticalActionIcon(R.drawable.ic_chapters, () -> {
                 if (kind == Kind.PDF && !destroyed && !isFinishing()) {
                     showMarkdownHeadings();
+                }
+            });
+            updatePdfPageControlOrientation();
+        }
+        if (screenRoot != null) {
+            screenRoot.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                                  oldLeft, oldTop, oldRight, oldBottom) -> {
+                if ((right - left) != (oldRight - oldLeft)
+                        || (bottom - top) != (oldBottom - oldTop)) {
+                    updatePdfPageControlOrientation();
                 }
             });
         }
@@ -7055,6 +7068,53 @@ public class ViewerActivity extends Activity {
                 getString(R.string.pdf_page_control_desc, page, total));
     }
 
+    private void updatePdfPageControlOrientation() {
+        if (pdfPageControl == null || pdfPageSlider == null) return;
+        boolean landscape;
+        if (screenRoot != null && screenRoot.getWidth() > 0
+                && screenRoot.getHeight() > 0) {
+            landscape = screenRoot.getWidth() > screenRoot.getHeight();
+        } else {
+            android.util.DisplayMetrics metrics =
+                    getResources().getDisplayMetrics();
+            landscape = metrics.widthPixels > metrics.heightPixels;
+        }
+        if (pdfPageControlLandscapeConfigured
+                && landscape == pdfPageControlLandscape) {
+            return;
+        }
+        pdfPageControlLandscape = landscape;
+        pdfPageControlLandscapeConfigured = true;
+        ViewGroup.LayoutParams controlParams = pdfPageControl.getLayoutParams();
+        if (controlParams instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) controlParams;
+            params.setMargins(0, 0, 0, 0);
+            params.setMarginStart(0);
+            if (landscape) {
+                params.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+                params.setMarginEnd(dp(12));
+            } else {
+                params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                params.bottomMargin = dp(18);
+                params.setMarginEnd(0);
+            }
+            pdfPageControl.setLayoutParams(params);
+        }
+        ViewGroup.LayoutParams sliderParams = pdfPageSlider.getLayoutParams();
+        if (sliderParams != null) {
+            if (landscape) {
+                sliderParams.width = dp(44);
+                sliderParams.height = dp(66);
+            } else {
+                sliderParams.width = dp(66);
+                sliderParams.height = dp(44);
+            }
+            pdfPageSlider.setLayoutParams(sliderParams);
+        }
+        pdfPageSlider.setVertical(landscape);
+        updatePdfPageControlForHeader();
+    }
+
     private void updatePdfPageControl() {
         if (pdfPageControl == null || pdfPageSlider == null || destroyed) return;
         if (!isPdfPageControlEligible()) {
@@ -7083,15 +7143,34 @@ public class ViewerActivity extends Activity {
         int full = headerFullHeight > 0 ? headerFullHeight : dp(56);
         float progress = Math.max(0f, Math.min(1f,
                 headerCollapseOffset / (float) Math.max(1, full)));
-        int height = pdfPageControl.getHeight();
-        if (height <= 0) height = dp(56);
-        int hiddenDistance = height + dp(18) + dp(2);
+        float hiddenDistance;
+        if (pdfPageControlLandscape) {
+            int width = pdfPageControl.getWidth();
+            if (width <= 0) width = dp(44);
+            hiddenDistance = width + dp(12) + dp(4);
+        } else {
+            int height = pdfPageControl.getHeight();
+            if (height <= 0) height = dp(44);
+            hiddenDistance = height + dp(18) + dp(2);
+        }
         if (progress >= 0.999f) {
-            pdfPageControl.setTranslationY(hiddenDistance);
+            if (pdfPageControlLandscape) {
+                pdfPageControl.setTranslationX(hiddenDistance);
+                pdfPageControl.setTranslationY(0f);
+            } else {
+                pdfPageControl.setTranslationX(0f);
+                pdfPageControl.setTranslationY(hiddenDistance);
+            }
             pdfPageControl.setVisibility(View.GONE);
         } else {
             pdfPageControl.setVisibility(View.VISIBLE);
-            pdfPageControl.setTranslationY(hiddenDistance * progress);
+            if (pdfPageControlLandscape) {
+                pdfPageControl.setTranslationX(hiddenDistance * progress);
+                pdfPageControl.setTranslationY(0f);
+            } else {
+                pdfPageControl.setTranslationX(0f);
+                pdfPageControl.setTranslationY(hiddenDistance * progress);
+            }
         }
     }
 
@@ -10071,10 +10150,11 @@ public class ViewerActivity extends Activity {
         int height = screenRoot.getHeight();
         if (x < 0f || y < 0f || x > width || y > height) return false;
         if (pdfPageControl != null && pdfPageControl.getVisibility() == View.VISIBLE) {
+            float left = pdfPageControl.getLeft() + pdfPageControl.getTranslationX();
             float top = pdfPageControl.getTop() + pdfPageControl.getTranslationY();
+            float right = left + pdfPageControl.getWidth();
             float bottom = top + pdfPageControl.getHeight();
-            if (x >= pdfPageControl.getLeft() && x <= pdfPageControl.getRight()
-                    && y >= top && y <= bottom) {
+            if (x >= left && x <= right && y >= top && y <= bottom) {
                 return false;
             }
         }
@@ -10462,6 +10542,7 @@ public class ViewerActivity extends Activity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         resetHeader();
+        updatePdfPageControlOrientation();
     }
 
     private boolean hasRecentUserGesture() {

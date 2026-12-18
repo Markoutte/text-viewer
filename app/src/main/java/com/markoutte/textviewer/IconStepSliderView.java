@@ -71,14 +71,15 @@ public class IconStepSliderView extends View {
     private float centerX;
     private float centerY;
     private float maxTravel;
-    private float thumbX;
+    private float thumbOffset;
+    private boolean vertical;
 
     private int activePointerId = MotionEvent.INVALID_POINTER_ID;
     private boolean dragging;
     private boolean verticalActionArmed;
     private float downX;
     private float downY;
-    private float startThumbX;
+    private float startThumbOffset;
     private int edgeDirection;
     private ValueAnimator returnAnimator;
 
@@ -183,6 +184,38 @@ public class IconStepSliderView extends View {
         this.acceleratingRepeat = accelerating;
     }
 
+    public void setVertical(boolean vertical) {
+        if (this.vertical == vertical) return;
+        boolean wasDragging = dragging;
+        this.vertical = vertical;
+        dragging = false;
+        verticalActionArmed = false;
+        edgeDirection = 0;
+        repeatStepCount = 0;
+        thumbOffset = 0f;
+        removeCallbacks(repeatRunnable);
+        cancelReturnAnimation();
+        if (wasDragging && dragStateListener != null) {
+            dragStateListener.onDragStateChanged(false);
+        }
+        if (getParent() != null) {
+            getParent().requestDisallowInterceptTouchEvent(false);
+        }
+        invalidate();
+    }
+
+    public boolean isVertical() {
+        return vertical;
+    }
+
+    private float thumbCenterX() {
+        return vertical ? centerX : centerX + thumbOffset;
+    }
+
+    private float thumbCenterY() {
+        return vertical ? centerY + thumbOffset : centerY;
+    }
+
     public boolean isDragging() {
         return dragging;
     }
@@ -201,17 +234,22 @@ public class IconStepSliderView extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         float strokeInset = buttonStrokePaint.getStrokeWidth() + dp(0.5f);
-        buttonSize = Math.min(Math.max(1f, h - strokeInset), w * 2f / 3f);
+        if (vertical) {
+            buttonSize = Math.min(Math.max(1f, w - strokeInset), h * 2f / 3f);
+        } else {
+            buttonSize = Math.min(Math.max(1f, h - strokeInset), w * 2f / 3f);
+        }
         lineHeight = Math.max(dp(2f), buttonSize / 4f);
         iconSize = dp(18f);
         centerX = w / 2f;
         centerY = h / 2f;
+        float availableTravel = vertical ? (h - buttonSize) / 2f : (w - buttonSize) / 2f;
         maxTravel = Math.min(Math.max(1f, buttonSize / 4f),
-                Math.max(1f, (w - buttonSize) / 2f));
+                Math.max(1f, availableTravel));
         if (!dragging) {
-            thumbX = centerX;
+            thumbOffset = 0f;
         } else {
-            thumbX = Math.max(centerX - maxTravel, Math.min(centerX + maxTravel, thumbX));
+            thumbOffset = Math.max(-maxTravel, Math.min(maxTravel, thumbOffset));
         }
     }
 
@@ -226,25 +264,38 @@ public class IconStepSliderView extends View {
         boolean canDecrease = value > minValue;
         boolean canIncrease = value < maxValue;
         float lineHalf = buttonSize / 2f + maxTravel;
-        rect.set(centerX - lineHalf, lineTop, centerX, lineBottom);
-        canvas.drawRoundRect(rect, lineRadius, lineRadius,
-                canDecrease ? linePaint : lineDisabledPaint);
-        rect.set(centerX, lineTop, centerX + lineHalf, lineBottom);
-        canvas.drawRoundRect(rect, lineRadius, lineRadius,
-                canIncrease ? linePaint : lineDisabledPaint);
+        if (vertical) {
+            rect.set(centerX - lineHeight / 2f, centerY - lineHalf,
+                    centerX + lineHeight / 2f, centerY);
+            canvas.drawRoundRect(rect, lineRadius, lineRadius,
+                    canDecrease ? linePaint : lineDisabledPaint);
+            rect.set(centerX - lineHeight / 2f, centerY,
+                    centerX + lineHeight / 2f, centerY + lineHalf);
+            canvas.drawRoundRect(rect, lineRadius, lineRadius,
+                    canIncrease ? linePaint : lineDisabledPaint);
+        } else {
+            rect.set(centerX - lineHalf, lineTop, centerX, lineBottom);
+            canvas.drawRoundRect(rect, lineRadius, lineRadius,
+                    canDecrease ? linePaint : lineDisabledPaint);
+            rect.set(centerX, lineTop, centerX + lineHalf, lineBottom);
+            canvas.drawRoundRect(rect, lineRadius, lineRadius,
+                    canIncrease ? linePaint : lineDisabledPaint);
+        }
 
+        float centerThumbX = thumbCenterX();
+        float centerThumbY = thumbCenterY();
         float radius = buttonSize / 2f;
-        canvas.drawCircle(thumbX, centerY, radius, buttonFillPaint);
-        canvas.drawCircle(thumbX, centerY, radius, buttonStrokePaint);
+        canvas.drawCircle(centerThumbX, centerThumbY, radius, buttonFillPaint);
+        canvas.drawCircle(centerThumbX, centerThumbY, radius, buttonStrokePaint);
 
         Drawable activeIcon = verticalActionArmed
                 ? verticalActionIconDrawable : iconDrawable;
         if (activeIcon != null) {
             float halfIcon = iconSize / 2f;
-            activeIcon.setBounds(Math.round(thumbX - halfIcon),
-                    Math.round(centerY - halfIcon),
-                    Math.round(thumbX + halfIcon),
-                    Math.round(centerY + halfIcon));
+            activeIcon.setBounds(Math.round(centerThumbX - halfIcon),
+                    Math.round(centerThumbY - halfIcon),
+                    Math.round(centerThumbX + halfIcon),
+                    Math.round(centerThumbY + halfIcon));
             activeIcon.draw(canvas);
         } else {
             String text = label != null && !label.isEmpty() ? label : "Aa";
@@ -256,8 +307,8 @@ public class IconStepSliderView extends View {
                 iconPaint.setTextSize(adjusted);
             }
             Paint.FontMetrics metrics = iconPaint.getFontMetrics();
-            float baseline = centerY - (metrics.ascent + metrics.descent) / 2f;
-            canvas.drawText(text, thumbX, baseline, iconPaint);
+            float baseline = centerThumbY - (metrics.ascent + metrics.descent) / 2f;
+            canvas.drawText(text, centerThumbX, baseline, iconPaint);
         }
     }
 
@@ -296,16 +347,16 @@ public class IconStepSliderView extends View {
 
     private void animateThumbToCenter() {
         cancelReturnAnimation();
-        if (Math.abs(thumbX - centerX) < 0.5f) {
-            thumbX = centerX;
+        if (Math.abs(thumbOffset) < 0.5f) {
+            thumbOffset = 0f;
             invalidate();
             return;
         }
-        ValueAnimator animator = ValueAnimator.ofFloat(thumbX, centerX);
+        ValueAnimator animator = ValueAnimator.ofFloat(thumbOffset, 0f);
         animator.setDuration(170L);
         animator.setInterpolator(new DecelerateInterpolator());
         animator.addUpdateListener(animation -> {
-            thumbX = (Float) animation.getAnimatedValue();
+            thumbOffset = (Float) animation.getAnimatedValue();
             invalidate();
         });
         returnAnimator = animator;
@@ -322,8 +373,8 @@ public class IconStepSliderView extends View {
         if (!isEnabled()) return false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
-                float dx = event.getX() - thumbX;
-                float dy = event.getY() - centerY;
+                float dx = event.getX() - thumbCenterX();
+                float dy = event.getY() - thumbCenterY();
                 float hitRadius = buttonSize / 2f + dp(6f);
                 if (dx * dx + dy * dy > hitRadius * hitRadius) {
                     return false;
@@ -335,7 +386,7 @@ public class IconStepSliderView extends View {
                 repeatStepCount = 0;
                 downX = event.getX();
                 downY = event.getY();
-                startThumbX = thumbX;
+                startThumbOffset = thumbOffset;
                 cancelReturnAnimation();
                 removeCallbacks(repeatRunnable);
                 if (dragStateListener != null) dragStateListener.onDragStateChanged(true);
@@ -352,42 +403,44 @@ public class IconStepSliderView extends View {
                 float x = event.getX(index);
                 float y = event.getY(index);
                 float totalDx = x - downX;
-                float upward = downY - y;
+                float totalDy = y - downY;
+                float valueDelta = vertical ? totalDy : totalDx;
+                float actionDelta = vertical ? -totalDx : -totalDy;
                 if (verticalActionListener != null) {
-                    float verticalThreshold = Math.max(dp(10f), buttonSize * 0.25f);
+                    float actionThreshold = Math.max(dp(10f), buttonSize * 0.25f);
                     if (verticalActionArmed) {
-                        if (upward < verticalThreshold * 0.35f) {
+                        if (actionDelta < actionThreshold * 0.35f) {
                             verticalActionArmed = false;
                             invalidate();
                         }
                         return true;
                     }
-                    if (upward >= verticalThreshold && upward > Math.abs(totalDx)) {
+                    if (actionDelta >= actionThreshold
+                            && actionDelta > Math.abs(valueDelta)) {
                         verticalActionArmed = true;
                         edgeDirection = 0;
                         repeatStepCount = 0;
                         removeCallbacks(repeatRunnable);
-                        thumbX = centerX;
+                        thumbOffset = 0f;
                         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                         invalidate();
                         return true;
                     }
-                    if (upward >= verticalThreshold * 0.5f
-                            && upward >= Math.abs(totalDx) * 0.8f) {
+                    if (actionDelta >= actionThreshold * 0.5f
+                            && actionDelta >= Math.abs(valueDelta) * 0.8f) {
                         if (edgeDirection != 0) {
                             edgeDirection = 0;
                             repeatStepCount = 0;
                             removeCallbacks(repeatRunnable);
                         }
-                        thumbX = centerX;
+                        thumbOffset = 0f;
                         invalidate();
                         return true;
                     }
                 }
-                thumbX = startThumbX + totalDx;
-                thumbX = Math.max(centerX - maxTravel,
-                        Math.min(centerX + maxTravel, thumbX));
-                float displacement = (thumbX - centerX) / maxTravel;
+                thumbOffset = startThumbOffset + valueDelta;
+                thumbOffset = Math.max(-maxTravel, Math.min(maxTravel, thumbOffset));
+                float displacement = thumbOffset / maxTravel;
                 int direction = 0;
                 if (displacement <= -DIRECTION_THRESHOLD) {
                     direction = -1;
