@@ -36,6 +36,15 @@
     <string name="image_preview">图片预览</string>
     <string name="pdf">PDF</string>
     <string name="loading">加载中…</string>
+    <string name="processing">正在处理…</string>
+    <string name="processing_reason">正在处理文件，因为需要查找并加载不同的数据源。</string>
+    <string name="processing_task_read">读取文件</string>
+    <string name="processing_task_parse">解析 PDF 结构</string>
+    <string name="processing_task_streams">处理压缩流</string>
+    <string name="processing_task_pages">构建页面树</string>
+    <string name="processing_task_outline">目录</string>
+    <string name="processing_task_text">文本层</string>
+    <string name="processing_task_layers">应用文本层</string>
     <string name="font_settings_title">字体设置</string>
     <string name="font_settings_reset">重置字体设置</string>
     <string name="font_settings_reset_message">将字号、字体、行距和边距重置为默认值？</string>

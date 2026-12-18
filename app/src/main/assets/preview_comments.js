@@ -1962,7 +1962,6 @@
         });
         window.addEventListener('load', function () {
             layoutTextCommentMarkers();
-            schedulePdfPageNotification();
         });
         document.addEventListener('load', function (event) {
             if (event && event.target && event.target.tagName === 'IMG'
@@ -1972,11 +1971,9 @@
         }, true);
         setTimeout(function () {
             layoutTextCommentMarkers();
-            schedulePdfPageNotification();
         }, 0);
         setTimeout(function () {
             layoutTextCommentMarkers();
-            schedulePdfPageNotification();
         }, 150);
     }
 })();

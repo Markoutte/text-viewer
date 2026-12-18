@@ -24,8 +24,8 @@ import java.util.Map;
 /** Renders PDF pages on demand to cache files for the offline WebView preview. */
 final class PdfPreview {
 
-    private static final int MAX_PAGE_WIDTH = 2400;
-    private static final int MAX_PAGE_HEIGHT = 6000;
+    private static final int MAX_PAGE_WIDTH = 2800;
+    private static final int MAX_PAGE_HEIGHT = 7500;
     private static final long MAX_COPY_BYTES = 64L * 1024 * 1024;
     private static final long MAX_TEXT_SOURCE_BYTES = 16L * 1024 * 1024;
 
@@ -55,6 +55,13 @@ final class PdfPreview {
         private volatile List<PdfTextExtractor.OutlineItem> outline;
         private volatile TextListener textListener;
         private volatile int priorityPage;
+        private volatile boolean textFinished;
+        private volatile boolean outlineReady;
+        private volatile boolean documentPrepared;
+        private volatile int parseProgress;
+        private volatile int streamProgress;
+        private volatile int pageTreeProgress;
+        private volatile int extractedPageCount;
         private final int limit;
         private final int screenTarget;
         private final float pageFactor;
@@ -73,7 +80,9 @@ final class PdfPreview {
                     Math.max(0, limit), (PdfTextExtractor.PageText) null));
             if (pageTexts != null) {
                 for (int i = 0; i < pageTexts.size() && i < this.pageTexts.size(); i++) {
-                    this.pageTexts.set(i, pageTexts.get(i));
+                    PdfTextExtractor.PageText text = pageTexts.get(i);
+                    this.pageTexts.set(i, text);
+                    if (text != null) extractedPageCount++;
                 }
             }
             this.outline = outline == null ? Collections.emptyList() : outline;
@@ -104,6 +113,59 @@ final class PdfPreview {
             return closed;
         }
 
+        boolean isTextFinished() {
+            return textFinished;
+        }
+
+        int getPageCount() {
+            return limit;
+        }
+
+        int getExtractedPageCount() {
+            return extractedPageCount;
+        }
+
+        boolean isOutlineReady() {
+            return outlineReady;
+        }
+
+        boolean isDocumentPrepared() {
+            return documentPrepared;
+        }
+
+        int getParseProgress() {
+            return Math.max(0, Math.min(100, parseProgress));
+        }
+
+        int getStreamProgress() {
+            return Math.max(0, Math.min(100, streamProgress));
+        }
+
+        int getPageTreeProgress() {
+            return Math.max(0, Math.min(100, pageTreeProgress));
+        }
+
+        void setDocumentStageProgress(int stage, int percent) {
+            if (closed) return;
+            int clamped = Math.max(0, Math.min(100, percent));
+            if (stage == PdfTextExtractor.ProgressListener.STAGE_PARSE) {
+                if (clamped > parseProgress) parseProgress = clamped;
+            } else if (stage == PdfTextExtractor.ProgressListener.STAGE_OBJECT_STREAMS) {
+                if (clamped > streamProgress) streamProgress = clamped;
+            } else if (stage == PdfTextExtractor.ProgressListener.STAGE_PAGE_TREE) {
+                if (clamped > pageTreeProgress) pageTreeProgress = clamped;
+            }
+        }
+
+        void setDocumentPrepared() {
+            if (closed) return;
+            parseProgress = 100;
+            streamProgress = 100;
+            pageTreeProgress = 100;
+            documentPrepared = true;
+            notifyTextListener();
+        }
+
         List<PdfTextExtractor.PageText> getPageTexts() {
             synchronized (pageTexts) {
                 return new ArrayList<>(pageTexts);
@@ -118,19 +180,29 @@ final class PdfPreview {
         void setOutline(List<PdfTextExtractor.OutlineItem> outline) {
             if (closed) return;
             this.outline = outline == null ? Collections.emptyList() : outline;
+            outlineReady = true;
             notifyTextListener();
         }
 
         void setPageText(int index, PdfTextExtractor.PageText text) {
             if (closed || index < 0 || index >= pageTexts.size()) return;
             synchronized (pageTexts) {
+                boolean wasNull = pageTexts.get(index) == null;
                 pageTexts.set(index, text);
+                if (wasNull && text != null) extractedPageCount++;
             }
             notifyTextListener();
         }
 
         void markTextFinished() {
             if (closed) return;
+            if (!documentPrepared) {
+                parseProgress = 100;
+                streamProgress = 100;
+                pageTreeProgress = 100;
+                documentPrepared = true;
+            }
+            textFinished = true;
             notifyTextListener();
         }
 
@@ -139,11 +211,10 @@ final class PdfPreview {
             if (listener != null) listener.onPdfTextReady(this);
         }
 
-        private boolean pageHasText(int pageNumber) {
+        private PdfTextExtractor.PageText pageTextAt(int pageNumber) {
             synchronized (pageTexts) {
-                if (pageNumber - 1 < 0 || pageNumber - 1 >= pageTexts.size()) return false;
-                PdfTextExtractor.PageText text = pageTexts.get(pageNumber - 1);
-                return text != null && !text.lines.isEmpty();
+                if (pageNumber - 1 < 0 || pageNumber - 1 >= pageTexts.size()) return null;
+                return pageTexts.get(pageNumber - 1);
             }
         }
 
@@ -177,10 +248,10 @@ final class PdfPreview {
                 int pageWidth = page.getWidth();
                 int pageHeight = page.getHeight();
                 if (pageWidth <= 0 || pageHeight <= 0) return null;
-                int desiredWidth = Math.max(1440, pageWidth * 3);
+                int desiredWidth = Math.max(1800, Math.round(pageWidth * 3.5f));
                 desiredWidth = Math.max(desiredWidth, screenTarget);
                 desiredWidth = Math.round(desiredWidth * pageFactor);
-                desiredWidth = Math.max(1000, desiredWidth);
+                desiredWidth = Math.max(1600, desiredWidth);
                 int targetWidth = Math.min(MAX_PAGE_WIDTH, desiredWidth);
                 int targetHeight = (int) Math.round(
                         (double) pageHeight * targetWidth / pageWidth);
@@ -197,13 +268,15 @@ final class PdfPreview {
                             PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
                     byte[] encoded = null;
                     String extension = "jpg";
-                    boolean hasText = pageHasText(pageNumber);
-                    if (hasText) {
+                    PdfTextExtractor.PageText pageText = pageTextAt(pageNumber);
+                    boolean textUnknown = pageText == null && pageTexts.size() > 0;
+                    boolean hasText = pageText != null && !pageText.lines.isEmpty();
+                    if (hasText || textUnknown) {
                         try {
                             ByteArrayOutputStream pngOutput = new ByteArrayOutputStream();
                             if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, pngOutput)) {
                                 byte[] png = pngOutput.toByteArray();
-                                if (png.length <= 2_500_000) {
+                                if (png.length <= 8_000_000) {
                                     encoded = png;
                                     extension = "png";
                                 }
@@ -214,7 +287,7 @@ final class PdfPreview {
                     }
                     if (encoded == null) {
                         ByteArrayOutputStream jpegOutput = new ByteArrayOutputStream();
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, 95, jpegOutput);
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 100, jpegOutput);
                         encoded = jpegOutput.toByteArray();
                         extension = "jpg";
                     }
@@ -258,7 +331,7 @@ final class PdfPreview {
     }
 
     static Result renderHtml(Context context, byte[] data, Uri uri, File file,
-                             boolean dark) throws IOException {
+                             boolean dark, int preferredPage) throws IOException {
         File tempFile = null;
         ParcelFileDescriptor descriptor = null;
         PdfRenderer renderer = null;
@@ -328,7 +401,7 @@ final class PdfPreview {
             } catch (Throwable ignored) {
                 screenWidth = 0;
             }
-            int screenTarget = Math.round(screenWidth * 1.5f);
+            int screenTarget = Math.round(screenWidth * 2.0f);
             float pageFactor = pageFactorFor(limit);
             List<String> pageUrls = new ArrayList<>();
             List<int[]> pageSizes = new ArrayList<>();
@@ -378,6 +451,18 @@ final class PdfPreview {
                     context.getString(R.string.pdf_page_alt), note);
             Session session = new Session(pageDir, renderer, descriptor, tempFile,
                     pageTexts, outline, limit, screenTarget, pageFactor);
+            if (preferredPage > 0 && preferredPage <= limit) {
+                session.setPriorityPage(preferredPage - 1);
+                final Session prewarmSession = session;
+                final int prewarmPage = preferredPage;
+                new Thread(() -> {
+                    try {
+                        prewarmSession.pageFile(prewarmPage);
+                    } catch (Throwable ignored) {
+                        // The WebView request will retry rendering if needed.
+                    }
+                }, "pdf-page-prewarm").start();
+            }
             final Context appContext = context.getApplicationContext();
             final byte[] sourceData = data;
             final Uri sourceUri = uri;
@@ -389,13 +474,29 @@ final class PdfPreview {
                 } catch (Throwable ignored) {
                     // Continue with the default priority if this fails.
                 }
+                boolean outlineStarted = false;
                 try {
                     byte[] pdfBytes = readDocumentBytes(
                             appContext, sourceData, sourceUri, sourceFile);
                     if (pdfBytes != null) {
-                        PdfTextExtractor.Document document =
-                                PdfTextExtractor.openDocument(pdfBytes);
-                        session.setOutline(document.extractOutline());
+                        final PdfTextExtractor.Document document =
+                                PdfTextExtractor.openDocument(pdfBytes,
+                                        session::setDocumentStageProgress);
+                        session.setDocumentPrepared();
+                        outlineStarted = true;
+                        new Thread(() -> {
+                            try {
+                                android.os.Process.setThreadPriority(
+                                        android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                            } catch (Throwable ignored) {
+                                // Continue with the default priority if this fails.
+                            }
+                            try {
+                                session.setOutline(document.extractOutline());
+                            } catch (Throwable ignored) {
+                                session.setOutline(Collections.emptyList());
+                            }
+                        }, "pdf-outline-extract").start();
                         int total = document.getPageCount();
                         boolean[] extracted = new boolean[total];
                         int remaining = total;
@@ -407,9 +508,14 @@ final class PdfPreview {
                             extracted[page] = true;
                             remaining--;
                         }
+                    } else {
+                        session.setOutline(Collections.emptyList());
                     }
                 } catch (Throwable ignored) {
                     // Text selection and outline are enhancements; page rendering still works.
+                    if (!outlineStarted) {
+                        session.setOutline(Collections.emptyList());
+                    }
                 }
                 session.markTextFinished();
             }, "pdf-text-extract").start();
@@ -448,9 +554,9 @@ final class PdfPreview {
 
     private static float pageFactorFor(int limit) {
         if (limit <= 3) return 1.0f;
-        if (limit <= 10) return 0.86f;
-        if (limit <= 20) return 0.74f;
-        return 0.64f;
+        if (limit <= 10) return 0.96f;
+        if (limit <= 20) return 0.94f;
+        return 0.90f;
     }
 
     static File createPageDirectory(Context context) throws IOException {

@@ -36,6 +36,15 @@
     <string name="image_preview">Просмотр изображения</string>
     <string name="pdf">PDF</string>
     <string name="loading">Загрузка…</string>
+    <string name="processing">Обрабатываем…</string>
+    <string name="processing_reason">Файл обрабатывается, потому что необходимо найти и загрузить разные источники данных.</string>
+    <string name="processing_task_read">Чтение файла</string>
+    <string name="processing_task_parse">Разбор структуры PDF</string>
+    <string name="processing_task_streams">Обработка сжатых потоков</string>
+    <string name="processing_task_pages">Построение дерева страниц</string>
+    <string name="processing_task_outline">Оглавление</string>
+    <string name="processing_task_text">Текстовый слой</string>
+    <string name="processing_task_layers">Применение текстовых слоёв</string>
     <string name="font_settings_title">Настройки шрифта</string>
     <string name="font_settings_reset">Сбросить настройки шрифта</string>
     <string name="font_settings_reset_message">Сбросить размер шрифта, семейство, межстрочный интервал и поля к значениям по умолчанию?</string>

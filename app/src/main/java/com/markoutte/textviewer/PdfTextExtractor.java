@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -11,6 +12,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.Inflater;
@@ -96,12 +100,46 @@ final class PdfTextExtractor {
         }
     }
 
+    interface ProgressListener {
+        int STAGE_PARSE = 0;
+        int STAGE_OBJECT_STREAMS = 1;
+        int STAGE_PAGE_TREE = 2;
+
+        void onProgress(int stage, int percent);
+    }
+
     static Document openDocument(byte[] data) throws Exception {
-        if (data == null || data.length == 0) return new Document(new TreeMap<>(), new ArrayList<>());
+        return openDocument(data, null);
+    }
+
+    static Document openDocument(byte[] data, ProgressListener listener) throws Exception {
+        if (data == null || data.length == 0) {
+            if (listener != null) {
+                listener.onProgress(ProgressListener.STAGE_PARSE, 100);
+                listener.onProgress(ProgressListener.STAGE_OBJECT_STREAMS, 100);
+                listener.onProgress(ProgressListener.STAGE_PAGE_TREE, 100);
+            }
+            return new Document(new TreeMap<>(), new ArrayList<>());
+        }
+        if (listener != null) {
+            listener.onProgress(ProgressListener.STAGE_PARSE, 0);
+            listener.onProgress(ProgressListener.STAGE_OBJECT_STREAMS, 0);
+            listener.onProgress(ProgressListener.STAGE_PAGE_TREE, 0);
+        }
         Parser parser = new Parser(data);
-        TreeMap<Integer, Obj> objects = parser.parseObjects();
-        expandObjectStreams(objects);
+        TreeMap<Integer, Obj> objects = parser.parseObjects(listener);
+        if (listener != null) {
+            listener.onProgress(ProgressListener.STAGE_OBJECT_STREAMS, 0);
+        }
+        expandObjectStreams(objects, listener);
+        if (listener != null) {
+            listener.onProgress(ProgressListener.STAGE_OBJECT_STREAMS, 100);
+            listener.onProgress(ProgressListener.STAGE_PAGE_TREE, 0);
+        }
         List<PageDef> pages = collectPages(objects);
+        if (listener != null) {
+            listener.onProgress(ProgressListener.STAGE_PAGE_TREE, 100);
+        }
         return new Document(objects, pages);
     }
 
@@ -550,19 +588,22 @@ final class PdfTextExtractor {
     }
 
     private static final class Parser {
+        final byte[] source;
         final String s;
         final int len;
 
         Parser(byte[] data) {
+            source = data;
             s = bytesToString(data);
             len = s.length();
         }
 
-        TreeMap<Integer, Obj> parseObjects() {
+        TreeMap<Integer, Obj> parseObjects(ProgressListener listener) {
             TreeMap<Integer, Obj> objects = new TreeMap<>();
             Matcher matcher = OBJECT_HEADER.matcher(s);
             int search = 0;
             int count = 0;
+            int lastPercent = -1;
             while (search < len && count < MAX_OBJECTS) {
                 matcher.region(search, len);
                 if (!matcher.find()) break;
@@ -625,8 +666,7 @@ final class PdfTextExtractor {
                             dataEnd--;
                         }
                     }
-                    String dataText = s.substring(streamStart, dataEnd);
-                    value.stream = stringToBytes(dataText);
+                    value.stream = Arrays.copyOfRange(source, streamStart, dataEnd);
                     nextSearch = Math.min(len, endStream + 9);
                     if (value.isDict() && "ObjStm".equals(nameOf(value.dict.get("Type")))) {
                         // Parsed below after the main scan.
@@ -635,6 +675,16 @@ final class PdfTextExtractor {
                 objects.put(objNum, value);
                 search = nextSearch > matcher.end() ? nextSearch : matcher.end();
                 count++;
+                if (listener != null && len > 0) {
+                    int percent = (int) Math.min(100L, (long) search * 100L / len);
+                    if (percent != lastPercent) {
+                        lastPercent = percent;
+                        listener.onProgress(ProgressListener.STAGE_PARSE, percent);
+                    }
+                }
+            }
+            if (listener != null) {
+                listener.onProgress(ProgressListener.STAGE_PARSE, 100);
             }
             return objects;
         }
@@ -921,47 +971,152 @@ final class PdfTextExtractor {
         return out.toByteArray();
     }
 
-    private static void expandObjectStreams(TreeMap<Integer, Obj> objects) {
+    private static void expandObjectStreams(TreeMap<Integer, Obj> objects,
+                                            ProgressListener listener) {
         List<Map.Entry<Integer, Obj>> snapshot = new ArrayList<>(objects.entrySet());
-        for (Map.Entry<Integer, Obj> entry : snapshot) {
+        List<Map.Entry<Integer, Obj>> streams = new ArrayList<>();
+        for (int i = 0; i < snapshot.size(); i++) {
+            Map.Entry<Integer, Obj> entry = snapshot.get(i);
             Obj obj = entry.getValue();
             if (obj == null || !obj.isDict()) continue;
             if (!"ObjStm".equals(dictName(obj.dict, "Type", objects))) continue;
-            byte[] decoded = decodeStream(obj, objects);
-            if (decoded == null || decoded.length == 0) continue;
-            String streamText = bytesToString(decoded);
-            Cursor header = new Cursor(streamText);
-            int count = (int) dictNumber(obj.dict, "N", objects, 0);
-            int first = (int) dictNumber(obj.dict, "First", objects, 0);
-            if (count <= 0 || count > 50_000 || first <= 0 || first > streamText.length()) {
-                continue;
-            }
-            int[] nums = new int[count];
-            int[] offsets = new int[count];
-            boolean valid = true;
-            for (int i = 0; i < count; i++) {
-                skipWs(header);
-                Integer num = readInteger(header);
-                skipWs(header);
-                Integer off = readInteger(header);
-                if (num == null || off == null) {
-                    valid = false;
-                    break;
-                }
-                nums[i] = num;
-                offsets[i] = off;
-            }
-            if (!valid) continue;
-            for (int i = 0; i < count; i++) {
-                if (objects.containsKey(nums[i])) continue;
-                int position = first + offsets[i];
-                if (position < 0 || position >= streamText.length()) continue;
-                Cursor valueCursor = new Cursor(streamText);
-                valueCursor.pos = position;
-                Obj value = parseValue(valueCursor, 0);
-                if (value != null) objects.put(nums[i], value);
-            }
+            streams.add(entry);
         }
+        if (streams.isEmpty()) {
+            if (listener != null) {
+                listener.onProgress(ProgressListener.STAGE_OBJECT_STREAMS, 100);
+            }
+            return;
+        }
+        int threads = Math.min(4, Math.max(1,
+                Runtime.getRuntime().availableProcessors() - 1));
+        if (streams.size() <= 1 || threads <= 1) {
+            int total = snapshot.size();
+            int lastPercent = -1;
+            for (int index = 0; index < snapshot.size(); index++) {
+                if (listener != null && total > 0) {
+                    int percent = (int) Math.min(100L, (long) (index + 1) * 100L / total);
+                    if (percent != lastPercent) {
+                        lastPercent = percent;
+                        listener.onProgress(ProgressListener.STAGE_OBJECT_STREAMS, percent);
+                    }
+                }
+                Obj obj = snapshot.get(index).getValue();
+                if (obj == null || !obj.isDict()) continue;
+                if (!"ObjStm".equals(dictName(obj.dict, "Type", objects))) continue;
+                Map<Integer, Obj> decoded = decodeObjectStream(objects, obj);
+                for (Map.Entry<Integer, Obj> item : decoded.entrySet()) {
+                    if (!objects.containsKey(item.getKey())) {
+                        objects.put(item.getKey(), item.getValue());
+                    }
+                }
+            }
+            if (listener != null) {
+                listener.onProgress(ProgressListener.STAGE_OBJECT_STREAMS, 100);
+            }
+            return;
+        }
+
+        ExecutorService executor = Executors.newFixedThreadPool(threads, runnable -> {
+            Thread thread = new Thread(runnable, "pdf-objstm");
+            thread.setDaemon(true);
+            return thread;
+        });
+        try {
+            List<Future<Map<Integer, Obj>>> futures = new ArrayList<>(streams.size());
+            for (int i = 0; i < streams.size(); i++) {
+                final Obj obj = streams.get(i).getValue();
+                futures.add(executor.submit(() -> {
+                    try {
+                        android.os.Process.setThreadPriority(
+                                android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                    } catch (Throwable ignored) {
+                        // Continue with the default priority if this fails.
+                    }
+                    return decodeObjectStream(objects, obj);
+                }));
+            }
+            List<Map<Integer, Obj>> results = new ArrayList<>(streams.size());
+            int lastPercent = -1;
+            boolean interrupted = false;
+            for (int i = 0; i < futures.size(); i++) {
+                Map<Integer, Obj> decoded = null;
+                while (true) {
+                    try {
+                        decoded = futures.get(i).get();
+                        break;
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    } catch (Exception ignored) {
+                        // Skip a damaged object stream; the rest remain usable.
+                        break;
+                    }
+                }
+                results.add(decoded);
+                if (listener != null) {
+                    int percent = (int) Math.min(100L,
+                            (long) (i + 1) * 100L / futures.size());
+                    if (percent != lastPercent) {
+                        lastPercent = percent;
+                        listener.onProgress(ProgressListener.STAGE_OBJECT_STREAMS, percent);
+                    }
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+            for (int i = 0; i < results.size(); i++) {
+                Map<Integer, Obj> decoded = results.get(i);
+                if (decoded == null) continue;
+                for (Map.Entry<Integer, Obj> item : decoded.entrySet()) {
+                    if (!objects.containsKey(item.getKey())) {
+                        objects.put(item.getKey(), item.getValue());
+                    }
+                }
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        if (listener != null) {
+            listener.onProgress(ProgressListener.STAGE_OBJECT_STREAMS, 100);
+        }
+    }
+
+    private static Map<Integer, Obj> decodeObjectStream(Map<Integer, Obj> objects, Obj obj) {
+        Map<Integer, Obj> result = new LinkedHashMap<>();
+        byte[] decoded = decodeStream(obj, objects);
+        if (decoded == null || decoded.length == 0) return result;
+        String streamText = bytesToString(decoded);
+        Cursor header = new Cursor(streamText);
+        int count = (int) dictNumber(obj.dict, "N", objects, 0);
+        int first = (int) dictNumber(obj.dict, "First", objects, 0);
+        if (count <= 0 || count > 50_000 || first <= 0 || first > streamText.length()) {
+            return result;
+        }
+        int[] nums = new int[count];
+        int[] offsets = new int[count];
+        boolean valid = true;
+        for (int i = 0; i < count; i++) {
+            skipWs(header);
+            Integer num = readInteger(header);
+            skipWs(header);
+            Integer off = readInteger(header);
+            if (num == null || off == null) {
+                valid = false;
+                break;
+            }
+            nums[i] = num;
+            offsets[i] = off;
+        }
+        if (!valid) return result;
+        for (int i = 0; i < count; i++) {
+            if (objects.containsKey(nums[i]) || result.containsKey(nums[i])) continue;
+            int position = first + offsets[i];
+            if (position < 0 || position >= streamText.length()) continue;
+            Cursor valueCursor = new Cursor(streamText);
+            valueCursor.pos = position;
+            Obj value = parseValue(valueCursor, 0);
+            if (value != null) result.put(nums[i], value);
+        }
+        return result;
     }
 
     private static Integer readInteger(Cursor c) {
@@ -1413,7 +1568,7 @@ final class PdfTextExtractor {
     private static String[] MAC_ROMAN;
     private static Map<String, String> GLYPHS;
 
-    private static String decodeSingleByte(int code, String encoding) {
+    private static synchronized String decodeSingleByte(int code, String encoding) {
         if ("MacRomanEncoding".equals(encoding)) {
             if (MAC_ROMAN == null) MAC_ROMAN = buildCharsetTable("x-MacRoman");
             return code >= 0 && code < 256 ? MAC_ROMAN[code] : null;
@@ -1437,7 +1592,7 @@ final class PdfTextExtractor {
         return table;
     }
 
-    private static String glyphNameToUnicode(String name) {
+    private static synchronized String glyphNameToUnicode(String name) {
         if (name == null || name.isEmpty()) return null;
         if (GLYPHS == null) initGlyphNames();
         String mapped = GLYPHS.get(name);

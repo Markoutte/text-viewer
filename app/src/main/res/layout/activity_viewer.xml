@@ -20,8 +20,6 @@
             </com.markoutte.textviewer.WrapHorizontalScrollView>
         </ScrollView>
 
-        <ProgressBar android:id="@+id/viewer_progress" style="?android:attr/progressBarStyleLarge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:indeterminate="true" android:indeterminateTint="@color/text_secondary" android:visibility="gone" />
-
         <LinearLayout android:id="@+id/viewer_error_box" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical" android:paddingStart="40dp" android:paddingEnd="40dp" android:paddingBottom="40dp" android:visibility="gone">
 
             <TextView android:id="@+id/viewer_error_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:lineSpacingExtra="4dp" android:textColor="@color/text_secondary" android:textSize="15sp" />
@@ -39,6 +37,7 @@
 
             <ImageButton android:id="@+id/viewer_reload" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/reload_changed" android:padding="10dp" android:src="@drawable/ic_reload" android:tint="@color/accent" android:visibility="gone" />
         </LinearLayout>
+
     </FrameLayout>
 
 
@@ -75,4 +74,7 @@
         <ImageButton android:id="@+id/viewer_search_close" android:layout_width="40dp" android:layout_height="40dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/search_close" android:padding="9dp" android:src="@drawable/ic_close" android:tint="@color/text_secondary" />
     </LinearLayout>
 
-    </LinearLayout></FrameLayout>
+    </LinearLayout>
+
+    <com.markoutte.textviewer.ProcessingProgressView android:id="@+id/viewer_progress" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@string/processing" android:visibility="gone" />
+</FrameLayout>

@@ -36,6 +36,15 @@
     <string name="image_preview">Image preview</string>
     <string name="pdf">PDF</string>
     <string name="loading">Loading…</string>
+    <string name="processing">Processing…</string>
+    <string name="processing_reason">The file is being processed because it is necessary to find and load various data sources.</string>
+    <string name="processing_task_read">Reading file</string>
+    <string name="processing_task_parse">Parsing PDF structure</string>
+    <string name="processing_task_streams">Processing compressed streams</string>
+    <string name="processing_task_pages">Building page tree</string>
+    <string name="processing_task_outline">Table of contents</string>
+    <string name="processing_task_text">Text layer</string>
+    <string name="processing_task_layers">Applying text layers</string>
     <string name="font_settings_title">Font settings</string>
     <string name="font_settings_reset">Reset font settings</string>
     <string name="font_settings_reset_message">Reset font size, family, line spacing and margins to defaults?</string>
