@@ -232,6 +232,8 @@
     <string name="note_saved">Saved</string>
     <string name="note_bold">Bold</string>
     <string name="note_italic">Italic</string>
+    <string name="note_heading_level">Heading level H%1$d</string>
+    <string name="note_paragraph">Paragraph</string>
     <string name="note_heading1">Heading 1</string>
     <string name="note_heading2">Heading 2</string>
     <string name="note_bullet_list">Bulleted list</string>

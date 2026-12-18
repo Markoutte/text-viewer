@@ -233,7 +233,8 @@ public class IconStepSliderView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        float strokeInset = buttonStrokePaint.getStrokeWidth() + dp(0.5f);
+        float strokeWidth = buttonStrokePaint.getStrokeWidth();
+        float strokeInset = strokeWidth + dp(1f);
         if (vertical) {
             buttonSize = Math.min(Math.max(1f, w - strokeInset), h * 2f / 3f);
         } else {
@@ -243,9 +244,14 @@ public class IconStepSliderView extends View {
         iconSize = dp(18f);
         centerX = w / 2f;
         centerY = h / 2f;
-        float availableTravel = vertical ? (h - buttonSize) / 2f : (w - buttonSize) / 2f;
-        maxTravel = Math.min(Math.max(1f, buttonSize / 4f),
-                Math.max(1f, availableTravel));
+        // Keep the thumb's stroke and antialiasing fully inside the view
+        // bounds when it is dragged to either extreme.
+        float outerRadius = buttonSize / 2f + strokeWidth / 2f + dp(1f);
+        float availableTravel = vertical
+                ? h / 2f - outerRadius
+                : w / 2f - outerRadius;
+        maxTravel = Math.min(Math.max(0f, buttonSize / 4f),
+                Math.max(0f, availableTravel));
         if (!dragging) {
             thumbOffset = 0f;
         } else {
@@ -440,7 +446,7 @@ public class IconStepSliderView extends View {
                 }
                 thumbOffset = startThumbOffset + valueDelta;
                 thumbOffset = Math.max(-maxTravel, Math.min(maxTravel, thumbOffset));
-                float displacement = thumbOffset / maxTravel;
+                float displacement = maxTravel > 0f ? thumbOffset / maxTravel : 0f;
                 int direction = 0;
                 if (displacement <= -DIRECTION_THRESHOLD) {
                     direction = -1;

@@ -5,6 +5,8 @@
     var sourceNode = document.getElementById('note-source');
     if (!content) return;
 
+    var lastHeadingLevel = -1;
+
     var escapeHtml = function (value) {
         return String(value == null ? '' : value)
             .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -58,6 +60,7 @@
         initialBoxes[bi].classList.add('md-task');
     }
     markTaskItems();
+    notifyHeadingLevel(true);
 
     var savedRange = null;
     document.addEventListener('selectionchange', function () {
@@ -66,6 +69,7 @@
         var range = selection.getRangeAt(0);
         if (content.contains(range.startContainer) || content.contains(range.endContainer)) {
             try { savedRange = range.cloneRange(); } catch (error) { /* ignore */ }
+            notifyHeadingLevel(false);
         }
     });
 
@@ -290,6 +294,7 @@
 
     content.addEventListener('input', function () {
         markTaskItems();
+        notifyHeadingLevel(false);
         scheduleChange();
     });
     content.addEventListener('change', function (event) {
@@ -320,6 +325,48 @@
         return '';
     }
 
+    function currentHeadingLevel() {
+        var selection = window.getSelection ? window.getSelection() : null;
+        if (!selection || !selection.rangeCount) return 0;
+        var node = selection.anchorNode;
+        while (node && node !== content) {
+            if (node.nodeType === 1) {
+                var tag = node.nodeName.toLowerCase();
+                if (/^h[1-6]$/.test(tag)) return parseInt(tag.charAt(1), 10);
+                if (/^(p|div|li|blockquote|pre)$/.test(tag)) return 0;
+            }
+            node = node.parentNode;
+        }
+        return 0;
+    }
+
+    function notifyHeadingLevel(force) {
+        var level = currentHeadingLevel();
+        if (!force && level === lastHeadingLevel) return;
+        lastHeadingLevel = level;
+        try {
+            if (window.NoteEditor
+                    && typeof window.NoteEditor.onHeadingLevelChanged === 'function') {
+                window.NoteEditor.onHeadingLevelChanged(level);
+            }
+        } catch (error) {
+            // Bridge may be unavailable during page teardown.
+        }
+    }
+
+    function setHeadingLevel(level) {
+        level = parseInt(level, 10);
+        if (isNaN(level)) level = 0;
+        level = Math.max(0, Math.min(6, level));
+        restoreSelection();
+        var target = level === 0 ? 'p' : 'h' + level;
+        try {
+            document.execCommand('formatBlock', false, '<' + target + '>');
+        } catch (error) { /* ignore */ }
+        notifyHeadingLevel(true);
+        setTimeout(function () { notifyHeadingLevel(true); }, 0);
+    }
+
     function toggleBlock(tag) {
         restoreSelection();
         var current = currentBlockTag();
@@ -343,8 +390,8 @@
             switch (command) {
                 case 'bold': document.execCommand('bold', false, null); break;
                 case 'italic': document.execCommand('italic', false, null); break;
-                case 'h1': toggleBlock('h1'); break;
-                case 'h2': toggleBlock('h2'); break;
+                case 'h1': setHeadingLevel(1); break;
+                case 'h2': setHeadingLevel(2); break;
                 case 'ul': document.execCommand('insertUnorderedList', false, null); break;
                 case 'ol': document.execCommand('insertOrderedList', false, null); break;
                 case 'quote': toggleBlock('blockquote'); break;
@@ -367,6 +414,13 @@
         } catch (error) {
             // Formatting is best-effort in the first draft.
         }
+        markTaskItems();
+        scheduleChange();
+        content.focus();
+    };
+
+    window.noteSetHeading = function (level) {
+        setHeadingLevel(level);
         markTaskItems();
         scheduleChange();
         content.focus();

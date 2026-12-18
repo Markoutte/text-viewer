@@ -35,6 +35,7 @@ public class NoteEditorActivity extends Activity {
 
     private File noteFile;
     private WebView webView;
+    private IconStepSliderView headingControl;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String pendingMarkdown = "";
     private boolean pendingDirty;
@@ -111,10 +112,7 @@ public class NoteEditorActivity extends Activity {
         if (bar == null) return;
         addFormatButton(bar, R.drawable.ic_format_bold, R.string.note_bold, "bold");
         addFormatButton(bar, R.drawable.ic_format_italic, R.string.note_italic, "italic");
-        addFormatButton(bar, R.drawable.ic_format_heading1,
-                R.string.note_heading1, "h1");
-        addFormatButton(bar, R.drawable.ic_format_heading2,
-                R.string.note_heading2, "h2");
+        addHeadingControl(bar);
         addFormatButton(bar, R.drawable.ic_format_bullet_list,
                 R.string.note_bullet_list, "ul");
         addFormatButton(bar, R.drawable.ic_format_numbered_list,
@@ -123,6 +121,30 @@ public class NoteEditorActivity extends Activity {
         addFormatButton(bar, R.drawable.ic_format_code, R.string.note_code, "code");
         addFormatButton(bar, R.drawable.ic_format_todo, R.string.note_todo, "todo");
         addFormatButton(bar, R.drawable.ic_format_link, R.string.note_link, "link");
+    }
+
+    private void addHeadingControl(LinearLayout bar) {
+        final IconStepSliderView control = new IconStepSliderView(this);
+        control.setRange(0, 6, 1);
+        control.setValue(0);
+        control.setAcceleratingRepeat(true);
+        control.setOnValueChangeListener(level -> {
+            updateHeadingControl(level);
+            runJs("window.noteSetHeading && window.noteSetHeading(" + level + ")");
+        });
+        bar.addView(control, new LinearLayout.LayoutParams(dp(54), dp(40)));
+        headingControl = control;
+        updateHeadingControl(0);
+    }
+
+    private void updateHeadingControl(int level) {
+        if (headingControl == null) return;
+        level = Math.max(0, Math.min(6, level));
+        headingControl.setValue(level);
+        headingControl.setTextLabel(level == 0 ? "P" : "H" + level);
+        headingControl.setContentDescription(level == 0
+                ? getString(R.string.note_paragraph)
+                : getString(R.string.note_heading_level, level));
     }
 
     private void addFormatButton(LinearLayout bar, int iconRes, int descriptionRes,
@@ -355,6 +377,14 @@ public class NoteEditorActivity extends Activity {
                 pendingMarkdown = markdown == null ? "" : markdown;
                 pendingDirty = true;
                 scheduleSave();
+            });
+        }
+
+        @JavascriptInterface
+        public void onHeadingLevelChanged(final int level) {
+            runOnUiThread(() -> {
+                if (destroyed || finishing) return;
+                updateHeadingControl(level);
             });
         }
     }
