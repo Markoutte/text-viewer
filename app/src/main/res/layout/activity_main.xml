@@ -25,85 +25,82 @@
             android:paddingBottom="10dp" />
     </ScrollView>
 
-    <TextView
-        android:id="@+id/new_document_button"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="14dp"
-        android:background="@drawable/new_document_button_background"
-        android:clickable="true"
-        android:focusable="true"
-        android:fontFamily="sans-serif-medium"
-        android:gravity="center"
-        android:paddingStart="28dp"
-        android:paddingEnd="28dp"
-        android:text="@string/new_document"
-        android:textColor="@android:color/white"
-        android:textSize="22sp" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="10dp"
         android:gravity="center"
         android:orientation="horizontal">
 
-        <TextView
+        <ImageButton
+            android:id="@+id/new_document_button"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/new_document"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_note_add"
+            android:tint="@color/accent" />
+
+        <ImageButton
             android:id="@+id/open_file_button"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:clickable="true"
-            android:focusable="true"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="@string/open_file"
-            android:textColor="@color/accent"
-            android:textSize="15sp" />
+            android:contentDescription="@string/open_file"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_folder"
+            android:tint="@color/accent" />
 
-        <TextView
+        <ImageButton
             android:id="@+id/all_comments_button"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:clickable="true"
-            android:focusable="true"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="@string/show_footnotes"
-            android:textColor="@color/accent"
-            android:textSize="15sp" />
+            android:contentDescription="@string/show_footnotes"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_format_quote"
+            android:tint="@color/accent" />
 
         <ImageButton
             android:id="@+id/color_screen_button"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/color_screen"
             android:padding="10dp"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_palette"
             android:tint="@color/accent" />
 
         <ImageButton
             android:id="@+id/notebook_button"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/notes_title"
             android:padding="10dp"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_notebook"
             android:tint="@color/accent" />
 
         <ImageButton
             android:id="@+id/canvas_notes_button"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/canvas_notes"
             android:padding="10dp"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_canvas_notes"
             android:tint="@color/accent" />
     </LinearLayout>

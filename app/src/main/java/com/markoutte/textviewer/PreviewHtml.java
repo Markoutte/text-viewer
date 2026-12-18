@@ -28,6 +28,7 @@ final class PreviewHtml {
         StringBuilder html = new StringBuilder(markdown.length() + 2048);
         head(html, dark, "mode-note");
         html.append("<style>")
+                .append("html[data-theme=\"dark\"]{--bg:#121212;}")
                 .append("body.mode-note{padding:12px 18px 96px;}")
                 .append("#note-content{min-height:78vh;outline:none;"
                         + "caret-color:var(--link);-webkit-user-select:text;user-select:text;}")

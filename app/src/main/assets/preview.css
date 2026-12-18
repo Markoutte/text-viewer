@@ -18,7 +18,7 @@
 }
 
 html[data-theme="dark"] {
-    --bg: #121212;
+    --bg: #000000;
     --text: #e8e8ea;
     --muted: #8e8e93;
     --border: #2a2a2c;

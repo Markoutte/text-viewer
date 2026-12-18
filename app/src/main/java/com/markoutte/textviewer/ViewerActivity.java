@@ -664,6 +664,10 @@ public class ViewerActivity extends Activity {
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_viewer);
+        if (getWindow() != null) {
+            getWindow().setStatusBarColor(color(R.color.viewer_background));
+            getWindow().setNavigationBarColor(color(R.color.viewer_background));
+        }
         ViewGroup contentParent = findViewById(android.R.id.content);
         if (contentParent != null && contentParent.getChildCount() > 0) {
             screenRoot = contentParent.getChildAt(0);
@@ -2672,6 +2676,7 @@ public class ViewerActivity extends Activity {
             RecentFiles.record(this, uri,
                     openedLocalFile != null ? openedLocalFile : resolvedDocumentFile,
                     loadedFallbackCopy, displayName);
+            AppShortcuts.updateRecentFiles(this);
         }
         AppLog.log("UI", "bind kind=" + kind + " name=" + displayName);
         updatePdfPageControl();
@@ -3498,7 +3503,7 @@ public class ViewerActivity extends Activity {
         if (destroyed) return;
         closeImagePreview();
         final ObservableWebView view = new ObservableWebView(this);
-        view.setBackgroundColor(color(R.color.background));
+        view.setBackgroundColor(color(R.color.viewer_background));
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(false);
         settings.setAllowFileAccess(true);
@@ -9671,7 +9676,7 @@ public class ViewerActivity extends Activity {
             return;
         }
         ObservableWebView view = new ObservableWebView(this);
-        view.setBackgroundColor(color(R.color.background));
+        view.setBackgroundColor(color(R.color.viewer_background));
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setAllowFileAccess(true);

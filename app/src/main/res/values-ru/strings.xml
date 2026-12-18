@@ -215,7 +215,7 @@
     <string name="notes_root">Заметки</string>
     <string name="notes_create_in">Новые элементы в: %1$s</string>
     <string name="notes_new_folder">Новая папка</string>
-    <string name="shortcut_new_note_short">Заметка</string>
+    <string name="shortcut_new_note_short">Новая заметка</string>
     <string name="notes_new_note">Новая заметка</string>
     <string name="notes_folder_name_hint">Название папки</string>
     <string name="notes_note_name_hint">Название заметки</string>

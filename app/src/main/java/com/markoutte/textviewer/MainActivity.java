@@ -241,6 +241,7 @@ public class MainActivity extends Activity {
         super.onResume();
         StorageAccess.rememberAccess(this);
         refreshRecentFiles();
+        AppShortcuts.updateRecentFiles(this);
     }
 
     private void pickFile() {

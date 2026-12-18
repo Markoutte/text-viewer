@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/background"><FrameLayout android:id="@+id/viewer_content_area" android:layout_width="match_parent" android:layout_height="match_parent">
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/viewer_background"><FrameLayout android:id="@+id/viewer_content_area" android:layout_width="match_parent" android:layout_height="match_parent">
 
         <com.markoutte.textviewer.WhitespaceLayout android:id="@+id/viewer_editor_layout" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
 
             <com.markoutte.textviewer.WrapHorizontalScrollView android:id="@+id/viewer_editor_hscroll" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true" android:scrollbars="horizontal">
 
-                <EditText android:id="@+id/viewer_editor" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/background" android:fontFamily="monospace" android:gravity="top|start" android:inputType="textMultiLine|textNoSuggestions" android:saveEnabled="false" android:textColor="@color/text_primary" android:textSize="15sp" android:paddingStart="24dp" android:paddingTop="0dp" android:paddingEnd="24dp" android:paddingBottom="24dp" />
+                <EditText android:id="@+id/viewer_editor" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/viewer_background" android:fontFamily="monospace" android:gravity="top|start" android:inputType="textMultiLine|textNoSuggestions" android:saveEnabled="false" android:textColor="@color/text_primary" android:textSize="15sp" android:paddingStart="24dp" android:paddingTop="0dp" android:paddingEnd="24dp" android:paddingBottom="24dp" />
             </com.markoutte.textviewer.WrapHorizontalScrollView>
         </com.markoutte.textviewer.WhitespaceLayout>
 
@@ -15,7 +15,7 @@
 
                 <com.markoutte.textviewer.WhitespaceLayout android:id="@+id/viewer_text_layout" android:layout_width="match_parent" android:layout_height="wrap_content">
 
-                    <TextView android:id="@+id/viewer_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@color/background" android:fontFamily="monospace" android:lineSpacingExtra="5dp" android:paddingStart="24dp" android:paddingTop="10dp" android:paddingEnd="24dp" android:paddingBottom="48dp" android:saveEnabled="false" android:textColor="@color/text_primary" android:textIsSelectable="true" android:textSize="15sp" />
+                    <TextView android:id="@+id/viewer_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@color/viewer_background" android:fontFamily="monospace" android:lineSpacingExtra="5dp" android:paddingStart="24dp" android:paddingTop="10dp" android:paddingEnd="24dp" android:paddingBottom="48dp" android:saveEnabled="false" android:textColor="@color/text_primary" android:textIsSelectable="true" android:textSize="15sp" />
                 </com.markoutte.textviewer.WhitespaceLayout>
             </com.markoutte.textviewer.WrapHorizontalScrollView>
         </ScrollView>
@@ -41,7 +41,7 @@
     </FrameLayout>
 
 
-<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top" android:orientation="vertical"><LinearLayout android:id="@+id/viewer_header" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="8dp" android:paddingTop="8dp" android:paddingEnd="8dp" android:paddingBottom="4dp" android:background="@color/background">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top" android:orientation="vertical"><LinearLayout android:id="@+id/viewer_header" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="8dp" android:paddingTop="8dp" android:paddingEnd="8dp" android:paddingBottom="4dp" android:background="@color/viewer_background">
 
         <ImageButton android:id="@+id/viewer_back" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/back" android:padding="10dp" android:src="@drawable/ic_arrow_back" android:tint="@color/text_primary" />
 
