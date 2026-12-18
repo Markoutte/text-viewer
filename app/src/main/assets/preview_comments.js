@@ -1477,6 +1477,7 @@
     };
 
     var pdfPageNotifyRaf = 0;
+    var pdfSettleTimer = 0;
     var lastNotifiedPdfPage = 0;
     var pdfWrapCache = null;
     var pdfWrapByPage = null;
@@ -1617,29 +1618,31 @@
         layoutPdfTextLayers([wrap]);
     }
 
-    function bindPdfImageAspect(img) {
-        if (!img || img.__pdfAspectBound) return;
-        img.__pdfAspectBound = true;
-        img.addEventListener('load', function () {
-            if (!(img.naturalWidth > 0 && img.naturalHeight > 0)) return;
-            var ratio = img.naturalWidth + ' / ' + img.naturalHeight;
-            var wrap = img.closest ? img.closest('.pdf-page-wrap') : null;
+    function updatePdfImageAspect(img, naturalWidth, naturalHeight) {
+        if (!img || !(naturalWidth > 0) || !(naturalHeight > 0)) return;
+        var ratio = naturalWidth + ' / ' + naturalHeight;
+        img.style.aspectRatio = ratio;
+        var wrap = img.closest ? img.closest('.pdf-page-wrap') : null;
+        if (wrap) {
+            wrap.__pdfNeedsLayout = true;
             if (hasActivePdfSelection()) {
-                img.__pdfPendingAspect = ratio;
-                if (wrap) queuePdfWrapLayout(wrap);
-                return;
-            }
-            img.style.aspectRatio = ratio;
-            if (wrap) {
-                wrap.__pdfNeedsLayout = true;
+                pdfSelectionActive = true;
+                if (!wrap.__pdfLayoutQueued) {
+                    wrap.__pdfLayoutQueued = true;
+                    deferredPdfLayoutWraps.push(wrap);
+                }
+            } else {
                 layoutPdfTextLayers([wrap]);
             }
-            if (!hasActivePdfSelection()) layoutTextCommentMarkers();
-        }, { once: true });
+        }
+        if (!hasActivePdfSelection()) layoutTextCommentMarkers();
     }
 
-    function loadPdfImage(img) {
-        if (!img || img.getAttribute('data-pdf-loaded') === '1') return;
+    function loadPdfFullImage(img) {
+        if (!img || img.getAttribute('data-pdf-loaded') === '1'
+                || img.getAttribute('data-pdf-full-started') === '1') {
+            return;
+        }
         if (hasActivePdfSelection()) {
             pendingPdfImageLoad = true;
             pdfSelectionActive = true;
@@ -1647,9 +1650,69 @@
         }
         var src = img.getAttribute('data-src');
         if (!src) return;
-        bindPdfImageAspect(img);
-        img.setAttribute('data-pdf-loaded', '1');
-        img.src = src;
+        var wrap = img.closest ? img.closest('.pdf-page-wrap') : null;
+        if (!wrap) return;
+        img.setAttribute('data-pdf-full-started', '1');
+        img.__pdfFullStartedAt = Date.now();
+        var full = document.createElement('img');
+        full.className = 'pdf-page-full';
+        full.alt = img.getAttribute('alt') || '';
+        full.decoding = 'sync';
+        img.__pdfFullElement = full;
+        full.addEventListener('load', function () {
+            if (img.__pdfFullElement !== full) return;
+            updatePdfImageAspect(img, full.naturalWidth, full.naturalHeight);
+            var textLayer = wrap.querySelector('.pdf-text-layer');
+            if (textLayer) wrap.insertBefore(full, textLayer);
+            else wrap.appendChild(full);
+            img.setAttribute('data-pdf-loaded', '1');
+            img.removeAttribute('data-pdf-preview-started');
+        }, { once: true });
+        full.addEventListener('error', function () {
+            if (img.__pdfFullElement === full) img.__pdfFullElement = null;
+            if (full.parentNode) full.parentNode.removeChild(full);
+            img.removeAttribute('data-pdf-full-started');
+            img.__pdfFullStartedAt = 0;
+        }, { once: true });
+        full.src = src;
+    }
+
+    function loadPdfImage(img) {
+        if (!img || img.getAttribute('data-pdf-loaded') === '1'
+                || img.getAttribute('data-pdf-full-started') === '1') {
+            return;
+        }
+        if (hasActivePdfSelection()) {
+            pendingPdfImageLoad = true;
+            pdfSelectionActive = true;
+            return;
+        }
+        var src = img.getAttribute('data-src');
+        if (!src) return;
+        var previewSrc = src.replace(/(^|\/)pages\//, '$1thumbs/');
+        if (previewSrc === src || img.getAttribute('data-pdf-preview-loaded') === '1') {
+            loadPdfFullImage(img);
+            return;
+        }
+        if (img.getAttribute('data-pdf-preview-started') === '1') return;
+        img.setAttribute('data-pdf-preview-started', '1');
+        img.__pdfPreviewStartedAt = Date.now();
+        img.addEventListener('load', function () {
+            img.setAttribute('data-pdf-preview-loaded', '1');
+            updatePdfImageAspect(img, img.naturalWidth, img.naturalHeight);
+            if (!isPdfImageNearViewport(img)) return;
+            setTimeout(function () {
+                if (isPdfImageNearViewport(img)) loadPdfFullImage(img);
+                else if (window.__appPdfLoadVisibleImages) {
+                    window.__appPdfLoadVisibleImages();
+                }
+            }, 150);
+        }, { once: true });
+        img.addEventListener('error', function () {
+            img.removeAttribute('data-pdf-preview-started');
+            if (isPdfImageNearViewport(img)) loadPdfFullImage(img);
+        }, { once: true });
+        img.src = previewSrc;
     }
 
     function schedulePdfImageLoad(img, delay) {
@@ -1661,6 +1724,7 @@
                 pdfSelectionActive = true;
                 return;
             }
+            if (!isPdfImageNearViewport(img)) return;
             loadPdfImage(img);
         }, Math.max(0, delay));
     }
@@ -1693,7 +1757,31 @@
                 needLayout.push(wrap);
             }
             var img = pdfWrapImage(wrap);
-            if (!img || img.getAttribute('data-pdf-loaded') === '1') return;
+            if (!img) return;
+            var now = Date.now();
+            if (img.getAttribute('data-pdf-full-started') === '1'
+                    && img.getAttribute('data-pdf-loaded') !== '1'
+                    && img.__pdfFullStartedAt
+                    && now - img.__pdfFullStartedAt > 4000) {
+                if (img.__pdfFullElement && img.__pdfFullElement.parentNode) {
+                    img.__pdfFullElement.parentNode.removeChild(img.__pdfFullElement);
+                }
+                img.__pdfFullElement = null;
+                img.removeAttribute('data-pdf-full-started');
+                img.__pdfFullStartedAt = 0;
+            }
+            if (img.getAttribute('data-pdf-preview-started') === '1'
+                    && img.getAttribute('data-pdf-preview-loaded') !== '1'
+                    && img.getAttribute('data-pdf-full-started') !== '1'
+                    && img.__pdfPreviewStartedAt
+                    && now - img.__pdfPreviewStartedAt > 1500) {
+                img.removeAttribute('data-pdf-preview-started');
+                img.__pdfPreviewStartedAt = 0;
+            }
+            if (img.getAttribute('data-pdf-loaded') === '1'
+                    || img.getAttribute('data-pdf-full-started') === '1') {
+                return;
+            }
             var wrapCenter = (top + bottom) / 2;
             candidates.push({
                 img: img,
@@ -1721,8 +1809,7 @@
             return a.distance - b.distance;
         });
         for (var c = 0; c < candidates.length; c++) {
-            if (c === 0) loadPdfImage(candidates[c].img);
-            else schedulePdfImageLoad(candidates[c].img, 80 + c * 60);
+            loadPdfImage(candidates[c].img);
         }
     }
 
@@ -1756,6 +1843,11 @@
     }
 
     function schedulePdfPageNotification() {
+        if (pdfSettleTimer) clearTimeout(pdfSettleTimer);
+        pdfSettleTimer = setTimeout(function () {
+            pdfSettleTimer = 0;
+            if (isPdfMode() && !hasActivePdfSelection()) loadPdfVisibleImages();
+        }, 220);
         if (pdfPageNotifyRaf) return;
         var raf = window.requestAnimationFrame
                 ? window.requestAnimationFrame.bind(window)

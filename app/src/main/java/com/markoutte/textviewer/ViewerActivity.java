@@ -9619,10 +9619,12 @@ public class ViewerActivity extends Activity {
                 return blockedResourceResponse();
             }
         }
-        if (path.startsWith("/pages/")) {
+        if (path.startsWith("/pages/") || path.startsWith("/thumbs/")) {
             PdfPreview.Session session = pdfSession;
             if (session == null) return blockedResourceResponse();
-            String name = path.substring("/pages/".length());
+            boolean preview = path.startsWith("/thumbs/");
+            String prefix = preview ? "/thumbs/" : "/pages/";
+            String name = path.substring(prefix.length());
             if (!name.matches("page-[0-9]{1,7}")) {
                 return blockedResourceResponse();
             }
@@ -9632,7 +9634,9 @@ public class ViewerActivity extends Activity {
             } catch (Exception e) {
                 return blockedResourceResponse();
             }
-            File file = session.pageFile(pageNumber);
+            File file = preview
+                    ? session.previewPageFile(pageNumber)
+                    : session.pageFile(pageNumber);
             if (file == null || !file.isFile()) return blockedResourceResponse();
             try {
                 String mime = file.getName().endsWith(".png")

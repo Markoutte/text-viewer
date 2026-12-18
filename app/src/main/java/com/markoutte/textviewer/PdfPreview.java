@@ -275,6 +275,72 @@ final class PdfPreview {
             }
         }
 
+        synchronized File previewPageFile(int pageNumber) {
+            if (closed || pageNumber < 1 || pageNumber > limit) return null;
+            String known = extensions.get(pageNumber);
+            if (known != null) {
+                File full = new File(pageDir, "page-" + pageNumber + "." + known);
+                if (full.isFile()) return full;
+            }
+            File fullPng = new File(pageDir, "page-" + pageNumber + ".png");
+            if (fullPng.isFile()) return fullPng;
+            File fullJpg = new File(pageDir, "page-" + pageNumber + ".jpg");
+            if (fullJpg.isFile()) return fullJpg;
+            File existing = new File(pageDir, "thumb-" + pageNumber + ".jpg");
+            if (existing.isFile()) return existing;
+            try {
+                return renderPreviewPageLocked(pageNumber);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        private File renderPreviewPageLocked(int pageNumber) throws IOException {
+            PdfRenderer.Page page = renderer.openPage(pageNumber - 1);
+            try {
+                int pageWidth = page.getWidth();
+                int pageHeight = page.getHeight();
+                if (pageWidth <= 0 || pageHeight <= 0) return null;
+                int desiredWidth = Math.min(900, Math.max(540, screenTarget / 2));
+                int targetHeight = (int) Math.round(
+                        (double) pageHeight * desiredWidth / pageWidth);
+                if (targetHeight > MAX_PAGE_HEIGHT) {
+                    targetHeight = MAX_PAGE_HEIGHT;
+                }
+                Bitmap bitmap = Bitmap.createBitmap(
+                        desiredWidth, Math.max(1, targetHeight), Bitmap.Config.ARGB_8888);
+                try {
+                    bitmap.eraseColor(Color.WHITE);
+                    page.render(bitmap, null, null,
+                            PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    File target = new File(pageDir, "thumb-" + pageNumber + ".jpg");
+                    File temp = new File(pageDir, "thumb-" + pageNumber + ".jpg.tmp");
+                    try (FileOutputStream output = new FileOutputStream(temp)) {
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 80, output)) {
+                            temp.delete();
+                            return null;
+                        }
+                    }
+                    if (!temp.renameTo(target)) {
+                        try (FileOutputStream output = new FileOutputStream(target)) {
+                            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 80, output)) {
+                                target.delete();
+                                temp.delete();
+                                return null;
+                            }
+                        }
+                        //noinspection ResultOfMethodCallIgnored
+                        temp.delete();
+                    }
+                    return target;
+                } finally {
+                    bitmap.recycle();
+                }
+            } finally {
+                page.close();
+            }
+        }
+
         private File renderPageLocked(int pageNumber) throws IOException {
             PdfRenderer.Page page = renderer.openPage(pageNumber - 1);
             try {
