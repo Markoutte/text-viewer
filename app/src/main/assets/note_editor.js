@@ -274,10 +274,12 @@
         nextCheckbox.type = 'checkbox';
         nextCheckbox.className = 'md-task';
         nextItem.appendChild(nextCheckbox);
-        nextItem.appendChild(document.createTextNode(' '));
+        var spaceNode = document.createTextNode('\u00a0');
+        nextItem.appendChild(spaceNode);
         if (item.parentNode) item.parentNode.insertBefore(nextItem, item.nextSibling);
+        content.focus();
         var range = document.createRange();
-        range.setStart(nextItem, nextItem.childNodes.length);
+        range.setStart(spaceNode, 1);
         range.collapse(true);
         selection.removeAllRanges();
         selection.addRange(range);
