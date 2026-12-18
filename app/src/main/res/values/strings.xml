@@ -221,7 +221,10 @@
     <string name="notes_note_name_hint">Note name</string>
     <string name="notes_default_folder">New folder</string>
     <string name="notes_default_note">New note</string>
-    <string name="notes_empty">No notes yet. Use the buttons above to create a folder or note.</string>
+    <string name="notes_collapse_folder">Collapse %1$s</string>
+    <string name="notes_search_hint">Search notes</string>
+    <string name="notes_search_empty">No matching notes</string>
+    <string name="notes_empty">No notes yet. Use the buttons below to create a folder or note.</string>
     <string name="notes_create_failed">Could not create the item.</string>
     <string name="notes_open_failed">Could not open the note.</string>
     <string name="notes_rename">Rename</string>

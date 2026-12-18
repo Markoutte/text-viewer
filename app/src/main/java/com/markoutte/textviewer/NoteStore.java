@@ -30,6 +30,14 @@ final class NoteStore {
         return dir;
     }
 
+    static void cleanupSampleNotes(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences("notes", Context.MODE_PRIVATE);
+        if (!prefs.getBoolean("sample_notes_seeded_v1", false)) return;
+        File sampleDir = new File(root(context), "Тестовые заметки");
+        if (sampleDir.exists()) delete(sampleDir);
+        prefs.edit().remove("sample_notes_seeded_v1").apply();
+    }
+
     static boolean isNoteFile(File file) {
         return file != null && file.isFile()
                 && file.getName().toLowerCase(java.util.Locale.US).endsWith(EXTENSION);
@@ -58,6 +66,11 @@ final class NoteStore {
             public int compare(File left, File right) {
                 if (left.isDirectory() != right.isDirectory()) {
                     return left.isDirectory() ? -1 : 1;
+                }
+                long leftTime = left.lastModified();
+                long rightTime = right.lastModified();
+                if (leftTime != rightTime) {
+                    return Long.compare(rightTime, leftTime);
                 }
                 return left.getName().compareToIgnoreCase(right.getName());
             }

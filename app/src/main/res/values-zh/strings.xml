@@ -221,7 +221,10 @@
     <string name="notes_note_name_hint">笔记名称</string>
     <string name="notes_default_folder">新建文件夹</string>
     <string name="notes_default_note">新建笔记</string>
-    <string name="notes_empty">还没有笔记。请使用上方按钮创建文件夹或笔记。</string>
+    <string name="notes_collapse_folder">折叠 %1$s</string>
+    <string name="notes_search_hint">搜索笔记</string>
+    <string name="notes_search_empty">没有找到匹配的笔记</string>
+    <string name="notes_empty">还没有笔记。请使用下方按钮创建文件夹或笔记。</string>
     <string name="notes_create_failed">无法创建项目。</string>
     <string name="notes_open_failed">无法打开笔记。</string>
     <string name="notes_rename">重命名</string>

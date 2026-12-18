@@ -221,7 +221,10 @@
     <string name="notes_note_name_hint">Название заметки</string>
     <string name="notes_default_folder">Новая папка</string>
     <string name="notes_default_note">Новая заметка</string>
-    <string name="notes_empty">Заметок пока нет. Создайте папку или заметку кнопками сверху.</string>
+    <string name="notes_collapse_folder">Свернуть %1$s</string>
+    <string name="notes_search_hint">Поиск заметок</string>
+    <string name="notes_search_empty">Подходящих заметок нет</string>
+    <string name="notes_empty">Заметок пока нет. Создайте папку или заметку кнопками внизу.</string>
     <string name="notes_create_failed">Не удалось создать элемент.</string>
     <string name="notes_open_failed">Не удалось открыть заметку.</string>
     <string name="notes_rename">Переименовать</string>

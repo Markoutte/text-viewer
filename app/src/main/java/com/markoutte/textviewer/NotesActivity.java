@@ -6,12 +6,19 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextUtils;
+import android.transition.AutoTransition;
+import android.transition.Transition;
+import android.transition.TransitionManager;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -21,8 +28,10 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /** A simple expandable tree of in-app Markdown notes and folders. */
@@ -34,12 +43,26 @@ public class NotesActivity extends Activity {
     private LinearLayout tree;
     private TextView subtitle;
     private ScrollView scroll;
+    private LinearLayout actionPill;
+    private EditText searchInput;
+    private ImageButton searchButton;
+    private View newFolderButton;
+    private View newNoteButton;
+    private boolean searchActive;
+    private boolean updatingSearchField;
+    private String searchQuery = "";
+    private final Set<String> matchingNotes = new HashSet<>();
+    private final Set<String> matchingFolders = new HashSet<>();
+    private final Set<String> savedExpandedFolders = new HashSet<>();
+    private File savedSelectedFolder;
+    private int savedScrollY;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_notes);
+        NoteStore.cleanupSampleNotes(this);
         root = NoteStore.root(this);
         selectedFolder = root;
         expandedFolders.add(canonical(root));
@@ -49,8 +72,40 @@ public class NotesActivity extends Activity {
         subtitle = findViewById(R.id.notes_subtitle);
         ImageButton back = findViewById(R.id.notes_back);
         back.setOnClickListener(v -> finish());
-        findViewById(R.id.notes_new_folder).setOnClickListener(v -> promptCreate(true));
-        findViewById(R.id.notes_new_note).setOnClickListener(v -> createNewNote());
+        actionPill = findViewById(R.id.notes_action_pill);
+        newFolderButton = findViewById(R.id.notes_new_folder);
+        newNoteButton = findViewById(R.id.notes_new_note);
+        newFolderButton.setOnClickListener(v -> promptCreate(true));
+        newNoteButton.setOnClickListener(v -> createNewNote());
+        searchInput = findViewById(R.id.notes_search_input);
+        searchButton = findViewById(R.id.notes_search);
+        searchButton.setOnClickListener(v -> {
+            if (searchActive) closeSearch();
+            else openSearch();
+        });
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (!updatingSearchField) updateSearchFilter(s == null ? "" : s.toString());
+            }
+        });
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (searchActive) {
+            closeSearch();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
@@ -73,17 +128,190 @@ public class NotesActivity extends Activity {
         tree.removeAllViews();
         List<File> rootChildren = NoteStore.children(root);
         if (rootChildren.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText(R.string.notes_empty);
-            empty.setTextColor(color(R.color.text_secondary));
-            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, dp(40), 0, dp(40));
-            tree.addView(empty, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            addEmptyView(R.string.notes_empty);
+            return;
+        }
+        if (!searchQuery.isEmpty()) {
+            int before = tree.getChildCount();
+            addFilteredDirectoryChildren(root, 0);
+            if (tree.getChildCount() == before) {
+                addEmptyView(R.string.notes_search_empty);
+            }
             return;
         }
         addDirectoryChildren(root, 0);
+    }
+
+    private void addEmptyView(int textRes) {
+        TextView empty = new TextView(this);
+        empty.setText(textRes);
+        empty.setTextColor(color(R.color.text_secondary));
+        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(0, dp(40), 0, dp(40));
+        tree.addView(empty, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void addFilteredDirectoryChildren(File dir, int depth) {
+        List<File> children = NoteStore.children(dir);
+        for (File child : children) {
+            if (child.isDirectory()) {
+                String key = canonical(child);
+                if (!matchingFolders.contains(key)) continue;
+                addFolderRow(child, depth);
+                if (expandedFolders.contains(key)) {
+                    int before = tree.getChildCount();
+                    addFilteredDirectoryChildren(child, depth + 1);
+                    if (tree.getChildCount() > before) addFolderEndWave(child, depth);
+                }
+            } else if (NoteStore.isNoteFile(child)
+                    && matchingNotes.contains(canonical(child))) {
+                addNoteRow(child);
+            }
+        }
+    }
+
+    private void animatePillChange(Runnable onEnd) {
+        if (actionPill == null || !(actionPill.getParent() instanceof ViewGroup)) {
+            if (onEnd != null) onEnd.run();
+            return;
+        }
+        AutoTransition transition = new AutoTransition();
+        transition.setDuration(120L);
+        if (onEnd != null) {
+            transition.addListener(new Transition.TransitionListener() {
+                @Override
+                public void onTransitionStart(Transition t) {
+                }
+
+                @Override
+                public void onTransitionEnd(Transition t) {
+                    onEnd.run();
+                }
+
+                @Override
+                public void onTransitionCancel(Transition t) {
+                }
+
+                @Override
+                public void onTransitionPause(Transition t) {
+                }
+
+                @Override
+                public void onTransitionResume(Transition t) {
+                }
+            });
+        }
+        TransitionManager.beginDelayedTransition((ViewGroup) actionPill.getParent(), transition);
+    }
+
+    private void openSearch() {
+        if (searchActive) return;
+        searchActive = true;
+        savedExpandedFolders.clear();
+        savedExpandedFolders.addAll(expandedFolders);
+        savedSelectedFolder = selectedFolder;
+        savedScrollY = scroll != null ? scroll.getScrollY() : 0;
+        updatingSearchField = true;
+        searchInput.setText("");
+        updatingSearchField = false;
+        searchQuery = "";
+        matchingNotes.clear();
+        matchingFolders.clear();
+        animatePillChange(() -> {
+            if (!searchActive) return;
+            searchInput.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(
+                    INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
+        newFolderButton.setVisibility(View.GONE);
+        newNoteButton.setVisibility(View.GONE);
+        searchInput.setVisibility(View.VISIBLE);
+        searchButton.setImageResource(R.drawable.ic_close);
+        searchButton.setContentDescription(getString(R.string.search_close));
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) actionPill.getLayoutParams();
+        params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        params.leftMargin = dp(8);
+        params.rightMargin = dp(8);
+        actionPill.setLayoutParams(params);
+        actionPill.setPadding(dp(6), dp(6), dp(6), dp(6));
+        searchButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+    }
+
+    private void closeSearch() {
+        if (!searchActive) return;
+        searchActive = false;
+        updatingSearchField = true;
+        searchInput.setText("");
+        updatingSearchField = false;
+        searchQuery = "";
+        matchingNotes.clear();
+        matchingFolders.clear();
+        expandedFolders.clear();
+        expandedFolders.addAll(savedExpandedFolders);
+        if (savedSelectedFolder != null) selectedFolder = savedSelectedFolder;
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        }
+        searchInput.clearFocus();
+        renderTree();
+        animatePillChange(() -> {
+            if (scroll != null) scroll.scrollTo(0, savedScrollY);
+        });
+        newFolderButton.setVisibility(View.VISIBLE);
+        newNoteButton.setVisibility(View.VISIBLE);
+        searchInput.setVisibility(View.GONE);
+        searchButton.setImageResource(R.drawable.ic_search);
+        searchButton.setContentDescription(getString(R.string.notes_search_hint));
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) actionPill.getLayoutParams();
+        params.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        params.leftMargin = 0;
+        params.rightMargin = 0;
+        actionPill.setLayoutParams(params);
+        actionPill.setPadding(dp(6), dp(6), dp(6), dp(6));
+        searchButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+    }
+
+    private void updateSearchFilter(String raw) {
+        String query = raw == null ? "" : raw.trim();
+        if (query.equals(searchQuery)) return;
+        searchQuery = query;
+        matchingNotes.clear();
+        matchingFolders.clear();
+        if (!searchQuery.isEmpty()) {
+            collectSearchMatches(root, searchQuery.toLowerCase(Locale.ROOT));
+        }
+        renderTree();
+    }
+
+    private boolean collectSearchMatches(File dir, String lowerQuery) {
+        boolean any = false;
+        for (File child : NoteStore.children(dir)) {
+            if (child.isDirectory()) {
+                if (collectSearchMatches(child, lowerQuery)) {
+                    String key = canonical(child);
+                    matchingFolders.add(key);
+                    expandedFolders.add(key);
+                    any = true;
+                }
+            } else if (NoteStore.isNoteFile(child) && noteMatchesQuery(child, lowerQuery)) {
+                matchingNotes.add(canonical(child));
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    private boolean noteMatchesQuery(File note, String lowerQuery) {
+        if (NoteStore.displayName(note).toLowerCase(Locale.ROOT).contains(lowerQuery)) {
+            return true;
+        }
+        return NoteStore.read(note).toLowerCase(Locale.ROOT).contains(lowerQuery);
     }
 
     private void addDirectoryChildren(File dir, int depth) {
@@ -92,22 +320,25 @@ public class NotesActivity extends Activity {
             if (child.isDirectory()) {
                 addFolderRow(child, depth);
                 if (expandedFolders.contains(canonical(child))) {
-                    addDirectoryChildren(child, depth + 1);
+                    if (!NoteStore.children(child).isEmpty()) {
+                        addDirectoryChildren(child, depth + 1);
+                        addFolderEndWave(child, depth);
+                    }
                 }
             } else if (NoteStore.isNoteFile(child)) {
-                addNoteRow(child, depth);
+                addNoteRow(child);
             }
         }
     }
 
     private void addFolderRow(final File folder, int depth) {
         boolean selected = canonical(selectedFolder).equals(canonical(folder));
+        boolean expanded = expandedFolders.contains(canonical(folder));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(44));
-        int start = dp(8 + depth * 18);
-        row.setPadding(start, 0, dp(8), 0);
+        row.setMinimumHeight(dp(48));
+        row.setPadding(dp(10), 0, dp(10), 0);
         TypedValue ripple = new TypedValue();
         if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
                 ripple, true)) {
@@ -116,17 +347,35 @@ public class NotesActivity extends Activity {
         row.setClickable(true);
         row.setFocusable(true);
 
+        if (depth > 0) {
+            row.addView(createDepthBullets(depth,
+                    color(selected ? R.color.accent : R.color.text_secondary)));
+        }
+
         TextView name = new TextView(this);
         name.setText(folder.getName());
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
         name.setTextColor(color(selected ? R.color.accent : R.color.text_primary));
-        if (selected) {
-            name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        }
+        name.setTypeface(Typeface.create(expanded || selected
+                ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         name.setSingleLine(true);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        row.addView(name, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        if (expanded) {
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            name.setMaxWidth(Math.max(dp(80), screenWidth - dp(120)));
+            row.addView(name, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            WaveLineView wave = new WaveLineView(this,
+                    color(selected ? R.color.accent : R.color.text_secondary));
+            LinearLayout.LayoutParams waveParams = new LinearLayout.LayoutParams(
+                    0, dp(24), 1f);
+            waveParams.leftMargin = dp(8);
+            row.addView(wave, waveParams);
+        } else {
+            row.addView(name, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
 
         row.setOnClickListener(v -> {
             String key = canonical(folder);
@@ -146,13 +395,27 @@ public class NotesActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
-    private void addNoteRow(final File note, int depth) {
+    private TextView createDepthBullets(int depth, int textColor) {
+        StringBuilder bulletText = new StringBuilder();
+        for (int i = 0; i < depth; i++) {
+            if (i > 0) bulletText.append("  ");
+            bulletText.append("\u25CF");
+        }
+        TextView bullets = new TextView(this);
+        bullets.setText(bulletText.toString());
+        bullets.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+        bullets.setTextColor(textColor);
+        bullets.setGravity(Gravity.CENTER_VERTICAL);
+        bullets.setPadding(0, 0, dp(8), 0);
+        return bullets;
+    }
+
+    private void addFolderEndWave(final File folder, int depth) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(44));
-        int start = dp(8 + depth * 18);
-        row.setPadding(start, 0, dp(8), 0);
+        row.setMinimumHeight(dp(36));
+        row.setPadding(dp(10), 0, dp(10), dp(2));
         TypedValue ripple = new TypedValue();
         if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
                 ripple, true)) {
@@ -160,23 +423,156 @@ public class NotesActivity extends Activity {
         }
         row.setClickable(true);
         row.setFocusable(true);
-
-        TextView name = new TextView(this);
-        name.setText(NoteStore.displayName(note));
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        name.setTextColor(color(R.color.text_primary));
-        name.setSingleLine(true);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        row.addView(name, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        row.setOnClickListener(v -> openNote(note));
-        row.setOnLongClickListener(v -> {
-            showItemMenu(note);
-            return true;
+        row.setContentDescription(getString(
+                R.string.notes_collapse_folder, folder.getName()));
+        if (depth > 0) {
+            row.addView(createDepthBullets(depth, color(R.color.text_secondary)));
+        }
+        WaveLineView wave = new WaveLineView(this, color(R.color.text_secondary));
+        row.addView(wave, new LinearLayout.LayoutParams(
+                0, dp(24), 1f));
+        row.setOnClickListener(v -> {
+            expandedFolders.remove(canonical(folder));
+            selectedFolder = folder;
+            renderTree();
         });
         tree.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void addNoteRow(final File note) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setBackgroundResource(R.drawable.note_card_background);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        NotePreview preview = buildNotePreview(NoteStore.read(note),
+                NoteStore.displayName(note));
+        if (preview.title != null) {
+            TextView title = new TextView(this);
+            title.setText(preview.title);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            title.setTextColor(color(R.color.text_primary));
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            card.addView(title, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        TextView body = new TextView(this);
+        body.setText(preview.body);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        body.setTextColor(color(R.color.text_secondary));
+        body.setLineSpacing(0f, 1.12f);
+        int maxLines = preview.title != null ? 2 : 3;
+        body.setMaxLines(maxLines);
+        body.setMinLines(maxLines);
+        body.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (preview.title != null) bodyParams.topMargin = dp(3);
+        card.addView(body, bodyParams);
+
+        card.setOnClickListener(v -> openNote(note));
+        card.setOnLongClickListener(v -> {
+            showItemMenu(note);
+            return true;
+        });
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(8);
+        tree.addView(card, cardParams);
+    }
+
+    private static final class NotePreview {
+        final String title;
+        final String body;
+
+        NotePreview(String title, String body) {
+            this.title = title;
+            this.body = body;
+        }
+    }
+
+    private static NotePreview buildNotePreview(String markdown, String fallbackName) {
+        String source = markdown == null ? "" : markdown
+                .replace("\r\n", "\n").replace('\r', '\n');
+        String[] rawLines = source.split("\n", -1);
+        String title = null;
+        List<String> bodyLines = new ArrayList<>();
+        boolean firstContentSeen = false;
+        for (String raw : rawLines) {
+            String trimmed = raw == null ? "" : raw.trim();
+            if (trimmed.isEmpty()) continue;
+            if (!firstContentSeen) {
+                firstContentSeen = true;
+                String heading = extractHeading(trimmed);
+                if (heading != null) {
+                    String cleaned = cleanInlineMarkdown(heading);
+                    if (!cleaned.isEmpty()) {
+                        title = cleaned;
+                        continue;
+                    }
+                }
+            }
+            if (trimmed.equals("---") || trimmed.equals("***") || trimmed.equals("___")) {
+                continue;
+            }
+            if (trimmed.startsWith("```")) continue;
+            String line = cleanPreviewLine(trimmed);
+            if (line.isEmpty()) continue;
+            bodyLines.add(line);
+            if (bodyLines.size() >= (title != null ? 2 : 3)) break;
+        }
+        if (bodyLines.isEmpty() && title == null) {
+            String fallback = cleanInlineMarkdown(fallbackName);
+            if (!fallback.isEmpty()) bodyLines.add(fallback);
+        }
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < bodyLines.size(); i++) {
+            if (i > 0) body.append('\n');
+            body.append(bodyLines.get(i));
+        }
+        return new NotePreview(title, body.toString());
+    }
+
+    private static String extractHeading(String line) {
+        int hashes = 0;
+        while (hashes < line.length() && line.charAt(hashes) == '#') hashes++;
+        if (hashes < 1 || hashes > 6) return null;
+        if (hashes >= line.length() || !Character.isWhitespace(line.charAt(hashes))) return null;
+        String heading = line.substring(hashes).trim();
+        while (heading.endsWith("#")) {
+            heading = heading.substring(0, heading.length() - 1).trim();
+        }
+        return heading;
+    }
+
+    private static String cleanPreviewLine(String line) {
+        String cleaned = line;
+        while (cleaned.startsWith(">")) cleaned = cleaned.substring(1).trim();
+        if (cleaned.startsWith("#")) cleaned = cleaned.replaceFirst("^#{1,6}\\s*", "");
+        cleaned = cleaned.replaceFirst("^(?:[-*+]|\\d+\\.)\\s+", "");
+        cleaned = cleaned.replaceFirst("^\\[[ xX]\\]\\s*", "");
+        return cleanInlineMarkdown(cleaned);
+    }
+
+    private static String cleanInlineMarkdown(String text) {
+        if (text == null) return "";
+        String cleaned = text;
+        cleaned = cleaned.replaceAll("!\\[([^\\]]*)\\]\\([^)]*\\)", "$1");
+        cleaned = cleaned.replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1");
+        cleaned = cleaned.replaceAll("`([^`]*)`", "$1");
+        cleaned = cleaned.replaceAll("(\\*\\*|__)(.*?)\\1", "$2");
+        cleaned = cleaned.replaceAll("(\\*|_)(.*?)\\1", "$2");
+        cleaned = cleaned.replaceAll("~~(.*?)~~", "$1");
+        cleaned = cleaned.replaceAll("<[^>]+>", "");
+        cleaned = cleaned.replace("&nbsp;", " ");
+        return cleaned.replaceAll("\\s+", " ").trim();
     }
 
     private void openNote(File note) {
