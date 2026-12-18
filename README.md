@@ -1,4 +1,4 @@
-# Text Viewer
+# ESPm
 
 A small Android viewer and editor for `.txt`, `.md`, logs, JSON/XML, images and
 binary files. It contains no ads. Files are opened through Android's document picker;
@@ -12,7 +12,7 @@ can be allowed temporarily for the current document via the warning icon.
   known text extensions (`.txt`, Markdown, JSON/XML/YAML, common code formats, etc.) are
   registered, plus image types and a few binary extensions (`.bin`, `.dat`) for the image
   preview and hex view. `application/octet-stream` is deliberately not claimed, so the
-  app is not offered for arbitrary unknown files. Pick **Text Viewer** in the "Open with"
+  app is not offered for arbitrary unknown files. Pick **ESPm** in the "Open with"
   chooser, or set it as the default for text files.
 - **Simple home screen.** Launching the app shows a single **Open a file** action and
   the app version and build timestamp. The recent-files list has been removed.
@@ -110,7 +110,7 @@ adb install -r dist/TextViewer-1.7.apk
 ```
 
 To make it the default handler for text files: open any `.txt` file, choose
-**Text Viewer**, then **Always**.
+**ESPm**, then **Always**.
 
 Release builds are unsigned by default. To sign one, configure a dedicated release
 key outside version control; see "Signing a release" below. Do not publish an APK

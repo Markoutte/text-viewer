@@ -345,6 +345,7 @@ final class SyntaxHighlighter {
         EXTENSIONS.put("md", Language.MARKDOWN);
         EXTENSIONS.put("markdown", Language.MARKDOWN);
         EXTENSIONS.put("mdown", Language.MARKDOWN);
+        EXTENSIONS.put("note", Language.MARKDOWN);
         EXTENSIONS.put("mk", Language.MAKE);
     }
 

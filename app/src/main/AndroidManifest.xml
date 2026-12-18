@@ -54,6 +54,19 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".NotesActivity"
+            android:exported="false"
+            android:label="@string/notes_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".NoteEditorActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false"
+            android:label="@string/notes_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ViewerActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true"
@@ -116,6 +129,7 @@
                 <data android:pathPattern=".*\\.txt" />
                 <data android:pathPattern=".*\\.text" />
                 <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\.note" />
                 <data android:pathPattern=".*\\.pdf" />
                 <data android:pathPattern=".*\\.docx" />
                 <data android:pathPattern=".*\\.fb2" />
@@ -242,6 +256,7 @@
                 <data android:pathPattern=".*\\.txt" />
                 <data android:pathPattern=".*\\.text" />
                 <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\.note" />
                 <data android:pathPattern=".*\\.pdf" />
                 <data android:pathPattern=".*\\.docx" />
                 <data android:pathPattern=".*\\.dot" />

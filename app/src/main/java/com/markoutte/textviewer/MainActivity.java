@@ -45,6 +45,9 @@ public class MainActivity extends Activity {
         commentsButton.setOnClickListener(v -> CommentStore.showAllCommentsDialog(this));
         View colorScreenButton = findViewById(R.id.color_screen_button);
         colorScreenButton.setOnClickListener(v -> showColorPickerDialog());
+        View notebookButton = findViewById(R.id.notebook_button);
+        notebookButton.setOnClickListener(v -> startActivity(
+                new Intent(this, NotesActivity.class)));
         View canvasButton = findViewById(R.id.canvas_notes_button);
         canvasButton.setOnClickListener(v -> startActivity(new Intent(this, CanvasActivity.class)));
         TextView appInfo = findViewById(R.id.app_info);

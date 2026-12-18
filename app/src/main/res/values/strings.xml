@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Text Viewer</string>
+    <string name="app_name">ESPm</string>
 
     <string name="new_document">New document</string>
     <string name="new_document_default_name">New document.txt</string>
@@ -77,7 +77,7 @@
     <string name="allow_always">Always allow for this document</string>
     <string name="external_resources_allowed">External resources allowed for this document</string>
     <string name="menu_storage_access">Allow local file access</string>
-    <string name="storage_access_help">Local images, links, HTML resources and saving directly to the original file need access to shared storage. Android will open the All files access settings for Text Viewer. Grant it only if you trust the documents you open.</string>
+    <string name="storage_access_help">Local images, links, HTML resources and saving directly to the original file need access to shared storage. Android will open the All files access settings for ESPm. Grant it only if you trust the documents you open.</string>
     <string name="storage_access_confirm">Open settings</string>
     <string name="menu_syntax">Syntax highlighting</string>
     <string name="menu_find">Find</string>
@@ -211,4 +211,34 @@
     <string name="event_log_close">Close log</string>
     <string name="pdf_page_control_desc">Page %1$d of %2$d</string>
     <string name="event_log_enabled">Enable event log</string>
+    <string name="notes_title">Notes</string>
+    <string name="notes_root">Notes</string>
+    <string name="notes_create_in">New items in: %1$s</string>
+    <string name="notes_new_folder">New folder</string>
+    <string name="notes_new_note">New note</string>
+    <string name="notes_folder_name_hint">Folder name</string>
+    <string name="notes_note_name_hint">Note name</string>
+    <string name="notes_default_folder">New folder</string>
+    <string name="notes_default_note">New note</string>
+    <string name="notes_empty">No notes yet. Use the buttons above to create a folder or note.</string>
+    <string name="notes_create_failed">Could not create the item.</string>
+    <string name="notes_open_failed">Could not open the note.</string>
+    <string name="notes_rename">Rename</string>
+    <string name="notes_rename_failed">Could not rename the item.</string>
+    <string name="notes_delete">Delete</string>
+    <string name="notes_delete_confirm">Delete &quot;%1$s&quot;?</string>
+    <string name="note_placeholder">Start writing…</string>
+    <string name="note_saving">Saving…</string>
+    <string name="note_saved">Saved</string>
+    <string name="note_bold">Bold</string>
+    <string name="note_italic">Italic</string>
+    <string name="note_heading1">Heading 1</string>
+    <string name="note_heading2">Heading 2</string>
+    <string name="note_bullet_list">Bulleted list</string>
+    <string name="note_numbered_list">Numbered list</string>
+    <string name="note_quote">Quote</string>
+    <string name="note_code">Code</string>
+    <string name="note_link">Link</string>
+    <string name="notes_untitled">Untitled %1$d</string>
+    <string name="note_todo">To-do</string>
 </resources>

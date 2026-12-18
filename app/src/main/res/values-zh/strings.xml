@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">文本查看器</string>
+    <string name="app_name">ESPm</string>
 
     <string name="new_document">新建文档</string>
     <string name="new_document_default_name">新建文档.txt</string>
@@ -77,7 +77,7 @@
     <string name="allow_always">对此文档始终允许</string>
     <string name="external_resources_allowed">已允许此文档使用外部资源</string>
     <string name="menu_storage_access">允许访问本地文件</string>
-    <string name="storage_access_help">本地图片、链接、HTML 资源和直接保存到原文件需要访问共享存储。Android 将打开 Text Viewer 的“所有文件访问权限”设置。请仅在信任所打开文档时授予权限。</string>
+    <string name="storage_access_help">本地图片、链接、HTML 资源和直接保存到原文件需要访问共享存储。Android 将打开 ESPm 的“所有文件访问权限”设置。请仅在信任所打开文档时授予权限。</string>
     <string name="storage_access_confirm">打开设置</string>
     <string name="menu_syntax">语法高亮</string>
     <string name="menu_find">查找</string>
@@ -211,4 +211,34 @@
     <string name="event_log_close">关闭日志</string>
     <string name="pdf_page_control_desc">第 %1$d 页，共 %2$d 页</string>
     <string name="event_log_enabled">启用事件日志</string>
+    <string name="notes_title">笔记</string>
+    <string name="notes_root">笔记</string>
+    <string name="notes_create_in">新建位置：%1$s</string>
+    <string name="notes_new_folder">新建文件夹</string>
+    <string name="notes_new_note">新建笔记</string>
+    <string name="notes_folder_name_hint">文件夹名称</string>
+    <string name="notes_note_name_hint">笔记名称</string>
+    <string name="notes_default_folder">新建文件夹</string>
+    <string name="notes_default_note">新建笔记</string>
+    <string name="notes_empty">还没有笔记。请使用上方按钮创建文件夹或笔记。</string>
+    <string name="notes_create_failed">无法创建项目。</string>
+    <string name="notes_open_failed">无法打开笔记。</string>
+    <string name="notes_rename">重命名</string>
+    <string name="notes_rename_failed">无法重命名项目。</string>
+    <string name="notes_delete">删除</string>
+    <string name="notes_delete_confirm">删除“%1$s”？</string>
+    <string name="note_placeholder">开始书写…</string>
+    <string name="note_saving">正在保存…</string>
+    <string name="note_saved">已保存</string>
+    <string name="note_bold">粗体</string>
+    <string name="note_italic">斜体</string>
+    <string name="note_heading1">标题 1</string>
+    <string name="note_heading2">标题 2</string>
+    <string name="note_bullet_list">无序列表</string>
+    <string name="note_numbered_list">有序列表</string>
+    <string name="note_quote">引用</string>
+    <string name="note_code">代码</string>
+    <string name="note_link">链接</string>
+    <string name="notes_untitled">未命名 %1$d</string>
+    <string name="note_todo">待办</string>
 </resources>

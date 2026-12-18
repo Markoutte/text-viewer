@@ -1965,7 +1965,8 @@ public class ViewerActivity extends Activity {
         if (name == null) return false;
         String lower = name.toLowerCase(Locale.US);
         return lower.endsWith(".md") || lower.endsWith(".markdown")
-                || lower.endsWith(".mdown") || lower.endsWith(".html")
+                || lower.endsWith(".mdown") || lower.endsWith(".note")
+                || lower.endsWith(".html")
                 || lower.endsWith(".htm") || lower.endsWith(".xhtml")
                 || lower.endsWith(".dot") || lower.endsWith(".gv")
                 || lower.endsWith(".csv") || lower.endsWith(".tsv")
@@ -8985,6 +8986,7 @@ public class ViewerActivity extends Activity {
         }
 
         final IconStepSliderView fontSizeControl = new IconStepSliderView(this);
+        fontSizeControl.setIconResource(R.drawable.ic_font_settings);
         fontSizeControl.setRange(MIN_FONT_SIZE, MAX_FONT_SIZE, 1);
         fontSizeControl.setValue(Math.round(fontSize));
         fontSizeControl.setOnValueChangeListener(value -> {

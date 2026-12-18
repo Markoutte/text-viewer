@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Просмотр текста</string>
+    <string name="app_name">ESPm</string>
 
     <string name="new_document">Новый документ</string>
     <string name="new_document_default_name">Новый документ.txt</string>
@@ -77,7 +77,7 @@
     <string name="allow_always">Всегда разрешать для этого документа</string>
     <string name="external_resources_allowed">Внешние ресурсы разрешены для этого документа</string>
     <string name="menu_storage_access">Разрешить локальный доступ к файлам</string>
-    <string name="storage_access_help">Для локальных изображений, ссылок, HTML-ресурсов и сохранения прямо в исходный файл нужен доступ к общему хранилищу. Android откроет настройки доступа ко всем файлам для Text Viewer. Разрешайте его, только если доверяете открываемым документам.</string>
+    <string name="storage_access_help">Для локальных изображений, ссылок, HTML-ресурсов и сохранения прямо в исходный файл нужен доступ к общему хранилищу. Android откроет настройки доступа ко всем файлам для ESPm. Разрешайте его, только если доверяете открываемым документам.</string>
     <string name="storage_access_confirm">Открыть настройки</string>
     <string name="menu_syntax">Подсветка синтаксиса</string>
     <string name="menu_find">Найти</string>
@@ -211,4 +211,34 @@
     <string name="event_log_close">Закрыть журнал</string>
     <string name="pdf_page_control_desc">Страница %1$d из %2$d</string>
     <string name="event_log_enabled">Включить журнал событий</string>
+    <string name="notes_title">Заметки</string>
+    <string name="notes_root">Заметки</string>
+    <string name="notes_create_in">Новые элементы в: %1$s</string>
+    <string name="notes_new_folder">Новая папка</string>
+    <string name="notes_new_note">Новая заметка</string>
+    <string name="notes_folder_name_hint">Название папки</string>
+    <string name="notes_note_name_hint">Название заметки</string>
+    <string name="notes_default_folder">Новая папка</string>
+    <string name="notes_default_note">Новая заметка</string>
+    <string name="notes_empty">Заметок пока нет. Создайте папку или заметку кнопками сверху.</string>
+    <string name="notes_create_failed">Не удалось создать элемент.</string>
+    <string name="notes_open_failed">Не удалось открыть заметку.</string>
+    <string name="notes_rename">Переименовать</string>
+    <string name="notes_rename_failed">Не удалось переименовать элемент.</string>
+    <string name="notes_delete">Удалить</string>
+    <string name="notes_delete_confirm">Удалить «%1$s»?</string>
+    <string name="note_placeholder">Начните писать…</string>
+    <string name="note_saving">Сохранение…</string>
+    <string name="note_saved">Сохранено</string>
+    <string name="note_bold">Жирный</string>
+    <string name="note_italic">Курсив</string>
+    <string name="note_heading1">Заголовок 1</string>
+    <string name="note_heading2">Заголовок 2</string>
+    <string name="note_bullet_list">Маркированный список</string>
+    <string name="note_numbered_list">Нумерованный список</string>
+    <string name="note_quote">Цитата</string>
+    <string name="note_code">Код</string>
+    <string name="note_link">Ссылка</string>
+    <string name="notes_untitled">Без названия %1$d</string>
+    <string name="note_todo">Задача</string>
 </resources>

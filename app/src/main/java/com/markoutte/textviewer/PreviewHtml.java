@@ -24,6 +24,33 @@ final class PreviewHtml {
         return html.toString();
     }
 
+    static String noteEditor(String markdown, boolean dark, String placeholder) {
+        StringBuilder html = new StringBuilder(markdown.length() + 2048);
+        head(html, dark, "mode-note");
+        html.append("<style>")
+                .append("body.mode-note{padding:12px 18px 96px;}")
+                .append("#note-content{min-height:78vh;outline:none;"
+                        + "caret-color:var(--link);-webkit-user-select:text;user-select:text;}")
+                .append("#note-content:empty:before{content:attr(data-placeholder);"
+                        + "color:var(--muted);pointer-events:none;}")
+                .append("#note-content:focus{outline:none;}")
+                .append("#note-content li.note-task-item{list-style:none;}")
+                .append("#note-content li.note-task-item::marker{content:'';}")
+                .append("</style>")
+                .append("<main id=\"note-content\" contenteditable=\"true\" spellcheck=\"true\" "
+                        + "data-placeholder=\"");
+        escapeHtml(html, placeholder == null ? "" : placeholder);
+        html.append("\"></main>")
+                .append("<textarea hidden id=\"note-source\">\n");
+        escapeHtml(html, markdown == null ? "" : markdown);
+        html.append("</textarea>")
+                .append("<script src=\"marked.min.js\"></script>")
+                .append("<script src=\"purify.min.js\"></script>")
+                .append("<script src=\"note_editor.js\"></script>")
+                .append("</body></html>");
+        return html.toString();
+    }
+
     static String todo(String text, boolean dark, boolean editable) {
         StringBuilder html = new StringBuilder(text.length() + 1024);
         head(html, dark, "mode-todo");

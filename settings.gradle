@@ -17,5 +17,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TextViewer"
+rootProject.name = "ESPm"
 include ':app'

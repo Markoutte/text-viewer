@@ -122,6 +122,11 @@ final class DocumentKind {
                 || lower.endsWith(".xhtml");
     }
 
+    /** In-app notes use the .note extension but contain Markdown. */
+    static boolean isNoteName(String name) {
+        return name != null && name.toLowerCase(Locale.US).endsWith(".note");
+    }
+
     /** todo.txt, done.txt, *.todo.txt, *.todotxt and *.todo open as task lists. */
     static boolean isTodoName(String name) {
         if (name == null) {
