@@ -151,7 +151,7 @@ final class PreviewHtml {
                       java.util.List<PdfTextExtractor.PageText> pageTexts,
                       boolean dark, String pageAltFormat, String note) {
         StringBuilder html = new StringBuilder(4096);
-        head(html, dark, "mode-pdf");
+        headPdf(html, dark);
         html.append("<main class=\"pdf-pages\">");
         for (int i = 0; i < pageUrls.size(); i++) {
             String alt = pageAltFormat == null ? "" : pageAltFormat;
@@ -246,6 +246,19 @@ final class PreviewHtml {
                 .append(Base64.encodeToString(data, Base64.NO_WRAP))
                 .append("</script><script src=\"hex.js\"></script></body></html>");
         return html.toString();
+    }
+
+    private static void headPdf(StringBuilder html, boolean dark) {
+        html.append("<!doctype html><html lang=\"").append(language())
+                .append("\" data-theme=\"")
+                .append(dark ? "dark" : "light")
+                .append("\" data-tasks-editable=\"false\" data-allow-external=\"false\">")
+                .append("<head><meta charset=\"utf-8\">")
+                .append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, ")
+                .append("minimum-scale=1, maximum-scale=10\">")
+                .append("<link rel=\"stylesheet\" href=\"preview.css\">")
+                .append("<script src=\"i18n.js\"></script>")
+                .append("</head><body class=\"mode-pdf\">");
     }
 
     private static void head(StringBuilder html, boolean dark, String bodyClass,

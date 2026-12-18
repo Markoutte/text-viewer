@@ -868,19 +868,23 @@ html[data-theme="dark"] .image-stage img {
 /* ---- PDF pages ---- */
 
 body.mode-pdf {
-    padding: 64px 8px 48px;
+    padding: 64px 0 48px;
     text-align: center;
+    overflow-x: hidden;
 }
 
 .pdf-pages {
-    max-width: 1100px;
-    margin: 0 auto;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    overflow-x: hidden;
 }
 
 .pdf-page-wrap {
     position: relative;
-    max-width: 1100px;
-    margin: 0 auto 14px;
+    width: 100%;
+    max-width: none;
+    margin: 0 0 14px;
 }
 
 .pdf-page {

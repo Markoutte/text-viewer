@@ -100,7 +100,7 @@
             'background:rgba(255,213,79,0.55);}' +
             '.app-comment-flag.comment-has-audio{background:rgba(47,111,235,0.55);}' +
             '.app-comment-flag.comment-has-audio:before{background:rgba(47,111,235,0.55);}' +
-            '.pdf-text-layer{position:absolute;left:0;top:0;width:100%;height:100%;' +
+            '.pdf-text-layer{position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;' +
             'color:transparent;-webkit-text-fill-color:transparent;user-select:text;' +
             '-webkit-user-select:text;z-index:2;line-height:1;' +
             'font-family:-apple-system,Roboto,sans-serif;pointer-events:auto;}' +

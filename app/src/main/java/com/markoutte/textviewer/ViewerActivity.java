@@ -539,6 +539,11 @@ public class ViewerActivity extends Activity {
     private int lastScrollY = -1;
     private int scrollDownAmount;
     private int scrollUpAmount;
+    private boolean pdfPinchActive;
+    private float pdfZoomHeaderRemainder;
+    private float pdfPinchLastDistance;
+    private int pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
+    private int pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
     private volatile boolean destroyed;
     private int loadToken;
     private final List<HistoryEntry> history = new ArrayList<>();
@@ -3194,6 +3199,8 @@ public class ViewerActivity extends Activity {
             webSettings.setAllowUniversalAccessFromFileURLs(false);
             boolean localPdfPreview = isPreviewActive() && kind == Kind.PDF;
             boolean networkAllowed = isNetworkAllowed();
+            webSettings.setCacheMode(localPdfPreview
+                    ? WebSettings.LOAD_NO_CACHE : WebSettings.LOAD_DEFAULT);
             // The PDF preview is generated locally and only references the local
             // pdf-preview host served by shouldInterceptRequest. Do not let
             // WebSettings block those local image requests.
@@ -9604,7 +9611,10 @@ public class ViewerActivity extends Activity {
             try {
                 String mime = mimeTypeForName(asset);
                 String encoding = "preview.css".equals(asset) ? "utf-8" : "UTF-8";
-                return new WebResourceResponse(mime, encoding, getAssets().open(asset));
+                java.util.Map<String, String> headers = new java.util.HashMap<>();
+                headers.put("Cache-Control", "no-store");
+                return new WebResourceResponse(mime, encoding, 200, "OK", headers,
+                        getAssets().open(asset));
             } catch (Exception e) {
                 return blockedResourceResponse();
             }
@@ -9629,7 +9639,7 @@ public class ViewerActivity extends Activity {
                         ? "image/png" : "image/jpeg";
                 java.util.Map<String, String> headers = new java.util.HashMap<>();
                 headers.put("Content-Length", String.valueOf(file.length()));
-                headers.put("Cache-Control", "no-cache");
+                headers.put("Cache-Control", "no-store, no-cache");
                 return new WebResourceResponse(mime, null, 200, "OK", headers,
                         new FileInputStream(file));
             } catch (Exception e) {
@@ -9882,7 +9892,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void handleDocumentScroll(int scrollY) {
-        if (destroyed || loaded == null || pinching) {
+        if (destroyed || loaded == null || pinching || pdfPinchActive) {
             return;
         }
         if (kind == Kind.IMAGE || imagePreviewWebView != null) {
@@ -9907,6 +9917,7 @@ public class ViewerActivity extends Activity {
         int delta = scrollY - lastScrollY;
         lastScrollY = scrollY;
         if (delta == 0) return;
+        pdfZoomHeaderRemainder = 0f;
         if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
         if (headerFullHeight <= 0) return;
         if (headerHidden && headerCollapseOffset < headerFullHeight) {
@@ -9971,6 +9982,103 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private static float pdfPointerDistance(MotionEvent event, int id0, int id1) {
+        int index0 = event.findPointerIndex(id0);
+        int index1 = event.findPointerIndex(id1);
+        if (index0 < 0 || index1 < 0) return 0f;
+        float dx = event.getX(index0) - event.getX(index1);
+        float dy = event.getY(index0) - event.getY(index1);
+        return (float) Math.sqrt(dx * dx + dy * dy);
+    }
+
+    private void applyPdfPinchHeaderRatio(float ratio) {
+        if (!(ratio > 0f) || Math.abs(ratio - 1f) < 0.0001f) return;
+        if (suppressHeaderDuringPositionRestore || suppressHeaderDuringFontSettings) return;
+        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
+        if (headerFullHeight <= 0) return;
+        if (headerAnimator != null) {
+            headerAnimator.cancel();
+            headerAnimator = null;
+        }
+        float delta = (float) (Math.log(ratio) * headerFullHeight * 4.0);
+        float current = headerCollapseOffset + pdfZoomHeaderRemainder + delta;
+        if (current < 0f) current = 0f;
+        if (current > headerFullHeight) current = headerFullHeight;
+        int next = Math.round(current);
+        if (next <= 0 || next >= headerFullHeight) {
+            pdfZoomHeaderRemainder = 0f;
+        } else {
+            pdfZoomHeaderRemainder = current - next;
+        }
+        setHeaderCollapseOffset(next);
+        scrollDownAmount = 0;
+        scrollUpAmount = 0;
+    }
+
+    private void trackPdfPinchGesture(MotionEvent event) {
+        if (!(kind == Kind.PDF && isPreviewActive() && imagePreviewWebView == null)) {
+            return;
+        }
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            if (!pdfPinchActive) {
+                pdfPinchActive = true;
+                pdfZoomHeaderRemainder = 0f;
+                if (headerAnimator != null) {
+                    headerAnimator.cancel();
+                    headerAnimator = null;
+                }
+                lastScrollY = currentVisibleScrollY();
+                scrollDownAmount = 0;
+                scrollUpAmount = 0;
+                if (event.getPointerCount() >= 2) {
+                    pdfPinchPointerId0 = event.getPointerId(0);
+                    pdfPinchPointerId1 = event.getPointerId(1);
+                    pdfPinchLastDistance = pdfPointerDistance(
+                            event, pdfPinchPointerId0, pdfPinchPointerId1);
+                }
+            }
+        } else if (action == MotionEvent.ACTION_MOVE && pdfPinchActive) {
+            if (event.getPointerCount() >= 2) {
+                float distance = pdfPointerDistance(
+                        event, pdfPinchPointerId0, pdfPinchPointerId1);
+                if (!(distance > 0f)) {
+                    pdfPinchPointerId0 = event.getPointerId(0);
+                    pdfPinchPointerId1 = event.getPointerId(1);
+                    pdfPinchLastDistance = pdfPointerDistance(
+                            event, pdfPinchPointerId0, pdfPinchPointerId1);
+                } else if (pdfPinchLastDistance > 0f) {
+                    float ratio = distance / pdfPinchLastDistance;
+                    applyPdfPinchHeaderRatio(ratio);
+                    pdfPinchLastDistance = distance;
+                }
+            }
+        } else if (action == MotionEvent.ACTION_POINTER_UP) {
+            int liftedId = event.getPointerId(event.getActionIndex());
+            if (event.getPointerCount() <= 2) {
+                pdfPinchActive = false;
+                pdfZoomHeaderRemainder = 0f;
+                pdfPinchLastDistance = 0f;
+                pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
+                pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
+                lastScrollY = currentVisibleScrollY();
+            } else if (liftedId == pdfPinchPointerId0 || liftedId == pdfPinchPointerId1) {
+                pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
+                pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
+                pdfPinchLastDistance = 0f;
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (pdfPinchActive) {
+                pdfPinchActive = false;
+                pdfZoomHeaderRemainder = 0f;
+                pdfPinchLastDistance = 0f;
+                pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
+                pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
+                lastScrollY = currentVisibleScrollY();
+            }
+        }
+    }
+
     private void hideHeader() {
         if (headerHidden && headerCollapseOffset >= ensureHeaderFullHeight()) {
             return;
@@ -10030,6 +10138,11 @@ public class ViewerActivity extends Activity {
         }
         headerHidden = false;
         headerCollapseOffset = 0;
+        pdfZoomHeaderRemainder = 0f;
+        pdfPinchLastDistance = 0f;
+        pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
+        pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
+        pdfPinchActive = false;
         if (headerView != null) {
             ViewGroup.LayoutParams params = headerView.getLayoutParams();
             params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -10126,6 +10239,7 @@ public class ViewerActivity extends Activity {
             windowOffsetX = event.getRawX() - event.getX();
             windowOffsetY = event.getRawY() - event.getY();
         }
+        trackPdfPinchGesture(event);
         if (isImagePreview() || isDotPreview()) {
             // The WebView handles pinch zoom and panning of images/graphs itself.
             return super.dispatchTouchEvent(event);

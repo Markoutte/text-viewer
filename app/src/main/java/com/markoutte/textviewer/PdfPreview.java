@@ -447,10 +447,11 @@ final class PdfPreview {
             float pageFactor = pageFactorFor(limit);
             List<String> pageUrls = new ArrayList<>();
             List<int[]> pageSizes = new ArrayList<>();
+            final String previewToken = Long.toString(System.nanoTime(), 36);
             int probeLimit = Math.min(limit, 60);
             int[] firstPageSize = null;
             for (int i = 0; i < limit; i++) {
-                pageUrls.add("pages/page-" + (i + 1));
+                pageUrls.add("pages/page-" + (i + 1) + "?v=" + previewToken);
                 int width = 0;
                 int height = 0;
                 if (i < probeLimit) {
