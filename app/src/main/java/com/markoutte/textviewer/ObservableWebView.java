@@ -7,7 +7,9 @@ import android.os.SystemClock;
 import android.view.ActionMode;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.webkit.WebView;
 
 /** WebView with a scroll callback, used to auto-hide the document header. */
@@ -23,6 +25,12 @@ public class ObservableWebView extends WebView {
     }
 
     private OnScrollListener scrollListener;
+    private boolean userTouchDown;
+    private boolean userScrollMoved;
+    private float userTouchDownX;
+    private float userTouchDownY;
+    private int userTouchSlop;
+    private long lastUserScrollEndAt;
     private boolean selectionCommentsEnabled;
     private boolean selectionEditEnabled;
     private volatile boolean selectionActionModeActive;
@@ -47,6 +55,52 @@ public class ObservableWebView extends WebView {
 
     void setOnSelectionCommentListener(OnSelectionCommentListener listener) {
         selectionCommentListener = listener;
+    }
+
+    private int touchSlop() {
+        if (userTouchSlop <= 0) {
+            userTouchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        }
+        return userTouchSlop;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            userTouchDown = true;
+            userScrollMoved = false;
+            userTouchDownX = event.getX();
+            userTouchDownY = event.getY();
+            lastUserScrollEndAt = 0L;
+        } else if (action == MotionEvent.ACTION_MOVE && userTouchDown) {
+            if (!userScrollMoved) {
+                float dx = Math.abs(event.getX() - userTouchDownX);
+                float dy = Math.abs(event.getY() - userTouchDownY);
+                if (dx > touchSlop() || dy > touchSlop()) {
+                    userScrollMoved = true;
+                }
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (userScrollMoved) {
+                lastUserScrollEndAt = SystemClock.uptimeMillis();
+            }
+            userTouchDown = false;
+            userScrollMoved = false;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    boolean isUserScrollActive() {
+        long now = SystemClock.uptimeMillis();
+        if (userTouchDown && userScrollMoved) return true;
+        return lastUserScrollEndAt > 0 && now - lastUserScrollEndAt <= 600L;
+    }
+
+    void clearUserScrollState() {
+        userTouchDown = false;
+        userScrollMoved = false;
+        lastUserScrollEndAt = 0L;
     }
 
     boolean shouldSuppressBackgroundClick() {

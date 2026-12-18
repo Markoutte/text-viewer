@@ -209,4 +209,5 @@
     <string name="event_log_clear">Очистить журнал</string>
     <string name="event_log_cleared">Журнал событий очищен</string>
     <string name="event_log_close">Закрыть журнал</string>
+    <string name="pdf_page_control_desc">Страница %1$d из %2$d</string>
 </resources>

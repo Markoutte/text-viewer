@@ -209,4 +209,5 @@
     <string name="event_log_clear">清空日志</string>
     <string name="event_log_cleared">事件日志已清空</string>
     <string name="event_log_close">关闭日志</string>
+    <string name="pdf_page_control_desc">第 %1$d 页，共 %2$d 页</string>
 </resources>

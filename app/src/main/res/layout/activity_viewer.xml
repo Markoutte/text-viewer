@@ -76,5 +76,10 @@
 
     </LinearLayout>
 
+    <FrameLayout android:id="@+id/viewer_page_control" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="18dp" android:clickable="true" android:visibility="gone">
+
+        <com.markoutte.textviewer.IconStepSliderView android:id="@+id/viewer_page_slider" android:layout_width="66dp" android:layout_height="44dp" />
+    </FrameLayout>
+
     <com.markoutte.textviewer.ProcessingProgressView android:id="@+id/viewer_progress" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@string/processing" android:visibility="gone" />
 </FrameLayout>

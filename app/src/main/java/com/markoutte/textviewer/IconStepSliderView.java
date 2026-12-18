@@ -29,8 +29,15 @@ public class IconStepSliderView extends View {
         void onValueChanged(int value);
     }
 
+    public interface OnDragStateListener {
+        void onDragStateChanged(boolean dragging);
+    }
+
     private static final long HOLD_DELAY_MS = 250L;
     private static final long REPEAT_INTERVAL_MS = 250L;
+    private static final long MIN_REPEAT_INTERVAL_MS = 20L;
+    private static final long REPEAT_ACCELERATION_STEP_MS = 30L;
+    private static final int ACCELERATE_AFTER_STEPS = 5;
     private static final float DIRECTION_THRESHOLD = 0.35f;
 
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -47,6 +54,10 @@ public class IconStepSliderView extends View {
     private int step = 1;
     private int value = 15;
     private OnValueChangeListener listener;
+    private OnDragStateListener dragStateListener;
+    private String label;
+    private boolean acceleratingRepeat;
+    private int repeatStepCount;
 
     private float density;
     private float buttonSize;
@@ -68,7 +79,8 @@ public class IconStepSliderView extends View {
         public void run() {
             if (!dragging || edgeDirection == 0) return;
             if (performStep(edgeDirection)) {
-                postDelayed(this, REPEAT_INTERVAL_MS);
+                repeatStepCount++;
+                postDelayed(this, nextRepeatDelay());
             }
         }
     };
@@ -139,6 +151,23 @@ public class IconStepSliderView extends View {
         this.listener = listener;
     }
 
+    public void setOnDragStateListener(OnDragStateListener listener) {
+        this.dragStateListener = listener;
+    }
+
+    public void setTextLabel(String label) {
+        this.label = label;
+        invalidate();
+    }
+
+    public void setAcceleratingRepeat(boolean accelerating) {
+        this.acceleratingRepeat = accelerating;
+    }
+
+    public boolean isDragging() {
+        return dragging;
+    }
+
     public void setIconResource(int resId) {
         Drawable drawable = getResources().getDrawable(resId);
         if (drawable != null) {
@@ -152,12 +181,14 @@ public class IconStepSliderView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        buttonSize = Math.min(h, w * 2f / 3f);
+        float strokeInset = buttonStrokePaint.getStrokeWidth() + dp(0.5f);
+        buttonSize = Math.min(Math.max(1f, h - strokeInset), w * 2f / 3f);
         lineHeight = Math.max(dp(2f), buttonSize / 4f);
         iconSize = dp(18f);
         centerX = w / 2f;
         centerY = h / 2f;
-        maxTravel = Math.max(1f, (w - buttonSize) / 2f);
+        maxTravel = Math.min(Math.max(1f, buttonSize / 4f),
+                Math.max(1f, (w - buttonSize) / 2f));
         if (!dragging) {
             thumbX = centerX;
         } else {
@@ -175,10 +206,11 @@ public class IconStepSliderView extends View {
         float lineBottom = centerY + lineHeight / 2f;
         boolean canDecrease = value > minValue;
         boolean canIncrease = value < maxValue;
-        rect.set(0f, lineTop, centerX, lineBottom);
+        float lineHalf = buttonSize / 2f + maxTravel;
+        rect.set(centerX - lineHalf, lineTop, centerX, lineBottom);
         canvas.drawRoundRect(rect, lineRadius, lineRadius,
                 canDecrease ? linePaint : lineDisabledPaint);
-        rect.set(centerX, lineTop, getWidth(), lineBottom);
+        rect.set(centerX, lineTop, centerX + lineHalf, lineBottom);
         canvas.drawRoundRect(rect, lineRadius, lineRadius,
                 canIncrease ? linePaint : lineDisabledPaint);
 
@@ -194,9 +226,17 @@ public class IconStepSliderView extends View {
                     Math.round(centerY + halfIcon));
             iconDrawable.draw(canvas);
         } else {
+            String text = label != null && !label.isEmpty() ? label : "Aa";
+            iconPaint.setTextSize(sp(14f));
+            float maxTextWidth = Math.max(1f, buttonSize - dp(10f));
+            float textWidth = iconPaint.measureText(text);
+            if (textWidth > maxTextWidth) {
+                float adjusted = Math.max(sp(8f), sp(14f) * maxTextWidth / textWidth);
+                iconPaint.setTextSize(adjusted);
+            }
             Paint.FontMetrics metrics = iconPaint.getFontMetrics();
             float baseline = centerY - (metrics.ascent + metrics.descent) / 2f;
-            canvas.drawText("Aa", thumbX, baseline, iconPaint);
+            canvas.drawText(text, thumbX, baseline, iconPaint);
         }
     }
 
@@ -205,10 +245,20 @@ public class IconStepSliderView extends View {
         next = Math.max(minValue, Math.min(maxValue, next));
         if (next == value) return false;
         value = next;
-        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        if (!acceleratingRepeat || repeatStepCount <= ACCELERATE_AFTER_STEPS + 3) {
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        }
         if (listener != null) listener.onValueChanged(value);
         invalidate();
         return true;
+    }
+
+    private long nextRepeatDelay() {
+        if (!acceleratingRepeat) return REPEAT_INTERVAL_MS;
+        if (repeatStepCount < ACCELERATE_AFTER_STEPS) return REPEAT_INTERVAL_MS;
+        long extra = repeatStepCount - (ACCELERATE_AFTER_STEPS - 1);
+        return Math.max(MIN_REPEAT_INTERVAL_MS,
+                REPEAT_INTERVAL_MS - extra * REPEAT_ACCELERATION_STEP_MS);
     }
 
     private void scheduleRepeat() {
@@ -260,10 +310,12 @@ public class IconStepSliderView extends View {
                 activePointerId = event.getPointerId(0);
                 dragging = true;
                 edgeDirection = 0;
+                repeatStepCount = 0;
                 downX = event.getX();
                 startThumbX = thumbX;
                 cancelReturnAnimation();
                 removeCallbacks(repeatRunnable);
+                if (dragStateListener != null) dragStateListener.onDragStateChanged(true);
                 invalidate();
                 if (getParent() != null) {
                     getParent().requestDisallowInterceptTouchEvent(true);
@@ -288,8 +340,12 @@ public class IconStepSliderView extends View {
                 if (direction != edgeDirection) {
                     edgeDirection = direction;
                     removeCallbacks(repeatRunnable);
-                    if (direction != 0 && performStep(direction)) {
-                        scheduleRepeat();
+                    repeatStepCount = 0;
+                    if (direction != 0) {
+                        repeatStepCount = 1;
+                        if (performStep(direction)) {
+                            scheduleRepeat();
+                        }
                     }
                 }
                 invalidate();
@@ -300,8 +356,10 @@ public class IconStepSliderView extends View {
                 if (!dragging) return false;
                 dragging = false;
                 edgeDirection = 0;
+                repeatStepCount = 0;
                 activePointerId = MotionEvent.INVALID_POINTER_ID;
                 removeCallbacks(repeatRunnable);
+                if (dragStateListener != null) dragStateListener.onDragStateChanged(false);
                 invalidate();
                 if (getParent() != null) {
                     getParent().requestDisallowInterceptTouchEvent(false);

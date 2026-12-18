@@ -507,6 +507,12 @@ public class ViewerActivity extends Activity {
     private float windowOffsetX;
     private float windowOffsetY;
     private boolean suppressChildTouches;
+    private boolean nativeDocumentTouchTracking;
+    private boolean nativeUserScrollTouching;
+    private boolean nativeUserScrollMoved;
+    private float nativeUserScrollDownX;
+    private float nativeUserScrollDownY;
+    private long nativeUserScrollEndAt;
     private long lastUserGestureTime;
     private float legacyTouchDownX;
     private float legacyTouchDownY;
@@ -585,6 +591,11 @@ public class ViewerActivity extends Activity {
             Collections.synchronizedSet(new HashSet<>());
     private volatile PdfPreview.Session pdfSession;
     private volatile int pdfPriorityPage = 1;
+    private View pdfPageControl;
+    private IconStepSliderView pdfPageSlider;
+    private int pdfCurrentPage = 1;
+    private int pdfTotalPages;
+    private boolean pdfPageControlDragging;
     private final Runnable pdfSelectionExtractionResume = () -> {
         PdfPreview.Session session = pdfSession;
         if (session != null) session.setTextExtractionPaused(false);
@@ -683,6 +694,30 @@ public class ViewerActivity extends Activity {
         externalWarningButton = findViewById(R.id.viewer_external_warning);
         externalWarningButton.setOnClickListener(v -> showExternalResourcesDialog());
         bubbleContainer = findViewById(R.id.viewer_bubble);
+        pdfPageControl = findViewById(R.id.viewer_page_control);
+        pdfPageSlider = findViewById(R.id.viewer_page_slider);
+        if (pdfPageSlider != null) {
+            pdfPageSlider.setAcceleratingRepeat(true);
+            pdfPageSlider.setRange(1, 1, 1);
+            pdfPageSlider.setOnValueChangeListener(value -> {
+                if (kind != Kind.PDF || loading || pdfSession == null
+                        || pdfTotalPages <= 0) {
+                    return;
+                }
+                int page = Math.max(1, Math.min(pdfTotalPages, value));
+                pdfCurrentPage = page;
+                updatePdfPageControlLabel(page);
+                jumpToPdfPage(page);
+                AppLog.log("PDF", "page control=" + page);
+            });
+            pdfPageSlider.setOnDragStateListener(dragging -> {
+                pdfPageControlDragging = dragging;
+                if (!dragging && pdfPageSlider != null) {
+                    pdfCurrentPage = pdfPageSlider.getValue();
+                    updatePdfPageControlLabel(pdfCurrentPage);
+                }
+            });
+        }
         undoButton = findViewById(R.id.viewer_undo);
         redoButton = findViewById(R.id.viewer_redo);
         undoButton.setOnClickListener(v -> applyTextOrHexHistory(true));
@@ -2185,7 +2220,15 @@ public class ViewerActivity extends Activity {
             }
         }
         pdfSession = next;
-        pdfPriorityPage = 1;
+        pdfTotalPages = next == null ? 0 : next.getPageCount();
+        if (next != null && pdfTotalPages > 0) {
+            pdfCurrentPage = Math.max(1,
+                    Math.min(pdfTotalPages, next.getPriorityPage() + 1));
+        } else {
+            pdfCurrentPage = 1;
+        }
+        pdfPageControlDragging = false;
+        pdfPriorityPage = pdfCurrentPage;
         appliedPdfTextPages.clear();
         pdfProgressCompleteLogged = false;
         pdfTextUiScheduled = false;
@@ -2612,6 +2655,7 @@ public class ViewerActivity extends Activity {
                     loadedFallbackCopy, displayName);
         }
         AppLog.log("UI", "bind kind=" + kind + " name=" + displayName);
+        updatePdfPageControl();
         if (kind == Kind.PDF && pdfSession != null) {
             updatePdfProcessingTasks();
         } else {
@@ -2782,6 +2826,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void restoreScrollState(final ScrollState state, final boolean smooth) {
+        clearDocumentUserScrollState();
         if (state == null) return;
         if (smooth && state.mode != 1) {
             scheduleSmoothRestoreScroll(state, 0, restoreScrollGeneration);
@@ -2930,6 +2975,7 @@ public class ViewerActivity extends Activity {
 
     private void scrollDocumentToTop() {
         if (loaded == null || loading) return;
+        clearDocumentUserScrollState();
         cancelRestoreScrollAnimation();
         pendingWebScroll = false;
         pendingWebScrollSmooth = false;
@@ -4652,6 +4698,7 @@ public class ViewerActivity extends Activity {
 
     private void scrollToComment(DocumentComment comment) {
         if (comment == null) return;
+        clearDocumentUserScrollState();
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
                 || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB
                 || kind == Kind.DOCX) && isPreviewActive()) {
@@ -4714,6 +4761,10 @@ public class ViewerActivity extends Activity {
                     if (page > 0) pdfPriorityPage = page;
                     PdfPreview.Session session = pdfSession;
                     if (session != null && page > 0) session.setPriorityPage(page - 1);
+                    if (page > 0 && !pdfPageControlDragging) {
+                        pdfCurrentPage = page;
+                        updatePdfPageControl();
+                    }
                 } catch (Exception ignored) {
                     // Ignore malformed page notifications.
                 }
@@ -6399,6 +6450,7 @@ public class ViewerActivity extends Activity {
             externalWarningButton.setEnabled(!loading && !editing);
         }
         if (loaded != null) updateHeader();
+        updatePdfPageControl();
     }
 
     private static boolean containsExternalReferences(String text) {
@@ -6974,6 +7026,7 @@ public class ViewerActivity extends Activity {
 
     private void jumpToMarkdownHeading(String id) {
         if (webView == null || id == null) return;
+        clearDocumentUserScrollState();
         cancelRestoreScrollAnimation();
         pendingWebAnchorScript = null;
         boolean large = isLargeDocument();
@@ -6983,13 +7036,77 @@ public class ViewerActivity extends Activity {
                         + JSONObject.quote(id) + (large ? ",true" : "") + ");})()", null);
     }
 
+    private boolean isPdfPageControlEligible() {
+        return kind == Kind.PDF && loaded != null && !loading && isPreviewActive()
+                && webView != null && previewLoaded
+                && pdfSession != null && !pdfSession.isClosed()
+                && pdfTotalPages > 0;
+    }
+
+    private void updatePdfPageControlLabel(int page) {
+        if (pdfPageSlider == null) return;
+        int total = Math.max(1, pdfTotalPages);
+        page = Math.max(1, Math.min(total, page));
+        pdfPageSlider.setTextLabel(String.valueOf(page));
+        pdfPageSlider.setContentDescription(
+                getString(R.string.pdf_page_control_desc, page, total));
+    }
+
+    private void updatePdfPageControl() {
+        if (pdfPageControl == null || pdfPageSlider == null || destroyed) return;
+        if (!isPdfPageControlEligible()) {
+            pdfPageControl.setVisibility(View.GONE);
+            pdfPageControl.setTranslationY(0f);
+            return;
+        }
+        int page = Math.max(1, Math.min(pdfTotalPages, pdfCurrentPage));
+        pdfPageSlider.setRange(1, pdfTotalPages, 1);
+        if (!pdfPageControlDragging) {
+            pdfPageSlider.setValue(page);
+            updatePdfPageControlLabel(page);
+        }
+        updatePdfPageControlForHeader();
+    }
+
+    private void updatePdfPageControlForHeader() {
+        if (pdfPageControl == null || destroyed) return;
+        if (!isPdfPageControlEligible()) {
+            pdfPageControl.setVisibility(View.GONE);
+            return;
+        }
+        if (headerFullHeight <= 0 && headerView != null) {
+            headerFullHeight = measureHeaderFullHeight();
+        }
+        int full = headerFullHeight > 0 ? headerFullHeight : dp(56);
+        float progress = Math.max(0f, Math.min(1f,
+                headerCollapseOffset / (float) Math.max(1, full)));
+        int height = pdfPageControl.getHeight();
+        if (height <= 0) height = dp(56);
+        int hiddenDistance = height + dp(18) + dp(2);
+        if (progress >= 0.999f) {
+            pdfPageControl.setTranslationY(hiddenDistance);
+            pdfPageControl.setVisibility(View.GONE);
+        } else {
+            pdfPageControl.setVisibility(View.VISIBLE);
+            pdfPageControl.setTranslationY(hiddenDistance * progress);
+        }
+    }
+
     private void jumpToPdfPage(int page) {
         if (webView == null || page < 1) return;
+        clearDocumentUserScrollState();
         cancelRestoreScrollAnimation();
         pendingWebAnchorScript = null;
+        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
+        int visibleHeaderPx = Math.max(0, headerFullHeight - headerCollapseOffset);
+        float density = getResources().getDisplayMetrics().density;
+        float visibleHeaderCss = density > 0f ? visibleHeaderPx / density : 0f;
+        String topOffset = String.format(java.util.Locale.US, "%.2f",
+                visibleHeaderCss + 8f);
         String script = "(function(){var el=document.querySelector('.pdf-page-wrap[data-page=\""
                 + page + "\"]');if(!el)return;var y=el.getBoundingClientRect().top"
-                + "+(window.pageYOffset||document.documentElement.scrollTop||0)-8;"
+                + "+(window.pageYOffset||document.documentElement.scrollTop||0)-"
+                + topOffset + ";"
                 + "window.scrollTo(0,Math.max(0,y));})()";
         webView.evaluateJavascript(script, null);
     }
@@ -8107,6 +8224,7 @@ public class ViewerActivity extends Activity {
 
     private void applyPendingWebScroll() {
         if (!pendingWebScroll || webView == null || loaded == null) return;
+        clearDocumentUserScrollState();
         if (pendingWebScrollSmooth) {
             if (!(isPreviewActive() || isHexEditing())) return;
             if (!previewPageReady) return;
@@ -9181,6 +9299,7 @@ public class ViewerActivity extends Activity {
             searchTruncated = false;
             if (searchCount != null) searchCount.setText("…");
             if (webView != null) {
+                clearDocumentUserScrollState();
                 webView.clearMatches();
                 webView.findAllAsync(query);
             }
@@ -9334,6 +9453,7 @@ public class ViewerActivity extends Activity {
 
     private void scrollToSearchMatch(boolean editorMode) {
         if (searchCurrentIndex < 0 || searchCurrentIndex >= searchMatches.size()) return;
+        clearDocumentUserScrollState();
         int[] match = searchMatches.get(searchCurrentIndex);
         if (editorMode) {
             scrollEditorToMatch(match[0]);
@@ -9343,6 +9463,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void scrollEditorToMatch(int offset) {
+        clearDocumentUserScrollState();
         editor.post(() -> {
             if (!showsTextEditor()) return;
             Editable text = editor.getText();
@@ -9390,6 +9511,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void scrollTextViewToMatch(int offset) {
+        clearDocumentUserScrollState();
         contentView.post(() -> {
             if (showsTextEditor() || isPreviewActive() || isHexEditing()) return;
             CharSequence text = contentView.getText();
@@ -9454,6 +9576,7 @@ public class ViewerActivity extends Activity {
             updateTextSearchCount();
             scrollToSearchMatch(editorMode);
         } else if (webView != null) {
+            clearDocumentUserScrollState();
             webView.findNext(forward);
         }
     }
@@ -9605,6 +9728,7 @@ public class ViewerActivity extends Activity {
                         searchMatches.clear();
                         searchCurrentIndex = -1;
                         if (searchCount != null) searchCount.setText("…");
+                        clearDocumentUserScrollState();
                         view.clearMatches();
                         view.findAllAsync(query);
                     }
@@ -9933,6 +10057,93 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private boolean isTouchOnDocumentArea(MotionEvent event) {
+        if (screenRoot == null || event == null) return false;
+        if (progress != null && progress.getVisibility() == View.VISIBLE) return false;
+        int[] rootLocation = new int[2];
+        screenRoot.getLocationOnScreen(rootLocation);
+        float x = event.getRawX() - rootLocation[0];
+        float y = event.getRawY() - rootLocation[1];
+        int width = screenRoot.getWidth();
+        int height = screenRoot.getHeight();
+        if (x < 0f || y < 0f || x > width || y > height) return false;
+        if (pdfPageControl != null && pdfPageControl.getVisibility() == View.VISIBLE) {
+            float top = pdfPageControl.getTop() + pdfPageControl.getTranslationY();
+            float bottom = top + pdfPageControl.getHeight();
+            if (x >= pdfPageControl.getLeft() && x <= pdfPageControl.getRight()
+                    && y >= top && y <= bottom) {
+                return false;
+            }
+        }
+        if (bubbleContainer != null && bubbleContainer.getVisibility() == View.VISIBLE) {
+            if (x >= bubbleContainer.getLeft() && x <= bubbleContainer.getRight()
+                    && y >= bubbleContainer.getTop() && y <= bubbleContainer.getBottom()) {
+                return false;
+            }
+        }
+        if (headerOverlay != null) {
+            float headerBottom = headerOverlay.getHeight() - headerCollapseOffset;
+            if (headerBottom > 0f && y < headerBottom) return false;
+        }
+        boolean documentVisible = (webView != null && webView.getVisibility() == View.VISIBLE)
+                || (imagePreviewWebView != null
+                && imagePreviewWebView.getVisibility() == View.VISIBLE)
+                || (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE)
+                || (verticalScroll != null && verticalScroll.getVisibility() == View.VISIBLE);
+        return documentVisible;
+    }
+
+    private void trackNativeUserScroll(MotionEvent event) {
+        int action = event.getActionMasked();
+        int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        if (action == MotionEvent.ACTION_DOWN) {
+            nativeUserScrollTouching = true;
+            nativeUserScrollMoved = false;
+            nativeUserScrollDownX = event.getX();
+            nativeUserScrollDownY = event.getY();
+            nativeUserScrollEndAt = 0L;
+        } else if (action == MotionEvent.ACTION_MOVE && nativeUserScrollTouching) {
+            if (!nativeUserScrollMoved) {
+                float dx = Math.abs(event.getX() - nativeUserScrollDownX);
+                float dy = Math.abs(event.getY() - nativeUserScrollDownY);
+                if (dx > slop || dy > slop) nativeUserScrollMoved = true;
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (nativeUserScrollMoved) {
+                nativeUserScrollEndAt = SystemClock.uptimeMillis();
+            }
+            nativeUserScrollTouching = false;
+            nativeUserScrollMoved = false;
+        }
+    }
+
+    private boolean isNativeUserScrollActive() {
+        if (nativeUserScrollTouching && nativeUserScrollMoved) return true;
+        return nativeUserScrollEndAt > 0
+                && SystemClock.uptimeMillis() - nativeUserScrollEndAt <= 600L;
+    }
+
+    private boolean isDocumentUserScrollActive() {
+        if (pdfPageControlDragging) return false;
+        if (webView != null && webView.getVisibility() == View.VISIBLE
+                && webView.isUserScrollActive()) {
+            return true;
+        }
+        if (imagePreviewWebView != null && imagePreviewWebView.isUserScrollActive()) {
+            return true;
+        }
+        return isNativeUserScrollActive();
+    }
+
+    private void clearDocumentUserScrollState() {
+        if (webView != null) webView.clearUserScrollState();
+        if (imagePreviewWebView != null) imagePreviewWebView.clearUserScrollState();
+        nativeDocumentTouchTracking = false;
+        nativeUserScrollTouching = false;
+        nativeUserScrollMoved = false;
+        nativeUserScrollEndAt = 0L;
+    }
+
     private int currentVisibleScrollY() {
         if (webView != null && webView.getVisibility() == View.VISIBLE) {
             return webView.getScrollY();
@@ -9954,6 +10165,7 @@ public class ViewerActivity extends Activity {
         if (overlay != headerView) headerView.setTranslationY(0f);
         headerView.setAlpha(1f);
         headerView.setVisibility(View.VISIBLE);
+        updatePdfPageControlForHeader();
     }
 
     private void setHeaderCollapseOffset(int offset) {
@@ -9977,6 +10189,12 @@ public class ViewerActivity extends Activity {
         }
         if (suppressHeaderDuringPositionRestore || suppressHeaderDuringFontSettings) {
             lastScrollY = scrollY;
+            return;
+        }
+        if (!isDocumentUserScrollActive()) {
+            lastScrollY = scrollY;
+            scrollDownAmount = 0;
+            scrollUpAmount = 0;
             return;
         }
         if (headerAnimator != null) {
@@ -10227,6 +10445,7 @@ public class ViewerActivity extends Activity {
             headerView.setVisibility(View.VISIBLE);
         }
         if (headerOverlay != null) headerOverlay.setTranslationY(0f);
+        updatePdfPageControlForHeader();
         lastScrollY = -1;
         scrollDownAmount = 0;
         scrollUpAmount = 0;
@@ -10275,6 +10494,15 @@ public class ViewerActivity extends Activity {
                 transitionSwallowTouch = false;
             }
             return true;
+        }
+        if (touchAction == MotionEvent.ACTION_DOWN) {
+            nativeDocumentTouchTracking = isTouchOnDocumentArea(event);
+        }
+        if (nativeDocumentTouchTracking) {
+            trackNativeUserScroll(event);
+        }
+        if (touchAction == MotionEvent.ACTION_UP || touchAction == MotionEvent.ACTION_CANCEL) {
+            nativeDocumentTouchTracking = false;
         }
         if (touchAction == MotionEvent.ACTION_DOWN) {
             cancelRestoreScrollAnimation();
