@@ -21,7 +21,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -36,7 +35,6 @@ public class NoteEditorActivity extends Activity {
 
     private File noteFile;
     private WebView webView;
-    private TextView savedView;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String pendingMarkdown = "";
     private boolean pendingDirty;
@@ -68,7 +66,6 @@ public class NoteEditorActivity extends Activity {
         setContentView(R.layout.activity_note_editor);
         ImageButton back = findViewById(R.id.note_back);
         back.setOnClickListener(v -> finishWithSave());
-        savedView = findViewById(R.id.note_saved);
         webView = findViewById(R.id.note_web);
         buildFormatBar(findViewById(R.id.note_format_bar));
         pendingMarkdown = NoteStore.read(noteFile);
@@ -106,7 +103,6 @@ public class NoteEditorActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (destroyed || view != webView) return;
-                savedView.setText("");
             }
         });
     }
@@ -192,14 +188,12 @@ public class NoteEditorActivity extends Activity {
     private void scheduleSave() {
         handler.removeCallbacks(saveRunnable);
         handler.postDelayed(saveRunnable, 280L);
-        savedView.setText(R.string.note_saving);
     }
 
     private void savePendingNow() {
         handler.removeCallbacks(saveRunnable);
         if (noteFile == null || !pendingDirty) return;
         persistMarkdown(pendingMarkdown);
-        savedView.setText(R.string.note_saved);
     }
 
     private void persistMarkdown(String markdown) {

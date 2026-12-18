@@ -15,7 +15,6 @@ import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -102,7 +101,6 @@ public class NotesActivity extends Activity {
     }
 
     private void addFolderRow(final File folder, int depth) {
-        boolean expanded = expandedFolders.contains(canonical(folder));
         boolean selected = canonical(selectedFolder).equals(canonical(folder));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -118,17 +116,6 @@ public class NotesActivity extends Activity {
         row.setClickable(true);
         row.setFocusable(true);
 
-        ImageView chevron = new ImageView(this);
-        chevron.setImageResource(expanded ? R.drawable.ic_chevron_down
-                : R.drawable.ic_chevron_right);
-        chevron.setColorFilter(color(R.color.text_secondary));
-        row.addView(chevron, new LinearLayout.LayoutParams(dp(28), dp(28)));
-
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_folder);
-        icon.setColorFilter(color(selected ? R.color.accent : R.color.text_secondary));
-        row.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
-
         TextView name = new TextView(this);
         name.setText(folder.getName());
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
@@ -138,10 +125,8 @@ public class NotesActivity extends Activity {
         }
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        nameParams.leftMargin = dp(6);
-        row.addView(name, nameParams);
+        row.addView(name, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         row.setOnClickListener(v -> {
             String key = canonical(folder);
@@ -166,7 +151,7 @@ public class NotesActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(44));
-        int start = dp(8 + depth * 18 + 28);
+        int start = dp(8 + depth * 18);
         row.setPadding(start, 0, dp(8), 0);
         TypedValue ripple = new TypedValue();
         if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
@@ -176,21 +161,14 @@ public class NotesActivity extends Activity {
         row.setClickable(true);
         row.setFocusable(true);
 
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_note);
-        icon.setColorFilter(color(R.color.text_secondary));
-        row.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
-
         TextView name = new TextView(this);
         name.setText(NoteStore.displayName(note));
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         name.setTextColor(color(R.color.text_primary));
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        nameParams.leftMargin = dp(6);
-        row.addView(name, nameParams);
+        row.addView(name, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         row.setOnClickListener(v -> openNote(note));
         row.setOnLongClickListener(v -> {
