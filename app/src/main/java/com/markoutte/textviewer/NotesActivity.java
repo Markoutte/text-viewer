@@ -2,14 +2,20 @@ package com.markoutte.textviewer;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
 import android.content.DialogInterface;
 import android.annotation.TargetApi;
+import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.pm.LabeledIntent;
+import android.graphics.drawable.Icon;
 import android.graphics.Insets;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.service.chooser.ChooserAction;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -36,12 +42,21 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** A simple expandable tree of in-app Markdown notes and folders. */
 public class NotesActivity extends Activity {
@@ -88,6 +103,8 @@ public class NotesActivity extends Activity {
         subtitle = findViewById(R.id.notes_subtitle);
         ImageButton back = findViewById(R.id.notes_back);
         back.setOnClickListener(v -> finish());
+        View exportButton = findViewById(R.id.notes_export);
+        exportButton.setOnClickListener(v -> exportNotes(exportButton));
         actionPill = findViewById(R.id.notes_action_pill);
         newFolderButton = findViewById(R.id.notes_new_folder);
         newNoteButton = findViewById(R.id.notes_new_note);
@@ -719,6 +736,132 @@ public class NotesActivity extends Activity {
         cleaned = cleaned.replaceAll("<[^>]+>", "");
         cleaned = cleaned.replace("&nbsp;", " ");
         return cleaned.replaceAll("\\s+", " ").trim();
+    }
+
+    private void exportNotes(View exportButton) {
+        if (root == null) return;
+        exportButton.setEnabled(false);
+        final File notesRoot = root;
+        new Thread(() -> {
+            File zipFile = null;
+            boolean success = false;
+            try {
+                File exportDir = new File(getCacheDir(), "notes_export");
+                if (!exportDir.isDirectory()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    exportDir.mkdirs();
+                }
+                File[] oldFiles = exportDir.listFiles();
+                if (oldFiles != null) {
+                    for (File old : oldFiles) {
+                        if (old.isFile()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            old.delete();
+                        }
+                    }
+                }
+                String stamp = new SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US)
+                        .format(new Date());
+                String fileName = getString(R.string.notes_export_title)
+                        + " (" + stamp + ").zip";
+                zipFile = new File(exportDir, fileName);
+                zipNotes(notesRoot, zipFile);
+                success = zipFile.isFile();
+            } catch (Exception e) {
+                AppLog.log("NOTES", "export failed: " + e);
+            }
+            final boolean ok = success;
+            final File result = zipFile;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                exportButton.setEnabled(true);
+                if (!ok || result == null) {
+                    Toast.makeText(this, R.string.notes_export_failed,
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                shareNotesArchive(result);
+            });
+        }, "notes-export").start();
+    }
+
+    private static void zipNotes(File rootDir, File zipFile) throws IOException {
+        try (ZipOutputStream zip = new ZipOutputStream(
+                new BufferedOutputStream(new FileOutputStream(zipFile)))) {
+            zipNotesDirectory(rootDir, "", zip);
+        }
+    }
+
+    private static void zipNotesDirectory(File dir, String prefix,
+                                          ZipOutputStream zip) throws IOException {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        Arrays.sort(files, (left, right) ->
+                left.getName().compareToIgnoreCase(right.getName()));
+        byte[] buffer = new byte[8192];
+        for (File file : files) {
+            if (file.getName().startsWith(".")) continue;
+            String entryName = prefix + file.getName();
+            if (file.isDirectory()) {
+                zip.putNextEntry(new ZipEntry(entryName + "/"));
+                zip.closeEntry();
+                zipNotesDirectory(file, entryName + "/", zip);
+            } else if (NoteStore.isNoteFile(file)) {
+                zip.putNextEntry(new ZipEntry(entryName));
+                try (FileInputStream in = new FileInputStream(file)) {
+                    int read;
+                    while ((read = in.read(buffer)) > 0) {
+                        zip.write(buffer, 0, read);
+                    }
+                }
+                zip.closeEntry();
+            }
+        }
+    }
+
+    private void shareNotesArchive(File zipFile) {
+        Uri uri = NotesExportProvider.uriForFile(zipFile);
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("application/zip");
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.putExtra(Intent.EXTRA_SUBJECT, zipFile.getName());
+        send.putExtra(Intent.EXTRA_TITLE, zipFile.getName());
+        send.setClipData(ClipData.newUri(getContentResolver(), zipFile.getName(), uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent save = new Intent(this, SaveNotesExportActivity.class);
+        save.setData(uri);
+        save.putExtra(Intent.EXTRA_TITLE, zipFile.getName());
+        try {
+            Intent chooser = Intent.createChooser(send,
+                    getString(R.string.notes_export_chooser));
+            if (Build.VERSION.SDK_INT >= 34) {
+                addSaveChooserAction(chooser, save);
+            } else {
+                LabeledIntent labeledSave = new LabeledIntent(save, getPackageName(),
+                        R.string.notes_export_save, R.drawable.ic_save);
+                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS,
+                        new Intent[]{labeledSave});
+            }
+            startActivity(chooser);
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.notes_export_failed,
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @TargetApi(34)
+    private void addSaveChooserAction(Intent chooser, Intent save) {
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent pending = PendingIntent.getActivity(this, 7001, save, flags);
+        ChooserAction action = new ChooserAction.Builder(
+                Icon.createWithResource(this, R.drawable.ic_save),
+                getString(R.string.notes_export_save),
+                pending).build();
+        chooser.putExtra(Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS,
+                new ChooserAction[]{action});
     }
 
     private void openNote(File note, boolean isNew) {

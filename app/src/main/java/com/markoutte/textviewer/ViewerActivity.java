@@ -9165,10 +9165,6 @@ public class ViewerActivity extends Activity {
             PdfDocumentCache.showManagerDialog(this);
             return true;
         }
-        if (id == R.id.action_event_log) {
-            AppLog.showDialog(this);
-            return true;
-        }
         if (id == R.id.action_wrap) {
             wrap = !wrap;
             getSharedPreferences(PREFS, MODE_PRIVATE)

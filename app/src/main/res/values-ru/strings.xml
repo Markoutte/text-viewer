@@ -199,7 +199,6 @@
     <string name="cached_data_total">Всего: %1$d документов, %2$s</string>
     <string name="cached_data_deleted">Кэш удалён</string>
     <string name="cached_data_cleared">Все кэши очищены</string>
-    <string name="open_event_log">Открыть журнал событий</string>
     <string name="event_log_title">Журнал событий</string>
     <string name="event_log_empty">Журнал событий пуст.</string>
     <string name="event_log_copy">Копировать</string>
@@ -222,6 +221,12 @@
     <string name="notes_default_folder">Новая папка</string>
     <string name="notes_default_note">Новая заметка</string>
     <string name="notes_collapse_folder">Свернуть %1$s</string>
+    <string name="notes_export">Экспорт заметок</string>
+    <string name="notes_export_title">Мои заметки</string>
+    <string name="notes_export_save">Сохранить на телефон</string>
+    <string name="notes_export_saved">Архив сохранён</string>
+    <string name="notes_export_chooser">Отправить архив</string>
+    <string name="notes_export_failed">Не удалось экспортировать заметки</string>
     <string name="notes_search_hint">Поиск заметок</string>
     <string name="notes_search_empty">Подходящих заметок нет</string>
     <string name="notes_empty">Заметок пока нет. Создайте папку или заметку кнопками внизу.</string>

@@ -63,6 +63,20 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".SaveNotesExportActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="true"
+            android:icon="@drawable/ic_save"
+            android:label="@string/notes_export_save"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <provider
+            android:name=".NotesExportProvider"
+            android:authorities="com.markoutte.textviewer.notes_export"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <activity
             android:name=".NoteEditorActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="false"

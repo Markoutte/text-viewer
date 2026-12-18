@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
     private static final String ACTION_NEW_NOTE =
             "com.markoutte.textviewer.action.NEW_NOTE";
+    private int appInfoTapCount;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +57,13 @@ public class MainActivity extends Activity {
         TextView appInfo = findViewById(R.id.app_info);
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
+        appInfo.setOnClickListener(v -> {
+            appInfoTapCount++;
+            if (appInfoTapCount >= 5) {
+                appInfoTapCount = 0;
+                AppLog.showDialog(this);
+            }
+        });
     }
 
     @Override
