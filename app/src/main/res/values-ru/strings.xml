@@ -224,6 +224,11 @@
     <string name="notes_export">Экспорт заметок</string>
     <string name="notes_export_title">Мои заметки</string>
     <string name="notes_export_save">Сохранить на телефон</string>
+    <string name="notes_export_save_clear">Сохранить и очистить</string>
+    <string name="notes_clear_confirm_title">Очистить заметки?</string>
+    <string name="notes_clear_confirm_message">Все заметки и папки будут удалены из приложения. Сохранённый архив останется на телефоне.</string>
+    <string name="notes_clear_action">Очистить</string>
+    <string name="notes_cleared">Заметки очищены</string>
     <string name="notes_export_saved">Архив сохранён</string>
     <string name="notes_export_chooser">Отправить архив</string>
     <string name="notes_export_failed">Не удалось экспортировать заметки</string>
@@ -235,7 +240,7 @@
     <string name="notes_rename">Переименовать</string>
     <string name="notes_rename_failed">Не удалось переименовать элемент.</string>
     <string name="notes_delete">Удалить</string>
-    <string name="notes_delete_confirm">Удалить «%1$s»?</string>
+    <string name="notes_delete_confirm">Удалить без возможности восстановления?</string>
     <string name="note_placeholder">Начните писать…</string>
     <string name="note_saving">Сохранение…</string>
     <string name="note_saved">Сохранено</string>

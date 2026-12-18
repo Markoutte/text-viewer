@@ -831,16 +831,25 @@ public class NotesActivity extends Activity {
         Intent save = new Intent(this, SaveNotesExportActivity.class);
         save.setData(uri);
         save.putExtra(Intent.EXTRA_TITLE, zipFile.getName());
+        Intent saveAndClear = new Intent(save);
+        saveAndClear.putExtra(SaveNotesExportActivity.EXTRA_CLEAR_NOTES, true);
         try {
             Intent chooser = Intent.createChooser(send,
                     getString(R.string.notes_export_chooser));
             if (Build.VERSION.SDK_INT >= 34) {
-                addSaveChooserAction(chooser, save);
+                addSaveChooserAction(chooser, save, R.string.notes_export_save,
+                        R.drawable.ic_save, 7001);
+                addSaveChooserAction(chooser, saveAndClear,
+                        R.string.notes_export_save_clear,
+                        R.drawable.ic_delete, 7002);
             } else {
                 LabeledIntent labeledSave = new LabeledIntent(save, getPackageName(),
                         R.string.notes_export_save, R.drawable.ic_save);
+                LabeledIntent labeledClear = new LabeledIntent(saveAndClear,
+                        getPackageName(), R.string.notes_export_save_clear,
+                        R.drawable.ic_delete);
                 chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS,
-                        new Intent[]{labeledSave});
+                        new Intent[]{labeledSave, labeledClear});
             }
             startActivity(chooser);
         } catch (Exception e) {
@@ -850,18 +859,30 @@ public class NotesActivity extends Activity {
     }
 
     @TargetApi(34)
-    private void addSaveChooserAction(Intent chooser, Intent save) {
+    private void addSaveChooserAction(Intent chooser, Intent save,
+                                      int labelRes, int iconRes, int requestCode) {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
         }
-        PendingIntent pending = PendingIntent.getActivity(this, 7001, save, flags);
+        PendingIntent pending = PendingIntent.getActivity(this, requestCode, save, flags);
         ChooserAction action = new ChooserAction.Builder(
-                Icon.createWithResource(this, R.drawable.ic_save),
-                getString(R.string.notes_export_save),
+                Icon.createWithResource(this, iconRes),
+                getString(labelRes),
                 pending).build();
-        chooser.putExtra(Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS,
-                new ChooserAction[]{action});
+        android.os.Parcelable[] existing = chooser.getParcelableArrayExtra(
+                Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS);
+        ChooserAction[] actions;
+        if (existing == null) {
+            actions = new ChooserAction[1];
+        } else {
+            actions = new ChooserAction[existing.length + 1];
+            for (int i = 0; i < existing.length; i++) {
+                actions[i] = (ChooserAction) existing[i];
+            }
+        }
+        actions[actions.length - 1] = action;
+        chooser.putExtra(Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS, actions);
     }
 
     private void openNote(File note, boolean isNew) {
@@ -946,7 +967,6 @@ public class NotesActivity extends Activity {
                 getString(R.string.notes_delete)
         };
         new AlertDialog.Builder(this)
-                .setTitle(NoteStore.displayName(file))
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) promptRename(file);
                     else confirmDelete(file);
@@ -993,10 +1013,30 @@ public class NotesActivity extends Activity {
     }
 
     private void confirmDelete(final File file) {
+        LinearLayout titleBox = new LinearLayout(this);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+        int titlePadH = dp(24);
+        titleBox.setPadding(titlePadH, dp(16), titlePadH, dp(4));
+        TextView titleView = new TextView(this);
+        titleView.setText(R.string.notes_delete);
+        titleView.setTextColor(color(R.color.text_primary));
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleBox.addView(titleView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView nameView = new TextView(this);
+        nameView.setText(NoteStore.displayName(file));
+        nameView.setTextColor(color(R.color.text_secondary));
+        nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        nameView.setMaxLines(2);
+        nameView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nameParams.topMargin = dp(2);
+        titleBox.addView(nameView, nameParams);
         new AlertDialog.Builder(this)
-                .setTitle(R.string.notes_delete)
-                .setMessage(getString(R.string.notes_delete_confirm,
-                        NoteStore.displayName(file)))
+                .setCustomTitle(titleBox)
+                .setMessage(R.string.notes_delete_confirm)
                 .setPositiveButton(R.string.notes_delete, (dialog, which) -> {
                     boolean containedSelection = selectedFolder != null
                             && NoteStore.isInside(file, selectedFolder);

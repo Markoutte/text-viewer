@@ -224,6 +224,11 @@
     <string name="notes_export">Export notes</string>
     <string name="notes_export_title">My notes</string>
     <string name="notes_export_save">Save to phone</string>
+    <string name="notes_export_save_clear">Save and clear</string>
+    <string name="notes_clear_confirm_title">Clear notes?</string>
+    <string name="notes_clear_confirm_message">All notes and folders will be deleted from the app. The saved archive will remain on your phone.</string>
+    <string name="notes_clear_action">Clear</string>
+    <string name="notes_cleared">Notes cleared</string>
     <string name="notes_export_saved">Archive saved</string>
     <string name="notes_export_chooser">Send archive</string>
     <string name="notes_export_failed">Could not export notes</string>
@@ -235,7 +240,7 @@
     <string name="notes_rename">Rename</string>
     <string name="notes_rename_failed">Could not rename the item.</string>
     <string name="notes_delete">Delete</string>
-    <string name="notes_delete_confirm">Delete &quot;%1$s&quot;?</string>
+    <string name="notes_delete_confirm">Delete without possibility of recovery?</string>
     <string name="note_placeholder">Start writing…</string>
     <string name="note_saving">Saving…</string>
     <string name="note_saved">Saved</string>

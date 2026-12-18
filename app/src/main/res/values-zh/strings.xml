@@ -224,6 +224,11 @@
     <string name="notes_export">导出笔记</string>
     <string name="notes_export_title">我的笔记</string>
     <string name="notes_export_save">保存到手机</string>
+    <string name="notes_export_save_clear">保存并清空</string>
+    <string name="notes_clear_confirm_title">清空笔记？</string>
+    <string name="notes_clear_confirm_message">应用中的所有笔记和文件夹将被删除，已保存的压缩包会保留在手机上。</string>
+    <string name="notes_clear_action">清空</string>
+    <string name="notes_cleared">笔记已清空</string>
     <string name="notes_export_saved">压缩包已保存</string>
     <string name="notes_export_chooser">发送压缩包</string>
     <string name="notes_export_failed">无法导出笔记</string>
@@ -235,7 +240,7 @@
     <string name="notes_rename">重命名</string>
     <string name="notes_rename_failed">无法重命名项目。</string>
     <string name="notes_delete">删除</string>
-    <string name="notes_delete_confirm">删除“%1$s”？</string>
+    <string name="notes_delete_confirm">删除后无法恢复？</string>
     <string name="note_placeholder">开始书写…</string>
     <string name="note_saving">正在保存…</string>
     <string name="note_saved">已保存</string>
