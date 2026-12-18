@@ -501,6 +501,16 @@ public class ViewerActivity extends Activity {
     private int fontTextAnchorOldScrollY;
     private float zoomFocusScreenX;
     private float zoomFocusScreenY;
+    private boolean imageZoomTrackingTap;
+    private boolean imageZoomSecondTap;
+    private boolean imageZoomDragging;
+    private long imageZoomDownTime;
+    private float imageZoomDownX;
+    private float imageZoomDownY;
+    private long imageZoomLastTapUpTime;
+    private float imageZoomLastTapX;
+    private float imageZoomLastTapY;
+    private float imageZoomLastY;
     private boolean previewAnchorValid;
     private float previewAnchorContentY;
     private float previewAnchorFocusScreenY;
@@ -3436,6 +3446,157 @@ public class ViewerActivity extends Activity {
                 || imagePreviewWebView != null;
     }
 
+    private boolean isZoomableImagePreview() {
+        return imagePreviewWebView != null
+                || (kind == Kind.IMAGE && isPreviewActive() && !isHexEditing());
+    }
+
+    private boolean handleImageZoomGesture(MotionEvent event) {
+        if (!isZoomableImagePreview()) {
+            resetImageZoomGesture();
+            return false;
+        }
+        int action = event.getActionMasked();
+        long now = SystemClock.uptimeMillis();
+        int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        int doubleTapSlop = ViewConfiguration.get(this).getScaledDoubleTapSlop();
+        float x = event.getX();
+        float y = event.getY();
+        if (action == MotionEvent.ACTION_DOWN) {
+            imageZoomSecondTap = false;
+            imageZoomDragging = false;
+            imageZoomTrackingTap = false;
+            if (event.getPointerCount() == 1 && isTouchOnDocumentArea(event)) {
+                if (imageZoomLastTapUpTime > 0
+                        && now - imageZoomLastTapUpTime <= ViewConfiguration.getDoubleTapTimeout()
+                        && Math.abs(x - imageZoomLastTapX) <= doubleTapSlop
+                        && Math.abs(y - imageZoomLastTapY) <= doubleTapSlop) {
+                    imageZoomSecondTap = true;
+                    imageZoomLastTapUpTime = 0;
+                    imageZoomDownX = x;
+                    imageZoomDownY = y;
+                    imageZoomDownTime = now;
+                    imageZoomLastY = y;
+                } else {
+                    imageZoomTrackingTap = true;
+                    imageZoomDownX = x;
+                    imageZoomDownY = y;
+                    imageZoomDownTime = now;
+                    imageZoomLastTapUpTime = 0;
+                }
+            } else {
+                imageZoomLastTapUpTime = 0;
+            }
+            return false;
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            if (imageZoomDragging) {
+                imageZoomDragging = false;
+                imageZoomSecondTap = false;
+                return true;
+            }
+            imageZoomTrackingTap = false;
+            imageZoomSecondTap = false;
+            imageZoomLastTapUpTime = 0;
+            return false;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (event.getPointerCount() > 1) {
+                if (imageZoomDragging) return true;
+                imageZoomTrackingTap = false;
+                imageZoomSecondTap = false;
+                imageZoomLastTapUpTime = 0;
+                return false;
+            }
+            if (imageZoomDragging) {
+                float dy = imageZoomLastY - y;
+                imageZoomLastY = y;
+                applyImageZoomDrag(dy);
+                return true;
+            }
+            if (imageZoomSecondTap) {
+                float dx = x - imageZoomDownX;
+                float dy = y - imageZoomDownY;
+                if (Math.abs(dy) > touchSlop && Math.abs(dy) > Math.abs(dx)) {
+                    imageZoomDragging = true;
+                    imageZoomLastY = y;
+                    cancelWebViewTouch(event);
+                    return true;
+                }
+                if (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop) {
+                    imageZoomSecondTap = false;
+                }
+                return false;
+            }
+            if (imageZoomTrackingTap) {
+                if (Math.abs(x - imageZoomDownX) > touchSlop
+                        || Math.abs(y - imageZoomDownY) > touchSlop) {
+                    imageZoomTrackingTap = false;
+                    imageZoomLastTapUpTime = 0;
+                }
+            }
+            return false;
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            if (imageZoomDragging) {
+                imageZoomDragging = false;
+                imageZoomSecondTap = false;
+                imageZoomTrackingTap = false;
+                return true;
+            }
+            if (imageZoomSecondTap) {
+                imageZoomSecondTap = false;
+                imageZoomTrackingTap = false;
+                imageZoomLastTapUpTime = 0;
+                return false;
+            }
+            if (imageZoomTrackingTap) {
+                boolean clean = now - imageZoomDownTime
+                        <= ViewConfiguration.getDoubleTapTimeout()
+                        && Math.abs(x - imageZoomDownX) <= touchSlop
+                        && Math.abs(y - imageZoomDownY) <= touchSlop;
+                imageZoomTrackingTap = false;
+                if (clean) {
+                    imageZoomLastTapUpTime = now;
+                    imageZoomLastTapX = x;
+                    imageZoomLastTapY = y;
+                } else {
+                    imageZoomLastTapUpTime = 0;
+                }
+            }
+            return false;
+        }
+        if (action == MotionEvent.ACTION_CANCEL) {
+            resetImageZoomGesture();
+            return false;
+        }
+        return false;
+    }
+
+    private void resetImageZoomGesture() {
+        imageZoomTrackingTap = false;
+        imageZoomSecondTap = false;
+        imageZoomDragging = false;
+        imageZoomLastTapUpTime = 0;
+    }
+
+    private void cancelWebViewTouch(MotionEvent event) {
+        MotionEvent cancel = MotionEvent.obtain(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+    }
+
+    private void applyImageZoomDrag(float deltaY) {
+        if (Math.abs(deltaY) < 0.5f) return;
+        ObservableWebView target = imagePreviewWebView != null ? imagePreviewWebView : webView;
+        if (target == null) return;
+        float sensitivity = 200f * getResources().getDisplayMetrics().density;
+        float factor = (float) Math.exp(deltaY / sensitivity);
+        factor = Math.max(0.5f, Math.min(2f, factor));
+        target.zoomBy(factor);
+    }
+
     private void closeImagePreview() {
         if (imagePreviewWebView == null) return;
         ObservableWebView view = imagePreviewWebView;
@@ -3525,7 +3686,7 @@ public class ViewerActivity extends Activity {
         view.setHorizontalScrollBarEnabled(false);
         view.setOverScrollMode(View.OVER_SCROLL_NEVER);
         view.setOnScrollListener(scrollY -> {
-            if (imagePreviewWebView == view && !pinching) {
+            if (imagePreviewWebView == view && !pinching && !imageZoomDragging) {
                 handleDocumentScroll(scrollY);
             }
         });
@@ -10597,6 +10758,10 @@ public class ViewerActivity extends Activity {
             windowOffsetY = event.getRawY() - event.getY();
         }
         trackPdfPinchGesture(event);
+        if (isZoomableImagePreview()) {
+            if (handleImageZoomGesture(event)) return true;
+            return super.dispatchTouchEvent(event);
+        }
         if (isImagePreview() || isDotPreview()) {
             // The WebView handles pinch zoom and panning of images/graphs itself.
             return super.dispatchTouchEvent(event);
