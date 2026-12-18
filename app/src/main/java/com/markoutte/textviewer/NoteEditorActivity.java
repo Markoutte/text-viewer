@@ -43,9 +43,7 @@ public class NoteEditorActivity extends Activity {
     private boolean pendingDirty;
     private boolean finishing;
     private boolean destroyed;
-    private boolean autoNamingEnabled;
     private boolean autoFocusEditor;
-    private String lastAutoTitle;
 
     private final Runnable saveRunnable = new Runnable() {
         @Override
@@ -75,10 +73,6 @@ public class NoteEditorActivity extends Activity {
         webView = findViewById(R.id.note_web);
         buildFormatBar(findViewById(R.id.note_format_bar));
         pendingMarkdown = NoteStore.read(noteFile);
-        lastAutoTitle = deriveTitle(pendingMarkdown);
-        String currentName = NoteStore.displayName(noteFile);
-        autoNamingEnabled = isUntitledDefaultName(currentName)
-                || matchesAutoTitle(currentName, lastAutoTitle);
         setupWebView();
         String html = PreviewHtml.noteEditor(pendingMarkdown, ThemeUtil.isNight(this),
                 getString(R.string.note_placeholder));
@@ -248,82 +242,7 @@ public class NoteEditorActivity extends Activity {
         if (noteFile == null) return;
         pendingMarkdown = markdown == null ? "" : markdown;
         NoteStore.write(noteFile, pendingMarkdown);
-        maybeAutoRename(pendingMarkdown);
         pendingDirty = false;
-    }
-
-    private void maybeAutoRename(String markdown) {
-        if (!autoNamingEnabled) return;
-        String derived = deriveTitle(markdown);
-        if (derived == null) {
-            lastAutoTitle = null;
-            return;
-        }
-        if (lastAutoTitle != null && derived.equals(lastAutoTitle)) return;
-        File renamed = NoteStore.renameTo(noteFile, derived);
-        if (renamed != null) {
-            noteFile = renamed;
-            lastAutoTitle = derived;
-        }
-    }
-
-    private static String deriveTitle(String markdown) {
-        if (markdown == null) return null;
-        String[] lines = markdown.split("\r?\n");
-        String heading = null;
-        String firstLine = null;
-        for (String line : lines) {
-            String trimmed = line == null ? "" : line.trim();
-            if (trimmed.isEmpty()) continue;
-            if (firstLine == null) firstLine = trimmed;
-            int hashes = 0;
-            while (hashes < trimmed.length() && trimmed.charAt(hashes) == '#') hashes++;
-            if (hashes >= 1 && hashes <= 6 && hashes < trimmed.length()
-                    && Character.isWhitespace(trimmed.charAt(hashes))) {
-                heading = trimmed.substring(hashes).trim();
-                while (heading.endsWith("#")) {
-                    heading = heading.substring(0, heading.length() - 1).trim();
-                }
-                break;
-            }
-        }
-        String source = heading != null && !heading.isEmpty() ? heading : firstLine;
-        if (source == null) return null;
-        source = source.replaceAll("[*_`~>#]+", " ")
-                .replaceAll("\\s+", " ").trim();
-        if (source.isEmpty()) return null;
-        if (source.length() > 50) source = source.substring(0, 50).trim();
-        if (source.isEmpty()) return null;
-        return NoteStore.sanitizeName(source, "Note");
-    }
-
-    private boolean isUntitledDefaultName(String name) {
-        if (name == null) return false;
-        String marker = getString(R.string.notes_untitled, 0);
-        int digit = marker.lastIndexOf('0');
-        String prefix = digit >= 0 ? marker.substring(0, digit) : marker;
-        if (!name.startsWith(prefix)) return false;
-        String tail = name.substring(prefix.length()).trim();
-        if (tail.isEmpty()) return false;
-        for (int i = 0; i < tail.length(); i++) {
-            if (!Character.isDigit(tail.charAt(i))) return false;
-        }
-        return true;
-    }
-
-    private static boolean matchesAutoTitle(String currentName, String autoTitle) {
-        if (currentName == null || autoTitle == null) return false;
-        if (currentName.equals(autoTitle)) return true;
-        if (!currentName.startsWith(autoTitle + " (") || !currentName.endsWith(")")) {
-            return false;
-        }
-        String suffix = currentName.substring(autoTitle.length() + 2,
-                currentName.length() - 1);
-        if (suffix.isEmpty()) return false;
-        for (int i = 0; i < suffix.length(); i++) {
-            if (!Character.isDigit(suffix.charAt(i))) return false;
-        }
-        return true;
     }
 
     private void finishWithSave() {

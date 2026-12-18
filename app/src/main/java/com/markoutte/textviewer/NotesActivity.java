@@ -652,30 +652,24 @@ public class NotesActivity extends Activity {
         for (String raw : rawLines) {
             String trimmed = raw == null ? "" : raw.trim();
             if (trimmed.isEmpty()) continue;
-            boolean first = !firstContentSeen;
-            firstContentSeen = true;
-            if (first) {
-                String heading = extractHeading(trimmed);
-                if (heading != null) {
-                    String cleanedHeading = cleanInlineMarkdown(heading);
-                    if (!cleanedHeading.isEmpty() && (title == null
-                            || cleanedHeading.equalsIgnoreCase(title))) {
-                        if (title == null) title = cleanedHeading;
-                        continue;
-                    }
-                }
-            }
             if (trimmed.equals("---") || trimmed.equals("***") || trimmed.equals("___")) {
                 continue;
             }
             if (trimmed.startsWith("```")) continue;
             String line = cleanPreviewLine(trimmed);
             if (line.isEmpty()) continue;
-            if (title != null && bodyLines.isEmpty() && line.equalsIgnoreCase(title)) {
-                continue;
+            if (!firstContentSeen) {
+                firstContentSeen = true;
+                if (title == null) {
+                    title = line;
+                    continue;
+                }
+                if (line.equalsIgnoreCase(title)) continue;
+                bodyLines.add(line);
+            } else {
+                bodyLines.add(line);
             }
-            bodyLines.add(line);
-            if (bodyLines.size() >= (title != null ? 2 : 3)) break;
+            if (bodyLines.size() >= 2) break;
         }
         if (bodyLines.isEmpty() && title == null) {
             String fallback = cleanInlineMarkdown(name);
@@ -1009,7 +1003,19 @@ public class NotesActivity extends Activity {
                     dialog.dismiss();
                 }));
         dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
         input.requestFocus();
+        input.post(() -> {
+            if (!dialog.isShowing()) return;
+            InputMethodManager imm = (InputMethodManager) getSystemService(
+                    INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
     }
 
     private void confirmDelete(final File file) {
