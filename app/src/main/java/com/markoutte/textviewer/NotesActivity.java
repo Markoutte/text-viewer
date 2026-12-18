@@ -649,8 +649,7 @@ public class NotesActivity extends Activity {
         String[] rawLines = source.split("\n", -1);
         String name = displayName == null ? "" : displayName.trim();
         String title = name.isEmpty() || isUntitledDefaultName(name) ? null : name;
-        List<String> bodyLines = new ArrayList<>();
-        boolean firstContentSeen = false;
+        StringBuilder body = new StringBuilder();
         for (String raw : rawLines) {
             String trimmed = raw == null ? "" : raw.trim();
             if (trimmed.isEmpty()) continue;
@@ -658,31 +657,33 @@ public class NotesActivity extends Activity {
                 continue;
             }
             if (trimmed.startsWith("```")) continue;
-            String line = cleanPreviewLine(trimmed);
+            if (isTableSeparatorLine(trimmed)) continue;
+            String line = cleanPreviewLine(trimmed).replace('|', ' ').trim();
             if (line.isEmpty()) continue;
-            if (!firstContentSeen) {
-                firstContentSeen = true;
-                if (title == null) {
-                    title = line;
-                    continue;
-                }
-                if (line.equalsIgnoreCase(title)) continue;
-                bodyLines.add(line);
-            } else {
-                bodyLines.add(line);
+            if (title != null && body.length() == 0 && line.equalsIgnoreCase(title)) {
+                continue;
             }
-            if (bodyLines.size() >= 2) break;
+            if (body.length() > 0) body.append(' ');
+            body.append(line);
+            if (body.length() >= 600) break;
         }
-        if (bodyLines.isEmpty() && title == null) {
+        if (body.length() == 0 && title == null) {
             String fallback = cleanInlineMarkdown(name);
-            if (!fallback.isEmpty()) bodyLines.add(fallback);
-        }
-        StringBuilder body = new StringBuilder();
-        for (int i = 0; i < bodyLines.size(); i++) {
-            if (i > 0) body.append('\n');
-            body.append(bodyLines.get(i));
+            if (!fallback.isEmpty()) body.append(fallback);
         }
         return new NotePreview(title, body.toString());
+    }
+
+    private static boolean isTableSeparatorLine(String line) {
+        if (line == null || line.indexOf('-') < 0) return false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c != '|' && c != '-' && c != ':' && c != ' '
+                    && c != '\t' && c != '+') {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean isUntitledDefaultName(String name) {
@@ -908,7 +909,8 @@ public class NotesActivity extends Activity {
         if (selectedFolder == null || !selectedFolder.isDirectory()) selectedFolder = root;
         final EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setHint(folder ? R.string.notes_folder_name_hint
                 : R.string.notes_note_name_hint);
         input.setText(folder ? getString(R.string.notes_default_folder)
@@ -980,7 +982,8 @@ public class NotesActivity extends Activity {
     private void promptRename(final File file) {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         String currentName = NoteStore.displayName(file);
         if (isUntitledDefaultName(currentName)) {
             input.setHint(currentName);
