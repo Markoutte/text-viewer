@@ -37,6 +37,28 @@ final class PreviewHtml {
                 .append("#note-content:focus{outline:none;}")
                 .append("#note-content li.note-task-item{list-style:none;}")
                 .append("#note-content li.note-task-item::marker{content:'';}")
+                .append("#note-content table{display:table;width:100%;table-layout:fixed;"
+                        + "border-collapse:collapse;margin:8px 0;}")
+                .append("#note-content th,#note-content td{border:1px solid var(--border);"
+                        + "padding:6px 8px;min-width:40px;vertical-align:top;"
+                        + "overflow-wrap:anywhere;word-break:break-word;}")
+                .append("#note-content th{background:var(--table-head);font-weight:600;"
+                        + "text-align:left;}")
+                .append("#note-content th.note-table-active,#note-content td.note-table-active{"
+                        + "outline:2px solid var(--link);outline-offset:-2px;}")
+                .append("#note-table-toolbar{position:fixed;left:50%;bottom:12px;"
+                        + "transform:translateX(-50%);display:none;align-items:center;"
+                        + "gap:2px;max-width:calc(100vw - 16px);padding:4px;"
+                        + "border-radius:24px;background:var(--code-bg);"
+                        + "border:1px solid var(--border);box-shadow:0 4px 18px rgba(0,0,0,.28);"
+                        + "z-index:1000;overflow-x:auto;}")
+                .append("#note-table-toolbar.visible{display:flex;}")
+                .append("#note-table-toolbar button{flex:0 0 auto;border:0;background:transparent;"
+                        + "color:var(--text);font-family:inherit;font-size:11px;font-weight:600;"
+                        + "padding:8px 9px;border-radius:18px;white-space:nowrap;cursor:pointer;}")
+                .append("#note-table-toolbar button:active{background:rgba(127,127,127,.25);}")
+                .append("#note-table-toolbar button:disabled{opacity:.35;}")
+                .append("#note-table-toolbar button.danger{color:#e53935;}")
                 .append("</style>")
                 .append("<main id=\"note-content\" contenteditable=\"true\" spellcheck=\"true\" "
                         + "data-placeholder=\"");

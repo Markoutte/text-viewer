@@ -256,5 +256,6 @@
     <string name="note_code">Код</string>
     <string name="note_link">Ссылка</string>
     <string name="notes_untitled">Без названия %1$d</string>
+    <string name="note_table">Таблица</string>
     <string name="note_todo">Задача</string>
 </resources>

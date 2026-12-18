@@ -145,6 +145,7 @@ public class NoteEditorActivity extends Activity {
         addFormatButton(bar, R.drawable.ic_format_quote, R.string.note_quote, "quote");
         addFormatButton(bar, R.drawable.ic_format_code, R.string.note_code, "code");
         addFormatButton(bar, R.drawable.ic_format_todo, R.string.note_todo, "todo");
+        addFormatButton(bar, R.drawable.ic_format_table, R.string.note_table, "table");
         addFormatButton(bar, R.drawable.ic_format_link, R.string.note_link, "link");
     }
 

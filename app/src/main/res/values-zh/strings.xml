@@ -256,5 +256,6 @@
     <string name="note_code">代码</string>
     <string name="note_link">链接</string>
     <string name="notes_untitled">未命名 %1$d</string>
+    <string name="note_table">表格</string>
     <string name="note_todo">待办</string>
 </resources>
