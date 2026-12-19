@@ -3674,6 +3674,32 @@ public class ViewerActivity extends Activity {
         imageZoomLastTapUpTime = 0;
     }
 
+    private void vibrateAudioButton() {
+        try {
+            android.os.Vibrator vibrator;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                android.os.VibratorManager manager =
+                        (android.os.VibratorManager) getSystemService(
+                                android.content.Context.VIBRATOR_MANAGER_SERVICE);
+                vibrator = manager != null ? manager.getDefaultVibrator() : null;
+            } else {
+                //noinspection deprecation
+                vibrator = (android.os.Vibrator) getSystemService(
+                        android.content.Context.VIBRATOR_SERVICE);
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(android.os.VibrationEffect.createOneShot(
+                        40L, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                //noinspection deprecation
+                vibrator.vibrate(40L);
+            }
+        } catch (Throwable ignored) {
+            // Vibration is best effort and may be unavailable on this device.
+        }
+    }
+
     private void cancelWebViewTouch(MotionEvent event) {
         MotionEvent cancel = MotionEvent.obtain(event);
         cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -5846,6 +5872,8 @@ public class ViewerActivity extends Activity {
         SwipeDownDismissLayout content = new SwipeDownDismissLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(6), dp(20), dp(16));
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
         content.setBackgroundColor(color(R.color.surface));
         content.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -5952,6 +5980,8 @@ public class ViewerActivity extends Activity {
         // pinned to the right edge; the recordings panel slides out below.
         FrameLayout audioHeaderRow = new FrameLayout(this);
         int headerHeight = dp(68);
+        audioHeaderRow.setClipChildren(false);
+        audioHeaderRow.setClipToPadding(false);
         audioHeaderRow.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, headerHeight));
 
@@ -5992,15 +6022,6 @@ public class ViewerActivity extends Activity {
                 dp(48), dp(48), android.view.Gravity.START
                 | android.view.Gravity.CENTER_VERTICAL);
         audioHeaderRow.addView(deleteButton, deleteParams);
-
-        final RecordingWaveView recordingWave = new RecordingWaveView(
-                this, color(R.color.accent));
-        recordingWave.setVisibility(View.GONE);
-        recordingWave.setAlpha(0f);
-        FrameLayout.LayoutParams waveParams = new FrameLayout.LayoutParams(
-                dp(64), dp(44), android.view.Gravity.START
-                | android.view.Gravity.CENTER_VERTICAL);
-        audioHeaderRow.addView(recordingWave, waveParams);
 
         final ImageButton expandButton = new ImageButton(this);
         expandButton.setImageResource(R.drawable.ic_chevron_up);
@@ -6309,10 +6330,42 @@ public class ViewerActivity extends Activity {
         });
 
         final List<Integer> recordingSamples = new ArrayList<>();
+        final boolean[] recordDragging = {false};
+        final float[] recordDownRawX = {0f};
+        final float[] recordDownRawY = {0f};
+        final float[] recordScaleTarget = {1.2f};
+        final AudioPulseDrawable[] recordPulse = {null};
+        final ValueAnimator[] recordScaleAnimator = {null};
         final Runnable[] samplerRef = new Runnable[1];
         samplerRef[0] = () -> {
             if (audioRecorder != null && audioRecorder.isRecording()) {
-                recordingSamples.add(audioRecorder.getMaxAmplitude());
+                int amplitude = audioRecorder.getMaxAmplitude();
+                recordingSamples.add(amplitude);
+                if (recordDragging[0] && recordPulse[0] != null) {
+                    float normalized = Math.max(0f, Math.min(1f, amplitude / 32767f));
+                    float level = (float) Math.sqrt(normalized);
+                    float target = 1.2f + 0.8f * level;
+                    target = Math.max(1.2f, Math.min(2f, target));
+                    if (Math.abs(target - recordScaleTarget[0]) >= 0.02f) {
+                        recordScaleTarget[0] = target;
+                        if (recordScaleAnimator[0] != null) {
+                            recordScaleAnimator[0].cancel();
+                            recordScaleAnimator[0] = null;
+                        }
+                        float from = recordPulse[0].getScale();
+                        ValueAnimator animator = ValueAnimator.ofFloat(from, target);
+                        animator.setDuration(150L);
+                        animator.setInterpolator(
+                                new android.view.animation.DecelerateInterpolator());
+                        animator.addUpdateListener(animation -> {
+                            if (recordPulse[0] != null) {
+                                recordPulse[0].setScale((Float) animation.getAnimatedValue());
+                            }
+                        });
+                        recordScaleAnimator[0] = animator;
+                        animator.start();
+                    }
+                }
                 audioHandler.postDelayed(samplerRef[0], 70L);
             }
         };
@@ -6328,18 +6381,6 @@ public class ViewerActivity extends Activity {
                 if (recorder.start(file)) {
                     audioRecorder = recorder;
                     recordingSamples.clear();
-                    recordButton.setAlpha(0.65f);
-                    recordingWave.animate().cancel();
-                    recordingWave.setVisibility(View.VISIBLE);
-                    recordingWave.setAlpha(0f);
-                    recordingWave.setTranslationX(-dp(12));
-                    recordingWave.animate().alpha(1f).translationX(0f)
-                            .setDuration(180L).start();
-                    recordingWave.startWave();
-                    deleteButton.animate().cancel();
-                    deleteButton.animate().alpha(0f).setDuration(120L)
-                            .withEndAction(() -> deleteButton.setVisibility(View.GONE))
-                            .start();
                     audioHandler.postDelayed(samplerRef[0], 70L);
                 } else {
                     Toast.makeText(ViewerActivity.this,
@@ -6360,15 +6401,6 @@ public class ViewerActivity extends Activity {
             long duration = audioRecorder.stop();
             audioRecorder = null;
             recordButton.setAlpha(1f);
-            recordingWave.stopWave();
-            recordingWave.animate().cancel();
-            recordingWave.animate().alpha(0f).setDuration(160L)
-                    .withEndAction(() -> recordingWave.setVisibility(View.GONE))
-                    .start();
-            deleteButton.animate().cancel();
-            deleteButton.setVisibility(View.VISIBLE);
-            deleteButton.setAlpha(0f);
-            deleteButton.animate().alpha(1f).setDuration(160L).start();
             if (duration >= 0 && recordedFile != null && recordedFile.isFile()) {
                 String waveform = buildWaveformString(recordingSamples);
                 CommentAudio audio = new CommentAudio(0, 0,
@@ -6394,7 +6426,10 @@ public class ViewerActivity extends Activity {
             int action = event.getActionMasked();
             if (action == android.view.MotionEvent.ACTION_DOWN) {
                 v.setPressed(true);
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                vibrateAudioButton();
+                if (v.getParent() != null) {
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                         && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                         != PackageManager.PERMISSION_GRANTED) {
@@ -6403,13 +6438,59 @@ public class ViewerActivity extends Activity {
                     return true;
                 }
                 startRecording.run();
+                if (audioRecorder != null && audioRecorder.isRecording()) {
+                    recordDragging[0] = true;
+                    recordDownRawX[0] = event.getRawX();
+                    recordDownRawY[0] = event.getRawY();
+                    if (recordScaleAnimator[0] != null) {
+                        recordScaleAnimator[0].cancel();
+                        recordScaleAnimator[0] = null;
+                    }
+                    AudioPulseDrawable pulse = new AudioPulseDrawable(color(R.color.danger));
+                    pulse.setScale(1.2f);
+                    recordPulse[0] = pulse;
+                    recordScaleTarget[0] = 1.2f;
+                    recordButton.setBackground(pulse);
+                    recordButton.setColorFilter(Color.WHITE);
+                    recordButton.setAlpha(1f);
+                    recordButton.setElevation(dp(12));
+                    recordButton.setTranslationX(0f);
+                    recordButton.setTranslationY(0f);
+                    recordButton.setScaleX(1f);
+                    recordButton.setScaleY(1f);
+                }
+                return true;
+            }
+            if (action == android.view.MotionEvent.ACTION_MOVE) {
+                if (recordDragging[0]) {
+                    v.setTranslationX(event.getRawX() - recordDownRawX[0]);
+                    v.setTranslationY(event.getRawY() - recordDownRawY[0]);
+                }
                 return true;
             }
             if (action == android.view.MotionEvent.ACTION_UP
                     || action == android.view.MotionEvent.ACTION_CANCEL) {
                 v.setPressed(false);
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                vibrateAudioButton();
+                if (v.getParent() != null) {
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                }
                 stopRecordingAndAppend.run();
+                if (recordScaleAnimator[0] != null) {
+                    recordScaleAnimator[0].cancel();
+                    recordScaleAnimator[0] = null;
+                }
+                recordPulse[0] = null;
+                recordScaleTarget[0] = 1.2f;
+                recordDragging[0] = false;
+                recordButton.setTranslationX(0f);
+                recordButton.setTranslationY(0f);
+                recordButton.setScaleX(1f);
+                recordButton.setScaleY(1f);
+                recordButton.setElevation(dp(3));
+                recordButton.setBackgroundResource(R.drawable.mic_button_background);
+                recordButton.clearColorFilter();
+                recordButton.setAlpha(1f);
                 return true;
             }
             return true;
@@ -6423,6 +6504,10 @@ public class ViewerActivity extends Activity {
                 saveTextNow.run();
             }
             audioHandler.removeCallbacksAndMessages(null);
+            if (recordScaleAnimator[0] != null) {
+                recordScaleAnimator[0].cancel();
+                recordScaleAnimator[0] = null;
+            }
             if (audioRecorder != null) {
                 audioRecorder.cancel();
                 audioRecorder = null;
