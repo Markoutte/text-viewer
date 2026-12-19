@@ -80,12 +80,12 @@ public class NotesActivity extends Activity {
     private final Set<String> expandedFolders = new HashSet<>();
     private LinearLayout tree;
     private TextView subtitle;
-    private ScrollView scroll;
-    private LinearLayout actionPill;
-    private View notesToolbar;
-    private View notesToolbarDivider;
+    protected ScrollView scroll;
+    protected LinearLayout actionPill;
+    protected View notesToolbar;
+    protected View notesToolbarDivider;
     private boolean chromeHidden;
-    private boolean suppressChromeScroll;
+    protected boolean suppressChromeScroll;
     private int lastChromeScrollY;
     private int toolbarFullHeight;
     private ValueAnimator toolbarAnimator;
@@ -117,7 +117,7 @@ public class NotesActivity extends Activity {
     };
     private static final int REQUEST_RECORD_AUDIO = 2005;
     private boolean pendingAutoStartAudio;
-    private boolean searchActive;
+    protected boolean searchActive;
     private boolean updatingSearchField;
     private String searchQuery = "";
     private final Set<String> matchingNotes = new HashSet<>();
@@ -131,13 +131,31 @@ public class NotesActivity extends Activity {
     private long imeAnimationDurationMs;
     private int imeAnimationSamples;
     private int lastImeBottom;
+    private float notesPillImeLift;
+    private float notesPillSlideOffset;
+
+    protected boolean hostManagesLayout() {
+        return false;
+    }
+
+    protected boolean hostHandlesNotesScroll() {
+        return false;
+    }
+
+    protected void onSearchActiveChanged(boolean active) {
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
         AppLog.init(getApplicationContext());
+        if (hostManagesLayout()) return;
         setContentView(R.layout.activity_notes);
+        bindNotesPage();
+    }
+
+    protected void bindNotesPage() {
         NoteStore.cleanupSampleNotes(this);
         NoteStore.migrateLegacyNoteFiles(this);
         root = NoteStore.root(this);
@@ -275,10 +293,28 @@ public class NotesActivity extends Activity {
     static final String EXTRA_TAKE_PHOTO =
             "com.markoutte.textviewer.extra.TAKE_PHOTO";
 
+    protected void requestAudioShortcut() {
+        pendingAutoStartAudio = true;
+        if (newAudioButton != null) {
+            newAudioButton.post(this::startAudioFromShortcut);
+        }
+    }
+
+    protected void requestPhotoShortcut() {
+        if (newPhotoButton != null) {
+            newPhotoButton.post(this::takePhoto);
+        }
+    }
+
+    protected boolean isNotesSearchActive() {
+        return searchActive;
+    }
+
     @TargetApi(Build.VERSION_CODES.R)
     private void setupImeAnimation() {
         getWindow().setDecorFitsSystemWindows(false);
-        View rootView = findViewById(R.id.notes_root);
+        View rootView = findViewById(R.id.home_root);
+        if (rootView == null) rootView = findViewById(R.id.notes_root);
         if (rootView == null) return;
         rootView.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
@@ -365,9 +401,18 @@ public class NotesActivity extends Activity {
 
     private void applyPillImeInset(int imeBottom) {
         lastImeBottom = imeBottom;
+        notesPillImeLift = -Math.max(0, imeBottom - systemBarBottomInset);
+        applyNotesPillTranslation();
+    }
+
+    protected void setNotesPillSlide(float slideOffset) {
+        notesPillSlideOffset = slideOffset;
+        applyNotesPillTranslation();
+    }
+
+    private void applyNotesPillTranslation() {
         if (actionPill == null) return;
-        float lift = Math.max(0, imeBottom - systemBarBottomInset);
-        actionPill.setTranslationY(-lift);
+        actionPill.setTranslationY(notesPillImeLift + notesPillSlideOffset);
     }
 
     @Override
@@ -388,6 +433,7 @@ public class NotesActivity extends Activity {
     }
 
     private void onNotesScrolled() {
+        if (hostHandlesNotesScroll()) return;
         if (scroll == null) return;
         int y = scroll.getScrollY();
         int dy = y - lastChromeScrollY;
@@ -679,6 +725,7 @@ public class NotesActivity extends Activity {
     private void openSearch() {
         if (searchActive) return;
         searchActive = true;
+        onSearchActiveChanged(true);
         savedExpandedFolders.clear();
         savedExpandedFolders.addAll(expandedFolders);
         savedSelectedFolder = selectedFolder;
@@ -719,6 +766,7 @@ public class NotesActivity extends Activity {
     private void closeSearch() {
         if (!searchActive) return;
         searchActive = false;
+        onSearchActiveChanged(false);
         updatingSearchField = true;
         searchInput.setText("");
         updatingSearchField = false;

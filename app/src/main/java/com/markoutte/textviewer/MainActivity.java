@@ -1,31 +1,37 @@
 package com.markoutte.textviewer;
 
-import android.app.Activity;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
-import java.io.File;
-import java.io.InputStream;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.InputStream;
 import java.util.List;
 
-/** Launcher screen with recent files and primary file actions. */
-public class MainActivity extends Activity {
+/** Main screen with three swipeable pages: notes, footnotes and recent documents. */
+public class MainActivity extends NotesActivity {
 
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
     private static final String ACTION_NEW_NOTE =
@@ -36,30 +42,90 @@ public class MainActivity extends Activity {
             "com.markoutte.textviewer.action.RECORD_AUDIO";
     private static final String ACTION_TAKE_PHOTO =
             "com.markoutte.textviewer.action.TAKE_PHOTO";
+    private static final String HOME_PREFS = "home_screen";
+    private static final String KEY_SELECTED_PAGE = "selected_page";
+    private static final int PAGE_NOTES = 0;
+    private static final int PAGE_COMMENTS = 1;
+    private static final int PAGE_RECENT = 2;
+    private static final int PAGE_COUNT = 3;
+    private static final int SHORTCUT_AUDIO = 1;
+    private static final int SHORTCUT_PHOTO = 2;
+
     private int appInfoTapCount;
+    private int pendingShortcut;
+    private HomePager pager;
+    private PageDotsView pageDots;
+    private LinearLayout commentsList;
+    private ScrollView commentsScroll;
+    private ScrollView recentScroll;
+    private View commentsToolbar;
+    private View commentsToolbarDivider;
+    private View recentToolbar;
+    private View recentToolbarDivider;
+    private View recentActionPill;
+    private TextView appInfo;
+    private View[] pageHeaders;
+    private View[] pageDividers;
+    private View[] bottomChromes;
+    private ScrollView[] pageScrolls;
+    private final int[] headerFullHeights = new int[PAGE_COUNT];
+    private final ValueAnimator[] headerAnimators = new ValueAnimator[PAGE_COUNT];
+    private final int[] lastScrollY = new int[PAGE_COUNT];
+    private final boolean[] chromeHidden = new boolean[PAGE_COUNT];
+    private final float[] bottomHide = new float[PAGE_COUNT];
+    private final float[] pagerPillDistance = new float[PAGE_COUNT];
+    private final ValueAnimator[] bottomAnimators = new ValueAnimator[PAGE_COUNT];
+    private int currentPage = PAGE_NOTES;
+    private int nearestPage = PAGE_NOTES;
+
+    @Override
+    protected boolean hostManagesLayout() {
+        return true;
+    }
+
+    @Override
+    protected boolean hostHandlesNotesScroll() {
+        return true;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         AppLog.init(getApplicationContext());
         AppShortcuts.clearDynamicShortcuts(this);
         AppLog.log("UI", "MainActivity.onCreate");
-        setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
         if (handleShortcut(getIntent())) return;
         setContentView(R.layout.activity_main);
+        bindNotesPage();
+        setupHome();
+        int initialPage = loadSelectedPage();
+        if (pendingShortcut != 0) initialPage = PAGE_NOTES;
+        pager.setCurrentPage(initialPage, false);
+        updatePillPagerOffsets(initialPage);
+        if (pendingShortcut != 0) {
+            saveSelectedPage(PAGE_NOTES);
+            runPendingShortcut();
+        }
+    }
 
-        View openButton = findViewById(R.id.open_file_button);
-        openButton.setOnClickListener(v -> pickFile());
-        View newDocumentButton = findViewById(R.id.new_document_button);
-        newDocumentButton.setOnClickListener(v -> NewDocument.startPicker(this));
-        View commentsButton = findViewById(R.id.all_comments_button);
-        commentsButton.setOnClickListener(v -> CommentStore.showAllCommentsDialog(this));
-        View colorScreenButton = findViewById(R.id.color_screen_button);
-        colorScreenButton.setOnClickListener(v -> showColorPickerDialog());
-        View notebookButton = findViewById(R.id.notebook_button);
-        notebookButton.setOnClickListener(v -> startActivity(
-                new Intent(this, NotesActivity.class)));
-        TextView appInfo = findViewById(R.id.app_info);
+    private void setupHome() {
+        pager = findViewById(R.id.home_pager);
+        pageDots = findViewById(R.id.home_page_dots);
+        commentsList = findViewById(R.id.all_comments_list);
+        commentsScroll = findViewById(R.id.comments_scroll);
+        recentScroll = findViewById(R.id.recent_files_scroll);
+        commentsToolbar = findViewById(R.id.comments_toolbar);
+        commentsToolbarDivider = findViewById(R.id.comments_toolbar_divider);
+        recentToolbar = findViewById(R.id.recent_toolbar);
+        recentToolbarDivider = findViewById(R.id.recent_toolbar_divider);
+        recentActionPill = findViewById(R.id.recent_action_pill);
+        appInfo = findViewById(R.id.app_info);
+        View notesBack = findViewById(R.id.notes_back);
+        if (notesBack != null) notesBack.setVisibility(View.GONE);
+        View openFolder = findViewById(R.id.recent_open_folder);
+        openFolder.setOnClickListener(v -> pickFile());
+        View newDocument = findViewById(R.id.recent_new_document);
+        newDocument.setOnClickListener(v -> NewDocument.startPicker(this));
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
         appInfo.setOnClickListener(v -> {
@@ -69,13 +135,221 @@ public class MainActivity extends Activity {
                 AppLog.showDialog(this);
             }
         });
+        pageHeaders = new View[]{notesToolbar, commentsToolbar, recentToolbar};
+        pageDividers = new View[]{notesToolbarDivider, commentsToolbarDivider,
+                recentToolbarDivider};
+        bottomChromes = new View[]{actionPill, appInfo, recentActionPill};
+        pageScrolls = new ScrollView[]{scroll, commentsScroll, recentScroll};
+        if (pageDots != null) pageDots.setPageCount(PAGE_COUNT);
+        for (int i = 0; i < PAGE_COUNT; i++) {
+            final int page = i;
+            ScrollView scrollView = pageScrolls[page];
+            if (scrollView != null) {
+                scrollView.getViewTreeObserver().addOnScrollChangedListener(
+                        () -> onPageListScrolled(page));
+            }
+        }
+        pager.setOnPageChangeListener(new HomePager.OnPageChangeListener() {
+            @Override
+            public void onPageSelected(int position) {
+                onHomePageSelected(position);
+            }
+
+            @Override
+            public void onPageScrolled(float position) {
+                onHomePageScrolled(position);
+            }
+        });
+    }
+
+    private int loadSelectedPage() {
+        SharedPreferences prefs = getSharedPreferences(HOME_PREFS, Context.MODE_PRIVATE);
+        int page = prefs.getInt(KEY_SELECTED_PAGE, PAGE_NOTES);
+        return Math.max(0, Math.min(PAGE_COUNT - 1, page));
+    }
+
+    private void saveSelectedPage(int page) {
+        getSharedPreferences(HOME_PREFS, Context.MODE_PRIVATE)
+                .edit().putInt(KEY_SELECTED_PAGE, page).apply();
+    }
+
+    private void onHomePageSelected(int position) {
+        int page = Math.max(0, Math.min(PAGE_COUNT - 1, position));
+        currentPage = page;
+        nearestPage = page;
+        if (pageDots != null) pageDots.setSelectedPage(page);
+        saveSelectedPage(page);
+        showPageChrome(page);
+        resetScrollTracking(page);
+        if (page == PAGE_COMMENTS) {
+            AllCommentsActivity.refreshComments(this, commentsList);
+            resetScrollTracking(page);
+        } else if (page == PAGE_RECENT) {
+            refreshRecentFiles();
+            resetScrollTracking(page);
+        }
+        applyBottomTranslation(PAGE_NOTES);
+        applyBottomTranslation(PAGE_COMMENTS);
+        applyBottomTranslation(PAGE_RECENT);
+    }
+
+    private void onHomePageScrolled(float position) {
+        updatePillPagerOffsets(position);
+        int nearest = Math.max(0, Math.min(PAGE_COUNT - 1, Math.round(position)));
+        if (nearest != nearestPage) {
+            nearestPage = nearest;
+            showPageChrome(nearest);
+            resetScrollTracking(nearest);
+        }
+    }
+
+    private void updatePillPagerOffsets(float position) {
+        pagerPillDistance[PAGE_NOTES] = Math.max(0f,
+                Math.min(1f, Math.abs(position - PAGE_NOTES)));
+        pagerPillDistance[PAGE_RECENT] = Math.max(0f,
+                Math.min(1f, Math.abs(position - PAGE_RECENT)));
+        applyBottomTranslation(PAGE_NOTES);
+        applyBottomTranslation(PAGE_RECENT);
+    }
+
+    private void onPageListScrolled(int page) {
+        ScrollView scrollView = pageScrolls == null ? null : pageScrolls[page];
+        if (scrollView == null) return;
+        int y = scrollView.getScrollY();
+        int dy = y - lastScrollY[page];
+        lastScrollY[page] = y;
+        if (page != currentPage) return;
+        if (page == PAGE_NOTES && (searchActive || suppressChromeScroll)) return;
+        if (y <= dp(4)) {
+            setChromeHidden(page, false);
+            return;
+        }
+        int threshold = dp(6);
+        if (dy > threshold) setChromeHidden(page, true);
+        else if (dy < -threshold) setChromeHidden(page, false);
+    }
+
+    private void resetScrollTracking(int page) {
+        ScrollView scrollView = pageScrolls == null ? null : pageScrolls[page];
+        lastScrollY[page] = scrollView == null ? 0 : scrollView.getScrollY();
+    }
+
+    private void showPageChrome(int page) {
+        setChromeHidden(page, false);
+    }
+
+    private void setChromeHidden(int page, boolean hidden) {
+        if (chromeHidden[page] == hidden) return;
+        chromeHidden[page] = hidden;
+        animateHeader(page, hidden);
+        animateBottom(page, hidden);
+    }
+
+    private void animateHeader(final int page, boolean hidden) {
+        View header = pageHeaders == null ? null : pageHeaders[page];
+        if (header == null) return;
+        ValueAnimator old = headerAnimators[page];
+        headerAnimators[page] = null;
+        if (old != null) old.cancel();
+        if (headerFullHeights[page] <= 0 && header.getHeight() > 0) {
+            headerFullHeights[page] = header.getHeight();
+        }
+        int full = headerFullHeights[page] > 0 ? headerFullHeights[page] : dp(52);
+        ViewGroup.LayoutParams params = header.getLayoutParams();
+        int start = params.height >= 0 ? params.height
+                : (hidden ? header.getHeight() : 0);
+        if (!hidden) header.setVisibility(View.VISIBLE);
+        View divider = pageDividers == null ? null : pageDividers[page];
+        if (divider != null) {
+            divider.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        }
+        final int target = hidden ? 0 : full;
+        final ValueAnimator animator = ValueAnimator.ofInt(start, target);
+        animator.setDuration(180L);
+        animator.addUpdateListener(animation -> {
+            ViewGroup.LayoutParams lp = header.getLayoutParams();
+            lp.height = (Integer) animation.getAnimatedValue();
+            header.setLayoutParams(lp);
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (headerAnimators[page] != animator) return;
+                if (!chromeHidden[page]) {
+                    ViewGroup.LayoutParams lp = header.getLayoutParams();
+                    lp.height = headerFullHeights[page] > 0
+                            ? headerFullHeights[page] : ViewGroup.LayoutParams.WRAP_CONTENT;
+                    header.setLayoutParams(lp);
+                    header.setVisibility(View.VISIBLE);
+                } else {
+                    header.setVisibility(View.GONE);
+                }
+            }
+        });
+        headerAnimators[page] = animator;
+        animator.start();
+    }
+
+    private void animateBottom(final int page, boolean hidden) {
+        View bottom = bottomChromes == null ? null : bottomChromes[page];
+        if (bottom == null) return;
+        ValueAnimator old = bottomAnimators[page];
+        bottomAnimators[page] = null;
+        if (old != null) old.cancel();
+        final float from = bottomHide[page];
+        final float to = hidden ? 1f : 0f;
+        if (from == to) {
+            applyBottomTranslation(page);
+            return;
+        }
+        ValueAnimator animator = ValueAnimator.ofFloat(from, to);
+        animator.setDuration(hidden ? 140L : 180L);
+        animator.addUpdateListener(animation -> {
+            bottomHide[page] = (Float) animation.getAnimatedValue();
+            applyBottomTranslation(page);
+        });
+        bottomAnimators[page] = animator;
+        animator.start();
+    }
+
+    private void applyBottomTranslation(int page) {
+        View bottom = bottomChromes == null ? null : bottomChromes[page];
+        if (bottom == null) return;
+        float distance;
+        if (page == PAGE_COMMENTS) {
+            distance = bottomHide[page];
+        } else {
+            distance = Math.max(bottomHide[page], pagerPillDistance[page]);
+        }
+        float slide = bottomSlideDistance(page);
+        if (page == PAGE_NOTES) {
+            setNotesPillSlide(distance * slide);
+        } else {
+            bottom.setTranslationY(distance * slide);
+        }
+    }
+
+    private float bottomSlideDistance(int page) {
+        View bottom = bottomChromes == null ? null : bottomChromes[page];
+        int height = bottom != null && bottom.getHeight() > 0
+                ? bottom.getHeight() : dp(56);
+        return height + dp(40);
+    }
+
+    @Override
+    protected void onSearchActiveChanged(boolean active) {
+        if (pager != null) pager.setPagingEnabled(!active);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleShortcut(intent);
+        boolean handled = handleShortcut(intent);
+        if (!handled && pendingShortcut != 0) {
+            if (pager != null) pager.setCurrentPage(PAGE_NOTES, true);
+            runPendingShortcut();
+        }
     }
 
     private boolean handleShortcut(Intent intent) {
@@ -116,17 +390,22 @@ public class MainActivity extends Activity {
             return true;
         }
         if (ACTION_RECORD_AUDIO.equals(action)) {
-            Intent notes = new Intent(this, NotesActivity.class);
-            notes.putExtra(NotesActivity.EXTRA_START_AUDIO, true);
-            startActivity(notes);
-            finish();
-            return true;
+            pendingShortcut = SHORTCUT_AUDIO;
+            return false;
         }
-        Intent notes = new Intent(this, NotesActivity.class);
-        notes.putExtra(NotesActivity.EXTRA_TAKE_PHOTO, true);
-        startActivity(notes);
-        finish();
-        return true;
+        pendingShortcut = SHORTCUT_PHOTO;
+        return false;
+    }
+
+    private void runPendingShortcut() {
+        if (pendingShortcut == 0) return;
+        int action = pendingShortcut;
+        pendingShortcut = 0;
+        if (action == SHORTCUT_AUDIO) {
+            requestAudioShortcut();
+        } else if (action == SHORTCUT_PHOTO) {
+            requestPhotoShortcut();
+        }
     }
 
     private void showColorPickerDialog() {
@@ -148,7 +427,7 @@ public class MainActivity extends Activity {
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setGravity(android.view.Gravity.CENTER);
+            window.setGravity(Gravity.CENTER);
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(0.35f);
         }
@@ -156,7 +435,7 @@ public class MainActivity extends Activity {
         dialog.show();
         if (window != null) {
             window.setLayout(size, size);
-            window.setGravity(android.view.Gravity.CENTER);
+            window.setGravity(Gravity.CENTER);
         }
     }
 
@@ -183,7 +462,7 @@ public class MainActivity extends Activity {
             empty.setText(R.string.no_recent_files);
             empty.setTextColor(secondary);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-            empty.setGravity(android.view.Gravity.CENTER);
+            empty.setGravity(Gravity.CENTER);
             empty.setPadding(0, Math.round(28 * density), 0, Math.round(28 * density));
             list.addView(empty, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -290,6 +569,12 @@ public class MainActivity extends Activity {
         super.onResume();
         StorageAccess.rememberAccess(this);
         refreshRecentFiles();
+        AllCommentsActivity.refreshComments(this, commentsList);
+        if (pager != null) {
+            showPageChrome(currentPage);
+            resetScrollTracking(currentPage);
+            updatePillPagerOffsets(pager.getCurrentPosition());
+        }
     }
 
     private void pickFile() {

@@ -157,6 +157,8 @@
     <string name="recent_files">Недавние файлы</string>
     <string name="color_screen">Цветной экран</string>
     <string name="recent_copy_no_path">Путь не сохранён, это копия</string>
+    <string name="recent_title">Недавние документы</string>
+    <string name="open_folder">Открыть папку</string>
     <string name="no_recent_files">Нет недавних файлов</string>
     <string name="show_footnotes">Показать сноски</string>
     <string name="canvas_notes">Поле заметок</string>

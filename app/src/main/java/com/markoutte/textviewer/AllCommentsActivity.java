@@ -35,14 +35,18 @@ public class AllCommentsActivity extends Activity {
     }
 
     private void refreshComments() {
-        if (list == null) return;
+        refreshComments(this, list);
+    }
+
+    static void refreshComments(final Activity activity, final LinearLayout list) {
+        if (activity == null || list == null) return;
         list.removeAllViews();
-        float density = getResources().getDisplayMetrics().density;
-        int textPrimary = getResources().getColor(R.color.text_primary);
-        int textSecondary = getResources().getColor(R.color.text_secondary);
-        List<CommentStore.DocumentComments> documents = CommentStore.loadAll(this);
+        float density = activity.getResources().getDisplayMetrics().density;
+        int textPrimary = activity.getResources().getColor(R.color.text_primary);
+        int textSecondary = activity.getResources().getColor(R.color.text_secondary);
+        List<CommentStore.DocumentComments> documents = CommentStore.loadAll(activity);
         if (documents.isEmpty()) {
-            TextView empty = new TextView(this);
+            TextView empty = new TextView(activity);
             empty.setText(R.string.no_comments);
             empty.setTextColor(textSecondary);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
@@ -56,16 +60,16 @@ public class AllCommentsActivity extends Activity {
         for (final CommentStore.DocumentComments document : documents) {
             if (document == null || document.comments == null) continue;
             for (final DocumentComment comment : document.comments) {
-                LinearLayout card = new LinearLayout(this);
+                LinearLayout card = new LinearLayout(activity);
                 card.setOrientation(LinearLayout.VERTICAL);
                 card.setPadding(Math.round(12 * density), Math.round(10 * density),
                         Math.round(8 * density), Math.round(10 * density));
                 card.setBackgroundResource(R.drawable.dialog_input_background);
                 card.setClickable(true);
                 card.setOnClickListener(v -> CommentStore.openComment(
-                        AllCommentsActivity.this, document.key, comment.id));
+                        activity, document.key, comment.id));
 
-                TextView body = new TextView(this);
+                TextView body = new TextView(activity);
                 String bodyText = comment.comment == null ? "" : comment.comment;
                 if (bodyText.isEmpty()) {
                     body.setText(R.string.comment_bookmark);
@@ -82,7 +86,7 @@ public class AllCommentsActivity extends Activity {
                 String quoteText = comment.quote == null ? "" : comment.quote.trim();
                 if (!quoteText.isEmpty()) {
                     if (quoteText.length() > 160) quoteText = quoteText.substring(0, 160) + "…";
-                    TextView quoteView = new TextView(this);
+                    TextView quoteView = new TextView(activity);
                     quoteView.setText("“" + quoteText + "”");
                     quoteView.setTextColor(textSecondary);
                     quoteView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
@@ -95,7 +99,7 @@ public class AllCommentsActivity extends Activity {
                     card.addView(quoteView, quoteParams);
                 }
 
-                TextView fileView = new TextView(this);
+                TextView fileView = new TextView(activity);
                 fileView.setText(document.name);
                 fileView.setTextColor(textSecondary);
                 fileView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
@@ -108,16 +112,16 @@ public class AllCommentsActivity extends Activity {
                 card.addView(fileView, fileParams);
 
                 StringBuilder meta = new StringBuilder();
-                meta.append(getString(R.string.comment_created,
-                        CommentStore.formatTimestamp(this, comment.createdAt)));
+                meta.append(activity.getString(R.string.comment_created,
+                        CommentStore.formatTimestamp(activity, comment.createdAt)));
                 if (comment.updatedAt > comment.createdAt) {
-                    meta.append(" · ").append(getString(R.string.comment_updated,
-                            CommentStore.formatTimestamp(this, comment.updatedAt)));
+                    meta.append(" · ").append(activity.getString(R.string.comment_updated,
+                            CommentStore.formatTimestamp(activity, comment.updatedAt)));
                 }
-                LinearLayout footer = new LinearLayout(this);
+                LinearLayout footer = new LinearLayout(activity);
                 footer.setOrientation(LinearLayout.HORIZONTAL);
                 footer.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                TextView metaView = new TextView(this);
+                TextView metaView = new TextView(activity);
                 metaView.setText(meta);
                 metaView.setTextColor(textSecondary);
                 metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
@@ -128,38 +132,38 @@ public class AllCommentsActivity extends Activity {
                         LinearLayout.LayoutParams.WRAP_CONTENT));
 
                 if (comment.audios != null && !comment.audios.isEmpty()) {
-                    ImageView micIcon = new ImageView(this);
+                    ImageView micIcon = new ImageView(activity);
                     micIcon.setImageResource(R.drawable.ic_mic);
                     micIcon.setColorFilter(textSecondary);
-                    micIcon.setContentDescription(getString(
+                    micIcon.setContentDescription(activity.getString(
                             R.string.comment_audio_voice_note));
                     LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(
                             Math.round(18 * density), Math.round(18 * density));
                     micParams.leftMargin = Math.round(5 * density);
                     footer.addView(micIcon, micParams);
                 }
-                footer.addView(new View(this),
+                footer.addView(new View(activity),
                         new LinearLayout.LayoutParams(0, 1, 1f));
 
-                ImageButton deleteButton = new ImageButton(this);
+                ImageButton deleteButton = new ImageButton(activity);
                 deleteButton.setImageResource(R.drawable.ic_delete);
-                deleteButton.setColorFilter(getResources().getColor(R.color.danger));
-                deleteButton.setContentDescription(getString(R.string.delete_comment));
+                deleteButton.setColorFilter(activity.getResources().getColor(R.color.danger));
+                deleteButton.setContentDescription(activity.getString(R.string.delete_comment));
                 deleteButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
                 int deletePadding = Math.round(8 * density);
                 deleteButton.setPadding(deletePadding, deletePadding,
                         deletePadding, deletePadding);
                 TypedValue rippleValue = new TypedValue();
-                if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
+                if (activity.getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
                         rippleValue, true)) {
                     deleteButton.setBackgroundResource(rippleValue.resourceId);
                 }
                 deleteButton.setClickable(true);
-                deleteButton.setOnClickListener(v -> new AlertDialog.Builder(this)
+                deleteButton.setOnClickListener(v -> new AlertDialog.Builder(activity)
                         .setMessage(R.string.delete_comment_confirm)
                         .setPositiveButton(R.string.delete_comment, (dialog, which) -> {
-                            CommentStore.deleteComment(this, comment.id);
-                            refreshComments();
+                            CommentStore.deleteComment(activity, comment.id);
+                            refreshComments(activity, list);
                         })
                         .setNegativeButton(android.R.string.cancel, null)
                         .show());
