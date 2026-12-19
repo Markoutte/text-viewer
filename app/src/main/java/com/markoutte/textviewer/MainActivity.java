@@ -71,9 +71,10 @@ public class MainActivity extends NotesActivity {
             "com.markoutte.textviewer.action.NEW_REMINDER";
     private static final String HOME_PREFS = "home_screen";
     private static final String KEY_SELECTED_PAGE = "selected_page";
-    private static final int PAGE_NOTES = 0;
-    private static final int PAGE_COMMENTS = 1;
-    private static final int PAGE_RECENT = 2;
+    private static final String KEY_PAGE_ORDER_V2 = "page_order_v2";
+    private static final int PAGE_RECENT = 0;
+    private static final int PAGE_NOTES = 1;
+    private static final int PAGE_COMMENTS = 2;
     private static final int PAGE_ABOUT = 3;
     private static final int PAGE_COUNT = 4;
     private static final int SHORTCUT_AUDIO = 1;
@@ -127,8 +128,8 @@ public class MainActivity extends NotesActivity {
     private final int[] lastScrollY = new int[PAGE_COUNT];
     private final float[] chromeProgress = new float[PAGE_COUNT];
     private final float[] pagerPillDistance = new float[PAGE_COUNT];
-    private int currentPage = PAGE_NOTES;
-    private int nearestPage = PAGE_NOTES;
+    private int currentPage = PAGE_RECENT;
+    private int nearestPage = PAGE_RECENT;
 
     @Override
     protected boolean hostManagesLayout() {
@@ -221,11 +222,12 @@ public class MainActivity extends NotesActivity {
         newDocument.setOnClickListener(v -> NewDocument.startPicker(this));
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
-        pageHeaders = new View[]{notesToolbarContainer, commentsToolbar,
-                recentToolbar, aboutToolbar};
-        bottomChromes = new View[]{actionPill, commentsActionPill,
-                recentActionPill, aboutInfoPill};
-        pageScrolls = new ScrollView[]{scroll, commentsScroll, recentScroll, aboutScroll};
+        pageHeaders = new View[]{recentToolbar, notesToolbarContainer,
+                commentsToolbar, aboutToolbar};
+        bottomChromes = new View[]{recentActionPill, actionPill,
+                commentsActionPill, aboutInfoPill};
+        pageScrolls = new ScrollView[]{recentScroll, scroll,
+                commentsScroll, aboutScroll};
         if (pageDots != null) pageDots.setPageCount(PAGE_COUNT);
         for (int i = 0; i < PAGE_COUNT; i++) {
             final int page = i;
@@ -250,7 +252,20 @@ public class MainActivity extends NotesActivity {
 
     private int loadSelectedPage() {
         SharedPreferences prefs = getSharedPreferences(HOME_PREFS, Context.MODE_PRIVATE);
-        int page = prefs.getInt(KEY_SELECTED_PAGE, PAGE_NOTES);
+        if (!prefs.getBoolean(KEY_PAGE_ORDER_V2, false)) {
+            if (prefs.contains(KEY_SELECTED_PAGE)) {
+                int old = Math.max(0, Math.min(PAGE_COUNT - 1,
+                        prefs.getInt(KEY_SELECTED_PAGE, 0)));
+                int mapped = old == 0 ? PAGE_NOTES
+                        : (old == 1 ? PAGE_COMMENTS
+                        : (old == 2 ? PAGE_RECENT : PAGE_ABOUT));
+                prefs.edit().putInt(KEY_SELECTED_PAGE, mapped)
+                        .putBoolean(KEY_PAGE_ORDER_V2, true).apply();
+            } else {
+                prefs.edit().putBoolean(KEY_PAGE_ORDER_V2, true).apply();
+            }
+        }
+        int page = prefs.getInt(KEY_SELECTED_PAGE, PAGE_RECENT);
         return Math.max(0, Math.min(PAGE_COUNT - 1, page));
     }
 
