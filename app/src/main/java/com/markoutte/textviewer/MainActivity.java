@@ -34,6 +34,8 @@ public class MainActivity extends Activity {
             "com.markoutte.textviewer.action.NEW_CANVAS";
     private static final String ACTION_RECORD_AUDIO =
             "com.markoutte.textviewer.action.RECORD_AUDIO";
+    private static final String ACTION_TAKE_PHOTO =
+            "com.markoutte.textviewer.action.TAKE_PHOTO";
     private int appInfoTapCount;
 
     @Override
@@ -81,7 +83,8 @@ public class MainActivity extends Activity {
         String action = intent.getAction();
         if (!ACTION_NEW_NOTE.equals(action)
                 && !ACTION_NEW_CANVAS.equals(action)
-                && !ACTION_RECORD_AUDIO.equals(action)) {
+                && !ACTION_RECORD_AUDIO.equals(action)
+                && !ACTION_TAKE_PHOTO.equals(action)) {
             return false;
         }
         intent.setAction(null);
@@ -112,8 +115,15 @@ public class MainActivity extends Activity {
             finish();
             return true;
         }
+        if (ACTION_RECORD_AUDIO.equals(action)) {
+            Intent notes = new Intent(this, NotesActivity.class);
+            notes.putExtra(NotesActivity.EXTRA_START_AUDIO, true);
+            startActivity(notes);
+            finish();
+            return true;
+        }
         Intent notes = new Intent(this, NotesActivity.class);
-        notes.putExtra(NotesActivity.EXTRA_START_AUDIO, true);
+        notes.putExtra(NotesActivity.EXTRA_TAKE_PHOTO, true);
         startActivity(notes);
         finish();
         return true;

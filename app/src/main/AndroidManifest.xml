@@ -13,6 +13,12 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:extractNativeLibs="true"
@@ -69,6 +75,12 @@
             android:icon="@drawable/ic_save"
             android:label="@string/notes_export_save"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <provider
+            android:name=".NotesPhotoProvider"
+            android:authorities="com.markoutte.textviewer.notes_photo"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <provider
             android:name=".NotesExportProvider"

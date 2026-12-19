@@ -161,6 +161,17 @@
                 android:src="@drawable/ic_mic"
                 android:tint="@color/accent" />
 
+            <ImageButton
+                android:id="@+id/notes_new_photo"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/notes_new_photo"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_camera"
+                android:tint="@color/accent" />
+
             <EditText
                 android:id="@+id/notes_search_input"
                 android:layout_width="0dp"

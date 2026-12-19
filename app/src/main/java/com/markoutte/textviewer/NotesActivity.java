@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.content.DialogInterface;
 import android.annotation.TargetApi;
 import android.app.PendingIntent;
@@ -15,6 +17,7 @@ import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.provider.MediaStore;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -42,6 +45,7 @@ import android.view.animation.PathInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -80,7 +84,11 @@ public class NotesActivity extends Activity {
     private View newFolderButton;
     private View newNoteButton;
     private View newCanvasButton;
+    private View newPhotoButton;
     private ImageButton newAudioButton;
+    private File pendingPhotoTemp;
+    private File pendingPhotoFolder;
+    private static final int REQUEST_TAKE_PHOTO = 2006;
     private CommentAudioRecorder audioRecorder;
     private File recordingFile;
     private final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
@@ -137,10 +145,12 @@ public class NotesActivity extends Activity {
         newFolderButton = findViewById(R.id.notes_new_folder);
         newNoteButton = findViewById(R.id.notes_new_note);
         newCanvasButton = findViewById(R.id.notes_new_canvas);
+        newPhotoButton = findViewById(R.id.notes_new_photo);
         newAudioButton = findViewById(R.id.notes_new_audio);
         newFolderButton.setOnClickListener(v -> promptCreate(true));
         newNoteButton.setOnClickListener(v -> createNewNote());
         newCanvasButton.setOnClickListener(v -> createNewCanvas());
+        newPhotoButton.setOnClickListener(v -> takePhoto());
         newAudioButton.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
             if (action == android.view.MotionEvent.ACTION_DOWN) {
@@ -225,6 +235,11 @@ public class NotesActivity extends Activity {
             pendingAutoStartAudio = true;
             newAudioButton.post(this::startAudioFromShortcut);
         }
+        if (launchIntent != null
+                && launchIntent.getBooleanExtra(EXTRA_TAKE_PHOTO, false)) {
+            launchIntent.removeExtra(EXTRA_TAKE_PHOTO);
+            newPhotoButton.post(this::takePhoto);
+        }
     }
 
     private void startAudioFromShortcut() {
@@ -242,6 +257,8 @@ public class NotesActivity extends Activity {
 
     static final String EXTRA_START_AUDIO =
             "com.markoutte.textviewer.extra.START_AUDIO";
+    static final String EXTRA_TAKE_PHOTO =
+            "com.markoutte.textviewer.extra.TAKE_PHOTO";
 
     @TargetApi(Build.VERSION_CODES.R)
     private void setupImeAnimation() {
@@ -594,6 +611,7 @@ public class NotesActivity extends Activity {
         newNoteButton.setVisibility(View.GONE);
         newCanvasButton.setVisibility(View.GONE);
         newAudioButton.setVisibility(View.GONE);
+        newPhotoButton.setVisibility(View.GONE);
         searchInput.setVisibility(View.VISIBLE);
         searchButton.setImageResource(R.drawable.ic_close);
         searchButton.setContentDescription(getString(R.string.search_close));
@@ -632,6 +650,7 @@ public class NotesActivity extends Activity {
         newNoteButton.setVisibility(View.VISIBLE);
         newCanvasButton.setVisibility(View.VISIBLE);
         newAudioButton.setVisibility(View.VISIBLE);
+        newPhotoButton.setVisibility(View.VISIBLE);
         searchInput.setVisibility(View.GONE);
         searchButton.setImageResource(R.drawable.ic_search);
         searchButton.setContentDescription(getString(R.string.notes_search_hint));
@@ -678,7 +697,7 @@ public class NotesActivity extends Activity {
         if (NoteStore.displayName(note).toLowerCase(Locale.ROOT).contains(lowerQuery)) {
             return true;
         }
-        if (NoteStore.isAudioFile(note)) return false;
+        if (NoteStore.isAudioFile(note) || NoteStore.isImageFile(note)) return false;
         String content = NoteStore.read(note);
         if (NoteStore.isCanvasFile(note)) {
             content = content.replaceAll("(?s)<metadata[^>]*>.*?</metadata>", " ");
@@ -823,6 +842,10 @@ public class NotesActivity extends Activity {
             addAudioRow(note);
             return;
         }
+        if (NoteStore.isImageFile(note)) {
+            addPhotoRow(note);
+            return;
+        }
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
@@ -869,6 +892,145 @@ public class NotesActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardParams.bottomMargin = dp(8);
         tree.addView(card, cardParams);
+    }
+
+    private void takePhoto() {
+        if (audioRecorder != null && audioRecorder.isRecording()) {
+            stopAudioRecording();
+        }
+        audioPlayer.stop();
+        if (selectedFolder == null || !selectedFolder.isDirectory()) selectedFolder = root;
+        File cacheDir = new File(getCacheDir(), "note_photos");
+        if (!cacheDir.isDirectory()) {
+            //noinspection ResultOfMethodCallIgnored
+            cacheDir.mkdirs();
+        }
+        File temp = new File(cacheDir, "photo-" + System.currentTimeMillis()
+                + "-" + System.nanoTime() + ".jpg");
+        Uri uri = NotesPhotoProvider.uriForFile(temp);
+        Intent capture = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        capture.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+        capture.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        capture.setClipData(ClipData.newUri(getContentResolver(), "photo", uri));
+        pendingPhotoTemp = temp;
+        pendingPhotoFolder = selectedFolder;
+        try {
+            startActivityForResult(capture, REQUEST_TAKE_PHOTO);
+        } catch (Exception e) {
+            pendingPhotoTemp = null;
+            pendingPhotoFolder = null;
+            Toast.makeText(this, R.string.notes_photo_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_TAKE_PHOTO) return;
+        File temp = pendingPhotoTemp;
+        File folder = pendingPhotoFolder;
+        pendingPhotoTemp = null;
+        pendingPhotoFolder = null;
+        if (folder == null || !folder.isDirectory()) folder = root;
+        File saved = null;
+        if (resultCode == RESULT_OK) {
+            if (temp != null && temp.isFile() && temp.length() > 0) {
+                File target = NoteStore.createUntitledPhoto(this, folder);
+                if (target != null && copyPhoto(temp, target)) saved = target;
+            } else if (data != null && data.getExtras() != null) {
+                Object extra = data.getExtras().get("data");
+                if (extra instanceof Bitmap) {
+                    File target = NoteStore.createUntitledPhoto(this, folder);
+                    if (target != null) {
+                        try (FileOutputStream out = new FileOutputStream(target)) {
+                            if (((Bitmap) extra).compress(Bitmap.CompressFormat.JPEG, 92, out)) {
+                                out.flush();
+                                saved = target;
+                            }
+                        } catch (Exception ignored) {
+                            // Reported below.
+                        }
+                    }
+                }
+            }
+        }
+        if (temp != null) {
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
+        }
+        if (saved != null) {
+            expandedFolders.add(canonical(folder));
+            renderTree();
+            Toast.makeText(this, R.string.notes_photo_saved, Toast.LENGTH_SHORT).show();
+        } else if (resultCode == RESULT_OK) {
+            Toast.makeText(this, R.string.notes_photo_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static boolean copyPhoto(File source, File target) {
+        if (source.renameTo(target)) return true;
+        try (FileInputStream in = new FileInputStream(source);
+             FileOutputStream out = new FileOutputStream(target)) {
+            byte[] buffer = new byte[16384];
+            int read;
+            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+            out.flush();
+            return true;
+        } catch (Exception ignored) {
+            //noinspection ResultOfMethodCallIgnored
+            target.delete();
+            return false;
+        }
+    }
+
+    private void addPhotoRow(final File note) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setBackgroundResource(R.drawable.note_card_background);
+        card.setMinimumHeight(dp(168));
+        card.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Bitmap bitmap = decodeSampledBitmap(note, dp(480), dp(320));
+        if (bitmap != null) image.setImageBitmap(bitmap);
+        card.addView(image, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(152)));
+
+        card.setOnClickListener(v -> openImageNote(note));
+        card.setOnLongClickListener(v -> {
+            showItemMenu(note);
+            return true;
+        });
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(8);
+        tree.addView(card, cardParams);
+    }
+
+    private static Bitmap decodeSampledBitmap(File file, int reqWidth, int reqHeight) {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null;
+        int sample = 1;
+        while (options.outWidth / sample > reqWidth * 2
+                || options.outHeight / sample > reqHeight * 2) {
+            sample *= 2;
+        }
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = sample;
+        return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+    }
+
+    private void openImageNote(File note) {
+        Intent intent = new Intent(this, ViewerActivity.class);
+        intent.setAction(Intent.ACTION_VIEW);
+        intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, note.getAbsolutePath());
+        startActivity(intent);
     }
 
     private void addAudioRow(final File note) {
@@ -1179,7 +1341,8 @@ public class NotesActivity extends Activity {
             } else if (NoteStore.isNoteLikeFile(file)) {
                 String baseName = NoteStore.displayName(file);
                 String ext = NoteStore.isCanvasFile(file) ? ".svg"
-                        : (NoteStore.isAudioFile(file) ? ".m4a" : ".md");
+                        : (NoteStore.isAudioFile(file) ? ".m4a"
+                        : (NoteStore.isImageFile(file) ? ".jpg" : ".md"));
                 String visibleName = baseName + ext;
                 int suffix = 2;
                 while (!usedNames.add(visibleName.toLowerCase(Locale.ROOT))) {

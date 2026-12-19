@@ -25,6 +25,18 @@
             android:targetClass="com.markoutte.textviewer.MainActivity" />
     </shortcut>
     <shortcut
+        android:shortcutId="take_photo"
+        android:enabled="true"
+        android:icon="@drawable/ic_camera"
+        android:shortcutShortLabel="@string/shortcut_take_photo"
+        android:shortcutLongLabel="@string/shortcut_take_photo"
+        android:shortcutDisabledMessage="@string/shortcut_take_photo">
+        <intent
+            android:action="com.markoutte.textviewer.action.TAKE_PHOTO"
+            android:targetPackage="com.markoutte.textviewer"
+            android:targetClass="com.markoutte.textviewer.MainActivity" />
+    </shortcut>
+    <shortcut
         android:shortcutId="record_audio"
         android:enabled="true"
         android:icon="@drawable/ic_shortcut_record"
