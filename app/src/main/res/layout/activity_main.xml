@@ -182,6 +182,17 @@
                         android:text="@string/menu_footnotes"
                         android:textColor="@color/text_primary"
                         android:textSize="17sp" />
+
+                    <ImageButton
+                        android:id="@+id/comments_export"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/comments_export"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_share"
+                        android:tint="@color/accent" />
                 </LinearLayout>
 
                 <View
@@ -222,17 +233,6 @@
                         android:padding="12dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_format_todo"
-                        android:tint="@color/accent" />
-
-                    <ImageButton
-                        android:id="@+id/comments_export"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:background="?android:attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="@string/comments_export"
-                        android:padding="12dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_share"
                         android:tint="@color/accent" />
 
                     <EditText
