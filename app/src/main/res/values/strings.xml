@@ -287,4 +287,11 @@
     <string name="comments_search_empty">No matching footnotes</string>
     <string name="comments_select">Select</string>
     <string name="comments_delete_selected_confirm">Delete selected footnotes (%1$d)?</string>
+    <string name="comments_export">Export footnotes</string>
+    <string name="comments_export_title">Footnotes</string>
+    <string name="comments_export_chooser">Send footnotes</string>
+    <string name="comments_export_empty">No text footnotes to export</string>
+    <string name="comments_export_saved">File saved</string>
+    <string name="comments_export_failed">Could not export footnotes</string>
+    <string name="comments_file_path">File path: %1$s</string>
 </resources>

@@ -12,6 +12,7 @@ import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.util.List;
+import java.util.Locale;
 
 /** Read-only content provider for sharing exported notes archives. */
 public class NotesExportProvider extends ContentProvider {
@@ -62,6 +63,14 @@ public class NotesExportProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
+        try {
+            File file = resolveFile(uri);
+            if (file.getName().toLowerCase(Locale.US).endsWith(".md")) {
+                return "text/markdown";
+            }
+        } catch (FileNotFoundException ignored) {
+            // Fall through to the default MIME type.
+        }
         return "application/zip";
     }
 

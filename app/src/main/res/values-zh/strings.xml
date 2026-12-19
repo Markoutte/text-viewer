@@ -287,4 +287,11 @@
     <string name="comments_search_empty">没有找到匹配的脚注</string>
     <string name="comments_select">选择</string>
     <string name="comments_delete_selected_confirm">删除选中的脚注（%1$d）？</string>
+    <string name="comments_export">导出脚注</string>
+    <string name="comments_export_title">脚注</string>
+    <string name="comments_export_chooser">分享脚注</string>
+    <string name="comments_export_empty">没有可导出的文本脚注</string>
+    <string name="comments_export_saved">文件已保存</string>
+    <string name="comments_export_failed">无法导出脚注</string>
+    <string name="comments_file_path">文件路径：%1$s</string>
 </resources>

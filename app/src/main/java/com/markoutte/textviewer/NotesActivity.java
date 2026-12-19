@@ -1542,8 +1542,8 @@ public class NotesActivity extends Activity {
     }
 
     @TargetApi(34)
-    private void addSaveChooserAction(Intent chooser, Intent save,
-                                      int labelRes, int iconRes, int requestCode) {
+    protected void addSaveChooserAction(Intent chooser, Intent save,
+                                        int labelRes, int iconRes, int requestCode) {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;

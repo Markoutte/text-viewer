@@ -287,4 +287,11 @@
     <string name="comments_search_empty">Подходящих сносок нет</string>
     <string name="comments_select">Выделить</string>
     <string name="comments_delete_selected_confirm">Удалить выбранные сноски (%1$d)?</string>
+    <string name="comments_export">Экспорт сносок</string>
+    <string name="comments_export_title">Сноски</string>
+    <string name="comments_export_chooser">Отправить сноски</string>
+    <string name="comments_export_empty">Нет текстовых сносок для экспорта</string>
+    <string name="comments_export_saved">Файл сохранён</string>
+    <string name="comments_export_failed">Не удалось экспортировать сноски</string>
+    <string name="comments_file_path">Путь к файлу: %1$s</string>
 </resources>

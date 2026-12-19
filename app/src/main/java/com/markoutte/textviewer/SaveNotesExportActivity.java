@@ -16,11 +16,20 @@ public class SaveNotesExportActivity extends Activity {
 
     static final String EXTRA_CLEAR_NOTES =
             "com.markoutte.textviewer.extra.CLEAR_NOTES_AFTER_SAVE";
+    static final String EXTRA_MIME_TYPE =
+            "com.markoutte.textviewer.extra.EXPORT_MIME_TYPE";
+    static final String EXTRA_SAVED_MESSAGE_RES =
+            "com.markoutte.textviewer.extra.EXPORT_SAVED_MESSAGE_RES";
+    static final String EXTRA_FAILED_MESSAGE_RES =
+            "com.markoutte.textviewer.extra.EXPORT_FAILED_MESSAGE_RES";
 
     private static final int REQUEST_SAVE = 7001;
 
     private Uri sourceUri;
     private String fileName;
+    private String mimeType;
+    private int savedMessageRes;
+    private int failedMessageRes;
     private boolean clearNotesAfterSave;
 
     @Override
@@ -32,6 +41,16 @@ public class SaveNotesExportActivity extends Activity {
         fileName = intent == null ? null : intent.getStringExtra(Intent.EXTRA_TITLE);
         clearNotesAfterSave = intent != null
                 && intent.getBooleanExtra(EXTRA_CLEAR_NOTES, false);
+        mimeType = intent == null ? null : intent.getStringExtra(EXTRA_MIME_TYPE);
+        if (mimeType == null || mimeType.trim().isEmpty()) {
+            mimeType = "application/zip";
+        }
+        savedMessageRes = intent == null ? R.string.notes_export_saved
+                : intent.getIntExtra(EXTRA_SAVED_MESSAGE_RES,
+                R.string.notes_export_saved);
+        failedMessageRes = intent == null ? R.string.notes_export_failed
+                : intent.getIntExtra(EXTRA_FAILED_MESSAGE_RES,
+                R.string.notes_export_failed);
         if (sourceUri == null || !"content".equals(sourceUri.getScheme())
                 || !NotesExportProvider.AUTHORITY.equals(sourceUri.getAuthority())) {
             finish();
@@ -40,17 +59,19 @@ public class SaveNotesExportActivity extends Activity {
         if (fileName == null || fileName.trim().isEmpty()) {
             fileName = sourceUri.getLastPathSegment();
         }
-        if (fileName == null || fileName.trim().isEmpty()) fileName = "notes.zip";
+        if (fileName == null || fileName.trim().isEmpty()) {
+            fileName = "application/zip".equals(mimeType) ? "notes.zip" : "export.md";
+        }
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         create.addCategory(Intent.CATEGORY_OPENABLE);
-        create.setType("application/zip");
+        create.setType(mimeType);
         create.putExtra(Intent.EXTRA_TITLE, fileName);
         create.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         try {
             startActivityForResult(create, REQUEST_SAVE);
         } catch (Exception e) {
-            Toast.makeText(this, R.string.notes_export_failed, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, failedMessageRes, Toast.LENGTH_SHORT).show();
             finish();
         }
     }
@@ -85,13 +106,13 @@ public class SaveNotesExportActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (!ok) {
-                    Toast.makeText(this, R.string.notes_export_failed,
+                    Toast.makeText(this, failedMessageRes,
                             Toast.LENGTH_SHORT).show();
                     finish();
                     return;
                 }
                 if (!clearNotesAfterSave) {
-                    Toast.makeText(this, R.string.notes_export_saved,
+                    Toast.makeText(this, savedMessageRes,
                             Toast.LENGTH_SHORT).show();
                     finish();
                     return;
@@ -108,12 +129,12 @@ public class SaveNotesExportActivity extends Activity {
                                 })
                         .setNegativeButton(android.R.string.cancel,
                                 (dialog, which) -> {
-                                    Toast.makeText(this, R.string.notes_export_saved,
+                                    Toast.makeText(this, savedMessageRes,
                                             Toast.LENGTH_SHORT).show();
                                     finish();
                                 })
                         .setOnCancelListener(dialog -> {
-                            Toast.makeText(this, R.string.notes_export_saved,
+                            Toast.makeText(this, savedMessageRes,
                                     Toast.LENGTH_SHORT).show();
                             finish();
                         })

@@ -179,6 +179,21 @@ public class AllCommentsActivity extends Activity {
             fileParams.topMargin = Math.round(4 * density);
             card.addView(fileView, fileParams);
 
+            if (document.path != null && !document.path.trim().isEmpty()) {
+                TextView pathView = new TextView(activity);
+                pathView.setText(activity.getString(
+                        R.string.comments_file_path, document.path.trim()));
+                pathView.setTextColor(textSecondary);
+                pathView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                pathView.setMaxLines(2);
+                pathView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                LinearLayout.LayoutParams pathParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                pathParams.topMargin = Math.round(2 * density);
+                card.addView(pathView, pathParams);
+            }
+
             StringBuilder meta = new StringBuilder();
             meta.append(activity.getString(R.string.comment_created,
                     CommentStore.formatTimestamp(activity, comment.createdAt)));
@@ -233,6 +248,10 @@ public class AllCommentsActivity extends Activity {
                                                DocumentComment comment, String lowerQuery) {
         if (document.name != null
                 && document.name.toLowerCase(Locale.ROOT).contains(lowerQuery)) {
+            return true;
+        }
+        if (document.path != null
+                && document.path.toLowerCase(Locale.ROOT).contains(lowerQuery)) {
             return true;
         }
         if (comment.comment != null

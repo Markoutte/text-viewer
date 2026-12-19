@@ -46,13 +46,44 @@ final class CommentStore {
     static final class DocumentComments {
         final String key;
         final String name;
+        final String path;
         final List<DocumentComment> comments;
 
-        DocumentComments(String key, String name, List<DocumentComment> comments) {
+        DocumentComments(String key, String name, String path,
+                         List<DocumentComment> comments) {
             this.key = key;
             this.name = name;
+            this.path = path;
             this.comments = comments;
         }
+    }
+
+    static String resolveDocumentPath(Context context, String key) {
+        if (key == null) return null;
+        String rawKey = key.trim();
+        if (rawKey.startsWith("file:")) {
+            String path = rawKey.substring(5);
+            return path.isEmpty() ? null : path;
+        }
+        if (!rawKey.startsWith("uri:")) return null;
+        Uri uri = Uri.parse(rawKey.substring(4));
+        if (uri == null) return null;
+        if ("file".equalsIgnoreCase(uri.getScheme())) {
+            String path = uri.getPath();
+            return path == null || path.isEmpty() ? null : path;
+        }
+        if ("content".equalsIgnoreCase(uri.getScheme()) && context != null) {
+            try {
+                File file = Util.documentFile(context, uri);
+                if (file != null) {
+                    String path = file.getAbsolutePath();
+                    if (path != null && !path.isEmpty()) return path;
+                }
+            } catch (Exception ignored) {
+                // The provider may not expose a real filesystem path.
+            }
+        }
+        return null;
     }
 
     private static SQLiteDatabase db(Context context) {
@@ -496,7 +527,8 @@ final class CommentStore {
             String key = entry.getKey();
             String name = names.get(key);
             if (name == null || name.isEmpty()) name = key;
-            documents.add(new DocumentComments(key, name, entry.getValue()));
+            documents.add(new DocumentComments(key, name,
+                    resolveDocumentPath(context, key), entry.getValue()));
         }
         Collections.sort(documents, new Comparator<DocumentComments>() {
             @Override

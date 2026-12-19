@@ -2,13 +2,16 @@ package com.markoutte.textviewer;
 
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.LabeledIntent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -36,10 +39,20 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** Main screen with four swipeable pages: notes, footnotes, recent documents and about. */
@@ -64,6 +77,16 @@ public class MainActivity extends NotesActivity {
     private static final int SHORTCUT_AUDIO = 1;
     private static final int SHORTCUT_PHOTO = 2;
 
+    private static final class ExportRow {
+        final CommentStore.DocumentComments document;
+        final DocumentComment comment;
+
+        ExportRow(CommentStore.DocumentComments document, DocumentComment comment) {
+            this.document = document;
+            this.comment = comment;
+        }
+    }
+
     private int pendingShortcut;
     private HomePager pager;
     private PageDotsView pageDots;
@@ -81,6 +104,7 @@ public class MainActivity extends NotesActivity {
     private View commentsPillOverlay;
     private LinearLayout commentsActionPill;
     private ImageButton commentsSelectButton;
+    private ImageButton commentsExportButton;
     private ImageButton commentsSearchButton;
     private ImageButton commentsDeleteButton;
     private EditText commentsSearchInput;
@@ -92,6 +116,7 @@ public class MainActivity extends NotesActivity {
     private final Set<Long> selectedCommentIds = new HashSet<>();
     private int commentsSavedScrollY;
     private float commentsImeLift;
+    private boolean commentsExporting;
     private View[] pageHeaders;
     private View[] bottomChromes;
     private ScrollView[] pageScrolls;
@@ -149,6 +174,7 @@ public class MainActivity extends NotesActivity {
         commentsPillOverlay = findViewById(R.id.comments_pill_overlay);
         commentsActionPill = findViewById(R.id.comments_action_pill);
         commentsSelectButton = findViewById(R.id.comments_select);
+        commentsExportButton = findViewById(R.id.comments_export);
         commentsSearchButton = findViewById(R.id.comments_search);
         commentsDeleteButton = findViewById(R.id.comments_delete_selected);
         commentsSearchInput = findViewById(R.id.comments_search_input);
@@ -157,6 +183,7 @@ public class MainActivity extends NotesActivity {
             else openCommentsSearch();
         });
         commentsSelectButton.setOnClickListener(v -> enterCommentsSelectMode());
+        commentsExportButton.setOnClickListener(v -> exportComments());
         commentsDeleteButton.setOnClickListener(v -> confirmDeleteSelectedComments());
         commentsSearchInput.addTextChangedListener(new TextWatcher() {
             @Override
@@ -450,14 +477,179 @@ public class MainActivity extends NotesActivity {
                 .show();
     }
 
+    private void exportComments() {
+        if (commentsExporting) return;
+        commentsExporting = true;
+        final Context appContext = getApplicationContext();
+        new Thread(() -> {
+            File file = null;
+            boolean empty = false;
+            try {
+                List<CommentStore.DocumentComments> documents =
+                        CommentStore.loadAll(appContext);
+                String markdown = buildCommentsMarkdown(appContext, documents);
+                if (markdown == null) {
+                    empty = true;
+                } else {
+                    file = writeCommentsMarkdown(appContext, markdown);
+                }
+            } catch (Exception e) {
+                AppLog.log("COMMENTS", "export failed: " + e);
+            }
+            final File result = file;
+            final boolean isEmpty = empty;
+            runOnUiThread(() -> {
+                commentsExporting = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (isEmpty) {
+                    Toast.makeText(this, R.string.comments_export_empty,
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (result == null || !result.isFile()) {
+                    Toast.makeText(this, R.string.comments_export_failed,
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                shareCommentsMarkdown(result);
+            });
+        }, "comments-export").start();
+    }
+
+    private String buildCommentsMarkdown(Context context,
+                                         List<CommentStore.DocumentComments> documents) {
+        if (context == null || documents == null) return null;
+        List<ExportRow> rows = new ArrayList<>();
+        for (CommentStore.DocumentComments document : documents) {
+            if (document == null || document.comments == null) continue;
+            for (DocumentComment comment : document.comments) {
+                if (comment == null || comment.comment == null
+                        || comment.comment.trim().isEmpty()) {
+                    continue;
+                }
+                rows.add(new ExportRow(document, comment));
+            }
+        }
+        if (rows.isEmpty()) return null;
+        Collections.sort(rows, new Comparator<ExportRow>() {
+            @Override
+            public int compare(ExportRow left, ExportRow right) {
+                long leftTime = Math.max(left.comment.createdAt, left.comment.updatedAt);
+                long rightTime = Math.max(right.comment.createdAt, right.comment.updatedAt);
+                int result = Long.compare(rightTime, leftTime);
+                if (result != 0) return result;
+                return Long.compare(right.comment.id, left.comment.id);
+            }
+        });
+        Map<String, CommentStore.DocumentComments> documentsByKey = new LinkedHashMap<>();
+        Map<String, List<DocumentComment>> grouped = new LinkedHashMap<>();
+        for (ExportRow row : rows) {
+            String key = row.document.key == null ? row.document.name : row.document.key;
+            if (!grouped.containsKey(key)) {
+                documentsByKey.put(key, row.document);
+                grouped.put(key, new ArrayList<>());
+            }
+            grouped.get(key).add(row.comment);
+        }
+        StringBuilder out = new StringBuilder();
+        out.append("# ").append(context.getString(R.string.comments_export_title)).append("\n");
+        for (Map.Entry<String, List<DocumentComment>> entry : grouped.entrySet()) {
+            CommentStore.DocumentComments document = documentsByKey.get(entry.getKey());
+            String documentName = document == null || document.name == null
+                    ? "" : document.name.trim();
+            if (documentName.isEmpty() && document != null) documentName = document.key;
+            out.append("\n## ").append(documentName == null ? "" : documentName).append("\n");
+            if (document != null && document.path != null
+                    && !document.path.trim().isEmpty()) {
+                out.append("\n").append(context.getString(
+                        R.string.comments_file_path, document.path.trim())).append("\n");
+            }
+            for (DocumentComment comment : entry.getValue()) {
+                long time = Math.max(comment.createdAt, comment.updatedAt);
+                if (time > 0) {
+                    out.append("\n_").append(CommentStore.formatTimestamp(context, time))
+                            .append("_\n");
+                }
+                String quote = comment.quote == null ? "" : comment.quote.trim();
+                if (!quote.isEmpty()) {
+                    out.append("\n");
+                    String[] lines = quote.split("\\r?\\n");
+                    for (String line : lines) {
+                        out.append("> ").append(line).append("\n");
+                    }
+                }
+                out.append("\n").append(comment.comment.trim()).append("\n");
+            }
+        }
+        return out.toString();
+    }
+
+    private File writeCommentsMarkdown(Context context, String markdown) {
+        try {
+            File exportDir = new File(context.getCacheDir(), "notes_export");
+            if (!exportDir.isDirectory() && !exportDir.mkdirs()) return null;
+            String stamp = new SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US)
+                    .format(new Date());
+            File file = new File(exportDir,
+                    context.getString(R.string.comments_export_title)
+                            + " (" + stamp + ").md");
+            try (OutputStreamWriter out = new OutputStreamWriter(
+                    new FileOutputStream(file), StandardCharsets.UTF_8)) {
+                out.write(markdown);
+                out.flush();
+            }
+            return file.isFile() ? file : null;
+        } catch (Exception e) {
+            AppLog.log("COMMENTS", "export write failed: " + e);
+            return null;
+        }
+    }
+
+    private void shareCommentsMarkdown(File file) {
+        Uri uri = NotesExportProvider.uriForFile(file);
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/markdown");
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.putExtra(Intent.EXTRA_SUBJECT, file.getName());
+        send.putExtra(Intent.EXTRA_TITLE, file.getName());
+        send.setClipData(ClipData.newUri(getContentResolver(), file.getName(), uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent save = new Intent(this, SaveNotesExportActivity.class);
+        save.setData(uri);
+        save.putExtra(Intent.EXTRA_TITLE, file.getName());
+        save.putExtra(SaveNotesExportActivity.EXTRA_MIME_TYPE, "text/markdown");
+        save.putExtra(SaveNotesExportActivity.EXTRA_SAVED_MESSAGE_RES,
+                R.string.comments_export_saved);
+        save.putExtra(SaveNotesExportActivity.EXTRA_FAILED_MESSAGE_RES,
+                R.string.comments_export_failed);
+        try {
+            Intent chooser = Intent.createChooser(send,
+                    getString(R.string.comments_export_chooser));
+            if (Build.VERSION.SDK_INT >= 34) {
+                addSaveChooserAction(chooser, save, R.string.notes_export_save,
+                        R.drawable.ic_save, 7003);
+            } else {
+                LabeledIntent labeledSave = new LabeledIntent(save, getPackageName(),
+                        R.string.notes_export_save, R.drawable.ic_save);
+                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS,
+                        new Intent[]{labeledSave});
+            }
+            startActivity(chooser);
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.comments_export_failed,
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void applyCommentsPillMode() {
         if (commentsActionPill == null || commentsSelectButton == null
-                || commentsSearchButton == null || commentsDeleteButton == null
-                || commentsSearchInput == null) {
+                || commentsExportButton == null || commentsSearchButton == null
+                || commentsDeleteButton == null || commentsSearchInput == null) {
             return;
         }
         if (commentsSelectMode) {
             commentsSelectButton.setVisibility(View.GONE);
+            commentsExportButton.setVisibility(View.GONE);
             commentsSearchButton.setVisibility(View.GONE);
             commentsSearchInput.setVisibility(View.GONE);
             commentsDeleteButton.setVisibility(View.VISIBLE);
@@ -465,6 +657,7 @@ public class MainActivity extends NotesActivity {
             updateCommentsDeleteButton();
         } else if (commentsSearchActive) {
             commentsSelectButton.setVisibility(View.GONE);
+            commentsExportButton.setVisibility(View.GONE);
             commentsDeleteButton.setVisibility(View.GONE);
             commentsSearchInput.setVisibility(View.VISIBLE);
             commentsSearchButton.setVisibility(View.VISIBLE);
@@ -473,6 +666,7 @@ public class MainActivity extends NotesActivity {
             setCommentsPillExpanded(true);
         } else {
             commentsSelectButton.setVisibility(View.VISIBLE);
+            commentsExportButton.setVisibility(View.VISIBLE);
             commentsSearchButton.setVisibility(View.VISIBLE);
             commentsDeleteButton.setVisibility(View.GONE);
             commentsSearchInput.setVisibility(View.GONE);
