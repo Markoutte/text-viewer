@@ -48,7 +48,7 @@ final class WhisperModels {
     private static final String MODEL_DIR = "whisper";
     private static final String MODEL_BASE_URL =
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";
-    private static final String DOWNLOAD_CHANNEL_ID = "whisper_downloads";
+    static final String DOWNLOAD_CHANNEL_ID = "whisper_downloads";
     private static final int DOWNLOAD_NOTIFICATION_BASE_ID = 8100;
     private static final int NOTIFICATION_PERMISSION_REQUEST = 8123;
 
@@ -385,12 +385,6 @@ final class WhisperModels {
                         });
                         actions.addView(download);
                     } else {
-                        if (!isDefault) {
-                            TextView setDefault = makeActionButton(activity,
-                                    R.string.whisper_models_set_default, R.color.accent);
-                            setDefault.setOnClickListener(v -> selectAction.run());
-                            actions.addView(setDefault);
-                        }
                         if (!model.embedded) {
                             TextView delete = makeActionButton(activity,
                                     R.string.whisper_models_delete, R.color.danger);
@@ -519,7 +513,7 @@ final class WhisperModels {
         return DOWNLOAD_NOTIFICATION_BASE_ID;
     }
 
-    private static void ensureDownloadChannel(Context context) {
+    static void ensureDownloadChannel(Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = (NotificationManager)
                 context.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -580,6 +574,30 @@ final class WhisperModels {
         }
     }
 
+    private static void startDownloadService(Context context) {
+        try {
+            Intent intent = new Intent(context, WhisperDownloadService.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent);
+            } else {
+                context.startService(intent);
+            }
+        } catch (Throwable failure) {
+            AppLog.log("WHISPER", "foreground service start failed: " + failure);
+        }
+    }
+
+    private static void stopDownloadServiceIfIdle(Context context) {
+        for (DownloadState state : DOWNLOADS.values()) {
+            if (state != null && state.active) return;
+        }
+        try {
+            context.stopService(new Intent(context, WhisperDownloadService.class));
+        } catch (Throwable ignored) {
+            // Service may not be running.
+        }
+    }
+
     static void startDownload(final Context context, final Model model,
                               final DownloadCallback callback) {
         if (context == null || model == null || model.embedded || model.url == null) return;
@@ -604,6 +622,7 @@ final class WhisperModels {
         state.active = true;
         state.percent = 0;
         DOWNLOADS.put(model.id, state);
+        startDownloadService(appContext);
         notifyModelsChanged();
         MAIN_HANDLER.post(() -> Toast.makeText(appContext,
                 R.string.whisper_models_downloading_background,
@@ -799,6 +818,7 @@ final class WhisperModels {
             final boolean ok = success;
             final String failure = error;
             MAIN_HANDLER.post(() -> {
+                stopDownloadServiceIfIdle(appContext);
                 notifyModelsChanged();
                 if (!ok) {
                     String message = appContext.getString(R.string.whisper_models_download_failed);

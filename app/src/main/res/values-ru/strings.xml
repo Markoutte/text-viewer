@@ -303,7 +303,6 @@
     <string name="whisper_model_medium_desc">Выше качество, больше памяти и времени</string>
     <string name="whisper_models_download">Скачать</string>
     <string name="whisper_models_delete">Удалить</string>
-    <string name="whisper_models_set_default">Сделать по умолчанию</string>
     <string name="whisper_models_downloaded_status">Загружена</string>
     <string name="whisper_models_default_status">По умолчанию</string>
     <string name="whisper_models_downloading">Загрузка… %1$d%%</string>

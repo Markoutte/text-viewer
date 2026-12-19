@@ -303,7 +303,6 @@
     <string name="whisper_model_medium_desc">更高质量，占用更多内存和时间</string>
     <string name="whisper_models_download">下载</string>
     <string name="whisper_models_delete">删除</string>
-    <string name="whisper_models_set_default">设为默认</string>
     <string name="whisper_models_downloaded_status">已下载</string>
     <string name="whisper_models_default_status">默认</string>
     <string name="whisper_models_downloading">正在下载… %1$d%%</string>

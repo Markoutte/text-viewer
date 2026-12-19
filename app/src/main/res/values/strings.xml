@@ -303,7 +303,6 @@
     <string name="whisper_model_medium_desc">Higher quality, more memory and time</string>
     <string name="whisper_models_download">Download</string>
     <string name="whisper_models_delete">Delete</string>
-    <string name="whisper_models_set_default">Use by default</string>
     <string name="whisper_models_downloaded_status">Downloaded</string>
     <string name="whisper_models_default_status">Default</string>
     <string name="whisper_models_downloading">Downloading… %1$d%%</string>
