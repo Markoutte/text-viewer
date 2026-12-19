@@ -10,6 +10,7 @@ import android.content.ClipData;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.content.DialogInterface;
 import android.annotation.TargetApi;
 import android.app.PendingIntent;
@@ -44,6 +45,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.PathInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -101,6 +103,11 @@ public class NotesActivity extends Activity {
     private static final int REQUEST_TAKE_PHOTO = 2006;
     private CommentAudioRecorder audioRecorder;
     private File recordingFile;
+    private ValueAnimator audioButtonPulseAnimator;
+    private boolean audioButtonDragging;
+    private float audioDragStartRawX;
+    private float audioDragStartRawY;
+    private android.graphics.drawable.Drawable audioButtonIdleBackground;
     private final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
     private final Handler audioHandler = new Handler(Looper.getMainLooper());
     private final Map<CommentAudio, NoteAudioView> audioViews = new LinkedHashMap<>();
@@ -180,6 +187,11 @@ public class NotesActivity extends Activity {
         newCanvasButton = findViewById(R.id.notes_new_canvas);
         newPhotoButton = findViewById(R.id.notes_new_photo);
         newAudioButton = findViewById(R.id.notes_new_audio);
+        audioButtonIdleBackground = newAudioButton.getBackground();
+        if (actionPill != null) {
+            actionPill.setClipChildren(false);
+            actionPill.setClipToPadding(false);
+        }
         newFolderButton.setOnClickListener(v -> promptCreate(true));
         newNoteButton.setOnClickListener(v -> createNewNote());
         newCanvasButton.setOnClickListener(v -> createNewCanvas());
@@ -188,13 +200,29 @@ public class NotesActivity extends Activity {
             int action = event.getActionMasked();
             if (action == android.view.MotionEvent.ACTION_DOWN) {
                 v.setPressed(true);
+                vibrateAudioButton();
+                if (v.getParent() != null) {
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                }
                 onAudioButtonPressed();
+                if (audioRecorder != null && audioRecorder.isRecording()) {
+                    startAudioButtonDrag(v, event.getRawX(), event.getRawY());
+                }
+                return true;
+            }
+            if (action == android.view.MotionEvent.ACTION_MOVE) {
+                updateAudioButtonDrag(event.getRawX(), event.getRawY());
                 return true;
             }
             if (action == android.view.MotionEvent.ACTION_UP
                     || action == android.view.MotionEvent.ACTION_CANCEL) {
                 v.setPressed(false);
+                vibrateAudioButton();
+                if (v.getParent() != null) {
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                }
                 stopAudioRecording();
+                endAudioButtonDrag();
                 return true;
             }
             return true;
@@ -524,6 +552,7 @@ public class NotesActivity extends Activity {
         if (audioRecorder != null && audioRecorder.isRecording()) {
             stopAudioRecording();
         }
+        endAudioButtonDrag();
         audioPlayer.stop();
         audioHandler.removeCallbacks(audioPlaybackTicker);
         super.onPause();
@@ -531,6 +560,7 @@ public class NotesActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        endAudioButtonDrag();
         if (audioRecorder != null) {
             audioRecorder.cancel();
             audioRecorder = null;
@@ -616,6 +646,92 @@ public class NotesActivity extends Activity {
             Toast.makeText(this, R.string.comment_audio_recording_failed,
                     Toast.LENGTH_SHORT).show();
             renderTree();
+        }
+    }
+
+    private void vibrateAudioButton() {
+        try {
+            android.os.Vibrator vibrator;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                android.os.VibratorManager manager =
+                        (android.os.VibratorManager) getSystemService(
+                                android.content.Context.VIBRATOR_MANAGER_SERVICE);
+                vibrator = manager != null ? manager.getDefaultVibrator() : null;
+            } else {
+                //noinspection deprecation
+                vibrator = (android.os.Vibrator) getSystemService(
+                        android.content.Context.VIBRATOR_SERVICE);
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(android.os.VibrationEffect.createOneShot(
+                        40L, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                //noinspection deprecation
+                vibrator.vibrate(40L);
+            }
+        } catch (Throwable ignored) {
+            // Vibration is best effort and may be unavailable on this device.
+        }
+    }
+
+    private void startAudioButtonDrag(View source, float rawX, float rawY) {
+        if (audioButtonDragging || newAudioButton == null) return;
+        int width = newAudioButton.getWidth();
+        int height = newAudioButton.getHeight();
+        if (width <= 0 || height <= 0) return;
+        audioButtonDragging = true;
+        audioDragStartRawX = rawX;
+        audioDragStartRawY = rawY;
+        newAudioButton.setBackgroundResource(R.drawable.mic_button_background);
+        newAudioButton.setColorFilter(Color.WHITE);
+        newAudioButton.setAlpha(1f);
+        newAudioButton.setElevation(dp(12));
+        newAudioButton.setTranslationX(0f);
+        newAudioButton.setTranslationY(0f);
+        newAudioButton.setPivotX(width / 2f);
+        newAudioButton.setPivotY(height / 2f);
+        newAudioButton.setScaleX(1.5f);
+        newAudioButton.setScaleY(1.5f);
+        audioButtonPulseAnimator = ValueAnimator.ofFloat(1.5f, 2f);
+        audioButtonPulseAnimator.setDuration(420L);
+        audioButtonPulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        audioButtonPulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        audioButtonPulseAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        audioButtonPulseAnimator.addUpdateListener(animation -> {
+            if (!audioButtonDragging || newAudioButton == null) return;
+            float scale = (Float) animation.getAnimatedValue();
+            newAudioButton.setScaleX(scale);
+            newAudioButton.setScaleY(scale);
+        });
+        audioButtonPulseAnimator.start();
+    }
+
+    private void updateAudioButtonDrag(float rawX, float rawY) {
+        if (!audioButtonDragging || newAudioButton == null) return;
+        newAudioButton.setTranslationX(rawX - audioDragStartRawX);
+        newAudioButton.setTranslationY(rawY - audioDragStartRawY);
+    }
+
+    private void endAudioButtonDrag() {
+        if (audioButtonPulseAnimator != null) {
+            audioButtonPulseAnimator.cancel();
+            audioButtonPulseAnimator = null;
+        }
+        boolean wasDragging = audioButtonDragging;
+        audioButtonDragging = false;
+        if (newAudioButton != null) {
+            newAudioButton.animate().cancel();
+            newAudioButton.setScaleX(1f);
+            newAudioButton.setScaleY(1f);
+            newAudioButton.setTranslationX(0f);
+            newAudioButton.setTranslationY(0f);
+            newAudioButton.setElevation(0f);
+            if (audioButtonIdleBackground != null) {
+                newAudioButton.setBackground(audioButtonIdleBackground);
+            }
+            newAudioButton.setAlpha(1f);
+            if (wasDragging) updateAudioRecordButton();
         }
     }
 
