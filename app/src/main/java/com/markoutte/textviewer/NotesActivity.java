@@ -45,7 +45,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
-import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.PathInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -109,7 +108,9 @@ public class NotesActivity extends Activity {
     private CommentAudioRecorder audioRecorder;
     private File recordingFile;
     private final List<Integer> recordingSamples = new ArrayList<>();
-    private ValueAnimator audioButtonPulseAnimator;
+    private float audioButtonSignalTarget = 1.5f;
+    private AudioPulseDrawable audioButtonPulseDrawable;
+    private ValueAnimator audioButtonScaleAnimator;
     private boolean audioButtonDragging;
     private float audioDragStartRawX;
     private float audioDragStartRawY;
@@ -132,7 +133,9 @@ public class NotesActivity extends Activity {
         @Override
         public void run() {
             if (audioRecorder != null && audioRecorder.isRecording()) {
-                recordingSamples.add(audioRecorder.getMaxAmplitude());
+                int amplitude = audioRecorder.getMaxAmplitude();
+                recordingSamples.add(amplitude);
+                updateAudioButtonSignal(amplitude);
                 audioHandler.postDelayed(this, 60L);
             }
         }
@@ -724,7 +727,10 @@ public class NotesActivity extends Activity {
         audioButtonDragging = true;
         audioDragStartRawX = rawX;
         audioDragStartRawY = rawY;
-        newAudioButton.setBackgroundResource(R.drawable.mic_button_background);
+        audioButtonPulseDrawable = new AudioPulseDrawable(color(R.color.danger));
+        audioButtonPulseDrawable.setScale(1.5f);
+        audioButtonSignalTarget = 1.5f;
+        newAudioButton.setBackground(audioButtonPulseDrawable);
         newAudioButton.setColorFilter(Color.WHITE);
         newAudioButton.setAlpha(1f);
         newAudioButton.setElevation(dp(12));
@@ -732,20 +738,33 @@ public class NotesActivity extends Activity {
         newAudioButton.setTranslationY(0f);
         newAudioButton.setPivotX(width / 2f);
         newAudioButton.setPivotY(height / 2f);
-        newAudioButton.setScaleX(1.5f);
-        newAudioButton.setScaleY(1.5f);
-        audioButtonPulseAnimator = ValueAnimator.ofFloat(1.5f, 2f);
-        audioButtonPulseAnimator.setDuration(420L);
-        audioButtonPulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
-        audioButtonPulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
-        audioButtonPulseAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
-        audioButtonPulseAnimator.addUpdateListener(animation -> {
-            if (!audioButtonDragging || newAudioButton == null) return;
-            float scale = (Float) animation.getAnimatedValue();
-            newAudioButton.setScaleX(scale);
-            newAudioButton.setScaleY(scale);
+        newAudioButton.setScaleX(1f);
+        newAudioButton.setScaleY(1f);
+    }
+
+    private void updateAudioButtonSignal(int amplitude) {
+        if (!audioButtonDragging || audioButtonPulseDrawable == null) return;
+        float normalized = Math.max(0f, Math.min(1f, amplitude / 32767f));
+        float level = (float) Math.sqrt(normalized);
+        float target = 1.5f + 1.5f * level;
+        target = Math.max(1.5f, Math.min(3f, target));
+        if (Math.abs(target - audioButtonSignalTarget) < 0.02f) return;
+        audioButtonSignalTarget = target;
+        if (audioButtonScaleAnimator != null) {
+            audioButtonScaleAnimator.cancel();
+            audioButtonScaleAnimator = null;
+        }
+        float from = audioButtonPulseDrawable.getScale();
+        audioButtonScaleAnimator = ValueAnimator.ofFloat(from, target);
+        audioButtonScaleAnimator.setDuration(150L);
+        audioButtonScaleAnimator.setInterpolator(
+                new android.view.animation.DecelerateInterpolator());
+        audioButtonScaleAnimator.addUpdateListener(animation -> {
+            if (audioButtonPulseDrawable != null) {
+                audioButtonPulseDrawable.setScale((Float) animation.getAnimatedValue());
+            }
         });
-        audioButtonPulseAnimator.start();
+        audioButtonScaleAnimator.start();
     }
 
     private void updateAudioButtonDrag(float rawX, float rawY) {
@@ -755,10 +774,12 @@ public class NotesActivity extends Activity {
     }
 
     private void endAudioButtonDrag() {
-        if (audioButtonPulseAnimator != null) {
-            audioButtonPulseAnimator.cancel();
-            audioButtonPulseAnimator = null;
+        if (audioButtonScaleAnimator != null) {
+            audioButtonScaleAnimator.cancel();
+            audioButtonScaleAnimator = null;
         }
+        audioButtonPulseDrawable = null;
+        audioButtonSignalTarget = 1.5f;
         boolean wasDragging = audioButtonDragging;
         audioButtonDragging = false;
         if (newAudioButton != null) {
