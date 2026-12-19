@@ -156,6 +156,7 @@
     <string name="menu_footnotes">Сноски</string>
     <string name="recent_files">Недавние файлы</string>
     <string name="color_screen">Цветной экран</string>
+    <string name="open_palette">Открыть палитру</string>
     <string name="recent_copy_no_path">Путь не сохранён, это копия</string>
     <string name="recent_title">Недавние документы</string>
     <string name="open_folder">Открыть папку</string>
@@ -276,4 +277,10 @@
     <string name="note_copied">Скопировано в буфер обмена</string>
     <string name="note_table">Таблица</string>
     <string name="note_todo">Задача</string>
+    <string name="about_title">О программе</string>
+    <string name="about_description">ESPm — приложение для чтения документов, работы с заметками и ведения сносок. Открывайте файлы из памяти устройства, читайте их в удобной теме, редактируйте текст и сохраняйте всё важное в одном месте.</string>
+    <string name="about_features_title">Возможности</string>
+    <string name="about_features">• Чтение текстовых документов с подсветкой синтаксиса, переносами строк и поиском\n• Редактор заметок Markdown: заголовки, списки, задачи, таблицы, блоки кода и цитаты\n• Папки заметок, поиск и экспорт архива\n• Рисование и редактирование схем в SVG\n• Аудиозаметки с записью, воспроизведением и расшифровкой в текст\n• Фото-заметки с камеры\n• Сноски и комментарии к документам, включая голосовые\n• Недавние документы и быстрый доступ к файлам\n• Светлая и тёмная темы, цветной экран и журнал событий</string>
+    <string name="about_files_title">Поддерживаемые файлы</string>
+    <string name="about_files">• Текст и код: TXT, MD, Markdown, JSON, XML, HTML, CSS, JS/TS, Java, Kotlin, Python, C/C++, Go, Rust, PHP, SQL, YAML, INI, TOML, shell и другие\n• Документы: PDF, EPUB, FB2, DOCX\n• Таблицы: CSV, TSV, TAB\n• Графы: DOT, GV\n• Изображения: PNG, JPG/JPEG, GIF, WebP, BMP, ICO, SVG\n• Списки задач: todo.txt, *.todo.txt, *.todotxt, *.todo\n• Папка заметок приложения: Markdown, SVG, M4A, JPG\n• Другие файлы: HEX-просмотр и редактирование</string>
 </resources>

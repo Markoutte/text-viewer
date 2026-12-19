@@ -142,34 +142,6 @@ public class AllCommentsActivity extends Activity {
                     micParams.leftMargin = Math.round(5 * density);
                     footer.addView(micIcon, micParams);
                 }
-                footer.addView(new View(activity),
-                        new LinearLayout.LayoutParams(0, 1, 1f));
-
-                ImageButton deleteButton = new ImageButton(activity);
-                deleteButton.setImageResource(R.drawable.ic_delete);
-                deleteButton.setColorFilter(activity.getResources().getColor(R.color.danger));
-                deleteButton.setContentDescription(activity.getString(R.string.delete_comment));
-                deleteButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-                int deletePadding = Math.round(8 * density);
-                deleteButton.setPadding(deletePadding, deletePadding,
-                        deletePadding, deletePadding);
-                TypedValue rippleValue = new TypedValue();
-                if (activity.getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
-                        rippleValue, true)) {
-                    deleteButton.setBackgroundResource(rippleValue.resourceId);
-                }
-                deleteButton.setClickable(true);
-                deleteButton.setOnClickListener(v -> new AlertDialog.Builder(activity)
-                        .setMessage(R.string.delete_comment_confirm)
-                        .setPositiveButton(R.string.delete_comment, (dialog, which) -> {
-                            CommentStore.deleteComment(activity, comment.id);
-                            refreshComments(activity, list);
-                        })
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show());
-                int deleteSize = Math.round(36 * density);
-                footer.addView(deleteButton, new LinearLayout.LayoutParams(
-                        deleteSize, deleteSize));
                 LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT);

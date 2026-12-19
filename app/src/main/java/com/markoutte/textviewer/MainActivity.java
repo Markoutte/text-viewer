@@ -1,8 +1,5 @@
 package com.markoutte.textviewer;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
@@ -30,7 +27,7 @@ import java.io.File;
 import java.io.InputStream;
 import java.util.List;
 
-/** Main screen with three swipeable pages: notes, footnotes and recent documents. */
+/** Main screen with four swipeable pages: notes, footnotes, recent documents and about. */
 public class MainActivity extends NotesActivity {
 
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
@@ -47,34 +44,32 @@ public class MainActivity extends NotesActivity {
     private static final int PAGE_NOTES = 0;
     private static final int PAGE_COMMENTS = 1;
     private static final int PAGE_RECENT = 2;
-    private static final int PAGE_COUNT = 3;
+    private static final int PAGE_ABOUT = 3;
+    private static final int PAGE_COUNT = 4;
     private static final int SHORTCUT_AUDIO = 1;
     private static final int SHORTCUT_PHOTO = 2;
 
-    private int appInfoTapCount;
     private int pendingShortcut;
     private HomePager pager;
     private PageDotsView pageDots;
     private LinearLayout commentsList;
     private ScrollView commentsScroll;
     private ScrollView recentScroll;
+    private ScrollView aboutScroll;
+    private View notesToolbarContainer;
     private View commentsToolbar;
-    private View commentsToolbarDivider;
     private View recentToolbar;
-    private View recentToolbarDivider;
+    private View aboutToolbar;
     private View recentActionPill;
+    private View aboutInfoPill;
     private TextView appInfo;
     private View[] pageHeaders;
-    private View[] pageDividers;
     private View[] bottomChromes;
     private ScrollView[] pageScrolls;
     private final int[] headerFullHeights = new int[PAGE_COUNT];
-    private final ValueAnimator[] headerAnimators = new ValueAnimator[PAGE_COUNT];
     private final int[] lastScrollY = new int[PAGE_COUNT];
-    private final boolean[] chromeHidden = new boolean[PAGE_COUNT];
-    private final float[] bottomHide = new float[PAGE_COUNT];
+    private final float[] chromeProgress = new float[PAGE_COUNT];
     private final float[] pagerPillDistance = new float[PAGE_COUNT];
-    private final ValueAnimator[] bottomAnimators = new ValueAnimator[PAGE_COUNT];
     private int currentPage = PAGE_NOTES;
     private int nearestPage = PAGE_NOTES;
 
@@ -114,12 +109,18 @@ public class MainActivity extends NotesActivity {
         commentsList = findViewById(R.id.all_comments_list);
         commentsScroll = findViewById(R.id.comments_scroll);
         recentScroll = findViewById(R.id.recent_files_scroll);
-        commentsToolbar = findViewById(R.id.comments_toolbar);
-        commentsToolbarDivider = findViewById(R.id.comments_toolbar_divider);
-        recentToolbar = findViewById(R.id.recent_toolbar);
-        recentToolbarDivider = findViewById(R.id.recent_toolbar_divider);
+        aboutScroll = findViewById(R.id.about_scroll);
+        notesToolbarContainer = findViewById(R.id.notes_toolbar_container);
+        commentsToolbar = findViewById(R.id.comments_toolbar_container);
+        recentToolbar = findViewById(R.id.recent_toolbar_container);
+        aboutToolbar = findViewById(R.id.about_toolbar_container);
         recentActionPill = findViewById(R.id.recent_action_pill);
+        aboutInfoPill = findViewById(R.id.app_info_pill);
         appInfo = findViewById(R.id.app_info);
+        View paletteButton = findViewById(R.id.app_info_palette);
+        paletteButton.setOnClickListener(v -> showColorPickerDialog());
+        View logButton = findViewById(R.id.app_info_log);
+        logButton.setOnClickListener(v -> AppLog.showDialog(this));
         View notesBack = findViewById(R.id.notes_back);
         if (notesBack != null) notesBack.setVisibility(View.GONE);
         View openFolder = findViewById(R.id.recent_open_folder);
@@ -128,18 +129,10 @@ public class MainActivity extends NotesActivity {
         newDocument.setOnClickListener(v -> NewDocument.startPicker(this));
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
-        appInfo.setOnClickListener(v -> {
-            appInfoTapCount++;
-            if (appInfoTapCount >= 5) {
-                appInfoTapCount = 0;
-                AppLog.showDialog(this);
-            }
-        });
-        pageHeaders = new View[]{notesToolbar, commentsToolbar, recentToolbar};
-        pageDividers = new View[]{notesToolbarDivider, commentsToolbarDivider,
-                recentToolbarDivider};
-        bottomChromes = new View[]{actionPill, appInfo, recentActionPill};
-        pageScrolls = new ScrollView[]{scroll, commentsScroll, recentScroll};
+        pageHeaders = new View[]{notesToolbarContainer, commentsToolbar,
+                recentToolbar, aboutToolbar};
+        bottomChromes = new View[]{actionPill, null, recentActionPill, aboutInfoPill};
+        pageScrolls = new ScrollView[]{scroll, commentsScroll, recentScroll, aboutScroll};
         if (pageDots != null) pageDots.setPageCount(PAGE_COUNT);
         for (int i = 0; i < PAGE_COUNT; i++) {
             final int page = i;
@@ -191,6 +184,7 @@ public class MainActivity extends NotesActivity {
         applyBottomTranslation(PAGE_NOTES);
         applyBottomTranslation(PAGE_COMMENTS);
         applyBottomTranslation(PAGE_RECENT);
+        applyBottomTranslation(PAGE_ABOUT);
     }
 
     private void onHomePageScrolled(float position) {
@@ -208,8 +202,11 @@ public class MainActivity extends NotesActivity {
                 Math.min(1f, Math.abs(position - PAGE_NOTES)));
         pagerPillDistance[PAGE_RECENT] = Math.max(0f,
                 Math.min(1f, Math.abs(position - PAGE_RECENT)));
+        pagerPillDistance[PAGE_ABOUT] = Math.max(0f,
+                Math.min(1f, Math.abs(position - PAGE_ABOUT)));
         applyBottomTranslation(PAGE_NOTES);
         applyBottomTranslation(PAGE_RECENT);
+        applyBottomTranslation(PAGE_ABOUT);
     }
 
     private void onPageListScrolled(int page) {
@@ -220,13 +217,14 @@ public class MainActivity extends NotesActivity {
         lastScrollY[page] = y;
         if (page != currentPage) return;
         if (page == PAGE_NOTES && (searchActive || suppressChromeScroll)) return;
-        if (y <= dp(4)) {
-            setChromeHidden(page, false);
+        if (y <= 0) {
+            setChromeProgress(page, 0f);
             return;
         }
-        int threshold = dp(6);
-        if (dy > threshold) setChromeHidden(page, true);
-        else if (dy < -threshold) setChromeHidden(page, false);
+        if (dy == 0) return;
+        float travel = chromeHideTravel(page);
+        if (travel <= 0f) travel = Math.max(1, dp(56));
+        setChromeProgress(page, chromeProgress[page] + dy / travel);
     }
 
     private void resetScrollTracking(int page) {
@@ -235,92 +233,48 @@ public class MainActivity extends NotesActivity {
     }
 
     private void showPageChrome(int page) {
-        setChromeHidden(page, false);
+        setChromeProgress(page, 0f);
+        applyBottomTranslation(page);
     }
 
-    private void setChromeHidden(int page, boolean hidden) {
-        if (chromeHidden[page] == hidden) return;
-        chromeHidden[page] = hidden;
-        animateHeader(page, hidden);
-        animateBottom(page, hidden);
+    private void setChromeProgress(int page, float progress) {
+        float clamped = Math.max(0f, Math.min(1f, progress));
+        if (Math.abs(chromeProgress[page] - clamped) < 0.0001f) return;
+        chromeProgress[page] = clamped;
+        applyChrome(page);
     }
 
-    private void animateHeader(final int page, boolean hidden) {
+    private void applyChrome(int page) {
         View header = pageHeaders == null ? null : pageHeaders[page];
-        if (header == null) return;
-        ValueAnimator old = headerAnimators[page];
-        headerAnimators[page] = null;
-        if (old != null) old.cancel();
-        if (headerFullHeights[page] <= 0 && header.getHeight() > 0) {
-            headerFullHeights[page] = header.getHeight();
+        if (header != null) {
+            float progress = chromeProgress[page];
+            header.setVisibility(View.VISIBLE);
+            header.setTranslationY(-progress * headerFullHeight(page));
         }
-        int full = headerFullHeights[page] > 0 ? headerFullHeights[page] : dp(52);
-        ViewGroup.LayoutParams params = header.getLayoutParams();
-        int start = params.height >= 0 ? params.height
-                : (hidden ? header.getHeight() : 0);
-        if (!hidden) header.setVisibility(View.VISIBLE);
-        View divider = pageDividers == null ? null : pageDividers[page];
-        if (divider != null) {
-            divider.setVisibility(hidden ? View.GONE : View.VISIBLE);
-        }
-        final int target = hidden ? 0 : full;
-        final ValueAnimator animator = ValueAnimator.ofInt(start, target);
-        animator.setDuration(180L);
-        animator.addUpdateListener(animation -> {
-            ViewGroup.LayoutParams lp = header.getLayoutParams();
-            lp.height = (Integer) animation.getAnimatedValue();
-            header.setLayoutParams(lp);
-        });
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (headerAnimators[page] != animator) return;
-                if (!chromeHidden[page]) {
-                    ViewGroup.LayoutParams lp = header.getLayoutParams();
-                    lp.height = headerFullHeights[page] > 0
-                            ? headerFullHeights[page] : ViewGroup.LayoutParams.WRAP_CONTENT;
-                    header.setLayoutParams(lp);
-                    header.setVisibility(View.VISIBLE);
-                } else {
-                    header.setVisibility(View.GONE);
-                }
-            }
-        });
-        headerAnimators[page] = animator;
-        animator.start();
+        applyBottomTranslation(page);
     }
 
-    private void animateBottom(final int page, boolean hidden) {
-        View bottom = bottomChromes == null ? null : bottomChromes[page];
-        if (bottom == null) return;
-        ValueAnimator old = bottomAnimators[page];
-        bottomAnimators[page] = null;
-        if (old != null) old.cancel();
-        final float from = bottomHide[page];
-        final float to = hidden ? 1f : 0f;
-        if (from == to) {
-            applyBottomTranslation(page);
-            return;
+    private int headerFullHeight(int page) {
+        View header = pageHeaders == null ? null : pageHeaders[page];
+        if (headerFullHeights[page] <= 0 && header != null) {
+            int height = header.getHeight();
+            if (height > 0) headerFullHeights[page] = height;
         }
-        ValueAnimator animator = ValueAnimator.ofFloat(from, to);
-        animator.setDuration(hidden ? 140L : 180L);
-        animator.addUpdateListener(animation -> {
-            bottomHide[page] = (Float) animation.getAnimatedValue();
-            applyBottomTranslation(page);
-        });
-        bottomAnimators[page] = animator;
-        animator.start();
+        if (headerFullHeights[page] > 0) return headerFullHeights[page];
+        return dp(52);
+    }
+
+    private float chromeHideTravel(int page) {
+        if (bottomChromes != null && bottomChromes[page] != null) {
+            return bottomSlideDistance(page);
+        }
+        return headerFullHeight(page);
     }
 
     private void applyBottomTranslation(int page) {
         View bottom = bottomChromes == null ? null : bottomChromes[page];
         if (bottom == null) return;
-        float distance;
-        if (page == PAGE_COMMENTS) {
-            distance = bottomHide[page];
-        } else {
-            distance = Math.max(bottomHide[page], pagerPillDistance[page]);
-        }
+        float distance = Math.max(chromeProgress[page], pagerPillDistance[page]);
         float slide = bottomSlideDistance(page);
         if (page == PAGE_NOTES) {
             setNotesPillSlide(distance * slide);
