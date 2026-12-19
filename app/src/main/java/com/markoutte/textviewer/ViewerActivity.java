@@ -1122,6 +1122,7 @@ public class ViewerActivity extends Activity {
                 + " data=" + intent.getData()
                 + " local=" + intent.getStringExtra(EXTRA_LOCAL_PATH)
                 + " related=" + relatedDir
+                + " commentId=" + pendingCommentId
                 + " storageAccess=" + StorageAccess.hasAccess(this));
 
         String action = intent.getAction();
@@ -2764,6 +2765,11 @@ public class ViewerActivity extends Activity {
         boolean restoreStoredPosition = !preserve && !startEditing
                 && pendingCommentId < 0 && pendingRestore == null
                 && pendingReloadPosition == null;
+        AppLog.log("COMMENTS", "bind kind=" + kind + " comments=" + comments.size()
+                + " pendingId=" + pendingCommentId + " editing=" + editing
+                + " previewActive=" + isPreviewActive()
+                + " previewReady=" + previewCommentsReady
+                + " web=" + (webView != null));
         maybeOpenPendingComment();
         maybeRestorePendingCommentEditor();
         schedulePendingScrollRestore();
@@ -4936,12 +4942,20 @@ public class ViewerActivity extends Activity {
             StringBuilder call = new StringBuilder();
             call.append("window.__appApplyPdfComments && window.__appApplyPdfComments(")
                     .append(quoted).append(");");
+            long pendingToOpen = -1;
             if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
+                pendingToOpen = pendingCommentId;
                 call.append(" window.__appOpenComment && window.__appOpenComment(")
                         .append(pendingCommentId).append(");");
                 pendingCommentId = -1;
             }
-            webView.evaluateJavascript(call.toString(), null);
+            final long logId = pendingToOpen;
+            AppLog.log("COMMENTS", "refreshPreview kind=PDF pendingOpen=" + logId
+                    + " ready=" + previewCommentsReady);
+            webView.evaluateJavascript(call.toString(), value -> {
+                if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
+                        + " result=" + value + " source=refreshPdf");
+            });
             return;
         }
         if (kind == Kind.IMAGE) {
@@ -4949,12 +4963,20 @@ public class ViewerActivity extends Activity {
             StringBuilder call = new StringBuilder();
             call.append("window.__appApplyImageComments && window.__appApplyImageComments(")
                     .append(quoted).append(");");
+            long pendingToOpen = -1;
             if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
+                pendingToOpen = pendingCommentId;
                 call.append(" window.__appOpenComment && window.__appOpenComment(")
                         .append(pendingCommentId).append(");");
                 pendingCommentId = -1;
             }
-            webView.evaluateJavascript(call.toString(), null);
+            final long logId = pendingToOpen;
+            AppLog.log("COMMENTS", "refreshPreview kind=IMAGE pendingOpen=" + logId
+                    + " ready=" + previewCommentsReady);
+            webView.evaluateJavascript(call.toString(), value -> {
+                if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
+                        + " result=" + value + " source=refreshImage");
+            });
             return;
         }
         if (kind != Kind.MARKDOWN && kind != Kind.HTML && kind != Kind.FB2
@@ -4964,18 +4986,31 @@ public class ViewerActivity extends Activity {
         StringBuilder applyCall = new StringBuilder();
         applyCall.append("window.__appApplyComments && window.__appApplyComments(")
                 .append(quoted).append(");");
+        long pendingToOpen = -1;
         if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
+            pendingToOpen = pendingCommentId;
             applyCall.append(" window.__appOpenComment && window.__appOpenComment(")
                     .append(pendingCommentId).append(");");
             pendingCommentId = -1;
         }
+        final long logId = pendingToOpen;
+        AppLog.log("COMMENTS", "refreshPreview kind=" + kind
+                + " pendingOpen=" + logId
+                + " scriptReady=" + previewCommentsScriptReady);
         if (!previewCommentsScriptReady) {
             String script = loadPreviewCommentsScript();
             if (script == null || script.isEmpty()) return;
             previewCommentsScriptReady = true;
-            webView.evaluateJavascript(script + "\n;(function(){" + applyCall + "})()", null);
+            webView.evaluateJavascript(script + "\n;(function(){" + applyCall + "})()",
+                    value -> {
+                        if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
+                                + " result=" + value + " source=refreshScript");
+                    });
         } else {
-            webView.evaluateJavascript(applyCall.toString(), null);
+            webView.evaluateJavascript(applyCall.toString(), value -> {
+                if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
+                        + " result=" + value + " source=refresh");
+            });
         }
     }
 
@@ -4994,32 +5029,69 @@ public class ViewerActivity extends Activity {
     }
 
     boolean jumpToStoredComment(String documentKey, long commentId) {
-        if (loaded == null || documentKey == null || !documentKey.equals(currentCommentKey())) {
+        String currentKey = currentCommentKey();
+        boolean keyMatch = documentKey != null && documentKey.equals(currentKey);
+        AppLog.log("COMMENTS", "jumpToStored id=" + commentId
+                + " docKey=" + documentKey + " currentKey=" + currentKey
+                + " keyMatch=" + keyMatch + " loaded=" + (loaded != null)
+                + " comments=" + comments.size());
+        if (loaded == null || !keyMatch) return false;
+        DocumentComment target = findCommentById(commentId);
+        if (target == null) {
+            AppLog.log("COMMENTS", "jumpTarget missing id=" + commentId);
             return false;
         }
-        DocumentComment target = findCommentById(commentId);
-        if (target == null) return false;
+        AppLog.log("COMMENTS", "jumpTarget found id=" + target.id
+                + " start=" + target.start + " end=" + target.end
+                + " active=" + target.active
+                + " page=" + target.anchorPage
+                + " x=" + target.anchorX + " y=" + target.anchorY
+                + " kind=" + kind + " editing=" + showsTextEditor()
+                + " previewActive=" + isPreviewActive()
+                + " previewReady=" + previewCommentsReady);
         scrollToComment(target);
         return true;
     }
 
     private void scrollToComment(DocumentComment comment) {
-        if (comment == null) return;
+        if (comment == null) {
+            AppLog.log("COMMENTS", "scrollTo skipped target=null");
+            return;
+        }
         clearDocumentUserScrollState();
+        boolean preview = isPreviewActive();
+        boolean editorMode = showsTextEditor();
+        AppLog.log("COMMENTS", "scrollTo id=" + comment.id
+                + " start=" + comment.start + " end=" + comment.end
+                + " kind=" + kind + " preview=" + preview
+                + " editing=" + editorMode
+                + " previewReady=" + previewCommentsReady
+                + " web=" + (webView != null)
+                + " pendingBefore=" + pendingCommentId);
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
                 || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB
-                || kind == Kind.DOCX) && isPreviewActive()) {
+                || kind == Kind.DOCX) && preview) {
             if (previewCommentsReady && webView != null) {
-                webView.evaluateJavascript(
-                        "window.__appOpenComment && window.__appOpenComment("
-                                + comment.id + ")", null);
+                String script = "window.__appOpenComment && window.__appOpenComment("
+                        + comment.id + ")";
+                webView.evaluateJavascript(script, value ->
+                        AppLog.log("COMMENTS", "jsOpen id=" + comment.id
+                                + " result=" + value + " source=scrollTo"));
             } else {
                 pendingCommentId = comment.id;
+                AppLog.log("COMMENTS", "scrollTo deferred id=" + comment.id
+                        + " reason=previewReady:" + previewCommentsReady
+                        + " web:" + (webView != null));
             }
             return;
         }
-        if (loaded == null || loaded.isBinary()) return;
-        if (showsTextEditor()) {
+        if (loaded == null || loaded.isBinary()) {
+            AppLog.log("COMMENTS", "scrollTo skipped id=" + comment.id
+                    + " reason=loadedNullOrBinary loadedNull=" + (loaded == null)
+                    + " binary=" + (loaded != null && loaded.isBinary()));
+            return;
+        }
+        if (editorMode) {
             scrollEditorToMatch(Math.max(0, comment.start));
         } else {
             scrollTextViewToMatch(Math.max(0, comment.start));
@@ -5029,24 +5101,39 @@ public class ViewerActivity extends Activity {
 
     private void maybeOpenPendingComment() {
         if (pendingCommentId < 0 || loaded == null) return;
+        AppLog.log("COMMENTS", "maybeOpenPending id=" + pendingCommentId
+                + " kind=" + kind + " preview=" + isPreviewActive()
+                + " previewReady=" + previewCommentsReady
+                + " editing=" + showsTextEditor());
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
                 || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB
                 || kind == Kind.DOCX) && isPreviewActive()) {
             if (previewCommentsReady) {
                 DocumentComment target = findCommentById(pendingCommentId);
+                AppLog.log("COMMENTS", "maybeOpenPending target found="
+                        + (target != null) + " id=" + pendingCommentId);
                 pendingCommentId = -1;
                 scrollToComment(target);
+            } else {
+                AppLog.log("COMMENTS", "maybeOpenPending waiting previewReady=false id="
+                        + pendingCommentId);
             }
             return;
         }
         if (!loaded.isBinary()) {
             DocumentComment target = findCommentById(pendingCommentId);
+            long pending = pendingCommentId;
             pendingCommentId = -1;
+            AppLog.log("COMMENTS", "maybeOpenPending text target found="
+                    + (target != null) + " active="
+                    + (target != null && target.active) + " id=" + pending);
             if (target != null && target.active) {
                 if (showsTextEditor()) scrollEditorToMatch(target.start);
                 else scrollTextViewToMatch(target.start);
                 showCommentDetails(target);
             }
+        } else {
+            AppLog.log("COMMENTS", "maybeOpenPending skipped binary id=" + pendingCommentId);
         }
     }
 
@@ -6590,27 +6677,33 @@ public class ViewerActivity extends Activity {
         if (comment == null) return;
         final int index = comments.indexOf(comment);
         if (index < 0) return;
-        StringBuilder message = new StringBuilder();
+
+        StringBuilder contentText = new StringBuilder();
         String quote = comment.quote == null ? "" : comment.quote;
         if (!quote.isEmpty()) {
-            message.append("\u201C").append(quote).append("\u201D\n\n");
+            contentText.append("\u201C").append(quote).append("\u201D\n\n");
         }
         String body = comment.comment == null ? "" : comment.comment;
-        message.append(body.isEmpty() ? getString(R.string.comment_bookmark) : body);
+        contentText.append(body.isEmpty()
+                ? getString(R.string.comment_bookmark) : body);
+
+        StringBuilder timeText = new StringBuilder();
         if (comment.createdAt > 0) {
-            message.append("\n\n").append(getString(R.string.comment_created,
+            timeText.append(getString(R.string.comment_created,
                     CommentStore.formatTimestamp(this, comment.createdAt)));
         }
         if (comment.updatedAt > comment.createdAt) {
-            message.append("\n").append(getString(R.string.comment_updated,
+            if (timeText.length() > 0) timeText.append('\n');
+            timeText.append(getString(R.string.comment_updated,
                     CommentStore.formatTimestamp(this, comment.updatedAt)));
         }
+
+        StringBuilder historyText = new StringBuilder();
         java.util.List<CommentHistory> history = CommentStore.loadHistory(this, comment.id);
         if (!history.isEmpty()) {
-            message.append("\n\n").append(getString(R.string.comment_history_label))
-                    .append(":\n");
+            historyText.append(getString(R.string.comment_history_label)).append(":\n");
             for (CommentHistory item : history) {
-                message.append("\u2022 ")
+                historyText.append("\u2022 ")
                         .append(CommentStore.formatTimestamp(this, item.changedAt))
                         .append(" \u2014 ")
                         .append(CommentStore.historyActionLabel(this, item.action));
@@ -6620,12 +6713,13 @@ public class ViewerActivity extends Activity {
                             ? getString(R.string.comment_bookmark) : item.oldText;
                     String newValue = item.newText.isEmpty()
                             ? getString(R.string.comment_bookmark) : item.newText;
-                    message.append(": ").append(oldValue)
+                    historyText.append(": ").append(oldValue)
                             .append(" \u2192 ").append(newValue);
                 }
-                message.append('\n');
+                historyText.append('\n');
             }
         }
+
         final java.util.List<CommentAudio> playable = new java.util.ArrayList<>();
         if (comment.audios != null) {
             for (CommentAudio audio : comment.audios) {
@@ -6635,34 +6729,82 @@ public class ViewerActivity extends Activity {
                 }
             }
         }
-        if (playable.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle(R.string.comment_label)
-                    .setMessage(message.toString().trim())
-                    .setPositiveButton(android.R.string.ok, null)
-                    .setNeutralButton(R.string.edit_comment, (dialog, which) ->
-                            showCommentEditorDialog(index, comment.start, comment.end,
-                                    comment.quote, comment.occurrence, comment.comment,
-                                    comment.anchorPage, comment.anchorX, comment.anchorY))
-                    .setNegativeButton(R.string.delete_comment, (dialog, which) ->
-                            deleteCommentAt(index))
-                    .show();
-            return;
-        }
+
         LinearLayout details = new LinearLayout(this);
         details.setOrientation(LinearLayout.VERTICAL);
         details.setPadding(dp(20), dp(8), dp(20), 0);
+
+        LinearLayout contentColumn = new LinearLayout(this);
+        contentColumn.setOrientation(LinearLayout.VERTICAL);
+
         TextView messageView = new TextView(this);
-        messageView.setText(message.toString().trim());
+        messageView.setText(contentText.toString().trim());
         messageView.setTextColor(color(R.color.text_primary));
         messageView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f);
+        contentColumn.addView(messageView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final AlertDialog[] dialogRef = new AlertDialog[1];
+        {
+            LinearLayout timeRow = new LinearLayout(this);
+            timeRow.setOrientation(LinearLayout.HORIZONTAL);
+            timeRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            TextView timeView = new TextView(this);
+            timeView.setText(timeText);
+            timeView.setTextColor(color(R.color.text_secondary));
+            timeView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
+            timeRow.addView(timeView, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            ImageButton editButton = new ImageButton(this);
+            editButton.setImageResource(R.drawable.ic_chevron_right);
+            editButton.setContentDescription(getString(R.string.edit_comment));
+            editButton.setColorFilter(color(R.color.accent));
+            android.util.TypedValue ripple = new android.util.TypedValue();
+            if (getTheme().resolveAttribute(
+                    android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                    && ripple.resourceId != 0) {
+                editButton.setBackgroundResource(ripple.resourceId);
+            }
+            editButton.setPadding(dp(8), dp(8), dp(8), dp(8));
+            editButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            editButton.setClickable(true);
+            editButton.setOnClickListener(v -> {
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                showCommentEditorDialog(index, comment.start, comment.end,
+                        comment.quote, comment.occurrence, comment.comment,
+                        comment.anchorPage, comment.anchorX, comment.anchorY);
+            });
+            timeRow.addView(editButton, new LinearLayout.LayoutParams(
+                    dp(36), dp(36)));
+            LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            timeParams.topMargin = dp(10);
+            contentColumn.addView(timeRow, timeParams);
+        }
+
+        if (historyText.length() > 0) {
+            TextView historyView = new TextView(this);
+            historyView.setText(historyText.toString().trim());
+            historyView.setTextColor(color(R.color.text_secondary));
+            historyView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
+            LinearLayout.LayoutParams historyParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            historyParams.topMargin = dp(10);
+            contentColumn.addView(historyView, historyParams);
+        }
+
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(messageView, new ScrollView.LayoutParams(
+        scroll.addView(contentColumn, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         details.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+
         final java.util.List<Runnable> updaters = new java.util.ArrayList<>();
         final Runnable refreshButtons = () -> {
             for (Runnable updater : updaters) updater.run();
@@ -6688,17 +6830,15 @@ public class ViewerActivity extends Activity {
             details.addView(audioButton, audioParams);
         }
         refreshButtons.run();
+
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.comment_label)
                 .setView(details)
                 .setPositiveButton(android.R.string.ok, null)
-                .setNeutralButton(R.string.edit_comment, (d, which) ->
-                        showCommentEditorDialog(index, comment.start, comment.end,
-                                comment.quote, comment.occurrence, comment.comment,
-                                comment.anchorPage, comment.anchorX, comment.anchorY))
                 .setNegativeButton(R.string.delete_comment, (d, which) ->
                         deleteCommentAt(index))
                 .create();
+        dialogRef[0] = dialog;
         dialog.setOnDismissListener(d -> {
             for (CommentAudio audio : playable) {
                 if (audioPlayer.isCurrent(audio.path)) {
@@ -10250,7 +10390,7 @@ public class ViewerActivity extends Activity {
             return true;
         }
         if (id == R.id.action_all_comments) {
-            CommentStore.showAllCommentsDialog(this);
+            CommentStore.showAllCommentsDialog(this, currentCommentKey());
             return true;
         }
         if (id == R.id.action_external_resources) {
@@ -10554,11 +10694,17 @@ public class ViewerActivity extends Activity {
     private void scrollEditorToMatch(int offset) {
         clearDocumentUserScrollState();
         editor.post(() -> {
-            if (!showsTextEditor()) return;
+            if (!showsTextEditor()) {
+                AppLog.log("COMMENTS", "scrollEditor skipped offset=" + offset
+                        + " modeChanged editing=" + editing);
+                return;
+            }
             Editable text = editor.getText();
             int position = Math.max(0, Math.min(offset, text.length()));
             Layout layout = editor.getLayout();
             if (layout == null) {
+                AppLog.log("COMMENTS", "scrollEditor fallback offset=" + offset
+                        + " layout=null");
                 editor.bringPointIntoView(position);
                 return;
             }
@@ -10596,18 +10742,33 @@ public class ViewerActivity extends Activity {
                     (int) Math.ceil(layout.getLineRight(line)) + padLeft - editor.getWidth());
             targetX = Math.max(0, Math.min(maxX, targetX));
             editor.scrollTo(targetX, targetY);
+            AppLog.log("COMMENTS", "scrollEditor offset=" + offset
+                    + " line=" + line + " targetY=" + targetY
+                    + " scrollYBefore=" + scrollY + " scrollYAfter=" + editor.getScrollY()
+                    + " targetX=" + targetX + " scrollXAfter=" + editor.getScrollX()
+                    + " maxY=" + maxY);
         });
     }
 
     private void scrollTextViewToMatch(int offset) {
         clearDocumentUserScrollState();
         contentView.post(() -> {
-            if (showsTextEditor() || isPreviewActive() || isHexEditing()) return;
+            if (showsTextEditor() || isPreviewActive() || isHexEditing()) {
+                AppLog.log("COMMENTS", "scrollText skipped offset=" + offset
+                        + " editing=" + showsTextEditor()
+                        + " preview=" + isPreviewActive()
+                        + " hex=" + isHexEditing());
+                return;
+            }
             CharSequence text = contentView.getText();
             if (text == null) return;
             int position = Math.max(0, Math.min(offset, text.length()));
             Layout layout = contentView.getLayout();
-            if (layout == null) return;
+            if (layout == null) {
+                AppLog.log("COMMENTS", "scrollText fallback offset=" + offset
+                        + " layout=null");
+                return;
+            }
             int margin = dp(48);
             int line = layout.getLineForOffset(position);
             int textTop = horizontalScroll.getTop() + contentView.getTop()
@@ -10637,7 +10798,15 @@ public class ViewerActivity extends Activity {
             }
             int maxX = Math.max(0,
                     contentView.getWidth() + contentView.getLeft() - horizontalScroll.getWidth());
-            horizontalScroll.scrollTo(Math.max(0, Math.min(maxX, targetX)), 0);
+            int finalTargetX = Math.max(0, Math.min(maxX, targetX));
+            horizontalScroll.scrollTo(finalTargetX, 0);
+            AppLog.log("COMMENTS", "scrollText offset=" + offset
+                    + " line=" + line + " targetY=" + targetY
+                    + " scrollYBefore=" + scrollY
+                    + " scrollYAfter=" + verticalScroll.getScrollY()
+                    + " targetX=" + finalTargetX
+                    + " scrollXAfter=" + horizontalScroll.getScrollX()
+                    + " maxY=" + maxY);
         });
     }
 

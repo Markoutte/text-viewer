@@ -613,7 +613,15 @@ final class CommentStore {
     }
 
     static void showAllCommentsDialog(final Activity activity) {
-        activity.startActivity(new Intent(activity, AllCommentsActivity.class));
+        showAllCommentsDialog(activity, null);
+    }
+
+    static void showAllCommentsDialog(final Activity activity, String documentKey) {
+        Intent intent = new Intent(activity, AllCommentsActivity.class);
+        if (documentKey != null && !documentKey.trim().isEmpty()) {
+            intent.putExtra(AllCommentsActivity.EXTRA_DOCUMENT_KEY, documentKey);
+        }
+        activity.startActivity(intent);
     }
 
     private static void deleteCommentFromDialog(Activity activity, long commentId) {
@@ -625,9 +633,14 @@ final class CommentStore {
     }
 
     static void openComment(Activity activity, String documentKey, long commentId) {
-        if (activity instanceof ViewerActivity
-                && ((ViewerActivity) activity).jumpToStoredComment(documentKey, commentId)) {
-            return;
+        AppLog.log("COMMENTS", "openComment activity="
+                + (activity == null ? "null" : activity.getClass().getSimpleName())
+                + " docKey=" + documentKey + " id=" + commentId);
+        if (activity instanceof ViewerActivity) {
+            boolean jumped = ((ViewerActivity) activity)
+                    .jumpToStoredComment(documentKey, commentId);
+            AppLog.log("COMMENTS", "inlineJump id=" + commentId + " result=" + jumped);
+            if (jumped) return;
         }
         Intent intent = new Intent(activity, ViewerActivity.class);
         intent.setAction(Intent.ACTION_VIEW);
@@ -635,17 +648,23 @@ final class CommentStore {
             Uri uri = Uri.parse(documentKey.substring("uri:".length()));
             intent.setData(uri);
             intent.putExtra(ViewerActivity.EXTRA_COMMENT_ID, commentId);
+            AppLog.log("COMMENTS", "launch uri=" + uri + " id=" + commentId);
         } else if (documentKey != null && documentKey.startsWith("file:")) {
-            intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH,
-                    documentKey.substring("file:".length()));
+            String localPath = documentKey.substring("file:".length());
+            intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, localPath);
             intent.putExtra(ViewerActivity.EXTRA_COMMENT_ID, commentId);
+            AppLog.log("COMMENTS", "launch local=" + localPath + " id=" + commentId);
         } else {
+            AppLog.log("COMMENTS", "launch unavailable docKey=" + documentKey
+                    + " id=" + commentId);
             Toast.makeText(activity, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
         try {
             activity.startActivity(intent);
-        } catch (Exception ignored) {
+            AppLog.log("COMMENTS", "launch started id=" + commentId);
+        } catch (Exception failure) {
+            AppLog.log("COMMENTS", "launch failed id=" + commentId + " error=" + failure);
             Toast.makeText(activity, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
         }
     }

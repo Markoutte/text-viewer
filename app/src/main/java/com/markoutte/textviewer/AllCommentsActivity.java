@@ -21,10 +21,14 @@ import java.util.Locale;
 /** Full-screen list of all footnotes/comments grouped by document. */
 public class AllCommentsActivity extends Activity {
 
+    static final String EXTRA_DOCUMENT_KEY =
+            "com.markoutte.textviewer.extra.COMMENTS_DOCUMENT_KEY";
+
     interface SelectionListener {
         boolean isSelectionMode();
         boolean isSelected(long commentId);
         void onSelectionChanged(long commentId, boolean selected);
+        void onLongPress(long commentId);
     }
 
     private static final class CommentRow {
@@ -38,6 +42,7 @@ public class AllCommentsActivity extends Activity {
     }
 
     private LinearLayout list;
+    private String filterDocumentKey;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -47,6 +52,10 @@ public class AllCommentsActivity extends Activity {
         ImageButton back = findViewById(R.id.comments_back);
         back.setOnClickListener(v -> finish());
         list = findViewById(R.id.all_comments_list);
+        if (getIntent() != null) {
+            String key = getIntent().getStringExtra(EXTRA_DOCUMENT_KEY);
+            if (key != null && !key.trim().isEmpty()) filterDocumentKey = key;
+        }
     }
 
     @Override
@@ -56,7 +65,7 @@ public class AllCommentsActivity extends Activity {
     }
 
     private void refreshComments() {
-        refreshComments(this, list);
+        refreshComments(this, list, "", null, filterDocumentKey);
     }
 
     static void refreshComments(final Activity activity, final LinearLayout list) {
@@ -65,6 +74,12 @@ public class AllCommentsActivity extends Activity {
 
     static void refreshComments(final Activity activity, final LinearLayout list,
                                 String query, final SelectionListener selection) {
+        refreshComments(activity, list, query, selection, null);
+    }
+
+    static void refreshComments(final Activity activity, final LinearLayout list,
+                                String query, final SelectionListener selection,
+                                String documentKeyFilter) {
         if (activity == null || list == null) return;
         list.removeAllViews();
         float density = activity.getResources().getDisplayMetrics().density;
@@ -72,9 +87,11 @@ public class AllCommentsActivity extends Activity {
         int textSecondary = activity.getResources().getColor(R.color.text_secondary);
         List<CommentStore.DocumentComments> documents = CommentStore.loadAll(activity);
         String lowerQuery = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        boolean filtered = documentKeyFilter != null && !documentKeyFilter.isEmpty();
         List<CommentRow> rows = new ArrayList<>();
         for (final CommentStore.DocumentComments document : documents) {
             if (document == null || document.comments == null) continue;
+            if (filtered && !documentKeyFilter.equals(document.key)) continue;
             for (final DocumentComment comment : document.comments) {
                 if (comment == null) continue;
                 if (!lowerQuery.isEmpty()
@@ -96,9 +113,8 @@ public class AllCommentsActivity extends Activity {
         });
         if (rows.isEmpty()) {
             TextView empty = new TextView(activity);
-            empty.setText(documents.isEmpty() ? R.string.no_comments
-                    : (lowerQuery.isEmpty() ? R.string.no_comments
-                    : R.string.comments_search_empty));
+            empty.setText(filtered || documents.isEmpty() || lowerQuery.isEmpty()
+                    ? R.string.no_comments : R.string.comments_search_empty);
             empty.setTextColor(textSecondary);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
             empty.setGravity(Gravity.CENTER);
@@ -133,8 +149,26 @@ public class AllCommentsActivity extends Activity {
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT));
             } else {
-                card.setOnClickListener(v -> CommentStore.openComment(
-                        activity, document.key, comment.id));
+                card.setOnClickListener(v -> {
+                    AppLog.log("COMMENTS", "cardClick id=" + comment.id
+                            + " docKey=" + document.key
+                            + " docName=" + document.name
+                            + " start=" + comment.start
+                            + " end=" + comment.end
+                            + " occ=" + comment.occurrence
+                            + " page=" + comment.anchorPage
+                            + " x=" + comment.anchorX
+                            + " y=" + comment.anchorY);
+                    CommentStore.openComment(activity, document.key, comment.id);
+                });
+            }
+            if (selection != null) {
+                card.setOnLongClickListener(v -> {
+                    v.performHapticFeedback(
+                            android.view.HapticFeedbackConstants.LONG_PRESS);
+                    selection.onLongPress(comment.id);
+                    return true;
+                });
             }
 
             TextView body = new TextView(activity);

@@ -31,6 +31,8 @@
     });
 
     window.addEventListener('touchstart', function () {
+        activeOpenCommentToken++;
+        activeOpenCommentId = null;
         var state = window.__appRestoreScrollState;
         if (state) {
             state.active = false;
@@ -677,6 +679,11 @@
             popup.appendChild(footer);
         }
         popup.style.display = 'block';
+        positionPopup(flag, popup);
+    }
+
+    function positionPopup(flag, popup) {
+        var id = popup.getAttribute('data-comment-id') || '';
         var rect = flag.getBoundingClientRect();
         var width = Math.min(300, Math.max(180, window.innerWidth - 16));
         popup.style.width = width + 'px';
@@ -684,11 +691,101 @@
         left = Math.max(8, Math.min(left, window.scrollX + window.innerWidth - width - 8));
         popup.style.left = left + 'px';
         popup.style.top = (window.scrollY + rect.bottom + 6) + 'px';
+        logEvent('comment_popup', 'id=' + id
+                + ' flagTop=' + Math.round(rect.top)
+                + ' flagLeft=' + Math.round(rect.left)
+                + ' popupTop=' + Math.round(window.scrollY + rect.bottom + 6)
+                + ' scrollY=' + Math.round(window.scrollY)
+                + ' innerH=' + window.innerHeight);
     }
+
+    function findCommentFlag(id) {
+        var flags = document.querySelectorAll('.app-comment-flag');
+        for (var i = 0; i < flags.length; i++) {
+            if (String(flags[i].getAttribute('data-app-comment-id')) === String(id)) {
+                return flags[i];
+            }
+        }
+        return null;
+    }
+
+    function settleOpenComment(id, token, scroll) {
+        if (token !== activeOpenCommentToken) return;
+        if (activeOpenCommentId != null && String(activeOpenCommentId) !== String(id)) return;
+        var popup = document.getElementById('app-comment-popup');
+        if (!popup || popup.style.display === 'none'
+                || String(popup.getAttribute('data-comment-id')) !== String(id)) {
+            activeOpenCommentToken++;
+            activeOpenCommentId = null;
+            return;
+        }
+        var flag = findCommentFlag(id);
+        if (!flag) {
+            logEvent('open_comment_settle', 'missing id=' + id);
+            return;
+        }
+        var before = flag.getBoundingClientRect();
+        if (scroll) {
+            try {
+                flag.scrollIntoView({ block: 'center', behavior: 'auto' });
+            } catch (error) {
+                flag.scrollIntoView();
+            }
+        }
+        var after = flag.getBoundingClientRect();
+        positionPopup(flag, popup);
+        logEvent('open_comment_settle', 'id=' + id
+                + ' scroll=' + (scroll ? '1' : '0')
+                + ' topBefore=' + Math.round(before.top)
+                + ' topAfter=' + Math.round(after.top)
+                + ' scrollY=' + Math.round(window.scrollY)
+                + ' popupTop=' + popup.style.top);
+    }
+
+    function scheduleOpenCommentSettle(id, token) {
+        var delays = [0, 80, 180, 350, 650, 1000, 1500, 2200];
+        for (var i = 0; i < delays.length; i++) {
+            (function (delay) {
+                setTimeout(function () {
+                    if (token !== activeOpenCommentToken) return;
+                    if (typeof requestAnimationFrame === 'function') {
+                        requestAnimationFrame(function () {
+                            settleOpenComment(id, token, true);
+                        });
+                    } else {
+                        settleOpenComment(id, token, true);
+                    }
+                }, delay);
+            })(delays[i]);
+        }
+    }
+
+    document.addEventListener('load', function (event) {
+        try {
+            if (!event || !event.target || !event.target.tagName) return;
+            var tag = String(event.target.tagName).toUpperCase();
+            if (tag !== 'IMG' && tag !== 'IMAGE') return;
+            var popup = document.getElementById('app-comment-popup');
+            if (!popup || popup.style.display === 'none') return;
+            var id = popup.getAttribute('data-comment-id');
+            if (!id) return;
+            if (activeOpenCommentId != null
+                    && String(activeOpenCommentId) === String(id)) {
+                settleOpenComment(id, activeOpenCommentToken, true);
+            } else {
+                var flag = findCommentFlag(id);
+                if (flag) positionPopup(flag, popup);
+            }
+        } catch (error) {
+            // Diagnostics/realignment must never break the page.
+        }
+    }, true);
 
     var lastPopupTapId = null;
     var lastPopupTapTime = 0;
     var suppressPopupClickUntil = 0;
+    var activeOpenCommentId = null;
+    var activeOpenCommentToken = 0;
     var lastWaveformTapId = null;
     var lastWaveformTapTime = 0;
 
@@ -1360,6 +1457,7 @@
         installStyle();
         installClickHandler();
         window.__appComments = comments;
+        logEvent('apply_comments', 'count=' + comments.length);
         var root = contentRoot();
         cleanup(root);
         for (var i = 0; i < comments.length; i++) {
@@ -1372,6 +1470,15 @@
                 window.__appTextMarkerObserverInstalled = true;
                 new ResizeObserver(function () {
                     layoutTextCommentMarkers();
+                    try {
+                        var popup = document.getElementById('app-comment-popup');
+                        if (popup && popup.style.display !== 'none') {
+                            var flag = findCommentFlag(popup.getAttribute('data-comment-id'));
+                            if (flag) positionPopup(flag, popup);
+                        }
+                    } catch (error) {
+                        // Ignore reflow positioning failures.
+                    }
                 }).observe(document.body);
             } catch (error) {
                 // ResizeObserver is optional.
@@ -1397,6 +1504,7 @@
         installStyle();
         installClickHandler();
         window.__appComments = comments;
+        logEvent('apply_pdf_comments', 'count=' + comments.length);
         var oldFlags = document.querySelectorAll('.pdf-comment-flag');
         for (var i = oldFlags.length - 1; i >= 0; i--) {
             if (oldFlags[i].parentNode) oldFlags[i].parentNode.removeChild(oldFlags[i]);
@@ -1449,6 +1557,7 @@
         installStyle();
         installClickHandler();
         window.__appComments = comments;
+        logEvent('apply_image_comments', 'count=' + comments.length);
         var oldFlags = document.querySelectorAll('.image-comment-flag');
         for (var i = oldFlags.length - 1; i >= 0; i--) {
             if (oldFlags[i].parentNode) oldFlags[i].parentNode.removeChild(oldFlags[i]);
@@ -1475,17 +1584,33 @@
 
     window.__appOpenComment = function (id) {
         var flags = document.querySelectorAll('.app-comment-flag');
+        logEvent('open_comment', 'start id=' + id + ' flags=' + flags.length
+                + ' comments=' + ((window.__appComments || []).length)
+                + ' scrollY=' + Math.round(window.scrollY)
+                + ' innerH=' + window.innerHeight);
         for (var i = 0; i < flags.length; i++) {
             if (String(flags[i].getAttribute('data-app-comment-id')) === String(id)) {
+                var before = flags[i].getBoundingClientRect();
                 try {
                     flags[i].scrollIntoView({ block: 'center', behavior: 'auto' });
                 } catch (error) {
                     flags[i].scrollIntoView();
                 }
+                var after = flags[i].getBoundingClientRect();
+                logEvent('open_comment', 'found id=' + id
+                        + ' topBefore=' + Math.round(before.top)
+                        + ' topAfter=' + Math.round(after.top)
+                        + ' scrollY=' + Math.round(window.scrollY)
+                        + ' innerH=' + window.innerHeight);
                 showPopup(flags[i], window.__appComments || [], true);
+                activeOpenCommentId = String(id);
+                var token = ++activeOpenCommentToken;
+                scheduleOpenCommentSettle(id, token);
+                logEvent('open_comment', 'shown id=' + id);
                 return true;
             }
         }
+        logEvent('open_comment', 'not_found id=' + id + ' flags=' + flags.length);
         return false;
     };
 

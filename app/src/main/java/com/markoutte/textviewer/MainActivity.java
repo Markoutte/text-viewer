@@ -447,6 +447,11 @@ public class MainActivity extends NotesActivity {
                         else selectedCommentIds.remove(commentId);
                         updateCommentsDeleteButton();
                     }
+
+                    @Override
+                    public void onLongPress(long commentId) {
+                        enterCommentsSelectMode(commentId);
+                    }
                 });
     }
 
@@ -458,11 +463,17 @@ public class MainActivity extends NotesActivity {
     }
 
     private void enterCommentsSelectMode() {
-        if (commentsSelectMode) return;
-        commentsSelectMode = true;
-        selectedCommentIds.clear();
-        showPageChrome(PAGE_COMMENTS);
-        applyCommentsPillMode();
+        enterCommentsSelectMode(-1);
+    }
+
+    private void enterCommentsSelectMode(long initialCommentId) {
+        if (!commentsSelectMode) {
+            commentsSelectMode = true;
+            selectedCommentIds.clear();
+            showPageChrome(PAGE_COMMENTS);
+            applyCommentsPillMode();
+        }
+        if (initialCommentId >= 0) selectedCommentIds.add(initialCommentId);
         refreshCommentsList();
         resetScrollTracking(PAGE_COMMENTS);
         updateCommentsDeleteButton();
