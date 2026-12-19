@@ -988,6 +988,11 @@ public class MainActivity extends NotesActivity {
         try {
             Intent intent = new Intent(this, ViewerActivity.class);
             intent.setAction(Intent.ACTION_VIEW);
+            String relatedDir = recentRelatedDir(entry);
+            if (relatedDir != null) {
+                intent.putExtra(ViewerActivity.EXTRA_RELATED_DIR, relatedDir);
+            }
+            String branch;
             if (entry.uri != null && canOpenRecentUri(Uri.parse(entry.uri))) {
                 Uri uri = Uri.parse(entry.uri);
                 String name = entry.name;
@@ -996,10 +1001,13 @@ public class MainActivity extends NotesActivity {
                 intent.setDataAndType(uri, mime);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                         | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            } else if (entry.cachePath != null && new File(entry.cachePath).isFile()) {
-                intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, entry.cachePath);
+                branch = "uri";
             } else if (entry.localPath != null && new File(entry.localPath).isFile()) {
                 intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, entry.localPath);
+                branch = "localPath";
+            } else if (entry.cachePath != null && new File(entry.cachePath).isFile()) {
+                intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, entry.cachePath);
+                branch = "cachePath";
             } else if (entry.uri != null) {
                 Uri uri = Uri.parse(entry.uri);
                 String name = entry.name;
@@ -1008,13 +1016,38 @@ public class MainActivity extends NotesActivity {
                 intent.setDataAndType(uri, mime);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                         | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                branch = "uriFallback";
             } else {
-                return;
+                branch = "none";
             }
+            AppLog.log("RECENT", "open branch=" + branch + " name=" + entry.name
+                    + " uri=" + entry.uri + " local=" + entry.localPath
+                    + " cache=" + entry.cachePath + " folder=" + entry.folder
+                    + " related=" + relatedDir);
+            if ("none".equals(branch)) return;
             startActivity(intent);
         } catch (Exception e) {
             Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private String recentRelatedDir(RecentFiles.Entry entry) {
+        if (entry == null) return null;
+        if (entry.localPath != null) {
+            File parent = new File(entry.localPath).getParentFile();
+            if (parent != null && parent.isDirectory() && parent.canRead()
+                    && Util.isAllowedStorageFile(parent)) {
+                return parent.getAbsolutePath();
+            }
+        }
+        if (entry.folder != null && !entry.folder.trim().isEmpty()) {
+            File folder = new File(entry.folder);
+            if (folder.isDirectory() && folder.canRead()
+                    && Util.isAllowedStorageFile(folder)) {
+                return folder.getAbsolutePath();
+            }
+        }
+        return null;
     }
 
     private boolean canOpenRecentUri(Uri uri) {

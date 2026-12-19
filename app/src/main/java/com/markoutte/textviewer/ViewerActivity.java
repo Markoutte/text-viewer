@@ -185,6 +185,8 @@ public class ViewerActivity extends Activity {
     private static final int REQUEST_RECORD_AUDIO = 2004;
     static final String EXTRA_COMMENT_ID = "com.markoutte.textviewer.extra.COMMENT_ID";
     static final String EXTRA_LOCAL_PATH = "com.markoutte.textviewer.extra.LOCAL_PATH";
+    static final String EXTRA_RELATED_DIR =
+            "com.markoutte.textviewer.extra.RELATED_DIR";
     static final String EXTRA_START_EDITING = "com.markoutte.textviewer.extra.START_EDITING";
     private static final long DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000L;
     private static final long LEGACY_GESTURE_WINDOW_MS = 1000L;
@@ -355,16 +357,19 @@ public class ViewerActivity extends Activity {
         final File openedLocalFile;
         final File resolvedDocumentFile;
         final String displayName;
+        final File relatedDirHint;
         final int scrollX;
         final int scrollY;
         final int mode;
 
         HistoryEntry(Uri uri, File openedLocalFile, File resolvedDocumentFile,
-                     String displayName, int scrollX, int scrollY, int mode) {
+                     String displayName, File relatedDirHint,
+                     int scrollX, int scrollY, int mode) {
             this.uri = uri;
             this.openedLocalFile = openedLocalFile;
             this.resolvedDocumentFile = resolvedDocumentFile;
             this.displayName = displayName;
+            this.relatedDirHint = relatedDirHint;
             this.scrollX = scrollX;
             this.scrollY = scrollY;
             this.mode = mode;
@@ -449,6 +454,7 @@ public class ViewerActivity extends Activity {
     private Uri uri;
     private File openedLocalFile;
     private volatile File resolvedDocumentFile;
+    private volatile File relatedDirHint;
     private TextLoader.Result loaded;
     private float fontSize = DEFAULT_FONT_SIZE;
     private float appliedFontSize = DEFAULT_FONT_SIZE;
@@ -1097,6 +1103,14 @@ public class ViewerActivity extends Activity {
         }
         pendingCommentId = intent.getLongExtra(EXTRA_COMMENT_ID, -1);
         pendingStartEditing = intent.getBooleanExtra(EXTRA_START_EDITING, false);
+        String relatedDir = intent.getStringExtra(EXTRA_RELATED_DIR);
+        relatedDirHint = relatedDir == null || relatedDir.trim().isEmpty()
+                ? null : new File(relatedDir.trim());
+        AppLog.log("VIEWER", "intent action=" + intent.getAction()
+                + " data=" + intent.getData()
+                + " local=" + intent.getStringExtra(EXTRA_LOCAL_PATH)
+                + " related=" + relatedDir
+                + " storageAccess=" + StorageAccess.hasAccess(this));
 
         String action = intent.getAction();
         if (Intent.ACTION_SEND.equals(action)
@@ -1940,6 +1954,11 @@ public class ViewerActivity extends Activity {
                 }
                 resolvedDocumentFile = finalResolvedPath;
                 loadedFallbackCopy = finalFallbackCopy;
+                AppLog.log("FILE", "resolved target=" + target
+                        + " localTarget=" + localTarget
+                        + " resolvedPath=" + finalResolvedPath
+                        + " fallbackCopy=" + finalFallbackCopy
+                        + " relatedHint=" + relatedDirHint);
                 if (finalPrepared != null) {
                     AppLog.log("FILE", "loaded kind=" + finalPrepared.kind
                             + " bytes=" + (finalPrepared.result == null ? -1
@@ -1953,6 +1972,13 @@ public class ViewerActivity extends Activity {
                             && finalPrepared.kind != Kind.IMAGE
                             && StorageAccess.hasAccess(appContext)) {
                         startDocumentPathSearch(finalPrepared.result, name, target, token);
+                    }
+                    if (localTarget != null && isRecentFallbackCopy(localTarget)
+                            && (relatedDirHint == null || !relatedDirHint.isDirectory())
+                            && (finalPrepared.kind == Kind.MARKDOWN
+                            || finalPrepared.kind == Kind.HTML)
+                            && StorageAccess.hasAccess(appContext)) {
+                        startLocalRelatedDirSearch(finalPrepared.result, name, localTarget, token);
                     }
                 } else {
                     showError(describeFailure(finalFailure));
@@ -2041,15 +2067,20 @@ public class ViewerActivity extends Activity {
                                          final int token) {
         final byte[] expected = result.originalBytes;
         if (expected == null) return;
+        AppLog.log("FILE", "pathSearch start name=" + name + " target=" + target
+                + " bytes=" + expected.length);
         new Thread(() -> {
             File found = Util.searchExternalStorageForDocument(name, expected);
+            AppLog.log("FILE", "pathSearch result name=" + name + " found=" + found);
             if (found == null) return;
             runOnUiThread(() -> {
                 if (destroyed || token != loadToken || uri == null || !uri.equals(target)) {
+                    AppLog.log("FILE", "pathSearch ignored token/uri mismatch name=" + name);
                     return;
                 }
                 if (resolvedDocumentFile != null && resolvedDocumentFile.isFile()) return;
                 resolvedDocumentFile = found;
+                RecentFiles.updateUriLocation(this, target, found);
                 rebaseDocumentWatchOnResolvedFile(found);
                 if (webView == null) return;
                 if (kind == Kind.MARKDOWN) {
@@ -2060,6 +2091,48 @@ public class ViewerActivity extends Activity {
                 }
             });
         }, "document-path-search").start();
+    }
+
+    private boolean isRecentFallbackCopy(File file) {
+        if (file == null) return false;
+        try {
+            File root = new File(getFilesDir(), "shared-docs").getCanonicalFile();
+            String path = file.getCanonicalPath();
+            return path.startsWith(root.getPath() + File.separator);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void startLocalRelatedDirSearch(final TextLoader.Result result,
+                                            final String name, final File localFile,
+                                            final int token) {
+        if (result == null || result.originalBytes == null) return;
+        AppLog.log("FILE", "localDirSearch start name=" + name
+                + " localCopy=" + localFile + " hint=" + relatedDirHint
+                + " bytes=" + result.originalBytes.length);
+        new Thread(() -> {
+            File found = Util.searchExternalStorageForDocument(name, result.originalBytes);
+            AppLog.log("FILE", "localDirSearch result name=" + name + " found=" + found);
+            if (found == null) return;
+            final File original = found;
+            runOnUiThread(() -> {
+                if (destroyed || token != loadToken) return;
+                if (openedLocalFile == null || !openedLocalFile.equals(localFile)) return;
+                File parent = original.getParentFile();
+                if (parent == null || !parent.isDirectory() || !parent.canRead()) return;
+                relatedDirHint = parent;
+                AppLog.log("FILE", "localDirSearch applied hint=" + parent);
+                RecentFiles.updateLocalCopy(ViewerActivity.this, localFile, original,
+                        parent.getAbsolutePath());
+                if (kind == Kind.MARKDOWN && webView != null) {
+                    refreshRelatedImages(webView);
+                } else if (kind == Kind.HTML) {
+                    previewLoaded = false;
+                    renderContent(false);
+                }
+            });
+        }, "local-related-dir-search").start();
     }
 
     private CharSequence makeHighlightedText(SyntaxHighlighter.Language target,
@@ -2684,9 +2757,14 @@ public class ViewerActivity extends Activity {
         }
         resetDocumentWatchBaseline();
         if (loaded != null && (uri != null || openedLocalFile != null)) {
+            String sourceFolder = null;
+            File related = relatedLocalDir();
+            if (related != null && Util.isAllowedStorageFile(related)) {
+                sourceFolder = related.getAbsolutePath();
+            }
             RecentFiles.record(this, uri,
                     openedLocalFile != null ? openedLocalFile : resolvedDocumentFile,
-                    loadedFallbackCopy, displayName);
+                    loadedFallbackCopy, displayName, sourceFolder);
         }
         AppLog.log("UI", "bind kind=" + kind + " name=" + displayName);
         updatePdfPageControl();
@@ -8082,6 +8160,7 @@ public class ViewerActivity extends Activity {
             openedLocalFile = historyEntry.openedLocalFile;
             resolvedDocumentFile = historyEntry.resolvedDocumentFile;
             displayName = historyEntry.displayName;
+            relatedDirHint = historyEntry.relatedDirHint;
         } else {
             pendingRestore = null;
             uri = null;
@@ -8089,6 +8168,7 @@ public class ViewerActivity extends Activity {
             resolvedDocumentFile = null;
             displayName = localFile == null ? getString(R.string.default_file_name)
                     : localFile.getName();
+            relatedDirHint = null;
             allowMarkdownPreview = true;
         }
         restoredDraft = null;
@@ -8125,7 +8205,7 @@ public class ViewerActivity extends Activity {
             scrollY = verticalScroll.getScrollY();
         }
         return new HistoryEntry(uri, openedLocalFile, resolvedDocumentFile, displayName,
-                scrollX, scrollY, mode);
+                relatedDirHint, scrollX, scrollY, mode);
     }
 
     private static String serializeReloadPosition(ReloadPosition position) {
@@ -8529,6 +8609,7 @@ public class ViewerActivity extends Activity {
             openedLocalFile = entry.openedLocalFile;
             resolvedDocumentFile = entry.resolvedDocumentFile;
             displayName = entry.displayName;
+            relatedDirHint = entry.relatedDirHint;
             restoredDraft = null;
             restoredSourceHash = null;
             restoredConflict = false;
@@ -8543,6 +8624,7 @@ public class ViewerActivity extends Activity {
         hasExternalReferences = false;
         openedLocalFile = file;
         resolvedDocumentFile = null;
+        relatedDirHint = null;
         uri = null;
         restoredDraft = null;
         restoredSourceHash = null;
@@ -8884,18 +8966,42 @@ public class ViewerActivity extends Activity {
     }
 
     private File relatedLocalDir() {
-        if (!StorageAccess.hasAccess(this)) return null;
+        boolean access = StorageAccess.hasAccess(this);
         File document = currentDocumentFile();
         File parent = document != null ? document.getParentFile() : null;
-        if (parent != null && parent.isDirectory() && parent.canRead()) {
-            return parent;
+        boolean parentUsable = parent != null && parent.isDirectory() && parent.canRead();
+        boolean documentPrivate = document != null && isAppPrivateFile(document);
+        File hint = relatedDirHint;
+        boolean hintUsable = hint != null && hint.isDirectory() && hint.canRead()
+                && Util.isAllowedStorageFile(hint);
+        File result = null;
+        if (access) {
+            if (documentPrivate) {
+                if (hintUsable) result = hint;
+                else if (parentUsable) result = parent;
+            } else if (parentUsable) {
+                result = parent;
+            } else if (hintUsable) {
+                result = hint;
+            }
         }
-        return null;
+        AppLog.log("IMAGES", "relatedLocalDir access=" + access
+                + " document=" + document + " parent=" + parent
+                + " parentUsable=" + parentUsable
+                + " documentPrivate=" + documentPrivate
+                + " hint=" + hint + " hintUsable=" + hintUsable
+                + " result=" + result);
+        return result;
     }
 
     private void refreshRelatedImages(WebView view) {
-        if (view == null || kind != Kind.MARKDOWN || !isPreviewActive()) return;
+        if (view == null || kind != Kind.MARKDOWN || !isPreviewActive()) {
+            AppLog.log("IMAGES", "refreshRelatedImages skipped view=" + (view != null)
+                    + " kind=" + kind + " previewActive=" + isPreviewActive());
+            return;
+        }
         boolean hadBridge = relatedImages != null;
+        AppLog.log("IMAGES", "refreshRelatedImages hadBridge=" + hadBridge);
         configureRelatedImages(view);
         if (hadBridge) {
             // The bridge already exists in the loaded page. Only its folder
@@ -8914,6 +9020,8 @@ public class ViewerActivity extends Activity {
 
     private void configureRelatedImages(WebView view) {
         File local = relatedLocalDir();
+        AppLog.log("IMAGES", "configureRelatedImages root=" + local
+                + " hadBridge=" + (relatedImages != null));
         if (relatedImages == null) {
             final WebView targetView = view;
             relatedImages = new RelatedImages(local, (id, dataUrl) -> {

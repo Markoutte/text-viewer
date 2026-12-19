@@ -69,11 +69,16 @@ final class RecentFiles {
     }
 
     static synchronized void record(Context context, Uri uri, File localFile, String name) {
-        record(context, uri, localFile, null, name);
+        record(context, uri, localFile, null, name, null);
     }
 
     static synchronized void record(Context context, Uri uri, File localFile,
                                     File cacheFile, String name) {
+        record(context, uri, localFile, cacheFile, name, null);
+    }
+
+    static synchronized void record(Context context, Uri uri, File localFile,
+                                    File cacheFile, String name, String sourceFolder) {
         String uriText = uri == null ? null : uri.toString();
         String localPath = null;
         if (localFile != null) {
@@ -107,7 +112,12 @@ final class RecentFiles {
         entry.name = name == null || name.trim().isEmpty()
                 ? (uri == null ? "?" : Util.queryDisplayName(context, uri)) : name;
         if (entry.name == null || entry.name.trim().isEmpty()) entry.name = "?";
-        entry.folder = resolveFolder(context, uri, localFile);
+        if (sourceFolder != null && !sourceFolder.trim().isEmpty()) {
+            entry.folder = sourceFolder.trim();
+        } else {
+            entry.folder = resolveFolder(context, uri, localFile);
+        }
+        if (entry.folder == null) entry.folder = "";
         if (entry.folder.isEmpty() && (cachePath != null
                 || isAppPrivatePath(context, localPath))) {
             entry.folder = context.getString(R.string.recent_copy_no_path);
@@ -117,6 +127,63 @@ final class RecentFiles {
         entries.add(0, entry);
         while (entries.size() > MAX_ITEMS) entries.remove(entries.size() - 1);
         save(context, entries);
+    }
+
+    static synchronized void updateUriLocation(Context context, Uri uri, File localFile) {
+        if (uri == null || localFile == null) return;
+        String uriText = uri.toString();
+        String localPath;
+        try {
+            localPath = localFile.getCanonicalPath();
+        } catch (Exception ignored) {
+            localPath = localFile.getAbsolutePath();
+        }
+        File parent = localFile.getParentFile();
+        String sourceFolder = parent == null ? null : parent.getAbsolutePath();
+        List<Entry> entries = load(context);
+        boolean changed = false;
+        for (Entry entry : entries) {
+            if (entry == null || !uriText.equals(entry.uri)) continue;
+            if (localPath != null && !localPath.equals(entry.localPath)) {
+                entry.localPath = localPath;
+                changed = true;
+            }
+            if (sourceFolder != null && sourceFolder.equals(entry.folder) == false) {
+                entry.folder = sourceFolder;
+                changed = true;
+            }
+        }
+        if (changed) save(context, entries);
+    }
+
+    static synchronized void updateLocalCopy(Context context, File copyFile,
+                                                File originalFile, String sourceFolder) {
+        if (copyFile == null || originalFile == null) return;
+        String copyPath;
+        String originalPath;
+        try {
+            copyPath = copyFile.getCanonicalPath();
+            originalPath = originalFile.getCanonicalPath();
+        } catch (Exception ignored) {
+            copyPath = copyFile.getAbsolutePath();
+            originalPath = originalFile.getAbsolutePath();
+        }
+        List<Entry> entries = load(context);
+        boolean changed = false;
+        for (Entry entry : entries) {
+            if (entry == null) continue;
+            if (copyPath.equals(entry.localPath)) {
+                entry.localPath = originalPath;
+                changed = true;
+            }
+            if (copyPath.equals(entry.cachePath)) {
+                if (sourceFolder != null && !sourceFolder.trim().isEmpty()) {
+                    entry.folder = sourceFolder.trim();
+                    changed = true;
+                }
+            }
+        }
+        if (changed) save(context, entries);
     }
 
     private static void save(Context context, List<Entry> entries) {

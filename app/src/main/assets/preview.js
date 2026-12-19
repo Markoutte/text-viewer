@@ -635,6 +635,16 @@
     var imageRequestCounter = 0;
     var imageObserver = null;
 
+    function logImage(message) {
+        try {
+            if (window.RelatedImages && window.RelatedImages.log) {
+                window.RelatedImages.log(String(message));
+            }
+        } catch (error) {
+            // Logging is best effort.
+        }
+    }
+
     function replaceImagePlaceholder(placeholder, src) {
         var img = document.createElement('img');
         img.removeAttribute('data-local-image');
@@ -649,7 +659,11 @@
         if (!placeholder || !placeholder.parentNode) return;
         if (placeholder.getAttribute('data-image-loading') === '1') return;
         var bridge = window.RelatedImages;
-        if (!bridge) return;
+        if (!bridge) {
+            logImage('no bridge path=' + path);
+            return;
+        }
+        logImage('request path=' + path);
         if (bridge.loadAsync) {
             placeholder.setAttribute('data-image-loading', '1');
             var id = 'img' + (++imageRequestCounter);
@@ -677,10 +691,17 @@
 
     window.onRelatedImage = function (id, src) {
         var placeholder = pendingImageRequests[id];
-        if (!placeholder) return;
+        if (!placeholder) {
+            logImage('response missing placeholder id=' + id);
+            return;
+        }
         delete pendingImageRequests[id];
         placeholder.removeAttribute('data-image-loading');
-        if (EMBEDDED_IMAGE.test(src)) {
+        var ok = !!src && EMBEDDED_IMAGE.test(src);
+        logImage('response id=' + id + ' path='
+            + (placeholder.getAttribute('data-local-image') || '')
+            + ' length=' + (src ? String(src).length : 0) + ' ok=' + ok);
+        if (ok) {
             replaceImagePlaceholder(placeholder, src);
         }
     };
@@ -706,13 +727,14 @@
     }
 
     window.retryRelatedImages = function () {
-        Array.prototype.slice.call(
-                content.querySelectorAll('.image-alt[data-local-image]'))
-            .forEach(function (placeholder) {
-                placeholder.removeAttribute('data-image-loading');
-                loadLocalImage(placeholder,
-                    placeholder.getAttribute('data-local-image') || '');
-            });
+        var nodes = Array.prototype.slice.call(
+                content.querySelectorAll('.image-alt[data-local-image]'));
+        logImage('retry count=' + nodes.length);
+        nodes.forEach(function (placeholder) {
+            placeholder.removeAttribute('data-image-loading');
+            loadLocalImage(placeholder,
+                placeholder.getAttribute('data-local-image') || '');
+        });
     };
 
     Array.prototype.slice.call(content.querySelectorAll('img')).forEach(function (img) {
