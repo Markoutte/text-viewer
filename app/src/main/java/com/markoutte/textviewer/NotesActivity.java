@@ -6,8 +6,6 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.DatePickerDialog;
-import android.app.TimePickerDialog;
 import android.content.ClipData;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -1215,122 +1213,82 @@ public class NotesActivity extends Activity {
 
     private void showReminderDialog(final File editFile) {
         final Reminder existing = editFile == null ? null : Reminder.parse(editFile);
-        final Calendar calendar = Reminder.calendarFor(existing);
-        final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
-        dateFormat.setLenient(false);
-        final String[] selectedDate = {existing != null ? existing.date
-                : dateFormat.format(calendar.getTime())};
-        final String[] selectedTime = {existing != null ? existing.time : ""};
+        int year;
+        int month;
+        int day;
+        int hour = 0;
+        int minute = 0;
+        boolean hasTime = false;
+        Calendar now = Calendar.getInstance();
+        year = now.get(Calendar.YEAR);
+        month = now.get(Calendar.MONTH) + 1;
+        day = now.get(Calendar.DAY_OF_MONTH);
+        if (existing != null) {
+            try {
+                String[] dateParts = existing.date.split("-");
+                if (dateParts.length == 3) {
+                    year = Integer.parseInt(dateParts[0]);
+                    month = Integer.parseInt(dateParts[1]);
+                    day = Integer.parseInt(dateParts[2]);
+                }
+            } catch (Exception ignored) {
+                // Keep today's date.
+            }
+            if (!existing.time.isEmpty()) {
+                try {
+                    String[] timeParts = existing.time.split(":");
+                    if (timeParts.length == 2) {
+                        hour = Integer.parseInt(timeParts[0]);
+                        minute = Integer.parseInt(timeParts[1]);
+                        hasTime = true;
+                    }
+                } catch (Exception ignored) {
+                    hasTime = false;
+                }
+            }
+        }
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(20), dp(6), dp(20), 0);
+        container.setPadding(dp(20), dp(20), dp(20), 0);
 
         final EditText input = new EditText(this);
-        input.setSingleLine(true);
+        input.setSingleLine(false);
         input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setHint(R.string.reminder_text_hint);
+        input.setHorizontallyScrolling(false);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setMinLines(3);
+        input.setMaxLines(3);
+        input.setLines(3);
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        input.setBackgroundResource(R.drawable.dialog_input_background);
+        input.setHint(existing == null ? R.string.reminder_new_title
+                : R.string.reminder_text_hint);
         if (existing != null) input.setText(existing.text);
         container.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        final TextView dateButton = new TextView(this);
-        dateButton.setTextColor(color(R.color.text_primary));
-        dateButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        dateButton.setPadding(dp(12), dp(12), dp(12), dp(12));
-        dateButton.setBackgroundResource(R.drawable.dialog_input_background);
-        LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(
+        final DrumDateTimePicker picker = new DrumDateTimePicker(this);
+        picker.setDateTime(year, month, day, hasTime, hour, minute);
+        LinearLayout.LayoutParams pickerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        dateParams.topMargin = dp(12);
-        container.addView(dateButton, dateParams);
+        pickerParams.topMargin = dp(12);
+        container.addView(picker, pickerParams);
 
-        final TextView timeButton = new TextView(this);
-        timeButton.setTextColor(color(R.color.text_primary));
-        timeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        timeButton.setPadding(dp(12), dp(12), dp(12), dp(12));
-        timeButton.setBackgroundResource(R.drawable.dialog_input_background);
-        LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        timeParams.topMargin = dp(8);
-        container.addView(timeButton, timeParams);
-
-        final TextView clearTime = new TextView(this);
-        clearTime.setText(R.string.reminder_clear_time);
-        clearTime.setTextColor(color(R.color.accent));
-        clearTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        clearTime.setGravity(Gravity.CENTER);
-        clearTime.setPadding(dp(8), dp(8), dp(8), dp(8));
-        clearTime.setClickable(true);
-        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        clearParams.topMargin = dp(4);
-        container.addView(clearTime, clearParams);
-
-        final Runnable updateLabels = () -> {
-            dateButton.setText(getString(R.string.reminder_date_value, selectedDate[0]));
-            if (selectedTime[0].isEmpty()) {
-                timeButton.setText(getString(R.string.reminder_time_not_set));
-                clearTime.setVisibility(View.GONE);
-            } else {
-                timeButton.setText(getString(R.string.reminder_time_value, selectedTime[0]));
-                clearTime.setVisibility(View.VISIBLE);
-            }
-        };
-        updateLabels.run();
-
-        dateButton.setOnClickListener(v -> {
-            Calendar current = Calendar.getInstance();
-            try {
-                Date parsed = dateFormat.parse(selectedDate[0]);
-                if (parsed != null) current.setTime(parsed);
-            } catch (Exception ignored) {
-                // Keep today's date.
-            }
-            new DatePickerDialog(this, (view, year, month, dayOfMonth) -> {
-                Calendar chosen = Calendar.getInstance();
-                chosen.set(year, month, dayOfMonth);
-                selectedDate[0] = dateFormat.format(chosen.getTime());
-                updateLabels.run();
-            }, current.get(Calendar.YEAR), current.get(Calendar.MONTH),
-                    current.get(Calendar.DAY_OF_MONTH)).show();
-        });
-        timeButton.setOnClickListener(v -> {
-            int hour = 9;
-            int minute = 0;
-            if (!selectedTime[0].isEmpty()) {
-                String[] parts = selectedTime[0].split(":");
-                try {
-                    if (parts.length == 2) {
-                        hour = Integer.parseInt(parts[0]);
-                        minute = Integer.parseInt(parts[1]);
-                    }
-                } catch (Exception ignored) {
-                    // Fall back to 09:00.
-                }
-            }
-            new TimePickerDialog(this, (view, hourOfDay, minuteOfHour) -> {
-                selectedTime[0] = String.format(Locale.US, "%02d:%02d",
-                        hourOfDay, minuteOfHour);
-                updateLabels.run();
-            }, hour, minute, true).show();
-        });
-        clearTime.setOnClickListener(v -> {
-            selectedTime[0] = "";
-            updateLabels.run();
-        });
-
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(existing == null ? R.string.reminder_new_title
-                        : R.string.reminder_edit_title)
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setView(container)
                 .setPositiveButton(android.R.string.ok, null)
                 .setNegativeButton(android.R.string.cancel, null)
-                .create();
-        dialog.setOnShowListener(d -> dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+                .setNeutralButton(R.string.reminder_today, null);
+        if (existing != null) builder.setTitle(R.string.reminder_edit_title);
+        final AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(DialogInterface.BUTTON_NEUTRAL)
+                    .setOnClickListener(v -> picker.setToday());
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE)
                 .setOnClickListener(v -> {
                     String text = input.getText() == null
                             ? "" : input.getText().toString().trim();
@@ -1339,10 +1297,17 @@ public class NotesActivity extends Activity {
                                 Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    if (saveReminder(editFile, text, selectedDate[0], selectedTime[0])) {
+                    String date = String.format(Locale.US, "%04d-%02d-%02d",
+                            picker.getYear(), picker.getMonth(), picker.getDay());
+                    String time = picker.hasTime()
+                            ? String.format(Locale.US, "%02d:%02d",
+                            picker.getHour(), picker.getMinute())
+                            : "";
+                    if (saveReminder(editFile, text, date, time)) {
                         dialog.dismiss();
                     }
-                }));
+                });
+        });
         dialog.show();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setSoftInputMode(
@@ -1429,7 +1394,8 @@ public class NotesActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView due = new TextView(this);
-        due.setText(getString(R.string.reminder_due, Reminder.formatDue(reminder)));
+        due.setText(getString(R.string.reminder_due,
+                Reminder.formatDueDisplay(reminder)));
         due.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         due.setTextColor(color(R.color.reminder_text));
         due.setAlpha(0.78f);

@@ -356,4 +356,5 @@
     <string name="notes_moved">Moved</string>
     <string name="notes_move_failed">Could not move the item</string>
     <string name="notes_no_other_folders">No other folders</string>
+    <string name="reminder_today">Today</string>
 </resources>

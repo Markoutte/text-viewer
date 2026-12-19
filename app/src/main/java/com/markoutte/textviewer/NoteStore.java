@@ -326,11 +326,14 @@ final class NoteStore {
         File root = root(context);
         File base = parent == null ? root : parent;
         if (!isInside(root, base) || !base.isDirectory()) base = root;
-        String cleanText = sanitizeName(text, context.getString(R.string.reminder_default_text));
+        String fallback = context.getString(R.string.reminder_default_text);
+        String cleanText = sanitizeName(text, fallback);
+        String bodyText = text == null ? "" : text.trim();
+        if (bodyText.isEmpty()) bodyText = fallback;
         String name = Reminder.fileBase(cleanText, date, time);
         File target = uniqueFile(base, name, Reminder.EXTENSION);
         try (FileOutputStream out = new FileOutputStream(target)) {
-            out.write(Reminder.content(cleanText, date, time)
+            out.write(Reminder.content(bodyText, date, time)
                     .getBytes(StandardCharsets.UTF_8));
             out.flush();
             return target;
@@ -608,7 +611,9 @@ final class NoteStore {
 
     static String sanitizeName(String raw, String fallback) {
         String name = raw == null ? "" : raw.trim();
-        name = name.replace('/', ' ').replace('\\', ' ').replace('\0', ' ');
+        name = name.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
+                .replace('/', ' ').replace('\\', ' ').replace('\0', ' ');
+        name = name.replaceAll("\\s+", " ");
         while (name.contains("..")) name = name.replace("..", ".");
         name = name.trim();
         if (name.isEmpty() || ".".equals(name)) name = fallback;

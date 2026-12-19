@@ -1,6 +1,7 @@
 package com.markoutte.textviewer;
 
 import java.io.File;
+import java.text.DateFormatSymbols;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
@@ -12,7 +13,8 @@ import java.util.regex.Pattern;
 final class Reminder {
     static final String EXTENSION = ".txt";
     private static final Pattern NAME_PATTERN = Pattern.compile(
-            "^(.*) \\((\\d{4}-\\d{2}-\\d{2})(?: (\\d{2}:\\d{2}))?\\)(?: \\((\\d+)\\))?$");
+            "^(.*) \\((\\d{4}-\\d{2}-\\d{2})(?: (\\d{2}:\\d{2}))?\\)(?: \\((\\d+)\\))?$",
+            Pattern.DOTALL);
 
     final String text;
     final String date;
@@ -30,12 +32,13 @@ final class Reminder {
         if (file == null || !file.isFile()) return null;
         String name = file.getName();
         if (!name.toLowerCase(Locale.US).endsWith(EXTENSION)) return null;
-        String base = name.substring(0, name.length() - EXTENSION.length());
-        Reminder reminder = parseText(base);
-        if (reminder != null) return reminder;
         String content = NoteStore.read(file).trim();
-        if (content.isEmpty() || content.indexOf('\n') >= 0) return null;
-        return parseText(content);
+        if (!content.isEmpty()) {
+            Reminder reminder = parseText(content);
+            if (reminder != null) return reminder;
+        }
+        String base = name.substring(0, name.length() - EXTENSION.length());
+        return parseText(base);
     }
 
     static Reminder parseText(String raw) {
@@ -61,12 +64,45 @@ final class Reminder {
     }
 
     static String content(String text, String date, String time) {
-        return fileBase(text, date, time);
+        String suffix = date + (time == null || time.isEmpty() ? "" : " " + time);
+        return text + " (" + suffix + ")";
     }
 
     static String formatDue(Reminder reminder) {
         if (reminder == null) return "";
         return reminder.date + (reminder.time.isEmpty() ? "" : " " + reminder.time);
+    }
+
+    /** Card display format, for example: 2026 дек 22, пн, 18:20 */
+    static String formatDueDisplay(Reminder reminder) {
+        if (reminder == null) return "";
+        try {
+            SimpleDateFormat parser = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            parser.setLenient(false);
+            Date parsed = parser.parse(reminder.date);
+            if (parsed == null) return formatDue(reminder);
+            Calendar calendar = Calendar.getInstance();
+            calendar.setTime(parsed);
+            Locale locale = Locale.getDefault();
+            DateFormatSymbols symbols = DateFormatSymbols.getInstance(locale);
+            String[] months = symbols.getShortMonths();
+            String[] weekdays = symbols.getShortWeekdays();
+            int monthIndex = calendar.get(Calendar.MONTH);
+            String month = monthIndex >= 0 && monthIndex < months.length
+                    ? months[monthIndex] : "";
+            int weekdayIndex = calendar.get(Calendar.DAY_OF_WEEK);
+            String weekday = weekdayIndex >= 0 && weekdayIndex < weekdays.length
+                    ? weekdays[weekdayIndex] : "";
+            month = month.replace(".", "").trim().toLowerCase(locale);
+            weekday = weekday.replace(".", "").trim().toLowerCase(locale);
+            String result = calendar.get(Calendar.YEAR) + " " + month + " "
+                    + calendar.get(Calendar.DAY_OF_MONTH)
+                    + (weekday.isEmpty() ? "" : ", " + weekday);
+            if (!reminder.time.isEmpty()) result += ", " + reminder.time;
+            return result;
+        } catch (Exception ignored) {
+            return formatDue(reminder);
+        }
     }
 
     /** Alarm time: the selected time, or 09:00 when no notification time was set. */

@@ -356,4 +356,5 @@
     <string name="notes_moved">Перемещено</string>
     <string name="notes_move_failed">Не удалось переместить элемент</string>
     <string name="notes_no_other_folders">Нет других папок</string>
+    <string name="reminder_today">Сегодня</string>
 </resources>
