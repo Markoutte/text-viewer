@@ -208,6 +208,8 @@ public class MainActivity extends NotesActivity {
         paletteButton.setOnClickListener(v -> showColorPickerDialog());
         View logButton = findViewById(R.id.app_info_log);
         logButton.setOnClickListener(v -> AppLog.showDialog(this));
+        View modelsButton = findViewById(R.id.app_info_models);
+        modelsButton.setOnClickListener(v -> WhisperModels.showManagerDialog(this, null));
         View notesBack = findViewById(R.id.notes_back);
         if (notesBack != null) notesBack.setVisibility(View.GONE);
         View openFolder = findViewById(R.id.recent_open_folder);

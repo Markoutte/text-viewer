@@ -8,6 +8,8 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
@@ -22,6 +24,7 @@ final class AudioNoteView extends View {
         void onSeek(CommentAudio audio, float fraction, AudioNoteView view);
         void onSwipeDelete(CommentAudio audio, AudioNoteView view);
         void onTranscribe(CommentAudio audio, AudioNoteView view);
+        void onTranscribeLongPress(CommentAudio audio, AudioNoteView view);
     }
 
 
@@ -54,6 +57,10 @@ final class AudioNoteView extends View {
     private float swipeBaseX;
     private int swipeAnimationGeneration;
     private final int touchSlop;
+    private final Handler longPressHandler = new Handler(Looper.getMainLooper());
+    private boolean longPressed;
+    private boolean longPressTranscribe;
+    private final Runnable longPressRunnable;
 
     AudioNoteView(Context context, CommentAudio audio, Listener listener) {
         super(context);
@@ -91,6 +98,12 @@ final class AudioNoteView extends View {
             transcribeIcon.setTint(foregroundColor);
         }
         waveform = parseWaveform(audio);
+        longPressRunnable = () -> {
+            if (swiping || longPressed || !longPressTranscribe) return;
+            longPressed = true;
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            if (listener != null) listener.onTranscribeLongPress(audio, AudioNoteView.this);
+        };
     }
 
     void setTranscribing(boolean value) {
@@ -389,6 +402,7 @@ final class AudioNoteView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        longPressHandler.removeCallbacks(longPressRunnable);
         clearSwipeOverlay();
         super.onDetachedFromWindow();
     }
@@ -402,10 +416,22 @@ final class AudioNoteView extends View {
                 downY = event.getY();
                 lastDx = 0f;
                 swiping = false;
+                longPressed = false;
+                longPressTranscribe = isTranscribeTap(downX, downY);
+                longPressHandler.removeCallbacks(longPressRunnable);
+                if (longPressTranscribe) {
+                    longPressHandler.postDelayed(longPressRunnable,
+                            android.view.ViewConfiguration.getLongPressTimeout());
+                }
                 return true;
             case MotionEvent.ACTION_MOVE: {
                 float dx = event.getX() - downX;
                 float dy = event.getY() - downY;
+                if (longPressTranscribe && !longPressed
+                        && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
+                    longPressHandler.removeCallbacks(longPressRunnable);
+                    longPressTranscribe = false;
+                }
                 if (!swiping && Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) {
                     swiping = true;
                     swipeStartDx = dx;
@@ -423,7 +449,12 @@ final class AudioNoteView extends View {
                 return true;
             }
             case MotionEvent.ACTION_UP:
+                longPressHandler.removeCallbacks(longPressRunnable);
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                if (longPressed) {
+                    longPressed = false;
+                    return true;
+                }
                 if (swiping) {
                     lastDx = event.getX() - downX - swipeStartDx;
                     if (swipeOverlay != null) swipeOverlay.setX(swipeBaseX + lastDx);
@@ -440,6 +471,8 @@ final class AudioNoteView extends View {
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                longPressHandler.removeCallbacks(longPressRunnable);
+                longPressed = false;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 if (swiping) {
                     animateSwipeTo(0f, 220L, false);

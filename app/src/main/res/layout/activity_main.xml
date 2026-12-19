@@ -443,6 +443,17 @@
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_event_log"
                     android:tint="@color/accent" />
+
+                <ImageButton
+                    android:id="@+id/app_info_models"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/whisper_models_title"
+                    android:padding="12dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_download"
+                    android:tint="@color/accent" />
             </LinearLayout>
         </FrameLayout>
     </com.markoutte.textviewer.HomePager>

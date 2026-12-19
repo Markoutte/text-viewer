@@ -19,6 +19,7 @@ final class NoteAudioView extends View {
         void onTogglePlay(CommentAudio audio, NoteAudioView view);
         void onSeek(CommentAudio audio, float fraction, NoteAudioView view);
         void onTranscribe(CommentAudio audio, NoteAudioView view);
+        void onTranscribeLongPress(CommentAudio audio, NoteAudioView view);
         void onLongPress(CommentAudio audio, NoteAudioView view);
     }
 
@@ -47,13 +48,19 @@ final class NoteAudioView extends View {
     private float downY;
     private boolean moved;
     private boolean longPressed;
+    private boolean longPressTranscribe;
     private final Runnable longPressRunnable = new Runnable() {
         @Override
         public void run() {
             if (moved || longPressed) return;
             longPressed = true;
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-            if (listener != null) listener.onLongPress(audio, NoteAudioView.this);
+            if (listener == null) return;
+            if (longPressTranscribe) {
+                listener.onTranscribeLongPress(audio, NoteAudioView.this);
+            } else {
+                listener.onLongPress(audio, NoteAudioView.this);
+            }
         }
     };
 
@@ -296,6 +303,7 @@ final class NoteAudioView extends View {
             downY = event.getY();
             moved = false;
             longPressed = false;
+            longPressTranscribe = isTranscribeTap(downX, downY);
             handler.removeCallbacks(longPressRunnable);
             handler.postDelayed(longPressRunnable,
                     android.view.ViewConfiguration.getLongPressTimeout());

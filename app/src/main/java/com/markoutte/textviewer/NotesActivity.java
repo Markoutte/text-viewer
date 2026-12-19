@@ -233,6 +233,13 @@ public class NotesActivity extends Activity {
             }
 
             @Override
+            public void onTranscribeLongPress(final CommentAudio audio,
+                                              final NoteAudioView view) {
+                WhisperModels.showManagerDialog(NotesActivity.this,
+                        () -> transcribeAudioNote(audio, view));
+            }
+
+            @Override
             public void onLongPress(CommentAudio audio, NoteAudioView view) {
                 if (audio == null || audio.path == null) return;
                 showItemMenu(new File(audio.path));
@@ -1208,7 +1215,15 @@ public class NotesActivity extends Activity {
     private void transcribeAudioNote(final CommentAudio audio, final NoteAudioView view) {
         if (audio == null || audio.path == null) return;
         final File audioFile = new File(audio.path);
-        if (!audioFile.isFile() || !transcribingAudioPaths.add(audio.path)) return;
+        if (!audioFile.isFile() || transcribingAudioPaths.contains(audio.path)) return;
+        if (!WhisperModels.hasSeenFirstUse(this)) {
+            WhisperModels.promptFirstUse(this, () -> {
+                if (isFinishing() || isDestroyed()) return;
+                transcribeAudioNote(audio, view);
+            });
+            return;
+        }
+        if (!transcribingAudioPaths.add(audio.path)) return;
         if (view != null) view.setTranscribing(true);
         Toast.makeText(this, R.string.comment_audio_transcribing, Toast.LENGTH_SHORT).show();
         LocalWhisper.transcribeAsync(this, audio.path, new LocalWhisper.Callback() {

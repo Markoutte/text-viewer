@@ -6102,7 +6102,8 @@ public class ViewerActivity extends Activity {
             audioHandler.post(playbackTickerRef[0]);
         };
 
-        final AudioNoteView.Listener noteListener = new AudioNoteView.Listener() {
+        final AudioNoteView.Listener[] noteListenerRef = new AudioNoteView.Listener[1];
+        noteListenerRef[0] = new AudioNoteView.Listener() {
             @Override
             public void onTogglePlay(CommentAudio audio, AudioNoteView view) {
                 if (audio == null || audio.path == null
@@ -6135,12 +6136,45 @@ public class ViewerActivity extends Activity {
             }
 
             @Override
+            public void onTranscribeLongPress(final CommentAudio audio,
+                                              final AudioNoteView view) {
+                if (audio == null || audio.path == null) return;
+                WhisperModels.showManagerDialog(ViewerActivity.this, () -> {
+                    if (destroyed || !dialog.isShowing()
+                            || activeCommentEditor != editorState) {
+                        return;
+                    }
+                    if (!workingAudios.contains(audio)) return;
+                    AudioNoteView current = audioViews.get(audio);
+                    if (noteListenerRef[0] != null) {
+                        noteListenerRef[0].onTranscribe(audio,
+                                current != null ? current : view);
+                    }
+                });
+            }
+
+            @Override
             public void onTranscribe(final CommentAudio audio, final AudioNoteView view) {
                 if (audio == null || audio.path == null
                         || !new File(audio.path).isFile()) {
                     return;
                 }
-                if (!transcribingAudios.add(audio)) return;
+                if (!WhisperModels.hasSeenFirstUse(ViewerActivity.this)) {
+                    WhisperModels.promptFirstUse(ViewerActivity.this, () -> {
+                        if (destroyed || !dialog.isShowing()
+                                || activeCommentEditor != editorState) {
+                            return;
+                        }
+                        if (!workingAudios.contains(audio)) return;
+                        AudioNoteView current = audioViews.get(audio);
+                        if (noteListenerRef[0] != null) {
+                            noteListenerRef[0].onTranscribe(audio,
+                                    current != null ? current : view);
+                        }
+                    });
+                    return;
+                }
+                if (view == null || !transcribingAudios.add(audio)) return;
                 view.setTranscribing(true);
                 Toast.makeText(ViewerActivity.this,
                         R.string.comment_audio_transcribing,
@@ -6220,7 +6254,7 @@ public class ViewerActivity extends Activity {
                         ViewGroup.LayoutParams.WRAP_CONTENT));
             } else {
                 for (CommentAudio audio : workingAudios) {
-                    AudioNoteView noteView = new AudioNoteView(this, audio, noteListener);
+                    AudioNoteView noteView = new AudioNoteView(this, audio, noteListenerRef[0]);
                     noteView.setTranscribing(transcribingAudios.contains(audio));
                     LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, cardHeight);
