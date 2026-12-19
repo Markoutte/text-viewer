@@ -1,6 +1,9 @@
 package com.markoutte.textviewer;
 
 import android.Manifest;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -79,6 +82,13 @@ public class NotesActivity extends Activity {
     private TextView subtitle;
     private ScrollView scroll;
     private LinearLayout actionPill;
+    private View notesToolbar;
+    private View notesToolbarDivider;
+    private boolean chromeHidden;
+    private boolean suppressChromeScroll;
+    private int lastChromeScrollY;
+    private int toolbarFullHeight;
+    private ValueAnimator toolbarAnimator;
     private EditText searchInput;
     private ImageButton searchButton;
     private View newFolderButton;
@@ -142,6 +152,11 @@ public class NotesActivity extends Activity {
         View exportButton = findViewById(R.id.notes_export);
         exportButton.setOnClickListener(v -> exportNotes(exportButton));
         actionPill = findViewById(R.id.notes_action_pill);
+        notesToolbar = findViewById(R.id.notes_toolbar);
+        notesToolbarDivider = findViewById(R.id.notes_toolbar_divider);
+        if (scroll != null) {
+            scroll.getViewTreeObserver().addOnScrollChangedListener(this::onNotesScrolled);
+        }
         newFolderButton = findViewById(R.id.notes_new_folder);
         newNoteButton = findViewById(R.id.notes_new_note);
         newCanvasButton = findViewById(R.id.notes_new_canvas);
@@ -368,6 +383,83 @@ public class NotesActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (root != null) renderTree();
+        if (chromeHidden) setChromeHidden(false);
+        resetChromeScrollTracking();
+    }
+
+    private void onNotesScrolled() {
+        if (scroll == null) return;
+        int y = scroll.getScrollY();
+        int dy = y - lastChromeScrollY;
+        lastChromeScrollY = y;
+        if (suppressChromeScroll) return;
+        if (searchActive) return;
+        if (y <= dp(4)) {
+            setChromeHidden(false);
+            return;
+        }
+        int threshold = dp(6);
+        if (dy > threshold) setChromeHidden(true);
+        else if (dy < -threshold) setChromeHidden(false);
+    }
+
+    private void setChromeHidden(boolean hidden) {
+        if (chromeHidden == hidden) return;
+        chromeHidden = hidden;
+        if (notesToolbar != null) {
+            if (toolbarAnimator != null) toolbarAnimator.cancel();
+            if (toolbarFullHeight <= 0 && notesToolbar.getHeight() > 0) {
+                toolbarFullHeight = notesToolbar.getHeight();
+            }
+            int full = toolbarFullHeight > 0 ? toolbarFullHeight : dp(48);
+            ViewGroup.LayoutParams params = notesToolbar.getLayoutParams();
+            int start = params.height >= 0 ? params.height : (hidden ? notesToolbar.getHeight() : 0);
+            if (!hidden) {
+                notesToolbar.setVisibility(View.VISIBLE);
+            }
+            if (notesToolbarDivider != null) {
+                notesToolbarDivider.setVisibility(hidden ? View.GONE : View.VISIBLE);
+            }
+            final int target = hidden ? 0 : full;
+            toolbarAnimator = ValueAnimator.ofInt(start, target);
+            toolbarAnimator.setDuration(180L);
+            toolbarAnimator.addUpdateListener(animation -> {
+                ViewGroup.LayoutParams lp = notesToolbar.getLayoutParams();
+                lp.height = (Integer) animation.getAnimatedValue();
+                notesToolbar.setLayoutParams(lp);
+            });
+            toolbarAnimator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (!chromeHidden) {
+                        ViewGroup.LayoutParams lp = notesToolbar.getLayoutParams();
+                        lp.height = toolbarFullHeight > 0
+                                ? toolbarFullHeight : ViewGroup.LayoutParams.WRAP_CONTENT;
+                        notesToolbar.setLayoutParams(lp);
+                        notesToolbar.setVisibility(View.VISIBLE);
+                    } else {
+                        notesToolbar.setVisibility(View.GONE);
+                    }
+                }
+            });
+            toolbarAnimator.start();
+        }
+        if (actionPill != null) {
+            actionPill.animate().cancel();
+            if (hidden) {
+                actionPill.animate().alpha(0f).setDuration(140L)
+                        .withEndAction(() -> {
+                            if (chromeHidden) actionPill.setVisibility(View.INVISIBLE);
+                        }).start();
+            } else {
+                actionPill.setVisibility(View.VISIBLE);
+                actionPill.animate().alpha(1f).setDuration(180L).start();
+            }
+        }
+    }
+
+    private void resetChromeScrollTracking() {
+        lastChromeScrollY = scroll == null ? 0 : scroll.getScrollY();
     }
 
     @Override
@@ -644,7 +736,15 @@ public class NotesActivity extends Activity {
         searchInput.clearFocus();
         renderTree();
         animatePillChange(false, null, () -> {
-            if (scroll != null) scroll.scrollTo(0, savedScrollY);
+            if (scroll != null) {
+                suppressChromeScroll = true;
+                scroll.scrollTo(0, savedScrollY);
+                lastChromeScrollY = savedScrollY;
+                scroll.post(() -> {
+                    suppressChromeScroll = false;
+                    lastChromeScrollY = scroll.getScrollY();
+                });
+            }
         });
         newFolderButton.setVisibility(View.VISIBLE);
         newNoteButton.setVisibility(View.VISIBLE);
@@ -738,10 +838,8 @@ public class NotesActivity extends Activity {
         row.setClickable(true);
         row.setFocusable(true);
 
-        if (depth > 0) {
-            row.addView(createDepthBullets(depth,
-                    color(selected ? R.color.accent : R.color.text_secondary)));
-        }
+        row.addView(createDepthBullets(depth + 1,
+                color(selected ? R.color.accent : R.color.text_secondary), expanded));
 
         TextView name = new TextView(this);
         name.setText(folder.getName());
@@ -790,19 +888,10 @@ public class NotesActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
-    private TextView createDepthBullets(int depth, int textColor) {
-        StringBuilder bulletText = new StringBuilder();
-        for (int i = 0; i < depth; i++) {
-            if (i > 0) bulletText.append("  ");
-            bulletText.append("\u25CF");
-        }
-        TextView bullets = new TextView(this);
-        bullets.setText(bulletText.toString());
-        bullets.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
-        bullets.setTextColor(textColor);
-        bullets.setGravity(Gravity.CENTER_VERTICAL);
-        bullets.setPadding(0, 0, dp(8), 0);
-        return bullets;
+    private View createDepthBullets(int count, int textColor, boolean pointsDown) {
+        DepthBulletsView view = new DepthBulletsView(this, count, textColor);
+        view.setPointsDown(pointsDown);
+        return view;
     }
 
     private void addFolderEndWave(final File folder, int depth) {
@@ -815,9 +904,8 @@ public class NotesActivity extends Activity {
         row.setFocusable(false);
         row.setContentDescription(getString(
                 R.string.notes_collapse_folder, folder.getName()));
-        if (depth > 0) {
-            row.addView(createDepthBullets(depth, color(R.color.text_secondary)));
-        }
+        row.addView(createDepthBullets(depth + 1,
+                color(R.color.text_secondary), true));
         WaveLineView wave = new WaveLineView(this, color(R.color.text_secondary));
         row.addView(wave, new LinearLayout.LayoutParams(
                 0, dp(24), 1f));
