@@ -283,4 +283,8 @@
     <string name="about_features">• Reading text documents with syntax highlighting, word wrap and search\n• Markdown note editor: headings, lists, tasks, tables, code blocks and quotes\n• Notes folders, search and archive export\n• Drawing and editing SVG diagrams\n• Audio notes with recording, playback and transcription to text\n• Photo notes from the camera\n• Footnotes and document comments, including voice comments\n• Recent documents and quick file access\n• Light and dark themes, solid colour screen and event log</string>
     <string name="about_files_title">Supported files</string>
     <string name="about_files">• Text and code: TXT, MD, Markdown, JSON, XML, HTML, CSS, JS/TS, Java, Kotlin, Python, C/C++, Go, Rust, PHP, SQL, YAML, INI, TOML, shell and more\n• Documents: PDF, EPUB, FB2, DOCX\n• Spreadsheets: CSV, TSV, TAB\n• Graphs: DOT, GV\n• Images: PNG, JPG/JPEG, GIF, WebP, BMP, ICO, SVG\n• Task lists: todo.txt, *.todo.txt, *.todotxt, *.todo\n• App notes folder: Markdown, SVG, M4A, JPG\n• Other files: HEX viewer and editor</string>
+    <string name="comments_search_hint">Search footnotes</string>
+    <string name="comments_search_empty">No matching footnotes</string>
+    <string name="comments_select">Select</string>
+    <string name="comments_delete_selected_confirm">Delete selected footnotes (%1$d)?</string>
 </resources>

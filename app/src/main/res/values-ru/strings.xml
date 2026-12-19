@@ -283,4 +283,8 @@
     <string name="about_features">• Чтение текстовых документов с подсветкой синтаксиса, переносами строк и поиском\n• Редактор заметок Markdown: заголовки, списки, задачи, таблицы, блоки кода и цитаты\n• Папки заметок, поиск и экспорт архива\n• Рисование и редактирование схем в SVG\n• Аудиозаметки с записью, воспроизведением и расшифровкой в текст\n• Фото-заметки с камеры\n• Сноски и комментарии к документам, включая голосовые\n• Недавние документы и быстрый доступ к файлам\n• Светлая и тёмная темы, цветной экран и журнал событий</string>
     <string name="about_files_title">Поддерживаемые файлы</string>
     <string name="about_files">• Текст и код: TXT, MD, Markdown, JSON, XML, HTML, CSS, JS/TS, Java, Kotlin, Python, C/C++, Go, Rust, PHP, SQL, YAML, INI, TOML, shell и другие\n• Документы: PDF, EPUB, FB2, DOCX\n• Таблицы: CSV, TSV, TAB\n• Графы: DOT, GV\n• Изображения: PNG, JPG/JPEG, GIF, WebP, BMP, ICO, SVG\n• Списки задач: todo.txt, *.todo.txt, *.todotxt, *.todo\n• Папка заметок приложения: Markdown, SVG, M4A, JPG\n• Другие файлы: HEX-просмотр и редактирование</string>
+    <string name="comments_search_hint">Поиск сносок</string>
+    <string name="comments_search_empty">Подходящих сносок нет</string>
+    <string name="comments_select">Выделить</string>
+    <string name="comments_delete_selected_confirm">Удалить выбранные сноски (%1$d)?</string>
 </resources>

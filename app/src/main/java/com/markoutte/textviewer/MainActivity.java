@@ -10,7 +10,14 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.transition.ChangeBounds;
+import android.transition.Fade;
+import android.transition.Transition;
+import android.transition.TransitionManager;
+import android.transition.TransitionSet;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -18,6 +25,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.PathInterpolator;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -25,7 +37,10 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Main screen with four swipeable pages: notes, footnotes, recent documents and about. */
 public class MainActivity extends NotesActivity {
@@ -63,6 +78,20 @@ public class MainActivity extends NotesActivity {
     private View recentActionPill;
     private View aboutInfoPill;
     private TextView appInfo;
+    private View commentsPillOverlay;
+    private LinearLayout commentsActionPill;
+    private ImageButton commentsSelectButton;
+    private ImageButton commentsSearchButton;
+    private ImageButton commentsDeleteButton;
+    private EditText commentsSearchInput;
+    private boolean commentsSearchActive;
+    private boolean commentsSelectMode;
+    private boolean updatingCommentsSearchField;
+    private boolean commentsSuppressScroll;
+    private String commentsQuery = "";
+    private final Set<Long> selectedCommentIds = new HashSet<>();
+    private int commentsSavedScrollY;
+    private float commentsImeLift;
     private View[] pageHeaders;
     private View[] bottomChromes;
     private ScrollView[] pageScrolls;
@@ -117,6 +146,37 @@ public class MainActivity extends NotesActivity {
         recentActionPill = findViewById(R.id.recent_action_pill);
         aboutInfoPill = findViewById(R.id.app_info_pill);
         appInfo = findViewById(R.id.app_info);
+        commentsPillOverlay = findViewById(R.id.comments_pill_overlay);
+        commentsActionPill = findViewById(R.id.comments_action_pill);
+        commentsSelectButton = findViewById(R.id.comments_select);
+        commentsSearchButton = findViewById(R.id.comments_search);
+        commentsDeleteButton = findViewById(R.id.comments_delete_selected);
+        commentsSearchInput = findViewById(R.id.comments_search_input);
+        commentsSearchButton.setOnClickListener(v -> {
+            if (commentsSearchActive) closeCommentsSearch();
+            else openCommentsSearch();
+        });
+        commentsSelectButton.setOnClickListener(v -> enterCommentsSelectMode());
+        commentsDeleteButton.setOnClickListener(v -> confirmDeleteSelectedComments());
+        commentsSearchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (updatingCommentsSearchField) return;
+                commentsQuery = s == null ? "" : s.toString().trim();
+                refreshCommentsList();
+                if (commentsScroll != null) commentsScroll.scrollTo(0, 0);
+                lastScrollY[PAGE_COMMENTS] = 0;
+            }
+        });
+        updateCommentsDeleteButton();
         View paletteButton = findViewById(R.id.app_info_palette);
         paletteButton.setOnClickListener(v -> showColorPickerDialog());
         View logButton = findViewById(R.id.app_info_log);
@@ -131,7 +191,8 @@ public class MainActivity extends NotesActivity {
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
         pageHeaders = new View[]{notesToolbarContainer, commentsToolbar,
                 recentToolbar, aboutToolbar};
-        bottomChromes = new View[]{actionPill, null, recentActionPill, aboutInfoPill};
+        bottomChromes = new View[]{actionPill, commentsActionPill,
+                recentActionPill, aboutInfoPill};
         pageScrolls = new ScrollView[]{scroll, commentsScroll, recentScroll, aboutScroll};
         if (pageDots != null) pageDots.setPageCount(PAGE_COUNT);
         for (int i = 0; i < PAGE_COUNT; i++) {
@@ -170,12 +231,17 @@ public class MainActivity extends NotesActivity {
         int page = Math.max(0, Math.min(PAGE_COUNT - 1, position));
         currentPage = page;
         nearestPage = page;
+        if (page != PAGE_COMMENTS && commentsSelectMode) {
+            commentsSelectMode = false;
+            selectedCommentIds.clear();
+            applyCommentsPillMode();
+        }
         if (pageDots != null) pageDots.setSelectedPage(page);
         saveSelectedPage(page);
         showPageChrome(page);
         resetScrollTracking(page);
         if (page == PAGE_COMMENTS) {
-            AllCommentsActivity.refreshComments(this, commentsList);
+            refreshCommentsList();
             resetScrollTracking(page);
         } else if (page == PAGE_RECENT) {
             refreshRecentFiles();
@@ -200,11 +266,14 @@ public class MainActivity extends NotesActivity {
     private void updatePillPagerOffsets(float position) {
         pagerPillDistance[PAGE_NOTES] = Math.max(0f,
                 Math.min(1f, Math.abs(position - PAGE_NOTES)));
+        pagerPillDistance[PAGE_COMMENTS] = Math.max(0f,
+                Math.min(1f, Math.abs(position - PAGE_COMMENTS)));
         pagerPillDistance[PAGE_RECENT] = Math.max(0f,
                 Math.min(1f, Math.abs(position - PAGE_RECENT)));
         pagerPillDistance[PAGE_ABOUT] = Math.max(0f,
                 Math.min(1f, Math.abs(position - PAGE_ABOUT)));
         applyBottomTranslation(PAGE_NOTES);
+        applyBottomTranslation(PAGE_COMMENTS);
         applyBottomTranslation(PAGE_RECENT);
         applyBottomTranslation(PAGE_ABOUT);
     }
@@ -217,6 +286,10 @@ public class MainActivity extends NotesActivity {
         lastScrollY[page] = y;
         if (page != currentPage) return;
         if (page == PAGE_NOTES && (searchActive || suppressChromeScroll)) return;
+        if (page == PAGE_COMMENTS
+                && (commentsSearchActive || commentsSelectMode || commentsSuppressScroll)) {
+            return;
+        }
         if (y <= 0) {
             setChromeProgress(page, 0f);
             return;
@@ -278,6 +351,8 @@ public class MainActivity extends NotesActivity {
         float slide = bottomSlideDistance(page);
         if (page == PAGE_NOTES) {
             setNotesPillSlide(distance * slide);
+        } else if (page == PAGE_COMMENTS) {
+            bottom.setTranslationY(distance * slide + commentsImeLift);
         } else {
             bottom.setTranslationY(distance * slide);
         }
@@ -291,8 +366,247 @@ public class MainActivity extends NotesActivity {
     }
 
     @Override
+    protected void onHostImeInset(int imeBottom, int systemBarBottom) {
+        commentsImeLift = -Math.max(0, imeBottom - systemBarBottom);
+        applyBottomTranslation(PAGE_COMMENTS);
+    }
+
+    private void updatePagingEnabled() {
+        if (pager != null) pager.setPagingEnabled(!searchActive && !commentsSearchActive);
+    }
+
+    @Override
     protected void onSearchActiveChanged(boolean active) {
-        if (pager != null) pager.setPagingEnabled(!active);
+        updatePagingEnabled();
+    }
+
+    private void refreshCommentsList() {
+        if (commentsList == null) return;
+        AllCommentsActivity.refreshComments(this, commentsList, commentsQuery,
+                new AllCommentsActivity.SelectionListener() {
+                    @Override
+                    public boolean isSelectionMode() {
+                        return commentsSelectMode;
+                    }
+
+                    @Override
+                    public boolean isSelected(long commentId) {
+                        return selectedCommentIds.contains(commentId);
+                    }
+
+                    @Override
+                    public void onSelectionChanged(long commentId, boolean selected) {
+                        if (selected) selectedCommentIds.add(commentId);
+                        else selectedCommentIds.remove(commentId);
+                        updateCommentsDeleteButton();
+                    }
+                });
+    }
+
+    private void updateCommentsDeleteButton() {
+        if (commentsDeleteButton == null) return;
+        boolean hasSelection = !selectedCommentIds.isEmpty();
+        commentsDeleteButton.setEnabled(hasSelection);
+        commentsDeleteButton.setAlpha(hasSelection ? 1f : 0.35f);
+    }
+
+    private void enterCommentsSelectMode() {
+        if (commentsSelectMode) return;
+        commentsSelectMode = true;
+        selectedCommentIds.clear();
+        showPageChrome(PAGE_COMMENTS);
+        applyCommentsPillMode();
+        refreshCommentsList();
+        resetScrollTracking(PAGE_COMMENTS);
+        updateCommentsDeleteButton();
+    }
+
+    private void exitCommentsSelectMode() {
+        if (!commentsSelectMode) return;
+        commentsSelectMode = false;
+        selectedCommentIds.clear();
+        applyCommentsPillMode();
+        refreshCommentsList();
+        updateCommentsDeleteButton();
+    }
+
+    private void confirmDeleteSelectedComments() {
+        if (selectedCommentIds.isEmpty()) return;
+        final int count = selectedCommentIds.size();
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.delete_comment)
+                .setMessage(getString(R.string.comments_delete_selected_confirm, count))
+                .setPositiveButton(R.string.delete_comment, (dialog, which) -> {
+                    List<Long> ids = new ArrayList<>(selectedCommentIds);
+                    for (Long id : ids) CommentStore.deleteComment(this, id);
+                    selectedCommentIds.clear();
+                    commentsSelectMode = false;
+                    applyCommentsPillMode();
+                    refreshCommentsList();
+                    updateCommentsDeleteButton();
+                    resetScrollTracking(PAGE_COMMENTS);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void applyCommentsPillMode() {
+        if (commentsActionPill == null || commentsSelectButton == null
+                || commentsSearchButton == null || commentsDeleteButton == null
+                || commentsSearchInput == null) {
+            return;
+        }
+        if (commentsSelectMode) {
+            commentsSelectButton.setVisibility(View.GONE);
+            commentsSearchButton.setVisibility(View.GONE);
+            commentsSearchInput.setVisibility(View.GONE);
+            commentsDeleteButton.setVisibility(View.VISIBLE);
+            setCommentsPillExpanded(false);
+            updateCommentsDeleteButton();
+        } else if (commentsSearchActive) {
+            commentsSelectButton.setVisibility(View.GONE);
+            commentsDeleteButton.setVisibility(View.GONE);
+            commentsSearchInput.setVisibility(View.VISIBLE);
+            commentsSearchButton.setVisibility(View.VISIBLE);
+            commentsSearchButton.setImageResource(R.drawable.ic_close);
+            commentsSearchButton.setContentDescription(getString(R.string.search_close));
+            setCommentsPillExpanded(true);
+        } else {
+            commentsSelectButton.setVisibility(View.VISIBLE);
+            commentsSearchButton.setVisibility(View.VISIBLE);
+            commentsDeleteButton.setVisibility(View.GONE);
+            commentsSearchInput.setVisibility(View.GONE);
+            commentsSearchButton.setImageResource(R.drawable.ic_search);
+            commentsSearchButton.setContentDescription(
+                    getString(R.string.comments_search_hint));
+            setCommentsPillExpanded(false);
+        }
+    }
+
+    private void setCommentsPillExpanded(boolean expanded) {
+        if (commentsActionPill == null || commentsSearchButton == null) return;
+        FrameLayout.LayoutParams params =
+                (FrameLayout.LayoutParams) commentsActionPill.getLayoutParams();
+        params.width = expanded ? ViewGroup.LayoutParams.MATCH_PARENT
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
+        params.leftMargin = expanded ? dp(8) : 0;
+        params.rightMargin = expanded ? dp(8) : 0;
+        commentsActionPill.setLayoutParams(params);
+        commentsActionPill.setPadding(dp(6), dp(6), dp(6), dp(6));
+        commentsSearchButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+    }
+
+    private void animateCommentsPillChange(boolean opening, Runnable onStart, Runnable onEnd) {
+        if (commentsActionPill == null
+                || !(commentsActionPill.getParent() instanceof ViewGroup)) {
+            if (onStart != null) onStart.run();
+            if (onEnd != null) onEnd.run();
+            return;
+        }
+        PathInterpolator interpolator = opening
+                ? new PathInterpolator(0.2f, 0.2f, 0f, 1f)
+                : new PathInterpolator(0.3f, 0f, 0.1f, 1f);
+        TransitionSet transition = new TransitionSet()
+                .setOrdering(TransitionSet.ORDERING_TOGETHER)
+                .setDuration(300L)
+                .setInterpolator(interpolator);
+        transition.addTransition(new Fade(Fade.OUT));
+        transition.addTransition(new ChangeBounds());
+        transition.addTransition(new Fade(Fade.IN));
+        if (onStart != null || onEnd != null) {
+            transition.addListener(new Transition.TransitionListener() {
+                @Override
+                public void onTransitionStart(Transition t) {
+                    if (onStart != null) onStart.run();
+                }
+
+                @Override
+                public void onTransitionEnd(Transition t) {
+                    if (onEnd != null) onEnd.run();
+                }
+
+                @Override
+                public void onTransitionCancel(Transition t) {
+                }
+
+                @Override
+                public void onTransitionPause(Transition t) {
+                }
+
+                @Override
+                public void onTransitionResume(Transition t) {
+                }
+            });
+        }
+        TransitionManager.beginDelayedTransition((ViewGroup) commentsActionPill.getParent(),
+                transition);
+    }
+
+    private void openCommentsSearch() {
+        if (commentsSearchActive || commentsSelectMode) return;
+        commentsSearchActive = true;
+        updatePagingEnabled();
+        commentsSavedScrollY = commentsScroll == null ? 0 : commentsScroll.getScrollY();
+        commentsQuery = "";
+        updatingCommentsSearchField = true;
+        commentsSearchInput.setText("");
+        updatingCommentsSearchField = false;
+        showPageChrome(PAGE_COMMENTS);
+        animateCommentsPillChange(true, () -> {
+            if (!commentsSearchActive) return;
+            commentsSearchInput.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(
+                    INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(commentsSearchInput, InputMethodManager.SHOW_IMPLICIT);
+            }
+        }, null);
+        applyCommentsPillMode();
+        refreshCommentsList();
+        resetScrollTracking(PAGE_COMMENTS);
+    }
+
+    private void closeCommentsSearch() {
+        if (!commentsSearchActive) return;
+        commentsSearchActive = false;
+        commentsQuery = "";
+        updatingCommentsSearchField = true;
+        commentsSearchInput.setText("");
+        updatingCommentsSearchField = false;
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(commentsSearchInput.getWindowToken(), 0);
+        }
+        commentsSearchInput.clearFocus();
+        commentsSuppressScroll = true;
+        refreshCommentsList();
+        animateCommentsPillChange(false, null, () -> {
+            if (commentsScroll != null) {
+                commentsScroll.scrollTo(0, commentsSavedScrollY);
+                lastScrollY[PAGE_COMMENTS] = commentsSavedScrollY;
+                commentsScroll.post(() -> {
+                    commentsSuppressScroll = false;
+                    lastScrollY[PAGE_COMMENTS] = commentsScroll.getScrollY();
+                });
+            } else {
+                commentsSuppressScroll = false;
+            }
+        });
+        applyCommentsPillMode();
+        updatePagingEnabled();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (commentsSelectMode) {
+            exitCommentsSelectMode();
+            return;
+        }
+        if (commentsSearchActive) {
+            closeCommentsSearch();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
@@ -523,7 +837,7 @@ public class MainActivity extends NotesActivity {
         super.onResume();
         StorageAccess.rememberAccess(this);
         refreshRecentFiles();
-        AllCommentsActivity.refreshComments(this, commentsList);
+        refreshCommentsList();
         if (pager != null) {
             showPageChrome(currentPage);
             resetScrollTracking(currentPage);

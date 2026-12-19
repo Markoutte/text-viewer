@@ -399,10 +399,14 @@ public class NotesActivity extends Activity {
         return String.format(Locale.US, "%.3f", value);
     }
 
+    protected void onHostImeInset(int imeBottom, int systemBarBottom) {
+    }
+
     private void applyPillImeInset(int imeBottom) {
         lastImeBottom = imeBottom;
         notesPillImeLift = -Math.max(0, imeBottom - systemBarBottomInset);
         applyNotesPillTranslation();
+        onHostImeInset(imeBottom, systemBarBottomInset);
     }
 
     protected void setNotesPillSlide(float slideOffset) {
