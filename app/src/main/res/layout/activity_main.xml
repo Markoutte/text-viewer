@@ -235,6 +235,17 @@
                         android:src="@drawable/ic_format_todo"
                         android:tint="@color/accent" />
 
+                    <ImageButton
+                        android:id="@+id/comments_delete_selected"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/delete_comment"
+                        android:padding="12dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_delete"
+                        android:tint="@color/danger"
+                        android:visibility="gone" />
                     <EditText
                         android:id="@+id/comments_search_input"
                         android:layout_width="0dp"
@@ -265,17 +276,6 @@
                         android:src="@drawable/ic_search"
                         android:tint="@color/accent" />
 
-                    <ImageButton
-                        android:id="@+id/comments_delete_selected"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:background="?android:attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="@string/delete_comment"
-                        android:padding="12dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_delete"
-                        android:tint="@color/danger"
-                        android:visibility="gone" />
                 </LinearLayout>
             </FrameLayout>
         </FrameLayout>

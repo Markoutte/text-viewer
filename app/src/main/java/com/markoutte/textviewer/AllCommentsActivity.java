@@ -1,6 +1,7 @@
 package com.markoutte.textviewer;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -15,8 +16,10 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** Full-screen list of all footnotes/comments grouped by document. */
 public class AllCommentsActivity extends Activity {
@@ -42,7 +45,35 @@ public class AllCommentsActivity extends Activity {
     }
 
     private LinearLayout list;
+    private ImageButton selectButton;
+    private ImageButton deleteButton;
+    private boolean selectionMode;
+    private final Set<Long> selectedCommentIds = new HashSet<>();
     private String filterDocumentKey;
+    private final SelectionListener selectionListener = new SelectionListener() {
+        @Override
+        public boolean isSelectionMode() {
+            return selectionMode;
+        }
+
+        @Override
+        public boolean isSelected(long commentId) {
+            return selectedCommentIds.contains(commentId);
+        }
+
+        @Override
+        public void onSelectionChanged(long commentId, boolean selected) {
+            if (selected) selectedCommentIds.add(commentId);
+            else selectedCommentIds.remove(commentId);
+            updateSelectionUi();
+        }
+
+        @Override
+        public void onLongPress(long commentId) {
+            if (selectionMode) exitSelectionMode();
+            else enterSelectionMode(commentId);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,6 +83,11 @@ public class AllCommentsActivity extends Activity {
         ImageButton back = findViewById(R.id.comments_back);
         back.setOnClickListener(v -> finish());
         list = findViewById(R.id.all_comments_list);
+        selectButton = findViewById(R.id.all_comments_select);
+        deleteButton = findViewById(R.id.all_comments_delete_selected);
+        selectButton.setOnClickListener(v -> enterSelectionMode(-1));
+        deleteButton.setOnClickListener(v -> confirmDeleteSelected());
+        updateSelectionUi();
         if (getIntent() != null) {
             String key = getIntent().getStringExtra(EXTRA_DOCUMENT_KEY);
             if (key != null && !key.trim().isEmpty()) filterDocumentKey = key;
@@ -65,7 +101,63 @@ public class AllCommentsActivity extends Activity {
     }
 
     private void refreshComments() {
-        refreshComments(this, list, "", null, filterDocumentKey);
+        refreshComments(this, list, "", selectionListener, filterDocumentKey);
+    }
+
+    private void enterSelectionMode(long initialCommentId) {
+        if (!selectionMode) {
+            selectionMode = true;
+            selectedCommentIds.clear();
+        }
+        if (initialCommentId >= 0) selectedCommentIds.add(initialCommentId);
+        refreshComments();
+        updateSelectionUi();
+    }
+
+    private void exitSelectionMode() {
+        if (!selectionMode) return;
+        selectionMode = false;
+        selectedCommentIds.clear();
+        updateSelectionUi();
+        animateSelectionOut(list, () -> {
+            if (!selectionMode) refreshComments();
+        });
+    }
+
+    private void updateSelectionUi() {
+        if (selectButton == null || deleteButton == null) return;
+        selectButton.setVisibility(selectionMode ? View.GONE : View.VISIBLE);
+        deleteButton.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
+        boolean hasSelection = !selectedCommentIds.isEmpty();
+        deleteButton.setEnabled(hasSelection);
+        deleteButton.setAlpha(hasSelection ? 1f : 0.35f);
+    }
+
+    private void confirmDeleteSelected() {
+        if (selectedCommentIds.isEmpty()) return;
+        final int count = selectedCommentIds.size();
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.delete_comment)
+                .setMessage(getString(R.string.comments_delete_selected_confirm, count))
+                .setPositiveButton(R.string.delete_comment, (dialog, which) -> {
+                    List<Long> ids = new ArrayList<>(selectedCommentIds);
+                    for (Long id : ids) CommentStore.deleteComment(this, id);
+                    selectedCommentIds.clear();
+                    selectionMode = false;
+                    refreshComments();
+                    updateSelectionUi();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (selectionMode) {
+            exitSelectionMode();
+            return;
+        }
+        super.onBackPressed();
     }
 
     static void refreshComments(final Activity activity, final LinearLayout list) {
@@ -125,6 +217,7 @@ public class AllCommentsActivity extends Activity {
             return;
         }
         boolean selecting = selection != null && selection.isSelectionMode();
+        int rowIndex = 0;
         for (final CommentRow row : rows) {
             final CommentStore.DocumentComments document = row.document;
             final DocumentComment comment = row.comment;
@@ -145,9 +238,45 @@ public class AllCommentsActivity extends Activity {
                 checkBox.setOnCheckedChangeListener(
                         (button, checked) -> selection.onSelectionChanged(comment.id, checked));
                 card.setOnClickListener(v -> checkBox.setChecked(!checkBox.isChecked()));
-                itemRow.addView(checkBox, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams checkParams = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT));
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                checkBox.setLayoutParams(checkParams);
+                checkBox.measure(
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                final int targetCheckWidth = Math.max(checkBox.getMeasuredWidth(),
+                        Math.round(40 * density));
+                checkParams.width = 0;
+                checkBox.setLayoutParams(checkParams);
+                itemRow.addView(checkBox, checkParams);
+                checkBox.setAlpha(0f);
+                checkBox.setScaleX(0.6f);
+                checkBox.setScaleY(0.6f);
+                final float startShift = -12 * density;
+                checkBox.setTranslationX(startShift);
+                long delay = Math.min(180L, rowIndex * 22L);
+                final android.animation.ValueAnimator checkAnimator =
+                        android.animation.ValueAnimator.ofFloat(0f, 1f);
+                checkAnimator.setStartDelay(delay);
+                checkAnimator.setDuration(180L);
+                checkAnimator.setInterpolator(
+                        new android.view.animation.DecelerateInterpolator());
+                checkAnimator.addUpdateListener(animation -> {
+                    float value = (Float) animation.getAnimatedValue();
+                    checkBox.setAlpha(value);
+                    checkBox.setScaleX(0.6f + 0.4f * value);
+                    checkBox.setScaleY(0.6f + 0.4f * value);
+                    checkBox.setTranslationX(startShift * (1f - value));
+                    LinearLayout.LayoutParams params =
+                            (LinearLayout.LayoutParams) checkBox.getLayoutParams();
+                    int width = Math.round(targetCheckWidth * value);
+                    if (params.width != width) {
+                        params.width = width;
+                        checkBox.setLayoutParams(params);
+                    }
+                });
+                checkAnimator.start();
             } else {
                 card.setOnClickListener(v -> {
                     AppLog.log("COMMENTS", "cardClick id=" + comment.id
@@ -267,7 +396,6 @@ public class AllCommentsActivity extends Activity {
 
             LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (selecting) cardParams.leftMargin = Math.round(2 * density);
             itemRow.addView(card, cardParams);
 
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
@@ -275,6 +403,75 @@ public class AllCommentsActivity extends Activity {
                     LinearLayout.LayoutParams.WRAP_CONTENT);
             rowParams.bottomMargin = Math.round(10 * density);
             list.addView(itemRow, rowParams);
+            rowIndex++;
+        }
+    }
+
+    static void animateSelectionOut(final LinearLayout list, final Runnable onEnd) {
+        if (list == null) {
+            if (onEnd != null) onEnd.run();
+            return;
+        }
+        final List<CheckBox> boxes = new ArrayList<>();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View child = list.getChildAt(i);
+            if (!(child instanceof android.view.ViewGroup)) continue;
+            android.view.ViewGroup row = (android.view.ViewGroup) child;
+            for (int c = 0; c < row.getChildCount(); c++) {
+                View rowChild = row.getChildAt(c);
+                if (rowChild instanceof CheckBox) boxes.add((CheckBox) rowChild);
+            }
+        }
+        if (boxes.isEmpty()) {
+            if (onEnd != null) onEnd.run();
+            return;
+        }
+        final float density = list.getResources().getDisplayMetrics().density;
+        final int total = boxes.size();
+        final int[] finished = {0};
+        final boolean[] ended = {false};
+        for (int index = 0; index < total; index++) {
+            final CheckBox checkBox = boxes.get(index);
+            final int startWidth = checkBox.getWidth() > 0
+                    ? checkBox.getWidth() : Math.round(40 * density);
+            final float startAlpha = checkBox.getAlpha();
+            final float startScale = checkBox.getScaleX();
+            final float startTranslation = checkBox.getTranslationX();
+            final float endShift = -12 * density;
+            final android.animation.ValueAnimator animator =
+                    android.animation.ValueAnimator.ofFloat(1f, 0f);
+            animator.setStartDelay(Math.min(140L, index * 18L));
+            animator.setDuration(170L);
+            animator.setInterpolator(
+                    new android.view.animation.DecelerateInterpolator());
+            animator.addUpdateListener(animation -> {
+                float value = (Float) animation.getAnimatedValue();
+                checkBox.setAlpha(startAlpha * value);
+                float scale = 0.6f + Math.max(0f, startScale - 0.6f) * value;
+                checkBox.setScaleX(scale);
+                checkBox.setScaleY(scale);
+                checkBox.setTranslationX(endShift
+                        + (startTranslation - endShift) * value);
+                LinearLayout.LayoutParams params =
+                        (LinearLayout.LayoutParams) checkBox.getLayoutParams();
+                int width = Math.round(startWidth * value);
+                if (params.width != width) {
+                    params.width = width;
+                    checkBox.setLayoutParams(params);
+                }
+            });
+            animator.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator animation) {
+                    if (ended[0]) return;
+                    finished[0]++;
+                    if (finished[0] >= total) {
+                        ended[0] = true;
+                        if (onEnd != null) onEnd.run();
+                    }
+                }
+            });
+            animator.start();
         }
     }
 

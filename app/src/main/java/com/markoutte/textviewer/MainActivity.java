@@ -450,7 +450,8 @@ public class MainActivity extends NotesActivity {
 
                     @Override
                     public void onLongPress(long commentId) {
-                        enterCommentsSelectMode(commentId);
+                        if (commentsSelectMode) exitCommentsSelectMode();
+                        else enterCommentsSelectMode(commentId);
                     }
                 });
     }
@@ -484,8 +485,10 @@ public class MainActivity extends NotesActivity {
         commentsSelectMode = false;
         selectedCommentIds.clear();
         applyCommentsPillMode();
-        refreshCommentsList();
         updateCommentsDeleteButton();
+        AllCommentsActivity.animateSelectionOut(commentsList, () -> {
+            if (!commentsSelectMode) refreshCommentsList();
+        });
     }
 
     private void confirmDeleteSelectedComments() {
@@ -680,8 +683,12 @@ public class MainActivity extends NotesActivity {
         }
         if (commentsSelectMode) {
             commentsSelectButton.setVisibility(View.GONE);
-            commentsExportButton.setVisibility(View.GONE);
-            commentsSearchButton.setVisibility(View.GONE);
+            commentsSelectButton.setAlpha(1f);
+            commentsExportButton.setVisibility(View.VISIBLE);
+            commentsSearchButton.setVisibility(View.VISIBLE);
+            commentsSearchButton.setImageResource(R.drawable.ic_search);
+            commentsSearchButton.setContentDescription(
+                    getString(R.string.comments_search_hint));
             commentsSearchInput.setVisibility(View.GONE);
             commentsDeleteButton.setVisibility(View.VISIBLE);
             setCommentsPillExpanded(false);
@@ -697,6 +704,7 @@ public class MainActivity extends NotesActivity {
             setCommentsPillExpanded(true);
         } else {
             commentsSelectButton.setVisibility(View.VISIBLE);
+            commentsSelectButton.setAlpha(1f);
             commentsExportButton.setVisibility(View.VISIBLE);
             commentsSearchButton.setVisibility(View.VISIBLE);
             commentsDeleteButton.setVisibility(View.GONE);
@@ -768,7 +776,8 @@ public class MainActivity extends NotesActivity {
     }
 
     private void openCommentsSearch() {
-        if (commentsSearchActive || commentsSelectMode) return;
+        if (commentsSearchActive) return;
+        if (commentsSelectMode) exitCommentsSelectMode();
         commentsSearchActive = true;
         updatePagingEnabled();
         commentsSavedScrollY = commentsScroll == null ? 0 : commentsScroll.getScrollY();
