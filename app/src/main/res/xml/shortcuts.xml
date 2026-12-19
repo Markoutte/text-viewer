@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
+        android:shortcutId="new_reminder"
+        android:enabled="true"
+        android:icon="@drawable/ic_reminder"
+        android:shortcutShortLabel="@string/shortcut_new_reminder"
+        android:shortcutLongLabel="@string/shortcut_new_reminder"
+        android:shortcutDisabledMessage="@string/shortcut_new_reminder">
+        <intent
+            android:action="com.markoutte.textviewer.action.NEW_REMINDER"
+            android:targetPackage="com.markoutte.textviewer"
+            android:targetClass="com.markoutte.textviewer.MainActivity" />
+    </shortcut>
+    <shortcut
         android:shortcutId="new_note"
         android:enabled="true"
         android:icon="@drawable/ic_note_add"

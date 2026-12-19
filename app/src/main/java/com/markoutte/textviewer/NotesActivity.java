@@ -6,6 +6,8 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
 import android.content.ClipData;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -64,6 +66,8 @@ import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -98,6 +102,9 @@ public class NotesActivity extends Activity {
     private View newCanvasButton;
     private View newPhotoButton;
     private ImageButton newAudioButton;
+    private ImageButton newReminderButton;
+    private boolean trashExpanded;
+    private boolean trashMode;
     private File pendingPhotoTemp;
     private File pendingPhotoFolder;
     private static final int REQUEST_TAKE_PHOTO = 2006;
@@ -133,6 +140,7 @@ public class NotesActivity extends Activity {
         }
     };
     private static final int REQUEST_RECORD_AUDIO = 2005;
+    private static final int REQUEST_NOTIFICATIONS = 2008;
     private boolean pendingAutoStartAudio;
     protected boolean searchActive;
     private boolean updatingSearchField;
@@ -175,6 +183,7 @@ public class NotesActivity extends Activity {
     protected void bindNotesPage() {
         NoteStore.cleanupSampleNotes(this);
         NoteStore.migrateLegacyNoteFiles(this);
+        NoteStore.cleanupTrash(this);
         root = NoteStore.root(this);
         selectedFolder = root;
         expandedFolders.add(canonical(root));
@@ -194,6 +203,7 @@ public class NotesActivity extends Activity {
         }
         newFolderButton = findViewById(R.id.notes_new_folder);
         newNoteButton = findViewById(R.id.notes_new_note);
+        newReminderButton = findViewById(R.id.notes_new_reminder);
         newCanvasButton = findViewById(R.id.notes_new_canvas);
         newPhotoButton = findViewById(R.id.notes_new_photo);
         newAudioButton = findViewById(R.id.notes_new_audio);
@@ -202,8 +212,10 @@ public class NotesActivity extends Activity {
             actionPill.setClipChildren(false);
             actionPill.setClipToPadding(false);
         }
+        ReminderScheduler.rescheduleAll(this);
         newFolderButton.setOnClickListener(v -> promptCreate(true));
         newNoteButton.setOnClickListener(v -> createNewNote());
+        newReminderButton.setOnClickListener(v -> showReminderDialog(null));
         newCanvasButton.setOnClickListener(v -> createNewCanvas());
         newPhotoButton.setOnClickListener(v -> takePhoto());
         newAudioButton.setOnTouchListener((v, event) -> {
@@ -342,6 +354,14 @@ public class NotesActivity extends Activity {
         pendingAutoStartAudio = true;
         if (newAudioButton != null) {
             newAudioButton.post(this::startAudioFromShortcut);
+        }
+    }
+
+    protected void requestReminderShortcut() {
+        if (newReminderButton != null) {
+            newReminderButton.post(() -> {
+                if (!isFinishing() && !isDestroyed()) showReminderDialog(null);
+            });
         }
     }
 
@@ -584,6 +604,7 @@ public class NotesActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_NOTIFICATIONS) return;
         if (requestCode != REQUEST_RECORD_AUDIO) return;
         boolean granted = grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
@@ -773,6 +794,7 @@ public class NotesActivity extends Activity {
             selectedFolder = root;
         }
         if (!expandedFolders.contains(canonical(root))) expandedFolders.add(canonical(root));
+        NoteStore.cleanupTrash(this);
         subtitle.setText(getString(R.string.notes_create_in, folderPath(selectedFolder)));
         audioViews.clear();
         audioPlayer.stop();
@@ -781,6 +803,7 @@ public class NotesActivity extends Activity {
         List<File> rootChildren = NoteStore.children(root);
         if (rootChildren.isEmpty()) {
             addEmptyView(R.string.notes_empty);
+            addTrashFolderRow();
             return;
         }
         if (!searchQuery.isEmpty()) {
@@ -792,6 +815,7 @@ public class NotesActivity extends Activity {
             return;
         }
         addDirectoryChildren(root, 0);
+        addTrashFolderRow();
     }
 
     private void addEmptyView(int textRes) {
@@ -894,6 +918,7 @@ public class NotesActivity extends Activity {
         }, null);
         newFolderButton.setVisibility(View.GONE);
         newNoteButton.setVisibility(View.GONE);
+        if (newReminderButton != null) newReminderButton.setVisibility(View.GONE);
         newCanvasButton.setVisibility(View.GONE);
         newAudioButton.setVisibility(View.GONE);
         newPhotoButton.setVisibility(View.GONE);
@@ -942,6 +967,7 @@ public class NotesActivity extends Activity {
         });
         newFolderButton.setVisibility(View.VISIBLE);
         newNoteButton.setVisibility(View.VISIBLE);
+        if (newReminderButton != null) newReminderButton.setVisibility(View.VISIBLE);
         newCanvasButton.setVisibility(View.VISIBLE);
         newAudioButton.setVisibility(View.VISIBLE);
         newPhotoButton.setVisibility(View.VISIBLE);
@@ -1120,6 +1146,10 @@ public class NotesActivity extends Activity {
     }
 
     private void addNoteRow(final File note) {
+        if (NoteStore.isReminderFile(note)) {
+            addReminderCard(note);
+            return;
+        }
         if (NoteStore.isCanvasFile(note)) {
             addCanvasRow(note);
             return;
@@ -1169,9 +1199,373 @@ public class NotesActivity extends Activity {
         if (preview.title != null) bodyParams.topMargin = dp(3);
         card.addView(body, bodyParams);
 
-        card.setOnClickListener(v -> openNote(note, false));
+        card.setOnClickListener(v -> {
+            if (trashMode) showItemMenu(note);
+            else openNote(note, false);
+        });
         card.setOnLongClickListener(v -> {
             showItemMenu(note);
+            return true;
+        });
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(8);
+        tree.addView(card, cardParams);
+    }
+
+    private void showReminderDialog(final File editFile) {
+        final Reminder existing = editFile == null ? null : Reminder.parse(editFile);
+        final Calendar calendar = Reminder.calendarFor(existing);
+        final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        dateFormat.setLenient(false);
+        final String[] selectedDate = {existing != null ? existing.date
+                : dateFormat.format(calendar.getTime())};
+        final String[] selectedTime = {existing != null ? existing.time : ""};
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(20), dp(6), dp(20), 0);
+
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setHint(R.string.reminder_text_hint);
+        if (existing != null) input.setText(existing.text);
+        container.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final TextView dateButton = new TextView(this);
+        dateButton.setTextColor(color(R.color.text_primary));
+        dateButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        dateButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+        dateButton.setBackgroundResource(R.drawable.dialog_input_background);
+        LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        dateParams.topMargin = dp(12);
+        container.addView(dateButton, dateParams);
+
+        final TextView timeButton = new TextView(this);
+        timeButton.setTextColor(color(R.color.text_primary));
+        timeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        timeButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+        timeButton.setBackgroundResource(R.drawable.dialog_input_background);
+        LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        timeParams.topMargin = dp(8);
+        container.addView(timeButton, timeParams);
+
+        final TextView clearTime = new TextView(this);
+        clearTime.setText(R.string.reminder_clear_time);
+        clearTime.setTextColor(color(R.color.accent));
+        clearTime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        clearTime.setGravity(Gravity.CENTER);
+        clearTime.setPadding(dp(8), dp(8), dp(8), dp(8));
+        clearTime.setClickable(true);
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        clearParams.topMargin = dp(4);
+        container.addView(clearTime, clearParams);
+
+        final Runnable updateLabels = () -> {
+            dateButton.setText(getString(R.string.reminder_date_value, selectedDate[0]));
+            if (selectedTime[0].isEmpty()) {
+                timeButton.setText(getString(R.string.reminder_time_not_set));
+                clearTime.setVisibility(View.GONE);
+            } else {
+                timeButton.setText(getString(R.string.reminder_time_value, selectedTime[0]));
+                clearTime.setVisibility(View.VISIBLE);
+            }
+        };
+        updateLabels.run();
+
+        dateButton.setOnClickListener(v -> {
+            Calendar current = Calendar.getInstance();
+            try {
+                Date parsed = dateFormat.parse(selectedDate[0]);
+                if (parsed != null) current.setTime(parsed);
+            } catch (Exception ignored) {
+                // Keep today's date.
+            }
+            new DatePickerDialog(this, (view, year, month, dayOfMonth) -> {
+                Calendar chosen = Calendar.getInstance();
+                chosen.set(year, month, dayOfMonth);
+                selectedDate[0] = dateFormat.format(chosen.getTime());
+                updateLabels.run();
+            }, current.get(Calendar.YEAR), current.get(Calendar.MONTH),
+                    current.get(Calendar.DAY_OF_MONTH)).show();
+        });
+        timeButton.setOnClickListener(v -> {
+            int hour = 9;
+            int minute = 0;
+            if (!selectedTime[0].isEmpty()) {
+                String[] parts = selectedTime[0].split(":");
+                try {
+                    if (parts.length == 2) {
+                        hour = Integer.parseInt(parts[0]);
+                        minute = Integer.parseInt(parts[1]);
+                    }
+                } catch (Exception ignored) {
+                    // Fall back to 09:00.
+                }
+            }
+            new TimePickerDialog(this, (view, hourOfDay, minuteOfHour) -> {
+                selectedTime[0] = String.format(Locale.US, "%02d:%02d",
+                        hourOfDay, minuteOfHour);
+                updateLabels.run();
+            }, hour, minute, true).show();
+        });
+        clearTime.setOnClickListener(v -> {
+            selectedTime[0] = "";
+            updateLabels.run();
+        });
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(existing == null ? R.string.reminder_new_title
+                        : R.string.reminder_edit_title)
+                .setView(container)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String text = input.getText() == null
+                            ? "" : input.getText().toString().trim();
+                    if (text.isEmpty()) {
+                        Toast.makeText(NotesActivity.this, R.string.reminder_empty,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (saveReminder(editFile, text, selectedDate[0], selectedTime[0])) {
+                        dialog.dismiss();
+                    }
+                }));
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+        input.requestFocus();
+    }
+
+    private boolean saveReminder(File editFile, String text, String date, String time) {
+        if (editFile != null) {
+            Reminder existing = Reminder.parse(editFile);
+            if (existing != null && existing.text.equals(text)
+                    && existing.date.equals(date) && existing.time.equals(time)) {
+                NoteStore.write(editFile, Reminder.content(text, date, time));
+                ReminderScheduler.schedule(this, editFile);
+                renderTree();
+                return true;
+            }
+        }
+        File parent = editFile != null ? editFile.getParentFile() : selectedFolder;
+        if (parent == null || !parent.isDirectory() || NoteStore.isInTrash(this, parent)) {
+            parent = root;
+        }
+        File created = NoteStore.createReminder(this, parent, text, date, time);
+        if (created == null) {
+            Toast.makeText(this, R.string.reminder_save_failed,
+                    Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        if (editFile != null) {
+            ReminderScheduler.cancel(this, editFile);
+            NoteStore.delete(editFile);
+        }
+        ReminderScheduler.schedule(this, created);
+        expandedFolders.add(canonical(parent));
+        renderTree();
+        requestNotificationPermissionIfNeeded();
+        Toast.makeText(this, editFile == null ? R.string.reminder_created
+                : R.string.reminder_created, Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_NOTIFICATIONS);
+        }
+    }
+
+    private void completeReminder(final File note) {
+        if (note == null) return;
+        ReminderScheduler.cancel(this, note);
+        File moved = NoteStore.moveToTrash(this, note);
+        if (moved != null) {
+            Toast.makeText(this, R.string.reminder_completed, Toast.LENGTH_SHORT).show();
+        }
+        renderTree();
+    }
+
+    private void addReminderCard(final File note) {
+        final Reminder reminder = Reminder.parse(note);
+        if (reminder == null) return;
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setBackgroundResource(R.drawable.reminder_card_background);
+        card.setMinimumHeight(dp(76));
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        LinearLayout textBox = new LinearLayout(this);
+        textBox.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText(reminder.text);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setTextColor(color(R.color.reminder_text));
+        title.setMaxLines(3);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        textBox.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView due = new TextView(this);
+        due.setText(getString(R.string.reminder_due, Reminder.formatDue(reminder)));
+        due.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        due.setTextColor(color(R.color.reminder_text));
+        due.setAlpha(0.78f);
+        LinearLayout.LayoutParams dueParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        dueParams.topMargin = dp(4);
+        textBox.addView(due, dueParams);
+        card.addView(textBox, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (!trashMode) {
+            TextView complete = new TextView(this);
+            complete.setText(R.string.reminder_complete);
+            complete.setTextColor(color(R.color.reminder_text));
+            complete.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            complete.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            complete.setGravity(Gravity.CENTER);
+            complete.setPadding(dp(12), dp(8), dp(12), dp(8));
+            complete.setBackgroundResource(R.drawable.reminder_complete_button);
+            complete.setClickable(true);
+            complete.setOnClickListener(v -> completeReminder(note));
+            LinearLayout.LayoutParams completeParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            completeParams.leftMargin = dp(10);
+            card.addView(complete, completeParams);
+            card.setOnClickListener(v -> showReminderDialog(note));
+        } else {
+            card.setOnClickListener(v -> showItemMenu(note));
+        }
+        card.setOnLongClickListener(v -> {
+            showItemMenu(note);
+            return true;
+        });
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(8);
+        tree.addView(card, cardParams);
+    }
+
+    private void addTrashFolderRow() {
+        final boolean expanded = trashExpanded;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(48));
+        row.setPadding(dp(10), 0, dp(10), 0);
+        TypedValue ripple = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
+                ripple, true)) {
+            row.setBackgroundResource(ripple.resourceId);
+        }
+        row.setClickable(true);
+        row.setFocusable(true);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_delete);
+        icon.setColorFilter(color(expanded ? R.color.danger : R.color.text_secondary));
+        row.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView name = new TextView(this);
+        name.setText(R.string.trash_title);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        name.setTextColor(color(expanded ? R.color.danger : R.color.text_primary));
+        name.setTypeface(Typeface.create(expanded ? "sans-serif-medium" : "sans-serif",
+                Typeface.NORMAL));
+        name.setSingleLine(true);
+        LinearLayout.LayoutParams nameParams;
+        if (expanded) {
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            name.setMaxWidth(Math.max(dp(80), screenWidth - dp(120)));
+            nameParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            nameParams.leftMargin = dp(10);
+            row.addView(name, nameParams);
+            WaveLineView wave = new WaveLineView(this, color(R.color.danger));
+            LinearLayout.LayoutParams waveParams = new LinearLayout.LayoutParams(
+                    0, dp(24), 1f);
+            waveParams.leftMargin = dp(8);
+            row.addView(wave, waveParams);
+        } else {
+            nameParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            nameParams.leftMargin = dp(10);
+            row.addView(name, nameParams);
+        }
+        row.setOnClickListener(v -> {
+            trashExpanded = !trashExpanded;
+            renderTree();
+        });
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(8);
+        tree.addView(row, rowParams);
+        if (!expanded) return;
+        List<File> items = NoteStore.listTrash(this);
+        if (items.isEmpty()) {
+            addEmptyView(R.string.trash_empty);
+            return;
+        }
+        boolean previous = trashMode;
+        trashMode = true;
+        try {
+            for (File item : items) {
+                if (item.isDirectory()) addTrashFolderCard(item);
+                else addNoteRow(item);
+            }
+        } finally {
+            trashMode = previous;
+        }
+    }
+
+    private void addTrashFolderCard(final File folder) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setBackgroundResource(R.drawable.note_card_background);
+        card.setMinimumHeight(dp(56));
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_folder);
+        icon.setColorFilter(color(R.color.text_secondary));
+        card.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView name = new TextView(this);
+        name.setText(NoteStore.displayName(folder));
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        name.setTextColor(color(R.color.text_primary));
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        nameParams.leftMargin = dp(10);
+        card.addView(name, nameParams);
+        card.setOnClickListener(v -> showItemMenu(folder));
+        card.setOnLongClickListener(v -> {
+            showItemMenu(folder);
             return true;
         });
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
@@ -1286,7 +1680,10 @@ public class NotesActivity extends Activity {
         card.addView(image, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(152)));
 
-        card.setOnClickListener(v -> openImageNote(note));
+        card.setOnClickListener(v -> {
+            if (trashMode) showItemMenu(note);
+            else openImageNote(note);
+        });
         card.setOnLongClickListener(v -> {
             showItemMenu(note);
             return true;
@@ -1454,7 +1851,10 @@ public class NotesActivity extends Activity {
         card.addView(preview, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(152)));
 
-        card.setOnClickListener(v -> openCanvas(note));
+        card.setOnClickListener(v -> {
+            if (trashMode) showItemMenu(note);
+            else openCanvas(note);
+        });
         card.setOnLongClickListener(v -> {
             showItemMenu(note);
             return true;
@@ -1644,7 +2044,8 @@ public class NotesActivity extends Activity {
                 String baseName = NoteStore.displayName(file);
                 String ext = NoteStore.isCanvasFile(file) ? ".svg"
                         : (NoteStore.isAudioFile(file) ? ".m4a"
-                        : (NoteStore.isImageFile(file) ? ".jpg" : ".md"));
+                        : (NoteStore.isImageFile(file) ? ".jpg"
+                        : (NoteStore.isReminderFile(file) ? Reminder.EXTENSION : ".md")));
                 String visibleName = baseName + ext;
                 int suffix = 2;
                 while (!usedNames.add(visibleName.toLowerCase(Locale.ROOT))) {
@@ -1829,16 +2230,147 @@ public class NotesActivity extends Activity {
     }
 
     private void showItemMenu(final File file) {
+        if (NoteStore.isInTrash(this, file)) {
+            String[] actions = {
+                    getString(R.string.trash_restore),
+                    getString(R.string.trash_delete_forever)
+            };
+            new AlertDialog.Builder(this)
+                    .setItems(actions, (dialog, which) -> {
+                        if (which == 0) restoreFromTrash(file);
+                        else confirmDelete(file);
+                    })
+                    .show();
+            return;
+        }
+        if (NoteStore.isReminderFile(file)) {
+            String[] actions = {
+                    getString(R.string.reminder_edit_title),
+                    getString(R.string.notes_rename),
+                    getString(R.string.notes_move),
+                    getString(R.string.notes_delete)
+            };
+            new AlertDialog.Builder(this)
+                    .setItems(actions, (dialog, which) -> {
+                        if (which == 0) showReminderDialog(file);
+                        else if (which == 1) promptRename(file);
+                        else if (which == 2) promptMove(file);
+                        else confirmDelete(file);
+                    })
+                    .show();
+            return;
+        }
         String[] actions = {
                 getString(R.string.notes_rename),
+                getString(R.string.notes_move),
                 getString(R.string.notes_delete)
         };
         new AlertDialog.Builder(this)
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) promptRename(file);
+                    else if (which == 1) promptMove(file);
                     else confirmDelete(file);
                 })
                 .show();
+    }
+
+    private void restoreFromTrash(final File file) {
+        if (file == null) return;
+        boolean directory = file.isDirectory();
+        File restored = NoteStore.restoreFromTrash(this, file);
+        if (restored == null) {
+            Toast.makeText(this, R.string.trash_restore_failed,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (directory) {
+            ReminderScheduler.rescheduleAll(this);
+        } else if (NoteStore.isReminderFile(restored)) {
+            ReminderScheduler.schedule(this, restored);
+        }
+        File parent = restored.getParentFile();
+        if (parent != null) expandedFolders.add(canonical(parent));
+        Toast.makeText(this, R.string.trash_restored, Toast.LENGTH_SHORT).show();
+        renderTree();
+    }
+
+    private void promptMove(final File file) {
+        if (file == null || !file.exists() || NoteStore.isInTrash(this, file)) return;
+        List<File> folders = new ArrayList<>();
+        collectMoveFolders(root, file, folders);
+        if (folders.isEmpty()) {
+            Toast.makeText(this, R.string.notes_no_other_folders,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Collections.sort(folders, (left, right) ->
+                folderPath(left).compareToIgnoreCase(folderPath(right)));
+        final String[] labels = new String[folders.size()];
+        for (int i = 0; i < folders.size(); i++) labels[i] = folderPath(folders.get(i));
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.notes_move_to)
+                .setItems(labels, (dialog, which) -> moveItemToFolder(file, folders.get(which)))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void collectMoveFolders(File dir, File source, List<File> out) {
+        if (dir == null || !dir.isDirectory()) return;
+        File currentParent = source.getParentFile();
+        if (root != null && NoteStore.isInside(root, dir)
+                && !NoteStore.isInTrash(this, dir)
+                && !samePath(dir, currentParent)
+                && !(source.isDirectory() && NoteStore.isInside(source, dir))) {
+            out.add(dir);
+        }
+        for (File child : NoteStore.children(dir)) {
+            if (child.isDirectory()) collectMoveFolders(child, source, out);
+        }
+    }
+
+    private void moveItemToFolder(final File file, final File destination) {
+        if (file == null || destination == null) return;
+        boolean directory = file.isDirectory();
+        boolean reminder = !directory && NoteStore.isReminderFile(file);
+        String oldPath = canonical(file);
+        String selectedPath = selectedFolder == null ? null : canonical(selectedFolder);
+        if (reminder) ReminderScheduler.cancel(this, file);
+        File moved = NoteStore.moveToFolder(this, file, destination);
+        if (moved == null) {
+            if (reminder) ReminderScheduler.schedule(this, file);
+            Toast.makeText(this, R.string.notes_move_failed,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (directory) {
+            ReminderScheduler.rescheduleAll(this);
+            String newPath = canonical(moved);
+            Set<String> remapped = new HashSet<>();
+            for (String path : expandedFolders) {
+                if (path.equals(oldPath)
+                        || path.startsWith(oldPath + File.separator)) {
+                    remapped.add(newPath + path.substring(oldPath.length()));
+                } else {
+                    remapped.add(path);
+                }
+            }
+            expandedFolders.clear();
+            expandedFolders.addAll(remapped);
+            if (selectedPath != null
+                    && (selectedPath.equals(oldPath)
+                    || selectedPath.startsWith(oldPath + File.separator))) {
+                selectedFolder = new File(newPath + selectedPath.substring(oldPath.length()));
+            }
+        } else if (reminder) {
+            ReminderScheduler.schedule(this, moved);
+        }
+        expandedFolders.add(canonical(destination));
+        Toast.makeText(this, R.string.notes_moved, Toast.LENGTH_SHORT).show();
+        renderTree();
+    }
+
+    private static boolean samePath(File left, File right) {
+        return left != null && right != null && canonical(left).equals(canonical(right));
     }
 
     private void promptRename(final File file) {
@@ -1878,7 +2410,12 @@ public class NotesActivity extends Activity {
                             ? null : canonical(selectedFolder);
                     File renamed = NoteStore.renameTo(file, name);
                     if (renamed != null) {
+                        if (!renamingFolder && NoteStore.isReminderFile(renamed)) {
+                            ReminderScheduler.cancel(this, file);
+                            ReminderScheduler.schedule(this, renamed);
+                        }
                         if (renamingFolder) {
+                            ReminderScheduler.rescheduleAll(this);
                             String newPath = canonical(renamed);
                             Set<String> remapped = new HashSet<>();
                             for (String path : expandedFolders) {
@@ -1922,6 +2459,7 @@ public class NotesActivity extends Activity {
     }
 
     private void confirmDelete(final File file) {
+        final boolean inTrash = NoteStore.isInTrash(this, file);
         LinearLayout titleBox = new LinearLayout(this);
         titleBox.setOrientation(LinearLayout.VERTICAL);
         int titlePadH = dp(24);
@@ -1945,19 +2483,38 @@ public class NotesActivity extends Activity {
         titleBox.addView(nameView, nameParams);
         new AlertDialog.Builder(this)
                 .setCustomTitle(titleBox)
-                .setMessage(R.string.notes_delete_confirm)
+                .setMessage(inTrash ? R.string.trash_delete_confirm
+                        : R.string.notes_move_to_trash_confirm)
                 .setPositiveButton(R.string.notes_delete, (dialog, which) -> {
                     boolean containedSelection = selectedFolder != null
                             && NoteStore.isInside(file, selectedFolder);
                     String deletedPath = canonical(file);
-                    NoteStore.delete(file);
-                    if (containedSelection) selectedFolder = root;
-                    java.util.Iterator<String> iterator = expandedFolders.iterator();
-                    while (iterator.hasNext()) {
-                        String path = iterator.next();
-                        if (path.equals(deletedPath)
-                                || path.startsWith(deletedPath + File.separator)) {
-                            iterator.remove();
+                    boolean removed = false;
+                    if (inTrash) {
+                        ReminderScheduler.cancel(this, file);
+                        NoteStore.delete(file);
+                        removed = true;
+                        Toast.makeText(this, R.string.trash_deleted,
+                                Toast.LENGTH_SHORT).show();
+                    } else {
+                        if (NoteStore.isReminderFile(file)) {
+                            ReminderScheduler.cancel(this, file);
+                        }
+                        removed = NoteStore.moveToTrash(this, file) != null;
+                        if (removed) {
+                            Toast.makeText(this, R.string.notes_moved_to_trash,
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                    if (removed && containedSelection) selectedFolder = root;
+                    if (removed) {
+                        java.util.Iterator<String> iterator = expandedFolders.iterator();
+                        while (iterator.hasNext()) {
+                            String path = iterator.next();
+                            if (path.equals(deletedPath)
+                                    || path.startsWith(deletedPath + File.separator)) {
+                                iterator.remove();
+                            }
                         }
                     }
                     renderTree();

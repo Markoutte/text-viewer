@@ -24,4 +24,8 @@
     <color name="syntax_number">#FFE0AE7E</color>
     <color name="syntax_function">#FF8CB8F0</color>
     <color name="syntax_annotation">#FFE0A6C8</color>
+    <color name="reminder_bg">#FF3A3418</color>
+    <color name="reminder_border">#FF8A7420</color>
+    <color name="reminder_text">#FFFFE9A6</color>
+    <color name="reminder_button_bg">#FF4A411D</color>
 </resources>

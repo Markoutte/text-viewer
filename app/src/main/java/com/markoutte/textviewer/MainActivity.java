@@ -67,6 +67,8 @@ public class MainActivity extends NotesActivity {
             "com.markoutte.textviewer.action.RECORD_AUDIO";
     private static final String ACTION_TAKE_PHOTO =
             "com.markoutte.textviewer.action.TAKE_PHOTO";
+    private static final String ACTION_NEW_REMINDER =
+            "com.markoutte.textviewer.action.NEW_REMINDER";
     private static final String HOME_PREFS = "home_screen";
     private static final String KEY_SELECTED_PAGE = "selected_page";
     private static final int PAGE_NOTES = 0;
@@ -76,6 +78,7 @@ public class MainActivity extends NotesActivity {
     private static final int PAGE_COUNT = 4;
     private static final int SHORTCUT_AUDIO = 1;
     private static final int SHORTCUT_PHOTO = 2;
+    private static final int SHORTCUT_REMINDER = 3;
 
     private static final class ExportRow {
         final CommentStore.DocumentComments document;
@@ -822,7 +825,8 @@ public class MainActivity extends NotesActivity {
         if (!ACTION_NEW_NOTE.equals(action)
                 && !ACTION_NEW_CANVAS.equals(action)
                 && !ACTION_RECORD_AUDIO.equals(action)
-                && !ACTION_TAKE_PHOTO.equals(action)) {
+                && !ACTION_TAKE_PHOTO.equals(action)
+                && !ACTION_NEW_REMINDER.equals(action)) {
             return false;
         }
         intent.setAction(null);
@@ -857,6 +861,10 @@ public class MainActivity extends NotesActivity {
             pendingShortcut = SHORTCUT_AUDIO;
             return false;
         }
+        if (ACTION_NEW_REMINDER.equals(action)) {
+            pendingShortcut = SHORTCUT_REMINDER;
+            return false;
+        }
         pendingShortcut = SHORTCUT_PHOTO;
         return false;
     }
@@ -869,6 +877,8 @@ public class MainActivity extends NotesActivity {
             requestAudioShortcut();
         } else if (action == SHORTCUT_PHOTO) {
             requestPhotoShortcut();
+        } else if (action == SHORTCUT_REMINDER) {
+            requestReminderShortcut();
         }
     }
 

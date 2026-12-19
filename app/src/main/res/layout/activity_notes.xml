@@ -145,6 +145,17 @@
                 android:tint="@color/accent" />
 
             <ImageButton
+                android:id="@+id/notes_new_reminder"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/notes_new_reminder"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_reminder"
+                android:tint="@color/accent" />
+
+            <ImageButton
                 android:id="@+id/notes_new_canvas"
                 android:layout_width="48dp"
                 android:layout_height="48dp"

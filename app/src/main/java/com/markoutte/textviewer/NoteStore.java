@@ -90,13 +90,21 @@ final class NoteStore {
                 && file.getName().toLowerCase(java.util.Locale.US).endsWith(IMAGE_EXTENSION);
     }
 
+    static boolean isReminderFile(File file) {
+        return Reminder.isReminderFile(file);
+    }
+
     static boolean isNoteLikeFile(File file) {
         return isNoteFile(file) || isCanvasFile(file) || isAudioFile(file)
-                || isImageFile(file);
+                || isImageFile(file) || isReminderFile(file);
     }
 
     static String displayName(File file) {
         if (file == null) return "";
+        if (isReminderFile(file)) {
+            Reminder reminder = Reminder.parse(file);
+            if (reminder != null) return reminder.text;
+        }
         String name = file.getName();
         String lower = name.toLowerCase(java.util.Locale.US);
         boolean legacyNote = lower.endsWith(LEGACY_EXTENSION);
@@ -147,6 +155,18 @@ final class NoteStore {
         Collections.sort(result, new Comparator<File>() {
             @Override
             public int compare(File left, File right) {
+                boolean leftReminder = !left.isDirectory() && isReminderFile(left);
+                boolean rightReminder = !right.isDirectory() && isReminderFile(right);
+                if (leftReminder != rightReminder) return leftReminder ? -1 : 1;
+                if (leftReminder) {
+                    Reminder leftData = Reminder.parse(left);
+                    Reminder rightData = Reminder.parse(right);
+                    long leftAt = leftData == null ? Long.MAX_VALUE
+                            : Reminder.alarmMillis(leftData);
+                    long rightAt = rightData == null ? Long.MAX_VALUE
+                            : Reminder.alarmMillis(rightData);
+                    if (leftAt != rightAt) return Long.compare(leftAt, rightAt);
+                }
                 if (left.isDirectory() != right.isDirectory()) {
                     return left.isDirectory() ? -1 : 1;
                 }
@@ -200,6 +220,25 @@ final class NoteStore {
         if (file == null || !file.exists()) return null;
         File parent = file.getParentFile();
         if (parent == null) return null;
+        if (!file.isDirectory() && isReminderFile(file)) {
+            Reminder reminder = Reminder.parse(file);
+            if (reminder != null) {
+                String raw = rawName == null ? "" : rawName.trim();
+                if (raw.toLowerCase(java.util.Locale.US).endsWith(Reminder.EXTENSION)) {
+                    raw = raw.substring(0, raw.length() - Reminder.EXTENSION.length()).trim();
+                }
+                String newText = sanitizeName(raw, reminder.text);
+                String base = Reminder.fileBase(newText, reminder.date, reminder.time);
+                File target = uniqueFile(parent, base, Reminder.EXTENSION);
+                if (target.equals(file)) {
+                    write(file, Reminder.content(newText, reminder.date, reminder.time));
+                    return file;
+                }
+                if (!file.renameTo(target)) return null;
+                write(target, Reminder.content(newText, reminder.date, reminder.time));
+                return target;
+            }
+        }
         String name = sanitizeName(rawName, file.isDirectory() ? "Folder" : "Note");
         String suffix = null;
         if (file.isDirectory()) {
@@ -282,8 +321,238 @@ final class NoteStore {
         return uniqueFile(base, name, IMAGE_EXTENSION);
     }
 
+    static File createReminder(Context context, File parent, String text,
+                               String date, String time) {
+        File root = root(context);
+        File base = parent == null ? root : parent;
+        if (!isInside(root, base) || !base.isDirectory()) base = root;
+        String cleanText = sanitizeName(text, context.getString(R.string.reminder_default_text));
+        String name = Reminder.fileBase(cleanText, date, time);
+        File target = uniqueFile(base, name, Reminder.EXTENSION);
+        try (FileOutputStream out = new FileOutputStream(target)) {
+            out.write(Reminder.content(cleanText, date, time)
+                    .getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            return target;
+        } catch (IOException ignored) {
+            if (target.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                target.delete();
+            }
+            return null;
+        }
+    }
+
+    static File trashDir(Context context) {
+        File dir = new File(root(context), ".trash");
+        if (!dir.isDirectory()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    static boolean isInTrash(Context context, File file) {
+        if (context == null || file == null) return false;
+        File trash = new File(root(context), ".trash");
+        return isInside(trash, file);
+    }
+
+    static File moveToTrash(Context context, File file) {
+        if (context == null || file == null || !file.exists()) return null;
+        File trash = trashDir(context);
+        if (isInside(trash, file)) return file;
+        boolean audio = file.isFile() && isAudioFile(file);
+        String relative = relativeToRoot(root(context), file);
+        String baseName = file.getName();
+        String ext = null;
+        if (!file.isDirectory()) {
+            int dot = baseName.lastIndexOf('.');
+            if (dot > 0) {
+                ext = baseName.substring(dot);
+                baseName = baseName.substring(0, dot);
+            }
+        }
+        File target = uniqueFile(trash, baseName, ext);
+        if (!file.renameTo(target)) return null;
+        if (audio) AudioWaveform.deleteSidecar(file);
+        //noinspection ResultOfMethodCallIgnored
+        target.setLastModified(System.currentTimeMillis());
+        writeTrashOrigin(target, relative);
+        return target;
+    }
+
+    static File restoreFromTrash(Context context, File trashFile) {
+        if (context == null || trashFile == null || !trashFile.exists()) return null;
+        File trash = new File(root(context), ".trash");
+        if (!isInside(trash, trashFile)) return null;
+        File root = root(context);
+        String relative = readTrashOrigin(trashFile);
+        File destination = null;
+        if (relative != null && !relative.trim().isEmpty()) {
+            File candidate = new File(root, relative.trim());
+            File parent = candidate.getParentFile();
+            if (parent != null && isInside(root, parent) && parent.isDirectory()
+                    && !isInside(trash, parent)) {
+                destination = uniqueForName(parent, candidate.getName(),
+                        trashFile.isDirectory());
+            }
+        }
+        if (destination == null) {
+            destination = uniqueForName(root, trashFile.getName(),
+                    trashFile.isDirectory());
+        }
+        if (!trashFile.renameTo(destination)) return null;
+        deleteTrashOrigin(trashFile);
+        return destination;
+    }
+
+    static File moveToFolder(Context context, File source, File targetFolder) {
+        if (context == null || source == null || targetFolder == null) return null;
+        if (!source.exists() || !targetFolder.isDirectory()) return null;
+        File root = root(context);
+        if (!isInside(root, targetFolder) || isInTrash(context, targetFolder)
+                || isInTrash(context, source)) {
+            return null;
+        }
+        File sourceParent = source.getParentFile();
+        if (sourceParent != null && samePath(sourceParent, targetFolder)) return source;
+        if (source.isDirectory() && isInside(source, targetFolder)) return null;
+        boolean audio = source.isFile() && isAudioFile(source);
+        String baseName = source.getName();
+        String ext = null;
+        if (!source.isDirectory()) {
+            int dot = baseName.lastIndexOf('.');
+            if (dot > 0) {
+                ext = baseName.substring(dot);
+                baseName = baseName.substring(0, dot);
+            }
+        }
+        File target = uniqueFile(targetFolder, baseName, ext);
+        if (!source.renameTo(target)) return null;
+        if (audio) AudioWaveform.renameSidecar(source, target);
+        return target;
+    }
+
+    static List<File> listTrash(Context context) {
+        cleanupTrash(context);
+        List<File> result = new ArrayList<>();
+        File trash = trashDir(context);
+        File[] files = trash.listFiles();
+        if (files == null) return result;
+        for (File file : files) {
+            if (file == null || file.getName().startsWith(".")) continue;
+            if (file.isDirectory() || isNoteLikeFile(file)) result.add(file);
+        }
+        Collections.sort(result, new Comparator<File>() {
+            @Override
+            public int compare(File left, File right) {
+                long leftTime = left.lastModified();
+                long rightTime = right.lastModified();
+                if (leftTime != rightTime) return Long.compare(rightTime, leftTime);
+                return left.getName().compareToIgnoreCase(right.getName());
+            }
+        });
+        return result;
+    }
+
+    static void cleanupTrash(Context context) {
+        if (context == null) return;
+        File trash = new File(root(context), ".trash");
+        if (!trash.isDirectory()) return;
+        File[] files = trash.listFiles();
+        if (files == null) return;
+        long cutoff = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L;
+        for (File file : files) {
+            if (file == null || file.getName().startsWith(".")) continue;
+            if (file.lastModified() < cutoff) delete(file);
+        }
+    }
+
+    private static File trashOriginFile(File trashItem) {
+        if (trashItem == null) return null;
+        File parent = trashItem.getParentFile();
+        if (parent == null) return null;
+        return new File(parent, "." + trashItem.getName() + ".origin");
+    }
+
+    private static void writeTrashOrigin(File trashItem, String relativePath) {
+        File origin = trashOriginFile(trashItem);
+        if (origin == null || relativePath == null) return;
+        try (FileOutputStream out = new FileOutputStream(origin, false)) {
+            out.write(relativePath.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        } catch (Exception ignored) {
+            // Restoring falls back to the notes root without metadata.
+        }
+    }
+
+    private static String readTrashOrigin(File trashItem) {
+        File origin = trashOriginFile(trashItem);
+        if (origin == null || !origin.isFile()) return null;
+        try (FileInputStream in = new FileInputStream(origin)) {
+            int size = (int) Math.min(origin.length(), 4096L);
+            byte[] data = new byte[Math.max(0, size)];
+            int read = 0;
+            while (read < data.length) {
+                int count = in.read(data, read, data.length - read);
+                if (count < 0) break;
+                read += count;
+            }
+            return new String(data, 0, read, StandardCharsets.UTF_8).trim();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static void deleteTrashOrigin(File trashItem) {
+        File origin = trashOriginFile(trashItem);
+        if (origin != null && origin.isFile()) {
+            //noinspection ResultOfMethodCallIgnored
+            origin.delete();
+        }
+    }
+
+    private static File uniqueForName(File parent, String name, boolean directory) {
+        String baseName = name;
+        String ext = null;
+        if (!directory) {
+            int dot = baseName.lastIndexOf('.');
+            if (dot > 0) {
+                ext = baseName.substring(dot);
+                baseName = baseName.substring(0, dot);
+            }
+        }
+        return uniqueFile(parent, baseName, ext);
+    }
+
+    private static String relativeToRoot(File root, File file) {
+        try {
+            String rootPath = root.getCanonicalPath();
+            String path = file.getCanonicalPath();
+            if (path.startsWith(rootPath + File.separator)) {
+                return path.substring(rootPath.length() + 1);
+            }
+        } catch (Exception ignored) {
+            // Fall back to the file name.
+        }
+        return file.getName();
+    }
+
+    private static boolean samePath(File left, File right) {
+        try {
+            return left.getCanonicalPath().equals(right.getCanonicalPath());
+        } catch (Exception ignored) {
+            return left.getAbsolutePath().equals(right.getAbsolutePath());
+        }
+    }
+
     static void delete(File file) {
         if (file == null || !file.exists()) return;
+        File parent = file.getParentFile();
+        if (parent != null && ".trash".equals(parent.getName())) {
+            deleteTrashOrigin(file);
+        }
         if (file.isFile() && isAudioFile(file)) AudioWaveform.deleteSidecar(file);
         deleteRecursive(file);
     }
