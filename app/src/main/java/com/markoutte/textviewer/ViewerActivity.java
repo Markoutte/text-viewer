@@ -3603,7 +3603,7 @@ public class ViewerActivity extends Activity {
                 return false;
             }
             if (imageZoomDragging) {
-                float dy = imageZoomLastY - y;
+                float dy = y - imageZoomLastY;
                 imageZoomLastY = y;
                 applyImageZoomDrag(dy);
                 return true;
