@@ -20,6 +20,7 @@ final class DepthBulletsView extends View {
     private final float triangleStroke;
     private final float triangleGap;
     private boolean pointsDown;
+    private boolean pointsUp;
 
     DepthBulletsView(Context context, int count, int color) {
         super(context);
@@ -45,6 +46,12 @@ final class DepthBulletsView extends View {
     void setPointsDown(boolean value) {
         if (pointsDown == value) return;
         pointsDown = value;
+        invalidate();
+    }
+
+    void setPointsUp(boolean value) {
+        if (pointsUp == value) return;
+        pointsUp = value;
         invalidate();
     }
 
@@ -84,7 +91,11 @@ final class DepthBulletsView extends View {
         float innerTop = top + halfStroke;
         float innerBottom = bottom - halfStroke;
         path.reset();
-        if (pointsDown) {
+        if (pointsUp) {
+            path.moveTo((left + right) / 2f, innerTop);
+            path.lineTo(innerRight, innerBottom);
+            path.lineTo(innerLeft, innerBottom);
+        } else if (pointsDown) {
             path.moveTo(innerLeft, innerTop);
             path.lineTo(innerRight, innerTop);
             path.lineTo((left + right) / 2f, innerBottom);

@@ -1089,6 +1089,7 @@ public class NotesActivity extends Activity {
     }
 
     private void addFolderEndWave(final File folder, int depth) {
+        boolean selected = canonical(selectedFolder).equals(canonical(folder));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1098,9 +1099,12 @@ public class NotesActivity extends Activity {
         row.setFocusable(false);
         row.setContentDescription(getString(
                 R.string.notes_collapse_folder, folder.getName()));
-        row.addView(createDepthBullets(depth + 1,
-                color(R.color.text_secondary), true));
-        WaveLineView wave = new WaveLineView(this, color(R.color.text_secondary));
+        int colorRes = selected ? R.color.accent : R.color.text_secondary;
+        DepthBulletsView bullets = new DepthBulletsView(this, depth + 1,
+                color(colorRes));
+        bullets.setPointsUp(true);
+        row.addView(bullets);
+        WaveLineView wave = new WaveLineView(this, color(colorRes));
         row.addView(wave, new LinearLayout.LayoutParams(
                 0, dp(24), 1f));
         row.setOnClickListener(v -> {
