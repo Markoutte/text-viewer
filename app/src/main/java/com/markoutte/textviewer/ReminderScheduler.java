@@ -57,14 +57,25 @@ final class ReminderScheduler {
         AlarmManager manager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (manager == null) return;
         PendingIntent pending = alarmPendingIntent(context, file, file.getAbsolutePath());
+        boolean scheduled = false;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                     && !manager.canScheduleExactAlarms()) {
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending);
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending);
-            } else {
-                manager.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pending);
+                try {
+                    manager.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAt, pending),
+                            pending);
+                    scheduled = true;
+                } catch (SecurityException ignoredExact) {
+                    // Fall back to an inexact idle-safe alarm below.
+                }
+            }
+            if (!scheduled) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending);
+                } else {
+                    manager.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pending);
+                }
+                scheduled = true;
             }
         } catch (SecurityException ignored) {
             try {
@@ -73,14 +84,17 @@ final class ReminderScheduler {
                 } else {
                     manager.set(AlarmManager.RTC_WAKEUP, triggerAt, pending);
                 }
+                scheduled = true;
             } catch (Throwable ignoredToo) {
                 // Reminder scheduling is best effort.
             }
         } catch (Throwable ignored) {
             // Reminder scheduling is best effort.
         }
-        AppLog.log("NOTES", "reminder scheduled path=" + file.getAbsolutePath()
-                + " at=" + triggerAt);
+        AppLog.log("NOTES", "reminder scheduled=" + scheduled + " path="
+                + file.getAbsolutePath() + " at=" + triggerAt
+                + " exact=" + (Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                || manager.canScheduleExactAlarms()));
     }
 
     static void cancel(Context context, File file) {
@@ -147,6 +161,8 @@ final class ReminderScheduler {
                 ? new Notification.Builder(context, CHANNEL_ID)
                 : new Notification.Builder(context);
         builder.setSmallIcon(R.drawable.ic_reminder)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setCategory(Notification.CATEGORY_REMINDER)
                 .setContentTitle(context.getString(R.string.reminder_notification_title))
                 .setContentText(reminder.text)
                 .setStyle(new Notification.BigTextStyle().bigText(

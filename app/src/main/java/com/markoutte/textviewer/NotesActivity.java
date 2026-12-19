@@ -494,7 +494,10 @@ public class NotesActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (root != null) renderTree();
+        if (root != null) {
+            renderTree();
+            ReminderScheduler.rescheduleAll(this);
+        }
         if (chromeHidden) setChromeHidden(false);
         resetChromeScrollTracking();
     }
