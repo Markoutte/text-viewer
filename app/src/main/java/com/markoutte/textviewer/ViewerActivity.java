@@ -2686,7 +2686,6 @@ public class ViewerActivity extends Activity {
             RecentFiles.record(this, uri,
                     openedLocalFile != null ? openedLocalFile : resolvedDocumentFile,
                     loadedFallbackCopy, displayName);
-            AppShortcuts.updateRecentFiles(this);
         }
         AppLog.log("UI", "bind kind=" + kind + " name=" + displayName);
         updatePdfPageControl();

@@ -18,8 +18,10 @@ import java.util.List;
 /** Stores in-app notes as Markdown files with the .note extension. */
 final class NoteStore {
 
-    static final String EXTENSION = ".note";
+    static final String EXTENSION = ".md";
+    static final String LEGACY_EXTENSION = ".note";
     static final String SVG_EXTENSION = ".svg";
+    static final String AUDIO_EXTENSION = ".m4a";
 
     private NoteStore() {
     }
@@ -42,8 +44,34 @@ final class NoteStore {
     }
 
     static boolean isNoteFile(File file) {
-        return file != null && file.isFile()
-                && file.getName().toLowerCase(java.util.Locale.US).endsWith(EXTENSION);
+        if (file == null || !file.isFile()) return false;
+        String lower = file.getName().toLowerCase(java.util.Locale.US);
+        return lower.endsWith(EXTENSION) || lower.endsWith(LEGACY_EXTENSION);
+    }
+
+    static void migrateLegacyNoteFiles(Context context) {
+        migrateLegacyNotes(root(context));
+    }
+
+    private static void migrateLegacyNotes(File dir) {
+        if (dir == null || !dir.isDirectory()) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.isDirectory()) {
+                migrateLegacyNotes(file);
+                continue;
+            }
+            String lower = file.getName().toLowerCase(java.util.Locale.US);
+            if (!lower.endsWith(LEGACY_EXTENSION)) continue;
+            String baseName = file.getName().substring(0,
+                    file.getName().length() - LEGACY_EXTENSION.length());
+            File target = new File(dir, baseName + EXTENSION);
+            if (target.exists()) target = uniqueFile(dir, baseName, EXTENSION);
+            if (file.renameTo(target)) {
+                // Migrated to the standard Markdown extension.
+            }
+        }
     }
 
     static boolean isCanvasFile(File file) {
@@ -51,20 +79,32 @@ final class NoteStore {
                 && file.getName().toLowerCase(java.util.Locale.US).endsWith(SVG_EXTENSION);
     }
 
+    static boolean isAudioFile(File file) {
+        return file != null && file.isFile()
+                && file.getName().toLowerCase(java.util.Locale.US).endsWith(AUDIO_EXTENSION);
+    }
+
     static boolean isNoteLikeFile(File file) {
-        return isNoteFile(file) || isCanvasFile(file);
+        return isNoteFile(file) || isCanvasFile(file) || isAudioFile(file);
     }
 
     static String displayName(File file) {
         if (file == null) return "";
         String name = file.getName();
         String lower = name.toLowerCase(java.util.Locale.US);
-        boolean known = lower.endsWith(EXTENSION) || lower.endsWith(SVG_EXTENSION);
-        if (known) {
+        boolean legacyNote = lower.endsWith(LEGACY_EXTENSION);
+        boolean note = lower.endsWith(EXTENSION) || legacyNote;
+        boolean canvas = lower.endsWith(SVG_EXTENSION);
+        boolean audio = lower.endsWith(AUDIO_EXTENSION);
+        if (note || canvas || audio) {
             if (lower.endsWith(EXTENSION)) {
                 name = name.substring(0, name.length() - EXTENSION.length());
-            } else {
+            } else if (legacyNote) {
+                name = name.substring(0, name.length() - LEGACY_EXTENSION.length());
+            } else if (canvas) {
                 name = name.substring(0, name.length() - SVG_EXTENSION.length());
+            } else {
+                name = name.substring(0, name.length() - AUDIO_EXTENSION.length());
             }
             String stripped = name.replaceFirst(
                     "(?: \\(\\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}-\\d{2}\\)"
@@ -126,10 +166,13 @@ final class NoteStore {
         File base = parent == null ? root : parent;
         if (!isInside(root, base) || !base.isDirectory()) base = root;
         String name = sanitizeName(rawName, "Note");
-        if (name.toLowerCase(java.util.Locale.US).endsWith(EXTENSION)) {
+        String lowerName = name.toLowerCase(java.util.Locale.US);
+        if (lowerName.endsWith(EXTENSION)) {
             name = name.substring(0, name.length() - EXTENSION.length()).trim();
-            if (name.isEmpty()) name = "Note";
+        } else if (lowerName.endsWith(LEGACY_EXTENSION)) {
+            name = name.substring(0, name.length() - LEGACY_EXTENSION.length()).trim();
         }
+        if (name.isEmpty()) name = "Note";
         File target = uniqueFile(base, timestampedName(name), EXTENSION);
         try (FileOutputStream out = new FileOutputStream(target)) {
             out.write(new byte[0]);
@@ -153,12 +196,17 @@ final class NoteStore {
             if (new File(parent, name).equals(file)) return file;
             if (new File(parent, name).exists()) suffix = null;
         } else {
-            String ext = isCanvasFile(file) ? SVG_EXTENSION : EXTENSION;
+            String ext = isCanvasFile(file) ? SVG_EXTENSION
+                    : (isAudioFile(file) ? AUDIO_EXTENSION : EXTENSION);
             String lower = name.toLowerCase(java.util.Locale.US);
             if (lower.endsWith(EXTENSION)) {
                 name = name.substring(0, name.length() - EXTENSION.length()).trim();
+            } else if (lower.endsWith(LEGACY_EXTENSION)) {
+                name = name.substring(0, name.length() - LEGACY_EXTENSION.length()).trim();
             } else if (lower.endsWith(SVG_EXTENSION)) {
                 name = name.substring(0, name.length() - SVG_EXTENSION.length()).trim();
+            } else if (lower.endsWith(AUDIO_EXTENSION)) {
+                name = name.substring(0, name.length() - AUDIO_EXTENSION.length()).trim();
             }
             if (name.isEmpty()) name = "Note";
             suffix = ext;
@@ -189,7 +237,7 @@ final class NoteStore {
         File base = parent == null ? root : parent;
         if (!isInside(root, base) || !base.isDirectory()) base = root;
         String stamp = "(" + noteTimestamp() + ")";
-        String name = context.getString(R.string.canvas_default_name) + " " + stamp;
+        String name = context.getString(R.string.notes_untitled, stamp);
         File target = uniqueFile(base, name, SVG_EXTENSION);
         String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\""
                 + " viewBox=\"0 0 512 512\" data-canvas-background=\"DOTS\"></svg>\n";
@@ -199,6 +247,15 @@ final class NoteStore {
         } catch (IOException ignored) {
             return null;
         }
+    }
+
+    static File createUntitledAudio(Context context, File parent) {
+        File root = root(context);
+        File base = parent == null ? root : parent;
+        if (!isInside(root, base) || !base.isDirectory()) base = root;
+        String stamp = "(" + noteTimestamp() + ")";
+        String name = context.getString(R.string.notes_untitled, stamp);
+        return uniqueFile(base, name, AUDIO_EXTENSION);
     }
 
     static void delete(File file) {

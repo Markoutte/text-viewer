@@ -30,15 +30,20 @@ public class MainActivity extends Activity {
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
     private static final String ACTION_NEW_NOTE =
             "com.markoutte.textviewer.action.NEW_NOTE";
+    private static final String ACTION_NEW_CANVAS =
+            "com.markoutte.textviewer.action.NEW_CANVAS";
+    private static final String ACTION_RECORD_AUDIO =
+            "com.markoutte.textviewer.action.RECORD_AUDIO";
     private int appInfoTapCount;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         AppLog.init(getApplicationContext());
+        AppShortcuts.clearDynamicShortcuts(this);
         AppLog.log("UI", "MainActivity.onCreate");
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
-        if (handleNewNoteShortcut(getIntent())) return;
+        if (handleShortcut(getIntent())) return;
         setContentView(R.layout.activity_main);
 
         View openButton = findViewById(R.id.open_file_button);
@@ -68,21 +73,48 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleNewNoteShortcut(intent);
+        handleShortcut(intent);
     }
 
-    private boolean handleNewNoteShortcut(Intent intent) {
-        if (intent == null || !ACTION_NEW_NOTE.equals(intent.getAction())) return false;
-        intent.setAction(null);
-        File created = NoteStore.createUntitledNote(this, NoteStore.root(this));
-        if (created == null) {
-            Toast.makeText(this, R.string.notes_create_failed, Toast.LENGTH_SHORT).show();
+    private boolean handleShortcut(Intent intent) {
+        if (intent == null) return false;
+        String action = intent.getAction();
+        if (!ACTION_NEW_NOTE.equals(action)
+                && !ACTION_NEW_CANVAS.equals(action)
+                && !ACTION_RECORD_AUDIO.equals(action)) {
             return false;
         }
-        Intent editor = new Intent(this, NoteEditorActivity.class);
-        editor.putExtra(NoteEditorActivity.EXTRA_NOTE_PATH, created.getAbsolutePath());
-        editor.putExtra(NoteEditorActivity.EXTRA_NEW_NOTE, true);
-        startActivity(editor);
+        intent.setAction(null);
+        if (ACTION_NEW_NOTE.equals(action)) {
+            File created = NoteStore.createUntitledNote(this, NoteStore.root(this));
+            if (created == null) {
+                Toast.makeText(this, R.string.notes_create_failed,
+                        Toast.LENGTH_SHORT).show();
+                return false;
+            }
+            Intent editor = new Intent(this, NoteEditorActivity.class);
+            editor.putExtra(NoteEditorActivity.EXTRA_NOTE_PATH, created.getAbsolutePath());
+            editor.putExtra(NoteEditorActivity.EXTRA_NEW_NOTE, true);
+            startActivity(editor);
+            finish();
+            return true;
+        }
+        if (ACTION_NEW_CANVAS.equals(action)) {
+            File created = NoteStore.createUntitledCanvas(this, NoteStore.root(this));
+            if (created == null) {
+                Toast.makeText(this, R.string.notes_create_failed,
+                        Toast.LENGTH_SHORT).show();
+                return false;
+            }
+            Intent canvas = new Intent(this, CanvasActivity.class);
+            canvas.putExtra(CanvasActivity.EXTRA_CANVAS_PATH, created.getAbsolutePath());
+            startActivity(canvas);
+            finish();
+            return true;
+        }
+        Intent notes = new Intent(this, NotesActivity.class);
+        notes.putExtra(NotesActivity.EXTRA_START_AUDIO, true);
+        startActivity(notes);
         finish();
         return true;
     }
@@ -248,7 +280,6 @@ public class MainActivity extends Activity {
         super.onResume();
         StorageAccess.rememberAccess(this);
         refreshRecentFiles();
-        AppShortcuts.updateRecentFiles(this);
     }
 
     private void pickFile() {

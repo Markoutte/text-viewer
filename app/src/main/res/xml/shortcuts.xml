@@ -12,4 +12,28 @@
             android:targetPackage="com.markoutte.textviewer"
             android:targetClass="com.markoutte.textviewer.MainActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="new_drawing"
+        android:enabled="true"
+        android:icon="@drawable/ic_canvas_notes"
+        android:shortcutShortLabel="@string/shortcut_new_canvas"
+        android:shortcutLongLabel="@string/shortcut_new_canvas"
+        android:shortcutDisabledMessage="@string/shortcut_new_canvas">
+        <intent
+            android:action="com.markoutte.textviewer.action.NEW_CANVAS"
+            android:targetPackage="com.markoutte.textviewer"
+            android:targetClass="com.markoutte.textviewer.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="record_audio"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_record"
+        android:shortcutShortLabel="@string/shortcut_record_audio"
+        android:shortcutLongLabel="@string/shortcut_record_audio"
+        android:shortcutDisabledMessage="@string/shortcut_record_audio">
+        <intent
+            android:action="com.markoutte.textviewer.action.RECORD_AUDIO"
+            android:targetPackage="com.markoutte.textviewer"
+            android:targetClass="com.markoutte.textviewer.MainActivity" />
+    </shortcut>
 </shortcuts>

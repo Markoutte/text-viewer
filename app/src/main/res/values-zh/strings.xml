@@ -179,6 +179,9 @@
     <string name="canvas_eraser">橡皮擦</string>
     <string name="canvas_vector">贝塞尔形状</string>
     <string name="canvas_save_svg">保存为 SVG</string>
+    <string name="notes_new_audio">语音笔记</string>
+    <string name="notes_transcription_created">已创建笔记</string>
+    <string name="notes_audio_saved">语音已保存</string>
     <string name="canvas_new">新建画布</string>
     <string name="canvas_default_name">画布</string>
     <string name="canvas_export_name">画布.svg</string>
@@ -220,6 +223,8 @@
     <string name="notes_root">笔记</string>
     <string name="notes_create_in">新建位置：%1$s</string>
     <string name="notes_new_folder">新建文件夹</string>
+    <string name="shortcut_new_canvas">新建绘图</string>
+    <string name="shortcut_record_audio">录制音频</string>
     <string name="shortcut_new_note_short">新建笔记</string>
     <string name="notes_new_note">新建笔记</string>
     <string name="notes_folder_name_hint">文件夹名称</string>

@@ -179,6 +179,9 @@
     <string name="canvas_eraser">Eraser</string>
     <string name="canvas_vector">Bezier shape</string>
     <string name="canvas_save_svg">Save as SVG</string>
+    <string name="notes_new_audio">Audio note</string>
+    <string name="notes_transcription_created">Note created</string>
+    <string name="notes_audio_saved">Audio saved</string>
     <string name="canvas_new">New canvas</string>
     <string name="canvas_default_name">Canvas</string>
     <string name="canvas_export_name">Canvas.svg</string>
@@ -220,6 +223,8 @@
     <string name="notes_root">Notes</string>
     <string name="notes_create_in">New items in: %1$s</string>
     <string name="notes_new_folder">New folder</string>
+    <string name="shortcut_new_canvas">New drawing</string>
+    <string name="shortcut_record_audio">Record audio</string>
     <string name="shortcut_new_note_short">New note</string>
     <string name="notes_new_note">New note</string>
     <string name="notes_folder_name_hint">Folder name</string>

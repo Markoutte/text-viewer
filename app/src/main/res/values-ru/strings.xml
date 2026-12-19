@@ -179,6 +179,9 @@
     <string name="canvas_eraser">Ластик</string>
     <string name="canvas_vector">Кривая Безье</string>
     <string name="canvas_save_svg">Сохранить как SVG</string>
+    <string name="notes_new_audio">Аудиозаметка</string>
+    <string name="notes_transcription_created">Заметка создана</string>
+    <string name="notes_audio_saved">Аудиозапись сохранена</string>
     <string name="canvas_new">Новый холст</string>
     <string name="canvas_default_name">Холст</string>
     <string name="canvas_export_name">Холст.svg</string>
@@ -220,6 +223,8 @@
     <string name="notes_root">Заметки</string>
     <string name="notes_create_in">Новые элементы в: %1$s</string>
     <string name="notes_new_folder">Новая папка</string>
+    <string name="shortcut_new_canvas">Новый рисунок</string>
+    <string name="shortcut_record_audio">Записать аудио</string>
     <string name="shortcut_new_note_short">Новая заметка</string>
     <string name="notes_new_note">Новая заметка</string>
     <string name="notes_folder_name_hint">Название папки</string>

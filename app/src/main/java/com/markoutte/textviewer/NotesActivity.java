@@ -1,8 +1,10 @@
 package com.markoutte.textviewer;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.pm.PackageManager;
 import android.content.DialogInterface;
 import android.annotation.TargetApi;
 import android.app.PendingIntent;
@@ -11,9 +13,12 @@ import android.content.pm.LabeledIntent;
 import android.graphics.drawable.Icon;
 import android.graphics.Insets;
 import android.graphics.Typeface;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.service.chooser.ChooserAction;
 import android.text.Editable;
@@ -52,8 +57,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -73,6 +80,25 @@ public class NotesActivity extends Activity {
     private View newFolderButton;
     private View newNoteButton;
     private View newCanvasButton;
+    private ImageButton newAudioButton;
+    private CommentAudioRecorder audioRecorder;
+    private File recordingFile;
+    private final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
+    private final Handler audioHandler = new Handler(Looper.getMainLooper());
+    private final Map<CommentAudio, NoteAudioView> audioViews = new LinkedHashMap<>();
+    private final Set<String> transcribingAudioPaths = new HashSet<>();
+    private NoteAudioView.Listener audioNoteListener;
+    private final Runnable audioPlaybackTicker = new Runnable() {
+        @Override
+        public void run() {
+            refreshAudioViews();
+            if (audioPlayer.getPlayingPath() != null) {
+                audioHandler.postDelayed(this, 80L);
+            }
+        }
+    };
+    private static final int REQUEST_RECORD_AUDIO = 2005;
+    private boolean pendingAutoStartAudio;
     private boolean searchActive;
     private boolean updatingSearchField;
     private String searchQuery = "";
@@ -95,6 +121,7 @@ public class NotesActivity extends Activity {
         AppLog.init(getApplicationContext());
         setContentView(R.layout.activity_notes);
         NoteStore.cleanupSampleNotes(this);
+        NoteStore.migrateLegacyNoteFiles(this);
         root = NoteStore.root(this);
         selectedFolder = root;
         expandedFolders.add(canonical(root));
@@ -110,9 +137,64 @@ public class NotesActivity extends Activity {
         newFolderButton = findViewById(R.id.notes_new_folder);
         newNoteButton = findViewById(R.id.notes_new_note);
         newCanvasButton = findViewById(R.id.notes_new_canvas);
+        newAudioButton = findViewById(R.id.notes_new_audio);
         newFolderButton.setOnClickListener(v -> promptCreate(true));
         newNoteButton.setOnClickListener(v -> createNewNote());
         newCanvasButton.setOnClickListener(v -> createNewCanvas());
+        newAudioButton.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                v.setPressed(true);
+                onAudioButtonPressed();
+                return true;
+            }
+            if (action == android.view.MotionEvent.ACTION_UP
+                    || action == android.view.MotionEvent.ACTION_CANCEL) {
+                v.setPressed(false);
+                stopAudioRecording();
+                return true;
+            }
+            return true;
+        });
+        audioNoteListener = new NoteAudioView.Listener() {
+            @Override
+            public void onTogglePlay(CommentAudio audio, NoteAudioView view) {
+                if (audio == null || audio.path == null
+                        || !new File(audio.path).isFile()) return;
+                audioPlayer.toggle(audio.path, () -> runOnUiThread(() -> {
+                    refreshAudioViews();
+                    startAudioPlaybackTicker();
+                }));
+                refreshAudioViews();
+                startAudioPlaybackTicker();
+            }
+
+            @Override
+            public void onSeek(CommentAudio audio, float fraction, NoteAudioView view) {
+                if (audio == null || audio.path == null
+                        || !new File(audio.path).isFile()) return;
+                long duration = Math.max(0L, audio.duration);
+                long position = Math.round(duration * Math.max(0f,
+                        Math.min(1f, fraction)));
+                audioPlayer.playFrom(audio.path, position, () -> runOnUiThread(() -> {
+                    refreshAudioViews();
+                    startAudioPlaybackTicker();
+                }));
+                refreshAudioViews();
+                startAudioPlaybackTicker();
+            }
+
+            @Override
+            public void onTranscribe(CommentAudio audio, NoteAudioView view) {
+                transcribeAudioNote(audio, view);
+            }
+
+            @Override
+            public void onLongPress(CommentAudio audio, NoteAudioView view) {
+                if (audio == null || audio.path == null) return;
+                showItemMenu(new File(audio.path));
+            }
+        };
         searchInput = findViewById(R.id.notes_search_input);
         searchButton = findViewById(R.id.notes_search);
         searchButton.setOnClickListener(v -> {
@@ -136,7 +218,30 @@ public class NotesActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             setupImeAnimation();
         }
+        Intent launchIntent = getIntent();
+        if (launchIntent != null
+                && launchIntent.getBooleanExtra(EXTRA_START_AUDIO, false)) {
+            launchIntent.removeExtra(EXTRA_START_AUDIO);
+            pendingAutoStartAudio = true;
+            newAudioButton.post(this::startAudioFromShortcut);
+        }
     }
+
+    private void startAudioFromShortcut() {
+        if (!pendingAutoStartAudio) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
+                    REQUEST_RECORD_AUDIO);
+            return;
+        }
+        pendingAutoStartAudio = false;
+        startAudioRecording();
+    }
+
+    static final String EXTRA_START_AUDIO =
+            "com.markoutte.textviewer.extra.START_AUDIO";
 
     @TargetApi(Build.VERSION_CODES.R)
     private void setupImeAnimation() {
@@ -248,6 +353,115 @@ public class NotesActivity extends Activity {
         if (root != null) renderTree();
     }
 
+    @Override
+    protected void onPause() {
+        if (audioRecorder != null && audioRecorder.isRecording()) {
+            stopAudioRecording();
+        }
+        audioPlayer.stop();
+        audioHandler.removeCallbacks(audioPlaybackTicker);
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (audioRecorder != null) {
+            audioRecorder.cancel();
+            audioRecorder = null;
+        }
+        audioHandler.removeCallbacksAndMessages(null);
+        audioPlayer.release();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_RECORD_AUDIO) return;
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (granted && pendingAutoStartAudio) {
+            pendingAutoStartAudio = false;
+            startAudioRecording();
+        } else if (!granted) {
+            pendingAutoStartAudio = false;
+            Toast.makeText(this, R.string.comment_audio_permission_denied,
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            pendingAutoStartAudio = false;
+        }
+    }
+
+    private void onAudioButtonPressed() {
+        if (audioRecorder != null && audioRecorder.isRecording()) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
+                    REQUEST_RECORD_AUDIO);
+            return;
+        }
+        startAudioRecording();
+    }
+
+    private void startAudioRecording() {
+        if (selectedFolder == null || !selectedFolder.isDirectory()) selectedFolder = root;
+        File target = NoteStore.createUntitledAudio(this, selectedFolder);
+        if (target == null) {
+            Toast.makeText(this, R.string.comment_audio_recording_failed,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CommentAudioRecorder recorder = new CommentAudioRecorder();
+        if (!recorder.start(target)) {
+            //noinspection ResultOfMethodCallIgnored
+            target.delete();
+            Toast.makeText(this, R.string.comment_audio_recording_failed,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        audioPlayer.stop();
+        audioRecorder = recorder;
+        recordingFile = target;
+        updateAudioRecordButton();
+        Toast.makeText(this, R.string.comment_audio_recording,
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private void stopAudioRecording() {
+        if (audioRecorder == null) return;
+        CommentAudioRecorder recorder = audioRecorder;
+        File file = recordingFile;
+        long duration = recorder.stop();
+        audioRecorder = null;
+        recordingFile = null;
+        updateAudioRecordButton();
+        if (duration >= 0 && file != null && file.isFile() && file.length() > 0) {
+            expandedFolders.add(canonical(selectedFolder));
+            renderTree();
+            Toast.makeText(this, R.string.notes_audio_saved,
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            if (file != null) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+            Toast.makeText(this, R.string.comment_audio_recording_failed,
+                    Toast.LENGTH_SHORT).show();
+            renderTree();
+        }
+    }
+
+    private void updateAudioRecordButton() {
+        if (newAudioButton == null) return;
+        boolean recording = audioRecorder != null && audioRecorder.isRecording();
+        newAudioButton.setColorFilter(color(recording ? R.color.danger : R.color.accent));
+        newAudioButton.setAlpha(recording ? 0.75f : 1f);
+        newAudioButton.setContentDescription(getString(recording
+                ? R.string.comment_audio_stop : R.string.notes_new_audio));
+    }
+
     private void renderTree() {
         if (!root.isDirectory()) {
             //noinspection ResultOfMethodCallIgnored
@@ -259,6 +473,9 @@ public class NotesActivity extends Activity {
         }
         if (!expandedFolders.contains(canonical(root))) expandedFolders.add(canonical(root));
         subtitle.setText(getString(R.string.notes_create_in, folderPath(selectedFolder)));
+        audioViews.clear();
+        audioPlayer.stop();
+        audioHandler.removeCallbacks(audioPlaybackTicker);
         tree.removeAllViews();
         List<File> rootChildren = NoteStore.children(root);
         if (rootChildren.isEmpty()) {
@@ -376,6 +593,7 @@ public class NotesActivity extends Activity {
         newFolderButton.setVisibility(View.GONE);
         newNoteButton.setVisibility(View.GONE);
         newCanvasButton.setVisibility(View.GONE);
+        newAudioButton.setVisibility(View.GONE);
         searchInput.setVisibility(View.VISIBLE);
         searchButton.setImageResource(R.drawable.ic_close);
         searchButton.setContentDescription(getString(R.string.search_close));
@@ -413,6 +631,7 @@ public class NotesActivity extends Activity {
         newFolderButton.setVisibility(View.VISIBLE);
         newNoteButton.setVisibility(View.VISIBLE);
         newCanvasButton.setVisibility(View.VISIBLE);
+        newAudioButton.setVisibility(View.VISIBLE);
         searchInput.setVisibility(View.GONE);
         searchButton.setImageResource(R.drawable.ic_search);
         searchButton.setContentDescription(getString(R.string.notes_search_hint));
@@ -459,6 +678,7 @@ public class NotesActivity extends Activity {
         if (NoteStore.displayName(note).toLowerCase(Locale.ROOT).contains(lowerQuery)) {
             return true;
         }
+        if (NoteStore.isAudioFile(note)) return false;
         String content = NoteStore.read(note);
         if (NoteStore.isCanvasFile(note)) {
             content = content.replaceAll("(?s)<metadata[^>]*>.*?</metadata>", " ");
@@ -599,6 +819,10 @@ public class NotesActivity extends Activity {
             addCanvasRow(note);
             return;
         }
+        if (NoteStore.isAudioFile(note)) {
+            addAudioRow(note);
+            return;
+        }
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
@@ -647,20 +871,124 @@ public class NotesActivity extends Activity {
         tree.addView(card, cardParams);
     }
 
+    private void addAudioRow(final File note) {
+        CommentAudio audio = new CommentAudio(0L, 0L, note.getAbsolutePath(),
+                audioDuration(note), "", note.lastModified());
+        NoteAudioView view = new NoteAudioView(this, audio, audioNoteListener);
+        view.setTranscribing(transcribingAudioPaths.contains(audio.path));
+        audioViews.put(audio, view);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        params.bottomMargin = dp(8);
+        tree.addView(view, params);
+        refreshAudioViews();
+    }
+
+    private long audioDuration(File file) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getAbsolutePath());
+            String value = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if (value != null) return Long.parseLong(value);
+        } catch (Exception ignored) {
+            // Duration is optional for the card.
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+                // Ignore release failures.
+            }
+        }
+        return 0L;
+    }
+
+    private void transcribeAudioNote(final CommentAudio audio, final NoteAudioView view) {
+        if (audio == null || audio.path == null) return;
+        final File audioFile = new File(audio.path);
+        if (!audioFile.isFile() || !transcribingAudioPaths.add(audio.path)) return;
+        if (view != null) view.setTranscribing(true);
+        Toast.makeText(this, R.string.comment_audio_transcribing, Toast.LENGTH_SHORT).show();
+        LocalWhisper.transcribeAsync(this, audio.path, new LocalWhisper.Callback() {
+            @Override
+            public void onResult(String text) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    transcribingAudioPaths.remove(audio.path);
+                    NoteAudioView current = audioViews.get(audio);
+                    if (current != null) current.setTranscribing(false);
+                    String transcript = text == null ? "" : text.trim();
+                    if (transcript.isEmpty()) {
+                        Toast.makeText(NotesActivity.this,
+                                R.string.comment_audio_transcribe_empty,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    File folder = audioFile.getParentFile();
+                    if (folder == null) folder = root;
+                    File created = NoteStore.createNote(NotesActivity.this,
+                            folder, transcript);
+                    if (created == null) {
+                        Toast.makeText(NotesActivity.this,
+                                R.string.notes_create_failed, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    NoteStore.write(created, transcript + "\n");
+                    expandedFolders.add(canonical(folder));
+                    renderTree();
+                    Toast.makeText(NotesActivity.this,
+                            R.string.notes_transcription_created,
+                            Toast.LENGTH_SHORT).show();
+                });
+            }
+
+            @Override
+            public void onError(String message) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    transcribingAudioPaths.remove(audio.path);
+                    NoteAudioView current = audioViews.get(audio);
+                    if (current != null) current.setTranscribing(false);
+                    String error = getString(R.string.comment_audio_transcribe_failed);
+                    if (message != null && !message.trim().isEmpty()) {
+                        error += ": " + message;
+                    }
+                    Toast.makeText(NotesActivity.this, error, Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void startAudioPlaybackTicker() {
+        audioHandler.removeCallbacks(audioPlaybackTicker);
+        audioHandler.post(audioPlaybackTicker);
+    }
+
+    private void refreshAudioViews() {
+        for (Map.Entry<CommentAudio, NoteAudioView> entry : audioViews.entrySet()) {
+            CommentAudio audio = entry.getKey();
+            NoteAudioView view = entry.getValue();
+            boolean current = audioPlayer.isCurrent(audio.path);
+            boolean playing = current && audioPlayer.isPlaying(audio.path);
+            float progress = current ? audioPlayer.getProgress() : 0f;
+            view.setPlaybackState(playing, progress);
+        }
+    }
+
     private void addCanvasRow(final File note) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setFocusable(true);
         card.setBackgroundResource(R.drawable.note_card_background);
-        card.setMinimumHeight(dp(84));
+        card.setMinimumHeight(dp(168));
         card.setPadding(dp(8), dp(8), dp(8), dp(8));
 
         InfiniteCanvasView preview = new InfiniteCanvasView(this);
         preview.setPreviewMode(true);
         preview.restoreFromSvg(NoteStore.read(note));
         card.addView(preview, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(68)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(152)));
 
         card.setOnClickListener(v -> openCanvas(note));
         card.setOnLongClickListener(v -> {
@@ -850,7 +1178,8 @@ public class NotesActivity extends Activity {
                 zipNotesDirectory(file, entryName + "/", zip);
             } else if (NoteStore.isNoteLikeFile(file)) {
                 String baseName = NoteStore.displayName(file);
-                String ext = NoteStore.isCanvasFile(file) ? ".svg" : ".note";
+                String ext = NoteStore.isCanvasFile(file) ? ".svg"
+                        : (NoteStore.isAudioFile(file) ? ".m4a" : ".md");
                 String visibleName = baseName + ext;
                 int suffix = 2;
                 while (!usedNames.add(visibleName.toLowerCase(Locale.ROOT))) {
