@@ -86,6 +86,7 @@ import java.io.OutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -7613,13 +7614,67 @@ public class ViewerActivity extends Activity {
         }
         File root = relatedLocalDir();
         if (root != null) {
-            File file = RelatedImages.resolveDirectoryFile(root, value);
-            if (file != null) {
+            File file = resolveRelativeLinkFile(root, value);
+            if (file != null && isAllowedLinkTarget(file)) {
                 openLinkedLocalDocument(file, root);
                 return;
             }
         }
         Toast.makeText(this, R.string.link_not_available, Toast.LENGTH_SHORT).show();
+    }
+
+    private static File resolveRelativeLinkFile(File baseDir, String relativePath) {
+        if (baseDir == null || relativePath == null) return null;
+        String relative = relativePath.trim();
+        if (relative.isEmpty() || relative.length() > 4096
+                || relative.indexOf('\0') >= 0) {
+            return null;
+        }
+        try {
+            if (relative.startsWith("/")) {
+                File absolute = new File(relative);
+                return absolute.isFile() ? absolute.getCanonicalFile() : null;
+            }
+            File current = baseDir.getCanonicalFile();
+            for (String rawPart : relative.split("/", -1)) {
+                String name = URLDecoder.decode(rawPart.replace("+", "%2B"), "UTF-8");
+                if (name.isEmpty() || name.equals(".")) continue;
+                if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0
+                        || name.indexOf('\0') >= 0) {
+                    return null;
+                }
+                if (name.equals("..")) {
+                    File parent = current.getParentFile();
+                    if (parent == null) return null;
+                    current = parent;
+                } else {
+                    current = new File(current, name);
+                }
+            }
+            File candidate = current.getCanonicalFile();
+            return candidate.isFile() ? candidate : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private boolean isAllowedLinkTarget(File file) {
+        if (file == null) return false;
+        if (Util.isAllowedStorageFile(file)) return true;
+        try {
+            String path = file.getCanonicalPath();
+            for (File root : new File[]{getFilesDir(), getCacheDir()}) {
+                if (root == null) continue;
+                String rootPath = root.getCanonicalPath();
+                if (path.equals(rootPath)
+                        || path.startsWith(rootPath + File.separator)) {
+                    return true;
+                }
+            }
+        } catch (IOException ignored) {
+            // Fall through to unavailable.
+        }
+        return false;
     }
 
     private interface SnapshotCallback {
@@ -9979,6 +10034,10 @@ public class ViewerActivity extends Activity {
                 return true;
             }
             File file = resolveHtmlResource(root, path);
+            if (file == null) {
+                File linked = resolveRelativeLinkFile(root, path);
+                if (linked != null && isAllowedLinkTarget(linked)) file = linked;
+            }
             if (file != null) {
                 openLinkedLocalDocument(file, root);
             }
