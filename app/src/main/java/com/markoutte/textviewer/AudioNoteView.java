@@ -39,7 +39,7 @@ final class AudioNoteView extends View {
     private final Paint buttonPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF cardRect = new RectF();
-    private final float[] waveform;
+    private float[] waveform;
     private final Drawable transcribeIcon;
     private final int foregroundColor;
     private final int accentColor;
@@ -124,7 +124,10 @@ final class AudioNoteView extends View {
     }
 
     private static float[] parseWaveform(CommentAudio audio) {
-        String raw = audio == null ? null : audio.waveform;
+        return parseWaveformString(audio == null ? null : audio.waveform);
+    }
+
+    private static float[] parseWaveformString(String raw) {
         java.util.List<Float> values = new java.util.ArrayList<>();
         if (raw != null && !raw.trim().isEmpty()) {
             String[] parts = raw.split(",");
@@ -139,18 +142,18 @@ final class AudioNoteView extends View {
         }
         if (values.size() < 4) {
             values.clear();
-            int seed = (audio != null && audio.path != null) ? audio.path.hashCode() : 7;
-            int count = 48;
-            for (int i = 0; i < count; i++) {
-                double phase = i * 0.55 + (seed & 31);
-                double amplitude = 0.32 + 0.30 * Math.abs(Math.sin(phase))
-                        + 0.18 * Math.abs(Math.sin(phase * 0.37 + 1.7));
-                values.add((float) Math.max(0.12, Math.min(1.0, amplitude)));
-            }
+            for (int i = 0; i < 32; i++) values.add(0.12f);
         }
         float[] result = new float[values.size()];
         for (int i = 0; i < result.length; i++) result[i] = values.get(i);
         return result;
+    }
+
+    void setWaveform(String raw) {
+        float[] parsed = parseWaveformString(raw);
+        if (parsed.length < 4) return;
+        waveform = parsed;
+        invalidate();
     }
 
     void setPlaybackState(boolean playingNow, float progressFraction) {

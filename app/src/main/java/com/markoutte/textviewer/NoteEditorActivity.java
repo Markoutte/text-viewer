@@ -40,6 +40,8 @@ public class NoteEditorActivity extends Activity {
     private File noteFile;
     private WebView webView;
     private IconStepSliderView headingControl;
+    private ImageButton undoButton;
+    private ImageButton redoButton;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String pendingMarkdown = "";
     private boolean pendingDirty;
@@ -72,6 +74,13 @@ public class NoteEditorActivity extends Activity {
         setContentView(R.layout.activity_note_editor);
         ImageButton back = findViewById(R.id.note_back);
         back.setOnClickListener(v -> finishWithSave());
+        undoButton = findViewById(R.id.note_undo);
+        redoButton = findViewById(R.id.note_redo);
+        undoButton.setOnClickListener(v -> runJs(
+                "window.noteUndo && window.noteUndo()"));
+        redoButton.setOnClickListener(v -> runJs(
+                "window.noteRedo && window.noteRedo()"));
+        updateHistoryButtons(false, false);
         webView = findViewById(R.id.note_web);
         buildFormatBar(findViewById(R.id.note_format_bar));
         pendingMarkdown = NoteStore.read(noteFile);
@@ -229,6 +238,17 @@ public class NoteEditorActivity extends Activity {
         webView.evaluateJavascript(script, null);
     }
 
+    private void updateHistoryButtons(boolean canUndo, boolean canRedo) {
+        if (undoButton != null) {
+            undoButton.setEnabled(canUndo);
+            undoButton.setAlpha(canUndo ? 1f : 0.35f);
+        }
+        if (redoButton != null) {
+            redoButton.setEnabled(canRedo);
+            redoButton.setAlpha(canRedo ? 1f : 0.35f);
+        }
+    }
+
     private void scheduleSave() {
         handler.removeCallbacks(saveRunnable);
         handler.postDelayed(saveRunnable, 280L);
@@ -358,6 +378,14 @@ public class NoteEditorActivity extends Activity {
             runOnUiThread(() -> {
                 if (destroyed || finishing) return;
                 updateHeadingControl(level);
+            });
+        }
+
+        @JavascriptInterface
+        public void onHistoryChanged(final boolean canUndo, final boolean canRedo) {
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                updateHistoryButtons(canUndo, canRedo);
             });
         }
 

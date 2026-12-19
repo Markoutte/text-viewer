@@ -103,6 +103,7 @@ public class NotesActivity extends Activity {
     private static final int REQUEST_TAKE_PHOTO = 2006;
     private CommentAudioRecorder audioRecorder;
     private File recordingFile;
+    private final List<Integer> recordingSamples = new ArrayList<>();
     private ValueAnimator audioButtonPulseAnimator;
     private boolean audioButtonDragging;
     private float audioDragStartRawX;
@@ -119,6 +120,15 @@ public class NotesActivity extends Activity {
             refreshAudioViews();
             if (audioPlayer.getPlayingPath() != null) {
                 audioHandler.postDelayed(this, 80L);
+            }
+        }
+    };
+    private final Runnable audioSampler = new Runnable() {
+        @Override
+        public void run() {
+            if (audioRecorder != null && audioRecorder.isRecording()) {
+                recordingSamples.add(audioRecorder.getMaxAmplitude());
+                audioHandler.postDelayed(this, 60L);
             }
         }
     };
@@ -620,6 +630,9 @@ public class NotesActivity extends Activity {
         audioPlayer.stop();
         audioRecorder = recorder;
         recordingFile = target;
+        recordingSamples.clear();
+        audioHandler.removeCallbacks(audioSampler);
+        audioHandler.postDelayed(audioSampler, 60L);
         updateAudioRecordButton();
         Toast.makeText(this, R.string.comment_audio_recording,
                 Toast.LENGTH_SHORT).show();
@@ -627,18 +640,24 @@ public class NotesActivity extends Activity {
 
     private void stopAudioRecording() {
         if (audioRecorder == null) return;
+        audioHandler.removeCallbacks(audioSampler);
         CommentAudioRecorder recorder = audioRecorder;
         File file = recordingFile;
+        if (recorder.isRecording()) recordingSamples.add(recorder.getMaxAmplitude());
         long duration = recorder.stop();
         audioRecorder = null;
         recordingFile = null;
         updateAudioRecordButton();
         if (duration >= 0 && file != null && file.isFile() && file.length() > 0) {
+            String waveform = AudioWaveform.fromSamples(recordingSamples);
+            recordingSamples.clear();
+            if (!waveform.isEmpty()) AudioWaveform.writeSidecar(file, waveform);
             expandedFolders.add(canonical(selectedFolder));
             renderTree();
             Toast.makeText(this, R.string.notes_audio_saved,
                     Toast.LENGTH_SHORT).show();
         } else {
+            recordingSamples.clear();
             if (file != null) {
                 //noinspection ResultOfMethodCallIgnored
                 file.delete();
@@ -1297,9 +1316,10 @@ public class NotesActivity extends Activity {
     }
 
     private void addAudioRow(final File note) {
-        CommentAudio audio = new CommentAudio(0L, 0L, note.getAbsolutePath(),
-                audioDuration(note), "", note.lastModified());
-        NoteAudioView view = new NoteAudioView(this, audio, audioNoteListener);
+        String waveform = AudioWaveform.resolveCached(note);
+        final CommentAudio audio = new CommentAudio(0L, 0L, note.getAbsolutePath(),
+                audioDuration(note), waveform, note.lastModified());
+        final NoteAudioView view = new NoteAudioView(this, audio, audioNoteListener);
         view.setTranscribing(transcribingAudioPaths.contains(audio.path));
         audioViews.put(audio, view);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -1307,6 +1327,13 @@ public class NotesActivity extends Activity {
         params.bottomMargin = dp(8);
         tree.addView(view, params);
         refreshAudioViews();
+        if (waveform.isEmpty()) {
+            AudioWaveform.resolveAsync(note, resolved -> {
+                if (resolved == null || resolved.isEmpty()) return;
+                audio.waveform = resolved;
+                if (view.getParent() != null) view.setWaveform(resolved);
+            });
+        }
     }
 
     private long audioDuration(File file) {

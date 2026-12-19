@@ -52,5 +52,32 @@
                 android:paddingEnd="6dp"
                 android:paddingBottom="4dp" />
         </HorizontalScrollView>
+
+        <ImageButton
+            android:id="@+id/note_undo"
+            android:layout_width="42dp"
+            android:layout_height="40dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/undo"
+            android:enabled="false"
+            android:alpha="0.35"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_undo"
+            android:tint="@color/text_primary" />
+
+        <ImageButton
+            android:id="@+id/note_redo"
+            android:layout_width="42dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="4dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/redo"
+            android:enabled="false"
+            android:alpha="0.35"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_redo"
+            android:tint="@color/text_primary" />
     </LinearLayout>
 </LinearLayout>

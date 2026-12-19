@@ -227,7 +227,9 @@ final class NoteStore {
         }
         File target = uniqueFile(parent, name, suffix);
         if (target.equals(file)) return file;
-        return file.renameTo(target) ? target : null;
+        if (!file.renameTo(target)) return null;
+        AudioWaveform.renameSidecar(file, target);
+        return target;
     }
 
     static File createUntitledNote(Context context, File parent) {
@@ -282,6 +284,7 @@ final class NoteStore {
 
     static void delete(File file) {
         if (file == null || !file.exists()) return;
+        if (file.isFile() && isAudioFile(file)) AudioWaveform.deleteSidecar(file);
         deleteRecursive(file);
     }
 

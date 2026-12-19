@@ -5636,27 +5636,7 @@ public class ViewerActivity extends Activity {
     }
 
     private static String buildWaveformString(java.util.List<Integer> samples) {
-        if (samples == null || samples.isEmpty()) return "";
-        int max = 0;
-        for (Integer sample : samples) {
-            if (sample != null && sample > max) max = sample;
-        }
-        if (max <= 0) max = 1;
-        int targetCount = Math.min(samples.size(), 120);
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < targetCount; i++) {
-            int start = (int) ((long) i * samples.size() / targetCount);
-            int end = Math.max(start + 1, (int) ((long) (i + 1) * samples.size() / targetCount));
-            int peak = 0;
-            for (int j = start; j < end && j < samples.size(); j++) {
-                Integer sample = samples.get(j);
-                if (sample != null && sample > peak) peak = sample;
-            }
-            int value = Math.max(8, Math.min(100, Math.round(peak * 100f / max)));
-            if (i > 0) result.append(',');
-            result.append(value);
-        }
-        return result.toString();
+        return AudioWaveform.fromSamples(samples);
     }
 
     private ValueAnimator animateViewHeight(final View view,
@@ -6254,13 +6234,21 @@ public class ViewerActivity extends Activity {
                         ViewGroup.LayoutParams.WRAP_CONTENT));
             } else {
                 for (CommentAudio audio : workingAudios) {
-                    AudioNoteView noteView = new AudioNoteView(this, audio, noteListenerRef[0]);
+                    final AudioNoteView noteView = new AudioNoteView(this, audio, noteListenerRef[0]);
                     noteView.setTranscribing(transcribingAudios.contains(audio));
                     LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, cardHeight);
                     cardParams.bottomMargin = cardGap;
                     audioList.addView(noteView, cardParams);
                     audioViews.put(audio, noteView);
+                    if (audio.waveform == null || audio.waveform.trim().isEmpty()) {
+                        final CommentAudio targetAudio = audio;
+                        AudioWaveform.resolveAsync(new File(audio.path), waveform -> {
+                            if (waveform == null || waveform.isEmpty()) return;
+                            targetAudio.waveform = waveform;
+                            if (noteView.getParent() != null) noteView.setWaveform(waveform);
+                        });
+                    }
                 }
             }
             refreshPlaybackRef[0].run();
