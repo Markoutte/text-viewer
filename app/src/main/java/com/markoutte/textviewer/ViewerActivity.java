@@ -17,6 +17,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -40,7 +41,9 @@ import android.text.TextWatcher;
 import android.text.method.LinkMovementMethod;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.ClickableSpan;
+import android.text.style.DynamicDrawableSpan;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.ImageSpan;
 import android.text.style.StyleSpan;
 import android.view.ActionMode;
 import android.view.Gravity;
@@ -593,6 +596,15 @@ public class ViewerActivity extends Activity {
     private boolean pendingWebScroll;
     private boolean pendingWebScrollSmooth;
     private boolean smoothWebRestoreActive;
+    private boolean modeTogglePending;
+    private int modeToggleToken;
+    private int toggleScrollGeneration;
+    private float pendingToggleWebRatio = -1f;
+    private float lastPreviewCssViewportHeight;
+    private String pendingToggleWebAnchorJson;
+    private int pendingToggleWebGeneration = -1;
+    private boolean pendingToggleWebApplied;
+    private long pendingToggleGestureBaseline;
     private int restoreScrollGeneration;
     private ValueAnimator restoreScrollAnimator;
     private ImageView fontSnapshotView;
@@ -1833,6 +1845,10 @@ public class ViewerActivity extends Activity {
         }
         clearDocumentWatch();
         final int token = ++loadToken;
+        pendingToggleWebRatio = -1f;
+        pendingToggleWebAnchorJson = null;
+        pendingToggleWebGeneration = -1;
+        pendingToggleWebApplied = false;
         loadedFallbackCopy = null;
         loading = true;
         closeImagePreview();
@@ -3865,19 +3881,23 @@ public class ViewerActivity extends Activity {
             }
             if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
         }
-        if (!loading && result.isBinary() && loadedEditable && kind == Kind.HEX) {
-            if (subtitle.length() > 0) subtitle.append(" · ");
-            subtitle.append(getString(R.string.edit));
+        if (loading || !canToggleMode()) {
             return subtitle.toString();
         }
-        if (!canToggleMode() || loading) {
-            return subtitle.toString();
-        }
-        String mode = getString(editing ? R.string.edit : R.string.preview_mode);
         if (subtitle.length() > 0) subtitle.append(" · ");
-        int modeStart = subtitle.length();
-        subtitle.append(mode);
+        int iconStart = subtitle.length();
+        subtitle.append("\u00A0");
         SpannableStringBuilder spannable = new SpannableStringBuilder(subtitle.toString());
+        Drawable icon = getResources().getDrawable(editing
+                ? R.drawable.ic_edit : R.drawable.ic_preview);
+        if (icon != null) {
+            icon = icon.mutate();
+            int iconSize = Math.max(1, Math.round(subtitleView.getTextSize() * 1.2f));
+            icon.setBounds(0, 0, iconSize, iconSize);
+            icon.setTint(color(R.color.accent));
+            spannable.setSpan(new ImageSpan(icon, DynamicDrawableSpan.ALIGN_CENTER),
+                    iconStart, iconStart + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         spannable.setSpan(new ClickableSpan() {
             @Override
             public void onClick(View widget) {
@@ -3886,12 +3906,10 @@ public class ViewerActivity extends Activity {
 
             @Override
             public void updateDrawState(TextPaint ds) {
-                super.updateDrawState(ds);
                 ds.setColor(color(R.color.accent));
                 ds.setUnderlineText(false);
-                ds.setFakeBoldText(true);
             }
-        }, modeStart, subtitle.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }, iconStart, iconStart + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return spannable;
     }
 
@@ -7507,10 +7525,32 @@ public class ViewerActivity extends Activity {
         if (editor != null) editor.removeCallbacks(editorFlingRunnable);
     }
 
+    private static final class ToggleScrollAnchor {
+        final String webAnchorJson;
+        final String editorAnchorJson;
+        final float ratio;
+
+        ToggleScrollAnchor(String webAnchorJson, String editorAnchorJson, float ratio) {
+            this.webAnchorJson = webAnchorJson;
+            this.editorAnchorJson = editorAnchorJson;
+            this.ratio = clampRatio(ratio);
+        }
+    }
+
+    private interface ToggleAnchorCallback {
+        void onAnchor(ToggleScrollAnchor anchor);
+    }
+
     private void toggleEditor() {
-        if (loaded == null || saving) return;
+        AppLog.log("VIEW", "toggleEditor start editing=" + editing
+                + " kind=" + kind + " loaded=" + (loaded != null)
+                + " saving=" + saving + " pending=" + modeTogglePending
+                + " webVisible=" + (webView != null
+                && webView.getVisibility() == View.VISIBLE));
+        if (loaded == null || saving || modeTogglePending) return;
         closeImagePreview();
         if (!canToggleMode()) {
+            AppLog.log("VIEW", "toggleEditor cannot toggle mode");
             return;
         }
         if (!editing && !loadedEditable) {
@@ -7518,8 +7558,402 @@ public class ViewerActivity extends Activity {
             return;
         }
         if (!editing) ensureEditorInitialized();
-        if (editing && !refreshDraftPreview()) return;
+        if (editing && !refreshDraftPreview()) {
+            AppLog.log("VIEW", "toggleEditor refreshDraftPreview failed");
+            return;
+        }
+        if (webView != null && webView.getVisibility() == View.VISIBLE
+                && (isPreviewActive() || isHexEditing())) {
+            AppLog.log("VIEW", "toggleEditor source=web preview=" + isPreviewActive()
+                    + " hex=" + isHexEditing() + " scrollY=" + webView.getScrollY()
+                    + " viewport=" + webView.getHeight());
+            captureWebToggleAnchor(this::performToggleEditor);
+            return;
+        }
+        String editorAnchor = buildEditorAnchorJson();
+        float ratio = captureCurrentScrollRatio();
+        AppLog.log("VIEW", "toggleEditor source=editor editorScrollY="
+                + (editor != null ? editor.getScrollY() : -1)
+                + " editorViewport=" + (editor != null ? editor.getHeight() : -1)
+                + " editorAnchor=" + (editorAnchor == null ? "null"
+                : truncateForLog(editorAnchor, 700)) + " ratio=" + ratio);
+        performToggleEditor(new ToggleScrollAnchor(null, editorAnchor, ratio));
+    }
+
+    private float captureCurrentScrollRatio() {
+        if (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE
+                && showsTextEditor() && editor != null && editor.getLayout() != null) {
+            int max = Math.max(0, editor.getLayout().getHeight()
+                    + editor.getTotalPaddingTop() + editor.getTotalPaddingBottom()
+                    - editor.getHeight());
+            return max > 0 ? clampRatio(editor.getScrollY() / (float) max) : 0f;
+        }
+        if (verticalScroll != null && verticalScroll.getChildCount() > 0) {
+            View child = verticalScroll.getChildAt(0);
+            int max = Math.max(0, child.getHeight() - verticalScroll.getHeight());
+            return max > 0 ? clampRatio(verticalScroll.getScrollY() / (float) max) : 0f;
+        }
+        return 0f;
+    }
+
+    private static float clampRatio(float value) {
+        if (Float.isNaN(value)) return 0f;
+        return Math.max(0f, Math.min(1f, value));
+    }
+
+    private float estimateWebScrollRatio() {
+        if (webView == null) return 0f;
+        try {
+            int contentHeight = webView.getContentHeight();
+            if (contentHeight <= 0) return 0f;
+            float scale = webView.getScale();
+            int contentPx = Math.round(contentHeight * Math.max(0.01f, scale));
+            int max = Math.max(0, contentPx - webView.getHeight());
+            if (max <= 0) return 0f;
+            return clampRatio(webView.getScrollY() / (float) max);
+        } catch (Exception ignored) {
+            return 0f;
+        }
+    }
+
+    private void rememberPreviewViewport(String anchorJson) {
+        if (anchorJson == null) return;
+        try {
+            JSONObject saved = new JSONObject(anchorJson);
+            double viewport = saved.optDouble("viewportHeight", 0);
+            if (viewport > 0) lastPreviewCssViewportHeight = (float) viewport;
+        } catch (Exception ignored) {
+            // Keep the previous viewport value.
+        }
+    }
+
+    private float previewCssScale() {
+        if (lastPreviewCssViewportHeight > 0f && webView != null
+                && webView.getHeight() > 0) {
+            return webView.getHeight() / lastPreviewCssViewportHeight;
+        }
+        return Math.max(0.01f, getResources().getDisplayMetrics().density);
+    }
+
+    private static float parseAnchorRatio(String anchorJson, float fallback) {
+        if (anchorJson == null) return fallback;
+        try {
+            JSONObject saved = new JSONObject(anchorJson);
+            double ratio = saved.optDouble("ratio", Double.NaN);
+            if (Double.isNaN(ratio)) return fallback;
+            return clampRatio((float) ratio);
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private static String truncateForLog(String value, int max) {
+        if (value == null) return "null";
+        return value.length() <= max ? value : value.substring(0, max) + "…";
+    }
+
+    private void captureWebToggleAnchor(final ToggleAnchorCallback callback) {
+        if (webView == null) {
+            AppLog.log("VIEW", "webAnchor no webView");
+            callback.onAnchor(new ToggleScrollAnchor(null, null,
+                    captureCurrentScrollRatio()));
+            return;
+        }
+        modeTogglePending = true;
+        final int token = ++modeToggleToken;
+        final boolean[] handled = {false};
+        final Runnable fallback = () -> {
+            if (handled[0] || !modeTogglePending || token != modeToggleToken) return;
+            handled[0] = true;
+            modeTogglePending = false;
+            float ratio = estimateWebScrollRatio();
+            AppLog.log("VIEW", "webAnchor timeout fallback ratio=" + ratio);
+            callback.onAnchor(new ToggleScrollAnchor(null, null, ratio));
+        };
+        webView.postDelayed(fallback, 600L);
+        try {
+            AppLog.log("VIEW", "webAnchor capture request");
+            webView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
+                if (handled[0] || !modeTogglePending || token != modeToggleToken) {
+                    AppLog.log("VIEW", "webAnchor callback ignored");
+                    return;
+                }
+                handled[0] = true;
+                modeTogglePending = false;
+                String anchorJson = decodeEvaluateString(value);
+                rememberPreviewViewport(anchorJson);
+                float ratio = parseAnchorRatio(anchorJson, estimateWebScrollRatio());
+                AppLog.log("VIEW", "webAnchor captured ratio=" + ratio
+                        + " json=" + truncateForLog(anchorJson, 900));
+                callback.onAnchor(new ToggleScrollAnchor(anchorJson, null, ratio));
+            });
+        } catch (Exception e) {
+            AppLog.log("VIEW", "webAnchor capture error=" + e);
+            fallback.run();
+        }
+    }
+
+    private static String cleanAnchorText(String line) {
+        if (line == null) return "";
+        String cleaned = line.trim();
+        while (cleaned.startsWith(">")) cleaned = cleaned.substring(1).trim();
+        cleaned = cleaned.replaceFirst("^#{1,6}\\s*", "");
+        cleaned = cleaned.replaceFirst("^(?:[-*+]|\\d+\\.)\\s+", "");
+        cleaned = cleaned.replaceFirst("^\\[[ xX]\\]\\s*", "");
+        cleaned = cleaned.replaceAll("\\$\\$[^$]*\\$\\$", " ");
+        cleaned = cleaned.replaceAll("\\$[^$]*\\$", " ");
+        cleaned = cleaned.replaceAll("\\\\\\(.*?\\\\\\)", " ");
+        cleaned = cleaned.replaceAll("\\\\\\[.*?\\\\\\]", " ");
+        cleaned = cleaned.replaceAll("!\\[([^\\]]*)\\]\\([^)]*\\)", "$1");
+        cleaned = cleaned.replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1");
+        cleaned = cleaned.replaceAll("`([^`]*)`", "$1");
+        cleaned = cleaned.replaceAll("(\\*\\*|__)(.*?)\\1", "$2");
+        cleaned = cleaned.replaceAll("(\\*|_)(.*?)\\1", "$2");
+        cleaned = cleaned.replaceAll("~~(.*?)~~", "$1");
+        cleaned = cleaned.replaceAll("<[^>]+>", "");
+        cleaned = cleaned.replace("&nbsp;", " ");
+        return cleaned.replaceAll("\\s+", " ").trim();
+    }
+
+    private String buildEditorAnchorJson() {
+        if (editor == null || !showsTextEditor() || editor.getLayout() == null) return null;
+        try {
+            Layout layout = editor.getLayout();
+            CharSequence content = editor.getText();
+            if (layout == null || content == null) return null;
+            int scrollY = editor.getScrollY();
+            int paddingTop = editor.getTotalPaddingTop();
+            int paddingBottom = editor.getTotalPaddingBottom();
+            int height = editor.getHeight();
+            int layoutHeight = Math.max(0, layout.getHeight());
+            int max = Math.max(0, layoutHeight + paddingTop + paddingBottom - height);
+            int firstLine = layout.getLineForVertical(Math.max(0,
+                    Math.min(Math.max(0, layoutHeight - 1), scrollY - paddingTop)));
+            JSONArray anchors = new JSONArray();
+            int lineCount = layout.getLineCount();
+            for (int line = firstLine; line < lineCount && anchors.length() < 8; line++) {
+                int start = layout.getLineStart(line);
+                int end = layout.getLineEnd(line);
+                if (end <= start) continue;
+                String raw = content.subSequence(start, end).toString();
+                String cleaned = cleanAnchorText(raw);
+                if (cleaned.length() < 2) continue;
+                int top = paddingTop + layout.getLineTop(line) - scrollY;
+                if (anchors.length() > 0 && top > height + 120) break;
+                JSONObject item = new JSONObject();
+                String trimmedRaw = raw.trim();
+                String kind = trimmedRaw.matches("^#{1,6}\\s+.*") ? "heading" : "block";
+                item.put("kind", kind);
+                item.put("index", -1);
+                item.put("id", "");
+                item.put("text", cleaned);
+                item.put("alt", "");
+                float scale = previewCssScale();
+                item.put("top", top / Math.max(0.01f, scale));
+                anchors.put(item);
+            }
+            if (anchors.length() == 0) return null;
+            JSONObject saved = new JSONObject();
+            float scale = previewCssScale();
+            saved.put("scrollX", 0);
+            saved.put("scrollY", scrollY / Math.max(0.01f, scale));
+            saved.put("ratio", captureCurrentScrollRatio());
+            saved.put("docHeight", (layoutHeight + paddingTop + paddingBottom)
+                    / Math.max(0.01f, scale));
+            saved.put("viewportHeight", height / Math.max(0.01f, scale));
+            saved.put("anchors", anchors);
+            String result = saved.toString();
+            AppLog.log("VIEW", "editorAnchor built count=" + anchors.length()
+                    + " scrollY=" + scrollY + " layoutHeight=" + layoutHeight
+                    + " viewport=" + height + " json=" + truncateForLog(result, 900));
+            return result;
+        } catch (Exception e) {
+            AppLog.log("VIEW", "editorAnchor error=" + e);
+            return null;
+        }
+    }
+
+    private static String normalizeAnchorForMatch(String text) {
+        if (text == null) return "";
+        StringBuilder builder = new StringBuilder(text.length());
+        boolean lastSpace = true;
+        for (int i = 0; i < text.length(); i++) {
+            char c = Character.toLowerCase(text.charAt(i));
+            if (Character.isLetterOrDigit(c)) {
+                builder.append(c);
+                lastSpace = false;
+            } else if (!lastSpace) {
+                builder.append(' ');
+                lastSpace = true;
+            }
+        }
+        int length = builder.length();
+        while (length > 0 && builder.charAt(length - 1) == ' ') length--;
+        builder.setLength(length);
+        return builder.toString();
+    }
+
+    private static int findAnchorOffsetInSource(String source, String anchorText) {
+        if (source == null || source.isEmpty() || anchorText == null) return -1;
+        String needle = normalizeAnchorForMatch(anchorText);
+        if (needle.isEmpty()) return -1;
+        StringBuilder normalized = new StringBuilder(source.length());
+        java.util.ArrayList<Integer> offsets = new java.util.ArrayList<>();
+        boolean lastSpace = true;
+        int length = source.length();
+        for (int i = 0; i < length; i++) {
+            char c = source.charAt(i);
+            if (c == '\\' && i + 1 < length) {
+                char next = source.charAt(i + 1);
+                if ("\\`*_{}[]()#+-.!~|<>".indexOf(next) >= 0) {
+                    i++;
+                    c = next;
+                }
+            }
+            if (c == '$') {
+                if (i + 1 < length && source.charAt(i + 1) == '$') {
+                    int close = source.indexOf("$$", i + 2);
+                    if (close > i) {
+                        i = close + 1;
+                        continue;
+                    }
+                }
+                int close = source.indexOf('$', i + 1);
+                if (close > i) {
+                    i = close;
+                    continue;
+                }
+            }
+            if (c == '\\' && i + 1 < length
+                    && (source.charAt(i + 1) == '(' || source.charAt(i + 1) == '[')) {
+                String closeToken = source.charAt(i + 1) == '(' ? "\\)" : "\\]";
+                int close = source.indexOf(closeToken, i + 2);
+                if (close > i) {
+                    i = close + 1;
+                    continue;
+                }
+            }
+            if (c == '<' && i + 1 < length) {
+                char next = source.charAt(i + 1);
+                if (Character.isLetter(next) || next == '/' || next == '!') {
+                    int close = source.indexOf('>', i + 1);
+                    if (close > i) {
+                        i = close;
+                        continue;
+                    }
+                }
+            }
+            if (c == ']' && i + 1 < length && source.charAt(i + 1) == '(') {
+                int depth = 1;
+                int j = i + 2;
+                while (j < length && depth > 0) {
+                    char ch = source.charAt(j);
+                    if (ch == '(') depth++;
+                    else if (ch == ')') depth--;
+                    j++;
+                }
+                i = j - 1;
+                continue;
+            }
+            if (c == '!' && i + 1 < length && source.charAt(i + 1) == '[') {
+                continue;
+            }
+            char lower = Character.toLowerCase(c);
+            if (Character.isLetterOrDigit(lower)) {
+                normalized.append(lower);
+                offsets.add(i);
+                lastSpace = false;
+            } else if ("*_~`#[]!>|".indexOf(c) < 0 && !lastSpace) {
+                normalized.append(' ');
+                offsets.add(i);
+                lastSpace = true;
+            }
+        }
+        String haystack = normalized.toString();
+        int index = haystack.indexOf(needle);
+        if (index < 0 && needle.length() > 90) {
+            String shorter = needle.substring(0, 90);
+            int cut = shorter.lastIndexOf(' ');
+            if (cut > 20) shorter = shorter.substring(0, cut);
+            index = haystack.indexOf(shorter);
+        }
+        if (index < 0) return -1;
+        return offsets.get(index);
+    }
+
+    private int resolveEditorAnchorFromWebJson(String anchorJson, Layout layout) {
+        if (anchorJson == null || layout == null || editor == null) return -1;
+        CharSequence content = editor.getText();
+        if (content == null) return -1;
+        String source = content.toString();
+        int paddingTop = editor.getTotalPaddingTop();
+        int max = Math.max(0, layout.getHeight() + paddingTop
+                + editor.getTotalPaddingBottom() - editor.getHeight());
+        try {
+            JSONObject saved = new JSONObject(anchorJson);
+            JSONArray anchors = saved.optJSONArray("anchors");
+            if (anchors == null) {
+                AppLog.log("VIEW", "anchorToEditor no anchors json");
+                return -1;
+            }
+            double viewportCss = saved.optDouble("viewportHeight", 0);
+            if (viewportCss > 0) lastPreviewCssViewportHeight = (float) viewportCss;
+            float cssScale = viewportCss > 0
+                    ? editor.getHeight() / (float) viewportCss
+                    : getResources().getDisplayMetrics().density;
+            if (cssScale <= 0.01f) cssScale = getResources().getDisplayMetrics().density;
+            for (int i = 0; i < anchors.length(); i++) {
+                JSONObject anchor = anchors.optJSONObject(i);
+                if (anchor == null) continue;
+                String text = anchor.optString("text", "");
+                if (text == null || text.trim().isEmpty()) continue;
+                int offset = findAnchorOffsetInSource(source, text);
+                int topCss = anchor.optInt("top", 0);
+                int top = Math.round(topCss * cssScale);
+                if (offset < 0) {
+                    AppLog.log("VIEW", "anchorToEditor try index=" + i
+                            + " kind=" + anchor.optString("kind", "")
+                            + " top=" + topCss + " topPx=" + top
+                            + " text=" + truncateForLog(text, 80)
+                            + " offset=-1");
+                    continue;
+                }
+                offset = Math.max(0, Math.min(source.length(), offset));
+                int line = layout.getLineForOffset(offset);
+                int target = paddingTop + layout.getLineTop(line) - top;
+                int clamped = Math.max(0, Math.min(max, target));
+                AppLog.log("VIEW", "anchorToEditor match index=" + i
+                        + " kind=" + anchor.optString("kind", "")
+                        + " top=" + topCss + " topPx=" + top
+                        + " scale=" + cssScale
+                        + " text=" + truncateForLog(text, 80)
+                        + " offset=" + offset + " line=" + line
+                        + " lineTop=" + layout.getLineTop(line)
+                        + " target=" + clamped);
+                return clamped;
+            }
+            AppLog.log("VIEW", "anchorToEditor no matching anchor in editor");
+        } catch (Exception e) {
+            AppLog.log("VIEW", "anchorToEditor error=" + e);
+            return -1;
+        }
+        return -1;
+    }
+
+    private void performToggleEditor(ToggleScrollAnchor anchor) {
+        if (loaded == null || saving) return;
+        AppLog.log("VIEW", "performToggle anchorWebLen="
+                + (anchor.webAnchorJson == null ? 0 : anchor.webAnchorJson.length())
+                + " anchorEditorLen="
+                + (anchor.editorAnchorJson == null ? 0 : anchor.editorAnchorJson.length())
+                + " ratio=" + anchor.ratio + " editingBefore=" + editing);
         cancelEditorFling();
+        cancelRestoreScrollAnimation();
+        pendingToggleWebRatio = -1f;
+        pendingToggleWebAnchorJson = null;
+        pendingToggleWebGeneration = -1;
+        pendingToggleWebApplied = false;
+        final int generation = ++toggleScrollGeneration;
         editing = !editing;
         saveCurrentDocumentMode();
         loadFontSettingsForCurrentMode();
@@ -7532,7 +7966,180 @@ public class ViewerActivity extends Activity {
         }
         resetHeader();
         renderContent(true);
+        AppLog.log("VIEW", "performToggle afterRender editing=" + editing
+                + " showsTextEditor=" + showsTextEditor()
+                + " previewActive=" + isPreviewActive()
+                + " hexEditing=" + isHexEditing()
+                + " webVisible=" + (webView != null
+                && webView.getVisibility() == View.VISIBLE));
+        if (showsTextEditor()) {
+            applyToggleAnchorToEditor(anchor, generation);
+        } else if (webView != null && webView.getVisibility() == View.VISIBLE) {
+            pendingToggleWebRatio = clampRatio(anchor.ratio);
+            pendingToggleWebAnchorJson = anchor.editorAnchorJson;
+            pendingToggleWebGeneration = generation;
+            pendingToggleWebApplied = false;
+            pendingToggleGestureBaseline = SystemClock.uptimeMillis();
+            waitAndApplyWebToggle(anchor.ratio, anchor.editorAnchorJson, generation, 0);
+        } else {
+            applyPlainScrollRatio(anchor.ratio, generation, 0);
+        }
         refreshSearchIfVisible();
+    }
+
+    private void applyToggleAnchorToEditor(final ToggleScrollAnchor anchor,
+                                           final int generation) {
+        if (editor == null) return;
+        final int[] attempts = {0};
+        final Runnable[] apply = new Runnable[1];
+        apply[0] = () -> {
+            if (destroyed || generation != toggleScrollGeneration || !showsTextEditor()) {
+                return;
+            }
+            Layout layout = editor.getLayout();
+            if (layout == null || editor.getHeight() <= 0 || layout.getHeight() <= 0) {
+                if (attempts[0]++ < 30) editor.postDelayed(apply[0], 30L);
+                return;
+            }
+            int target = -1;
+            if (anchor.webAnchorJson != null) {
+                target = resolveEditorAnchorFromWebJson(anchor.webAnchorJson, layout);
+            }
+            int max = Math.max(0, layout.getHeight()
+                    + editor.getTotalPaddingTop() + editor.getTotalPaddingBottom()
+                    - editor.getHeight());
+            if (target < 0) {
+                target = Math.round(max * clampRatio(anchor.ratio));
+                AppLog.log("VIEW", "editorScroll using ratio fallback target=" + target
+                        + " max=" + max + " ratio=" + anchor.ratio);
+            }
+            int finalTarget = Math.max(0, Math.min(max, target));
+            int before = editor.getScrollY();
+            editor.scrollTo(0, finalTarget);
+            AppLog.log("VIEW", "editorScroll before=" + before + " after="
+                    + editor.getScrollY() + " target=" + finalTarget
+                    + " max=" + max + " layoutHeight=" + layout.getHeight()
+                    + " viewport=" + editor.getHeight());
+        };
+        Layout layout = editor.getLayout();
+        if (generation == toggleScrollGeneration && showsTextEditor()
+                && layout != null && editor.getHeight() > 0 && layout.getHeight() > 0) {
+            apply[0].run();
+        } else {
+            editor.post(apply[0]);
+        }
+    }
+
+    private void waitAndApplyWebToggle(final float ratio, final String anchorJson,
+                                       final int generation, final int attempts) {
+        if (destroyed || generation != toggleScrollGeneration || webView == null) {
+            return;
+        }
+        if (!(isPreviewActive() || isHexEditing())) return;
+        if (!previewPageReady) {
+            if (attempts == 0) {
+                AppLog.log("VIEW", "webToggle waiting pageReady ratio=" + ratio
+                        + " anchorLen=" + (anchorJson == null ? 0 : anchorJson.length()));
+            }
+            if (attempts < 80) {
+                webView.postDelayed(() -> waitAndApplyWebToggle(ratio, anchorJson,
+                        generation, attempts + 1), 50L);
+            } else {
+                AppLog.log("VIEW", "webToggle pageReady timeout attempts=" + attempts);
+            }
+            return;
+        }
+        if (pendingToggleWebGeneration == generation && pendingToggleWebApplied) {
+            AppLog.log("VIEW", "webToggle already applied generation=" + generation);
+            return;
+        }
+        if (pendingToggleWebGeneration == generation) {
+            pendingToggleWebApplied = true;
+        }
+        AppLog.log("VIEW", "webToggle applying attempts=" + attempts
+                + " ratio=" + ratio + " anchorLen="
+                + (anchorJson == null ? 0 : anchorJson.length()));
+        applyToggleAnchorToWeb(anchorJson, ratio);
+    }
+
+    private void applyToggleAnchorToWeb(String anchorJson, float ratio) {
+        if (webView == null) return;
+        if (anchorJson != null && !anchorJson.isEmpty()) {
+            try {
+                AppLog.log("VIEW", "webAnchor apply json="
+                        + truncateForLog(anchorJson, 900) + " scrollYBefore="
+                        + webView.getScrollY());
+                webView.evaluateJavascript(ReloadAnchorScripts.apply(anchorJson), value -> {
+                    AppLog.log("VIEW", "webAnchor apply result=" + value
+                            + " scrollYAfter=" + (webView != null
+                            ? webView.getScrollY() : -1));
+                    if (destroyed) return;
+                    if ("false".equals(value) && webView != null
+                            && (isPreviewActive() || isHexEditing())) {
+                        AppLog.log("VIEW", "webAnchor apply failed -> ratio fallback="
+                                + ratio);
+                        applyWebScrollRatioScript(ratio);
+                    }
+                });
+                return;
+            } catch (Exception e) {
+                AppLog.log("VIEW", "webAnchor apply error=" + e);
+            }
+        }
+        AppLog.log("VIEW", "webScroll applying ratio=" + ratio);
+        applyWebScrollRatioScript(ratio);
+    }
+
+    private void scheduleToggleWebRealign(final String anchorJson, final float ratio,
+                                          final int generation, final long gestureBaseline,
+                                          final long delayMs) {
+        if (webView == null) return;
+        webView.postDelayed(() -> {
+            if (destroyed || generation != toggleScrollGeneration || webView == null) return;
+            if (!(isPreviewActive() || isHexEditing())) return;
+            if (lastUserGestureTime > gestureBaseline) return;
+            AppLog.log("VIEW", "webAnchor realign delay=" + delayMs
+                    + " scrollY=" + webView.getScrollY());
+            applyToggleAnchorToWeb(anchorJson, ratio);
+        }, delayMs);
+    }
+
+    private void applyWebScrollRatioScript(float ratio) {
+        if (webView == null) return;
+        String value = String.format(Locale.US, "%.6f", clampRatio(ratio));
+        String script = "(function(){var d=document.documentElement,b=document.body;"
+                + "var h=Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0);"
+                + "var v=window.innerHeight||(d?d.clientHeight:0)||0;"
+                + "var m=Math.max(0,h-v);var y=Math.round(m*" + value + ");"
+                + "var s=window.__appRestoreScrollState;"
+                + "if(s){s.active=false;if(s.raf)cancelAnimationFrame(s.raf);}"
+                + "window.__appRestoreScrollState=null;"
+                + "window.scrollTo(0,y);if(d)d.scrollTop=y;if(b)b.scrollTop=y;"
+                + "return y;})()";
+        try {
+            webView.evaluateJavascript(script, callbackValue ->
+                    AppLog.log("VIEW", "webScroll ratio=" + ratio
+                            + " result=" + callbackValue + " scrollY="
+                            + (webView != null ? webView.getScrollY() : -1)));
+        } catch (Exception e) {
+            AppLog.log("VIEW", "webScroll error=" + e);
+        }
+    }
+
+    private void applyPlainScrollRatio(final float ratio, final int generation,
+                                       final int attempts) {
+        if (destroyed || generation != toggleScrollGeneration || verticalScroll == null) return;
+        View child = verticalScroll.getChildCount() > 0
+                ? verticalScroll.getChildAt(0) : contentView;
+        if (child == null || child.getHeight() <= verticalScroll.getHeight()) {
+            if (attempts < 30) {
+                verticalScroll.postDelayed(
+                        () -> applyPlainScrollRatio(ratio, generation, attempts + 1), 30L);
+            }
+            return;
+        }
+        int max = Math.max(0, child.getHeight() - verticalScroll.getHeight());
+        verticalScroll.scrollTo(0, Math.round(max * clampRatio(ratio)));
     }
 
     public final class PreviewLinksBridge {
@@ -10054,6 +10661,25 @@ public class ViewerActivity extends Activity {
                 if (webView != view) return;
                 AppLog.log("WEB", "onPageFinished kind=" + kind);
                 previewPageReady = true;
+                if (pendingToggleWebRatio >= 0f
+                        && pendingToggleWebGeneration == toggleScrollGeneration
+                        && !pendingToggleWebApplied) {
+                    pendingToggleWebApplied = true;
+                    AppLog.log("VIEW", "onPageFinished applying pending toggle ratio="
+                            + pendingToggleWebRatio + " anchorLen="
+                            + (pendingToggleWebAnchorJson == null ? 0
+                            : pendingToggleWebAnchorJson.length()));
+                    applyToggleAnchorToWeb(pendingToggleWebAnchorJson,
+                            pendingToggleWebRatio);
+                    int generation = pendingToggleWebGeneration;
+                    long baseline = pendingToggleGestureBaseline;
+                    String anchorJson = pendingToggleWebAnchorJson;
+                    float ratio = pendingToggleWebRatio;
+                    for (long delay : new long[]{100L, 250L, 550L, 1000L}) {
+                        scheduleToggleWebRealign(anchorJson, ratio, generation,
+                                baseline, delay);
+                    }
+                }
                 applyWebInstantScrollFlag();
                 applyWebFontSettings();
                 if (kind != Kind.PDF) progress.hideIndicator();
