@@ -669,15 +669,34 @@
             });
             popup.appendChild(waveformWrap);
         }
+        var footer = document.createElement('div');
+        footer.className = 'app-comment-popup-footer';
         if (comment.date) {
-            var footer = document.createElement('div');
-            footer.className = 'app-comment-popup-footer';
             var date = document.createElement('div');
             date.className = 'app-comment-popup-date';
             date.textContent = String(comment.date);
             footer.appendChild(date);
-            popup.appendChild(footer);
         }
+        var editLabel = comment.editLabel || 'Edit';
+        var editButton = document.createElement('button');
+        editButton.type = 'button';
+        editButton.className = 'app-comment-popup-edit';
+        editButton.setAttribute('aria-label', editLabel);
+        editButton.title = editLabel;
+        editButton.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
+                + 'fill="none" stroke="currentColor" stroke-width="2" '
+                + 'stroke-linecap="round" stroke-linejoin="round">'
+                + '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174'
+                + 'a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32'
+                + 'a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>';
+        editButton.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (Date.now() < suppressPopupClickUntil) return;
+            editCommentFromMarker(comment.id);
+        });
+        footer.appendChild(editButton);
+        popup.appendChild(footer);
         popup.style.display = 'block';
         positionPopup(flag, popup);
     }
@@ -781,25 +800,10 @@
         }
     }, true);
 
-    var lastPopupTapId = null;
-    var lastPopupTapTime = 0;
     var suppressPopupClickUntil = 0;
     var activeOpenCommentId = null;
     var activeOpenCommentToken = 0;
-    var lastWaveformTapId = null;
-    var lastWaveformTapTime = 0;
-
     function handleWaveformTap(commentId, audioId, waveformElement) {
-        var now = Date.now();
-        if (lastWaveformTapId === audioId && now - lastWaveformTapTime <= 450) {
-            lastWaveformTapId = null;
-            lastWaveformTapTime = 0;
-            stopCommentAudioPlayback();
-            editCommentFromMarker(commentId);
-            return;
-        }
-        lastWaveformTapId = audioId;
-        lastWaveformTapTime = now;
         var bridge = window.PreviewComments;
         if (bridge && bridge.playAudio) {
             try {
@@ -865,17 +869,7 @@
     }
 
     function handlePopupTap(popup) {
-        var id = popup.getAttribute('data-comment-id');
-        if (!id) return;
-        var now = Date.now();
-        if (lastPopupTapId === id && now - lastPopupTapTime <= 450) {
-            lastPopupTapId = null;
-            lastPopupTapTime = 0;
-            editCommentFromMarker(id);
-            return;
-        }
-        lastPopupTapId = id;
-        lastPopupTapTime = now;
+        // Editing is handled by the explicit expand button in the popup footer.
     }
 
     function currentPopupTranslateX(popup) {
@@ -914,7 +908,8 @@
             if (popup.__dismissing) return;
             popup.__touchWaveform = null;
             if (event.target && event.target.closest
-                    && event.target.closest('.app-comment-popup-audio, a')) {
+                    && event.target.closest('.app-comment-popup-audio, '
+                    + '.app-comment-popup-edit, a')) {
                 tracking = false;
                 return;
             }

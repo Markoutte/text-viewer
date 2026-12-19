@@ -5202,6 +5202,7 @@ public class ViewerActivity extends Activity {
             runOnUiThread(() -> {
                 try {
                     long id = Long.parseLong(idText);
+                    AppLog.log("COMMENTS", "jsEdit request id=" + id);
                     for (int i = 0; i < comments.size(); i++) {
                         DocumentComment comment = comments.get(i);
                         if (comment != null && comment.id == id) {
@@ -6758,7 +6759,7 @@ public class ViewerActivity extends Activity {
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             ImageButton editButton = new ImageButton(this);
-            editButton.setImageResource(R.drawable.ic_chevron_right);
+            editButton.setImageResource(R.drawable.ic_edit);
             editButton.setContentDescription(getString(R.string.edit_comment));
             editButton.setColorFilter(color(R.color.accent));
             android.util.TypedValue ripple = new android.util.TypedValue();
