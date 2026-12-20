@@ -1205,7 +1205,7 @@ public class MainActivity extends NotesActivity {
     private View buildRssFeedCard(final RssStore.Feed feed) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setGravity(Gravity.TOP);
         card.setClickable(true);
         card.setFocusable(true);
         card.setBackgroundResource(R.drawable.note_card_background);
@@ -1285,7 +1285,7 @@ public class MainActivity extends NotesActivity {
                         : (feed.summary == null ? "" : feed.summary.trim());
                 if (!shownSummary.isEmpty()) {
                     TextView summaryView = new TextView(this);
-                    summaryView.setText(shownSummary);
+                    summaryView.setText(SimpleMarkdown.format(shownSummary));
                     summaryView.setTextColor(color(R.color.text_secondary));
                     summaryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
                     LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(

@@ -784,7 +784,7 @@ public class RssEntryActivity extends Activity {
                 summaryButton.setAlpha(1f);
                 if (summary != null && !summary.trim().isEmpty()) {
                     summaryShimmer.setVisibility(android.view.View.GONE);
-                    summaryText.setText(summary.trim());
+                    summaryText.setText(SimpleMarkdown.format(summary.trim()));
                     summaryText.setVisibility(android.view.View.VISIBLE);
                     summaryBox.setVisibility(android.view.View.VISIBLE);
                     AppLog.log("RSS", "entry summary shown id=" + id);
