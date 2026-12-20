@@ -44,6 +44,7 @@ final class RssStore {
         String link;
         String summary;
         String content;
+        String imageUrl;
         String extractedText;
         long publishedAt;
         long fetchedAt;
@@ -72,6 +73,19 @@ final class RssStore {
             dir.mkdirs();
         }
         return dir;
+    }
+
+    static File thumbnailsDir(Context context) {
+        File dir = new File(RssDatabase.rssDir(context), "thumbnails");
+        if (!dir.isDirectory()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    static File thumbnailFile(Context context, long entryId) {
+        return new File(thumbnailsDir(context), "thumb_" + entryId + ".img");
     }
 
     static File articleDir(Context context, long entryId) {
@@ -308,6 +322,7 @@ final class RssStore {
         values.put("link", entry.link == null ? "" : entry.link);
         values.put("summary", entry.summary == null ? "" : entry.summary);
         values.put("content", entry.content == null ? "" : entry.content);
+        values.put("image_url", entry.imageUrl == null ? "" : entry.imageUrl);
         values.put("published_at", entry.publishedAt);
         values.put("fetched_at", entry.fetchedAt);
         try {
@@ -336,7 +351,7 @@ final class RssStore {
         try (Cursor cursor = sql.query("entries",
                 new String[]{"id", "feed_id", "guid", "title", "link", "summary",
                         "content", "extracted_text", "published_at", "fetched_at", "is_read",
-                        "is_saved"},
+                        "is_saved", "image_url"},
                 "feed_id=?", new String[]{String.valueOf(feedId)}, null, null,
                 "published_at DESC, id DESC")) {
             while (cursor.moveToNext()) result.add(readEntry(cursor));
@@ -351,7 +366,7 @@ final class RssStore {
         try (Cursor cursor = sql.query("entries",
                 new String[]{"id", "feed_id", "guid", "title", "link", "summary",
                         "content", "extracted_text", "published_at", "fetched_at", "is_read",
-                        "is_saved"},
+                        "is_saved", "image_url"},
                 "id=?", new String[]{String.valueOf(entryId)}, null, null, null)) {
             if (cursor.moveToFirst()) return readEntry(cursor);
         } catch (Exception failure) {
@@ -360,20 +375,26 @@ final class RssStore {
         return null;
     }
 
+    private static String stripObjectMarkers(String value) {
+        if (value == null) return "";
+        return value.replace("\uFFFC", " ");
+    }
+
     private static Entry readEntry(Cursor cursor) {
         Entry entry = new Entry();
         entry.id = cursor.getLong(0);
         entry.feedId = cursor.getLong(1);
         entry.guid = cursor.getString(2);
-        entry.title = cursor.getString(3);
+        entry.title = stripObjectMarkers(cursor.getString(3));
         entry.link = cursor.getString(4);
-        entry.summary = cursor.getString(5);
-        entry.content = cursor.getString(6);
-        entry.extractedText = cursor.getString(7);
+        entry.summary = stripObjectMarkers(cursor.getString(5));
+        entry.content = stripObjectMarkers(cursor.getString(6));
+        entry.extractedText = stripObjectMarkers(cursor.getString(7));
         entry.publishedAt = cursor.getLong(8);
         entry.fetchedAt = cursor.getLong(9);
         entry.read = cursor.getInt(10) != 0;
         entry.saved = cursor.getInt(11) != 0;
+        entry.imageUrl = cursor.getString(12);
         return entry;
     }
 

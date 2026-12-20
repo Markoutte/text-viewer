@@ -209,6 +209,7 @@ final class RssFetcher {
                 entry.link = item.link;
                 entry.summary = item.summary;
                 entry.content = item.content;
+                entry.imageUrl = item.imageUrl;
                 entry.publishedAt = item.publishedAt;
                 entry.fetchedAt = now;
                 if (RssStore.upsertEntry(context, feed.id, entry)) added++;
@@ -330,6 +331,7 @@ final class RssFetcher {
         String link = "";
         String summary = "";
         String content = "";
+        String imageUrl = "";
         long publishedAt = 0L;
     }
 
@@ -368,6 +370,40 @@ final class RssFetcher {
                             feed.siteUrl = resolveUrl(feed.baseUrl, href.trim());
                         }
                     }
+                    if (inEntry && current != null && current.imageUrl.isEmpty()
+                            && href != null && !href.trim().isEmpty()) {
+                        String type = attr(parser, "type");
+                        boolean enclosure = rel != null && ("enclosure".equalsIgnoreCase(rel)
+                                || "image".equalsIgnoreCase(rel));
+                        if ((enclosure || isImageReference(href, type, null))
+                                && isImageReference(href, type, null)) {
+                            current.imageUrl = resolveUrl(entryBaseUrl(feed, current),
+                                    href.trim());
+                        }
+                    }
+                }
+                if (inEntry && current != null && current.imageUrl.isEmpty()
+                        && "img".equals(tag)) {
+                    String src = attr(parser, "src");
+                    if (src == null || src.trim().isEmpty()) src = attr(parser, "data-src");
+                    if (src == null || src.trim().isEmpty()) src = attr(parser, "data-original");
+                    if (src != null && !src.trim().isEmpty()
+                            && !src.trim().toLowerCase(Locale.US).startsWith("data:")) {
+                        current.imageUrl = resolveUrl(entryBaseUrl(feed, current), src.trim());
+                    }
+                }
+                if (inEntry && current != null && current.imageUrl.isEmpty()) {
+                    if ("enclosure".equals(tag) || "content".equals(tag)
+                            || "thumbnail".equals(tag) || "image".equals(tag)) {
+                        String url = attr(parser, "url");
+                        if (url == null || url.trim().isEmpty()) url = attr(parser, "href");
+                        String type = attr(parser, "type");
+                        String medium = attr(parser, "medium");
+                        if (url != null && isImageReference(url, type, medium)) {
+                            current.imageUrl = resolveUrl(entryBaseUrl(feed, current),
+                                    url.trim());
+                        }
+                    }
                 }
                 currentTag = tag;
                 text.setLength(0);
@@ -396,10 +432,20 @@ final class RssFetcher {
                             break;
                         case "description":
                         case "summary":
+                            if (current.imageUrl.isEmpty()) {
+                                String img = RssTextExtractor.firstImageUrl(value,
+                                        entryBaseUrl(feed, current));
+                                if (!img.isEmpty()) current.imageUrl = img;
+                            }
                             if (current.summary.isEmpty()) current.summary = cleanHtml(value);
                             break;
                         case "encoded":
                         case "content":
+                            if (current.imageUrl.isEmpty()) {
+                                String img = RssTextExtractor.firstImageUrl(value,
+                                        entryBaseUrl(feed, current));
+                                if (!img.isEmpty()) current.imageUrl = img;
+                            }
                             if (current.content.isEmpty()) current.content = cleanHtml(value);
                             break;
                         case "pubdate":
@@ -512,10 +558,134 @@ final class RssFetcher {
                 //noinspection deprecation
                 stripped = Html.fromHtml(value);
             }
-            return stripped.toString().replace('\u00a0', ' ').trim();
+            return stripped.toString().replace('\uFFFC', ' ')
+                    .replace('\u00a0', ' ').replaceAll(" {2,}", " ").trim();
         } catch (Exception ignored) {
             return value.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
         }
+    }
+
+    private static String entryBaseUrl(ParsedFeed feed, ParsedEntry current) {
+        if (current != null && current.link != null && !current.link.trim().isEmpty()) {
+            return current.link.trim();
+        }
+        if (feed.siteUrl != null && !feed.siteUrl.trim().isEmpty()) return feed.siteUrl.trim();
+        return feed.baseUrl == null ? "" : feed.baseUrl;
+    }
+
+    private static boolean isImageReference(String url, String type, String medium) {
+        if (url == null || url.trim().isEmpty()) return false;
+        String value = url.trim().toLowerCase(Locale.US);
+        if (value.startsWith("data:image/")) return true;
+        String mime = type == null ? "" : type.trim().toLowerCase(Locale.US);
+        String mediaMedium = medium == null ? "" : medium.trim().toLowerCase(Locale.US);
+        if (mime.startsWith("image/") || "image".equals(mediaMedium)) return true;
+        int query = value.indexOf('?');
+        if (query >= 0) value = value.substring(0, query);
+        int hash = value.indexOf('#');
+        if (hash >= 0) value = value.substring(0, hash);
+        return value.endsWith(".jpg") || value.endsWith(".jpeg") || value.endsWith(".png")
+                || value.endsWith(".gif") || value.endsWith(".webp")
+                || value.endsWith(".bmp") || value.endsWith(".svg")
+                || value.endsWith(".avif");
+    }
+
+    static Bitmap loadEntryThumbnail(Context context, RssStore.Entry entry) {
+        if (context == null || entry == null || entry.id <= 0) return null;
+        File cached = RssStore.thumbnailFile(context, entry.id);
+        if (cached.isFile()) {
+            Bitmap bitmap = decodeSampledImage(cached);
+            if (bitmap != null) return bitmap;
+            //noinspection ResultOfMethodCallIgnored
+            cached.delete();
+        }
+        String url = entry.imageUrl == null ? "" : entry.imageUrl.trim();
+        if (url.isEmpty()) {
+            return loadLocalArticleThumbnail(context, entry.id);
+        }
+        try {
+            byte[] data = download(url, "image/*, */*", 5 * 1024 * 1024);
+            Bitmap bitmap = decodeSampledImage(data);
+            if (bitmap == null) {
+                AppLog.log("RSS", "thumbnail invalid entry=" + entry.id
+                        + " bytes=" + data.length + " url=" + url);
+                return null;
+            }
+            try (FileOutputStream out = new FileOutputStream(cached)) {
+                out.write(data);
+            }
+            AppLog.log("RSS", "thumbnail loaded entry=" + entry.id
+                    + " bytes=" + data.length + " url=" + url);
+            return bitmap;
+        } catch (Exception failure) {
+            AppLog.log("RSS", "thumbnail failed entry=" + entry.id
+                    + " url=" + url + " error=" + failure);
+            return null;
+        }
+    }
+
+    private static Bitmap loadLocalArticleThumbnail(Context context, long entryId) {
+        try {
+            File dir = new File(RssStore.articlesDir(context), String.valueOf(entryId));
+            File[] files = dir.listFiles();
+            if (files == null) return null;
+            java.util.Arrays.sort(files, (left, right) ->
+                    left.getName().compareToIgnoreCase(right.getName()));
+            for (File file : files) {
+                if (file == null || !file.isFile()) continue;
+                String name = file.getName().toLowerCase(Locale.US);
+                if (!name.startsWith("img_")) continue;
+                if (!(name.endsWith(".jpg") || name.endsWith(".jpeg")
+                        || name.endsWith(".png") || name.endsWith(".gif")
+                        || name.endsWith(".webp") || name.endsWith(".bmp"))) {
+                    continue;
+                }
+                Bitmap bitmap = decodeSampledImage(file);
+                if (bitmap != null) {
+                    AppLog.log("RSS", "thumbnail local article entry=" + entryId
+                            + " file=" + file.getName());
+                    return bitmap;
+                }
+            }
+        } catch (Exception ignored) {
+            // Best effort.
+        }
+        return null;
+    }
+
+    private static Bitmap decodeSampledImage(File file) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight);
+            return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static Bitmap decodeSampledImage(byte[] data) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight);
+            return BitmapFactory.decodeByteArray(data, 0, data.length, options);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static int sampleSize(int width, int height) {
+        int max = Math.max(width, height);
+        int sample = 1;
+        while (max / sample > 1200) sample *= 2;
+        return sample;
     }
 
     private static long parseDate(String raw) {

@@ -374,6 +374,24 @@ final class RssTextExtractor {
         return result.toString();
     }
 
+    static String firstImageUrl(String html, String pageUrl) {
+        if (html == null || html.isEmpty()) return "";
+        Matcher matcher = IMG_PATTERN.matcher(html);
+        while (matcher.find()) {
+            String tag = matcher.group();
+            String src = chooseImageSrc(tag);
+            if (src == null) continue;
+            src = decodeHtmlEntities(src.trim());
+            if (src.isEmpty() || src.startsWith("data:") || isPlaceholderUrl(src)) continue;
+            if (src.startsWith("//")) src = "https:" + src;
+            String resolved = RssFetcher.resolveUrl(pageUrl, src);
+            if (resolved.startsWith("http://") || resolved.startsWith("https://")) {
+                return resolved;
+            }
+        }
+        return "";
+    }
+
     private static String chooseImageSrc(String tag) {
         Matcher lazy = LAZY_SRC_PATTERN.matcher(tag);
         while (lazy.find()) {

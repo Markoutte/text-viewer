@@ -2,6 +2,7 @@ package com.markoutte.textviewer;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.util.TypedValue;
@@ -16,14 +17,24 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** List of entries for one RSS subscription. */
 public class RssFeedActivity extends Activity {
     static final String EXTRA_FEED_ID = "com.markoutte.textviewer.extra.RSS_FEED_ID";
+
+    private static final ExecutorService THUMBNAIL_EXECUTOR = Executors.newFixedThreadPool(2,
+            runnable -> {
+                Thread thread = new Thread(runnable, "rss-thumbnail");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     private long feedId;
     private TextView titleView;
@@ -335,6 +346,60 @@ public class RssFeedActivity extends Activity {
         card.addView(title, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        boolean hasThumbnail = (entry.imageUrl != null && !entry.imageUrl.trim().isEmpty())
+                || hasLocalArticleImage(entry.id);
+        if (hasThumbnail) {
+            final ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            thumb.setBackgroundColor(color(R.color.surface));
+            thumb.setVisibility(View.GONE);
+            LinearLayout.LayoutParams thumbParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            thumbParams.topMargin = dp(8);
+            thumbParams.gravity = Gravity.CENTER_HORIZONTAL;
+            card.addView(thumb, thumbParams);
+            final long thumbEntryId = entry.id;
+            final RssStore.Entry thumbEntry = entry;
+            final android.content.Context appContext = getApplicationContext();
+            thumb.setTag(thumbEntryId);
+            THUMBNAIL_EXECUTOR.execute(() -> {
+                Bitmap bitmap = RssFetcher.loadEntryThumbnail(appContext, thumbEntry);
+                if (bitmap == null) return;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Object tag = thumb.getTag();
+                    if (!(tag instanceof Long) || ((Long) tag) != thumbEntryId) return;
+                    if (!thumb.isAttachedToWindow()) return;
+                    int cardWidth = card.getWidth()
+                            - card.getPaddingLeft() - card.getPaddingRight();
+                    if (cardWidth <= 0) {
+                        cardWidth = getResources().getDisplayMetrics().widthPixels
+                                - dp(32) - dp(28);
+                    }
+                    int maxHeight = getResources().getDisplayMetrics().heightPixels;
+                    int bitmapWidth = Math.max(1, bitmap.getWidth());
+                    int bitmapHeight = Math.max(1, bitmap.getHeight());
+                    int targetWidth = Math.max(1, cardWidth);
+                    int targetHeight = Math.max(1, Math.round(
+                            (float) targetWidth * bitmapHeight / bitmapWidth));
+                    if (targetHeight > maxHeight) {
+                        targetHeight = maxHeight;
+                        targetWidth = Math.max(1, Math.round(
+                                (float) maxHeight * bitmapWidth / bitmapHeight));
+                    }
+                    LinearLayout.LayoutParams params =
+                            (LinearLayout.LayoutParams) thumb.getLayoutParams();
+                    params.width = targetWidth;
+                    params.height = targetHeight;
+                    params.gravity = Gravity.CENTER_HORIZONTAL;
+                    thumb.setLayoutParams(params);
+                    thumb.setImageBitmap(bitmap);
+                    thumb.setVisibility(View.VISIBLE);
+                });
+            });
+        }
+
         String snippet = entrySnippet(entry);
         if (!snippet.isEmpty()) {
             TextView body = new TextView(this);
@@ -408,8 +473,31 @@ public class RssFeedActivity extends Activity {
         updateSelectionUi();
     }
 
+    private boolean hasLocalArticleImage(long entryId) {
+        try {
+            File dir = new File(RssStore.articlesDir(this), String.valueOf(entryId));
+            File[] files = dir.listFiles();
+            if (files == null) return false;
+            for (File file : files) {
+                if (file == null || !file.isFile()) continue;
+                String name = file.getName().toLowerCase(java.util.Locale.US);
+                if (name.startsWith("img_") && (name.endsWith(".jpg")
+                        || name.endsWith(".jpeg") || name.endsWith(".png")
+                        || name.endsWith(".gif") || name.endsWith(".webp")
+                        || name.endsWith(".bmp"))) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+            // Best effort.
+        }
+        return false;
+    }
+
     private static String entrySnippet(RssStore.Entry entry) {
-        String text = firstNonEmpty(entry.extractedText, entry.content, entry.summary);
+        // Always prefer the original RSS description/content for list cards,
+        // even after the full article text has been extracted.
+        String text = firstNonEmpty(entry.content, entry.summary, entry.extractedText);
         if (text == null) return "";
         String clean = RssFetcher.cleanHtml(text).replaceAll("\\s+", " ").trim();
         if (clean.length() > 240) clean = clean.substring(0, 240) + "…";
