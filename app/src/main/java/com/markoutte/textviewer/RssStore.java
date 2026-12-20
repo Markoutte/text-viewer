@@ -1,0 +1,475 @@
+package com.markoutte.textviewer;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.net.Uri;
+import android.util.Xml;
+
+import org.xmlpull.v1.XmlPullParser;
+
+import java.io.File;
+import java.io.InputStream;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** SQLite-backed storage and OPML import for RSS subscriptions. */
+final class RssStore {
+    private static RssDatabase database;
+
+    private RssStore() {
+    }
+
+    static final class Feed {
+        long id;
+        String url;
+        String title;
+        String siteUrl;
+        String faviconFile;
+        String imageUrl;
+        long lastUpdated;
+        int unreadCount;
+        String summary;
+        long summaryUpdated;
+    }
+
+    static final class Entry {
+        long id;
+        long feedId;
+        String guid;
+        String title;
+        String link;
+        String summary;
+        String content;
+        String extractedText;
+        long publishedAt;
+        long fetchedAt;
+        boolean read;
+        boolean saved;
+    }
+
+    private static synchronized SQLiteDatabase db(Context context) {
+        if (database == null) database = new RssDatabase(context);
+        return database.getWritableDatabase();
+    }
+
+    static File faviconDir(Context context) {
+        File dir = new File(RssDatabase.rssDir(context), "favicons");
+        if (!dir.isDirectory()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    static File articlesDir(Context context) {
+        File dir = new File(RssDatabase.rssDir(context), "articles");
+        if (!dir.isDirectory()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    static File articleDir(Context context, long entryId) {
+        File dir = new File(articlesDir(context), String.valueOf(entryId));
+        if (!dir.isDirectory()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    static File articleHtmlFile(Context context, long entryId) {
+        return new File(articleDir(context, entryId), "article.html");
+    }
+
+    static File prepareArticleDir(Context context, long entryId) {
+        File dir = new File(articlesDir(context), String.valueOf(entryId));
+        deleteRecursive(dir);
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        return dir;
+    }
+
+    static void writeArticleHtml(Context context, long entryId, String html) {
+        if (context == null || entryId <= 0 || html == null) return;
+        File file = articleHtmlFile(context, entryId);
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(file, false)) {
+            out.write(html.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+        } catch (Exception failure) {
+            AppLog.log("RSS", "article html save failed id=" + entryId + " error=" + failure);
+        }
+    }
+
+    private static void deleteRecursive(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) deleteRecursive(child);
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    static File faviconFile(Context context, String name) {
+        if (name == null || name.trim().isEmpty()) return null;
+        return new File(faviconDir(context), name.trim());
+    }
+
+    static String normalizeUrl(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.isEmpty()) return "";
+        if (value.startsWith("feed://")) value = "http://" + value.substring(7);
+        if (!value.matches("(?i)^[a-z][a-z0-9+.-]*://.*")) value = "https://" + value;
+        try {
+            URI uri = new URI(value);
+            String scheme = uri.getScheme();
+            if (scheme == null || uri.getHost() == null) return "";
+            scheme = scheme.toLowerCase(Locale.US);
+            if (!"http".equals(scheme) && !"https".equals(scheme)) return "";
+            return uri.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    static String fallbackTitle(String url) {
+        try {
+            URI uri = new URI(url);
+            String host = uri.getHost();
+            return host == null ? url : host;
+        } catch (Exception ignored) {
+            return url == null ? "" : url;
+        }
+    }
+
+    static synchronized List<Feed> getFeeds(Context context) {
+        List<Feed> result = new ArrayList<>();
+        SQLiteDatabase sql = db(context);
+        String query = "SELECT f.id,f.url,f.title,f.site_url,f.favicon_file,f.image_url,"
+                + "f.last_updated,"
+                + "(SELECT COUNT(*) FROM entries e WHERE e.feed_id=f.id AND e.is_read=0),"
+                + "f.summary,f.summary_updated "
+                + "FROM feeds f ORDER BY COALESCE(NULLIF(f.title,''), f.url) COLLATE NOCASE";
+        try (Cursor cursor = sql.rawQuery(query, null)) {
+            while (cursor.moveToNext()) {
+                Feed feed = new Feed();
+                feed.id = cursor.getLong(0);
+                feed.url = cursor.getString(1);
+                feed.title = cursor.getString(2);
+                feed.siteUrl = cursor.getString(3);
+                feed.faviconFile = cursor.getString(4);
+                feed.imageUrl = cursor.getString(5);
+                feed.lastUpdated = cursor.getLong(6);
+                feed.unreadCount = cursor.getInt(7);
+                feed.summary = cursor.getString(8);
+                feed.summaryUpdated = cursor.getLong(9);
+                result.add(feed);
+            }
+        } catch (Exception failure) {
+            AppLog.log("RSS", "getFeeds failed: " + failure);
+        }
+        return result;
+    }
+
+    static synchronized Feed getFeed(Context context, long feedId) {
+        SQLiteDatabase sql = db(context);
+        String query = "SELECT f.id,f.url,f.title,f.site_url,f.favicon_file,f.image_url,"
+                + "f.last_updated,"
+                + "(SELECT COUNT(*) FROM entries e WHERE e.feed_id=f.id AND e.is_read=0),"
+                + "f.summary,f.summary_updated "
+                + "FROM feeds f WHERE f.id=?";
+        try (Cursor cursor = sql.rawQuery(query, new String[]{String.valueOf(feedId)})) {
+            if (cursor.moveToFirst()) {
+                Feed feed = new Feed();
+                feed.id = cursor.getLong(0);
+                feed.url = cursor.getString(1);
+                feed.title = cursor.getString(2);
+                feed.siteUrl = cursor.getString(3);
+                feed.faviconFile = cursor.getString(4);
+                feed.imageUrl = cursor.getString(5);
+                feed.lastUpdated = cursor.getLong(6);
+                feed.unreadCount = cursor.getInt(7);
+                feed.summary = cursor.getString(8);
+                feed.summaryUpdated = cursor.getLong(9);
+                return feed;
+            }
+        } catch (Exception failure) {
+            AppLog.log("RSS", "getFeed failed: " + failure);
+        }
+        return null;
+    }
+
+    static synchronized Feed findFeedByUrl(Context context, String normalizedUrl) {
+        if (normalizedUrl == null || normalizedUrl.isEmpty()) return null;
+        SQLiteDatabase sql = db(context);
+        try (Cursor cursor = sql.query("feeds", new String[]{"id"},
+                "url=?", new String[]{normalizedUrl}, null, null, null)) {
+            if (cursor.moveToFirst()) return getFeed(context, cursor.getLong(0));
+        } catch (Exception ignored) {
+            // Ignore lookup failure.
+        }
+        return null;
+    }
+
+    static synchronized long addFeed(Context context, String rawUrl, String title) {
+        String url = normalizeUrl(rawUrl);
+        if (url.isEmpty()) return -1L;
+        if (findFeedByUrl(context, url) != null) return -1L;
+        ContentValues values = new ContentValues();
+        values.put("url", url);
+        String cleanTitle = title == null ? "" : title.trim();
+        values.put("title", cleanTitle.isEmpty() ? fallbackTitle(url) : cleanTitle);
+        values.put("created_at", System.currentTimeMillis());
+        try {
+            return db(context).insertOrThrow("feeds", null, values);
+        } catch (Exception failure) {
+            AppLog.log("RSS", "addFeed failed url=" + url + " error=" + failure);
+            return -1L;
+        }
+    }
+
+    static synchronized void updateFeedMetadata(Context context, long feedId, String title,
+                                                String siteUrl, String imageUrl, long now) {
+        if (feedId <= 0) return;
+        ContentValues values = new ContentValues();
+        if (title != null && !title.trim().isEmpty()) values.put("title", title.trim());
+        if (siteUrl != null && !siteUrl.trim().isEmpty()) values.put("site_url", siteUrl.trim());
+        if (imageUrl != null && !imageUrl.trim().isEmpty()) values.put("image_url", imageUrl.trim());
+        values.put("last_updated", now);
+        try {
+            db(context).update("feeds", values, "id=?", new String[]{String.valueOf(feedId)});
+        } catch (Exception ignored) {
+            // Best effort.
+        }
+    }
+
+    static synchronized void updateFeedUrl(Context context, long feedId, String rawUrl) {
+        String url = normalizeUrl(rawUrl);
+        if (feedId <= 0 || url.isEmpty()) return;
+        ContentValues values = new ContentValues();
+        values.put("url", url);
+        try {
+            db(context).update("feeds", values, "id=?", new String[]{String.valueOf(feedId)});
+        } catch (Exception ignored) {
+            // Best effort.
+        }
+    }
+
+    static synchronized void updateFeedFavicon(Context context, long feedId, String fileName) {
+        if (feedId <= 0) return;
+        ContentValues values = new ContentValues();
+        values.put("favicon_file", fileName == null ? "" : fileName);
+        try {
+            db(context).update("feeds", values, "id=?", new String[]{String.valueOf(feedId)});
+        } catch (Exception ignored) {
+            // Best effort.
+        }
+    }
+
+    static synchronized void updateFeedSummary(Context context, long feedId,
+                                               String summary, long timestamp) {
+        if (feedId <= 0) return;
+        ContentValues values = new ContentValues();
+        values.put("summary", summary == null ? "" : summary);
+        values.put("summary_updated", timestamp);
+        try {
+            db(context).update("feeds", values, "id=?", new String[]{String.valueOf(feedId)});
+        } catch (Exception ignored) {
+            // Best effort.
+        }
+    }
+
+    /** Returns true if the entry was newly inserted. */
+    static synchronized boolean upsertEntry(Context context, long feedId, Entry entry) {
+        if (feedId <= 0 || entry == null) return false;
+        String guid = entry.guid == null ? "" : entry.guid.trim();
+        if (guid.isEmpty()) guid = entry.link == null ? "" : entry.link.trim();
+        if (guid.isEmpty()) guid = (entry.title == null ? "" : entry.title) + "|" + entry.publishedAt;
+        entry.guid = guid;
+        SQLiteDatabase sql = db(context);
+        long existingId = -1;
+        try (Cursor cursor = sql.query("entries", new String[]{"id"},
+                "feed_id=? AND guid=?", new String[]{String.valueOf(feedId), guid},
+                null, null, null)) {
+            if (cursor.moveToFirst()) existingId = cursor.getLong(0);
+        } catch (Exception ignored) {
+            // Fall through to insert.
+        }
+        ContentValues values = new ContentValues();
+        values.put("title", entry.title == null ? "" : entry.title);
+        values.put("link", entry.link == null ? "" : entry.link);
+        values.put("summary", entry.summary == null ? "" : entry.summary);
+        values.put("content", entry.content == null ? "" : entry.content);
+        values.put("published_at", entry.publishedAt);
+        values.put("fetched_at", entry.fetchedAt);
+        try {
+            if (existingId >= 0) {
+                sql.update("entries", values, "id=?", new String[]{String.valueOf(existingId)});
+                return false;
+            }
+            values.put("feed_id", feedId);
+            values.put("guid", guid);
+            values.put("is_read", 0);
+            values.put("is_saved", 0);
+            long id = sql.insertOrThrow("entries", null, values);
+            entry.id = id;
+            AppLog.log("RSS", "entry added feed=" + feedId + " id=" + id
+                    + " title=" + entry.title);
+            return true;
+        } catch (Exception failure) {
+            AppLog.log("RSS", "upsertEntry failed feed=" + feedId + " error=" + failure);
+            return false;
+        }
+    }
+
+    static synchronized List<Entry> getEntries(Context context, long feedId) {
+        List<Entry> result = new ArrayList<>();
+        SQLiteDatabase sql = db(context);
+        try (Cursor cursor = sql.query("entries",
+                new String[]{"id", "feed_id", "guid", "title", "link", "summary",
+                        "content", "extracted_text", "published_at", "fetched_at", "is_read",
+                        "is_saved"},
+                "feed_id=?", new String[]{String.valueOf(feedId)}, null, null,
+                "published_at DESC, id DESC")) {
+            while (cursor.moveToNext()) result.add(readEntry(cursor));
+        } catch (Exception failure) {
+            AppLog.log("RSS", "getEntries failed: " + failure);
+        }
+        return result;
+    }
+
+    static synchronized Entry getEntry(Context context, long entryId) {
+        SQLiteDatabase sql = db(context);
+        try (Cursor cursor = sql.query("entries",
+                new String[]{"id", "feed_id", "guid", "title", "link", "summary",
+                        "content", "extracted_text", "published_at", "fetched_at", "is_read",
+                        "is_saved"},
+                "id=?", new String[]{String.valueOf(entryId)}, null, null, null)) {
+            if (cursor.moveToFirst()) return readEntry(cursor);
+        } catch (Exception failure) {
+            AppLog.log("RSS", "getEntry failed: " + failure);
+        }
+        return null;
+    }
+
+    private static Entry readEntry(Cursor cursor) {
+        Entry entry = new Entry();
+        entry.id = cursor.getLong(0);
+        entry.feedId = cursor.getLong(1);
+        entry.guid = cursor.getString(2);
+        entry.title = cursor.getString(3);
+        entry.link = cursor.getString(4);
+        entry.summary = cursor.getString(5);
+        entry.content = cursor.getString(6);
+        entry.extractedText = cursor.getString(7);
+        entry.publishedAt = cursor.getLong(8);
+        entry.fetchedAt = cursor.getLong(9);
+        entry.read = cursor.getInt(10) != 0;
+        entry.saved = cursor.getInt(11) != 0;
+        return entry;
+    }
+
+    static synchronized void setEntrySaved(Context context, long entryId, boolean saved) {
+        if (entryId <= 0) return;
+        ContentValues values = new ContentValues();
+        values.put("is_saved", saved ? 1 : 0);
+        try {
+            db(context).update("entries", values, "id=?",
+                    new String[]{String.valueOf(entryId)});
+        } catch (Exception ignored) {
+            // Best effort.
+        }
+    }
+
+    static synchronized void markEntryRead(Context context, long entryId) {
+        if (entryId <= 0) return;
+        ContentValues values = new ContentValues();
+        values.put("is_read", 1);
+        try {
+            db(context).update("entries", values, "id=? AND is_read=0",
+                    new String[]{String.valueOf(entryId)});
+        } catch (Exception ignored) {
+            // Best effort.
+        }
+    }
+
+    static synchronized void saveExtractedText(Context context, long entryId, String text) {
+        if (entryId <= 0) return;
+        ContentValues values = new ContentValues();
+        values.put("extracted_text", text == null ? "" : text);
+        try {
+            db(context).update("entries", values, "id=?",
+                    new String[]{String.valueOf(entryId)});
+        } catch (Exception ignored) {
+            // Best effort.
+        }
+    }
+
+    static synchronized void deleteFeed(Context context, long feedId) {
+        if (feedId <= 0) return;
+        Feed feed = getFeed(context, feedId);
+        SQLiteDatabase sql = db(context);
+        try {
+            sql.delete("entries", "feed_id=?", new String[]{String.valueOf(feedId)});
+            sql.delete("feeds", "id=?", new String[]{String.valueOf(feedId)});
+            File icon = feed == null ? null : faviconFile(context, feed.faviconFile);
+            if (icon != null && icon.isFile()) {
+                //noinspection ResultOfMethodCallIgnored
+                icon.delete();
+            }
+            AppLog.log("RSS", "feed deleted id=" + feedId);
+        } catch (Exception failure) {
+            AppLog.log("RSS", "deleteFeed failed: " + failure);
+        }
+    }
+
+    static int importOpml(Context context, Uri uri) {
+        int added = 0;
+        if (context == null || uri == null) return 0;
+        try (InputStream input = context.getContentResolver().openInputStream(uri)) {
+            if (input == null) return 0;
+            XmlPullParser parser = Xml.newPullParser();
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
+            parser.setInput(input, null);
+            int event = parser.getEventType();
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG
+                        && "outline".equalsIgnoreCase(parser.getName())) {
+                    String xmlUrl = attr(parser, "xmlUrl");
+                    if (xmlUrl == null) xmlUrl = attr(parser, "xmlurl");
+                    if (xmlUrl == null) xmlUrl = attr(parser, "url");
+                    if (xmlUrl != null && !xmlUrl.trim().isEmpty()) {
+                        String title = attr(parser, "title");
+                        if (title == null || title.trim().isEmpty()) {
+                            title = attr(parser, "text");
+                        }
+                        long id = addFeed(context, xmlUrl, title);
+                        if (id > 0) added++;
+                    }
+                }
+                event = parser.next();
+            }
+            AppLog.log("RSS", "OPML imported added=" + added + " uri=" + uri);
+        } catch (Exception failure) {
+            AppLog.log("RSS", "OPML import failed: " + failure);
+        }
+        return added;
+    }
+
+    private static String attr(XmlPullParser parser, String name) {
+        for (int i = 0; i < parser.getAttributeCount(); i++) {
+            if (name.equalsIgnoreCase(parser.getAttributeName(i))) {
+                return parser.getAttributeValue(i);
+            }
+        }
+        return null;
+    }
+}

@@ -7,13 +7,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.LabeledIntent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.transition.ChangeBounds;
@@ -33,6 +37,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -59,6 +64,7 @@ import java.util.Set;
 public class MainActivity extends NotesActivity {
 
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
+    private static final int REQUEST_IMPORT_OPML = 1002;
     private static final String ACTION_NEW_NOTE =
             "com.markoutte.textviewer.action.NEW_NOTE";
     private static final String ACTION_NEW_CANVAS =
@@ -72,11 +78,13 @@ public class MainActivity extends NotesActivity {
     private static final String HOME_PREFS = "home_screen";
     private static final String KEY_SELECTED_PAGE = "selected_page";
     private static final String KEY_PAGE_ORDER_V2 = "page_order_v2";
+    private static final String KEY_PAGE_ORDER_V3 = "page_order_v3";
     private static final int PAGE_RECENT = 0;
     private static final int PAGE_NOTES = 1;
     private static final int PAGE_COMMENTS = 2;
-    private static final int PAGE_ABOUT = 3;
-    private static final int PAGE_COUNT = 4;
+    private static final int PAGE_RSS = 3;
+    private static final int PAGE_ABOUT = 4;
+    private static final int PAGE_COUNT = 5;
     private static final int SHORTCUT_AUDIO = 1;
     private static final int SHORTCUT_PHOTO = 2;
     private static final int SHORTCUT_REMINDER = 3;
@@ -107,6 +115,17 @@ public class MainActivity extends NotesActivity {
     private TextView appInfo;
     private View commentsPillOverlay;
     private LinearLayout commentsActionPill;
+    private LinearLayout rssList;
+    private PullRefreshScrollView rssScroll;
+    private View rssToolbar;
+    private TextView rssStatus;
+    private ImageButton rssAddButton;
+    private ImageButton rssImportButton;
+    private ImageButton rssSummaryButton;
+    private boolean rssRefreshing;
+    private final RssSummarizer.Listener rssSummaryListener = () -> {
+        if (!isFinishing() && !isDestroyed()) refreshRssList();
+    };
     private ImageButton commentsSelectButton;
     private ImageButton commentsExportButton;
     private ImageButton commentsSearchButton;
@@ -166,6 +185,19 @@ public class MainActivity extends NotesActivity {
         pageDots = findViewById(R.id.home_page_dots);
         commentsList = findViewById(R.id.all_comments_list);
         commentsScroll = findViewById(R.id.comments_scroll);
+        rssList = findViewById(R.id.rss_list);
+        rssScroll = findViewById(R.id.rss_scroll);
+        rssToolbar = findViewById(R.id.rss_toolbar_container);
+        rssStatus = findViewById(R.id.rss_status);
+        rssAddButton = findViewById(R.id.rss_add);
+        rssImportButton = findViewById(R.id.rss_import);
+        rssSummaryButton = findViewById(R.id.rss_summary);
+        updateRssSummaryButton();
+        rssSummaryButton.setOnClickListener(v -> showRssSummaryDialog());
+        rssAddButton.setOnClickListener(v -> showAddSubscriptionDialog());
+        rssImportButton.setOnClickListener(v -> pickOpmlFile());
+        rssScroll.setOnRefreshListener(this::refreshRssFeeds);
+        rssScroll.setOnRefreshCancelListener(() -> RssFetcher.cancelRefresh());
         recentScroll = findViewById(R.id.recent_files_scroll);
         aboutScroll = findViewById(R.id.about_scroll);
         notesToolbarContainer = findViewById(R.id.notes_toolbar_container);
@@ -223,11 +255,11 @@ public class MainActivity extends NotesActivity {
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
         pageHeaders = new View[]{recentToolbar, notesToolbarContainer,
-                commentsToolbar, aboutToolbar};
+                commentsToolbar, rssToolbar, aboutToolbar};
         bottomChromes = new View[]{recentActionPill, actionPill,
-                commentsActionPill, aboutInfoPill};
+                commentsActionPill, null, aboutInfoPill};
         pageScrolls = new ScrollView[]{recentScroll, scroll,
-                commentsScroll, aboutScroll};
+                commentsScroll, rssScroll, aboutScroll};
         if (pageDots != null) pageDots.setPageCount(PAGE_COUNT);
         for (int i = 0; i < PAGE_COUNT; i++) {
             final int page = i;
@@ -265,6 +297,14 @@ public class MainActivity extends NotesActivity {
                 prefs.edit().putBoolean(KEY_PAGE_ORDER_V2, true).apply();
             }
         }
+        if (!prefs.getBoolean(KEY_PAGE_ORDER_V3, false)) {
+            int old = prefs.getInt(KEY_SELECTED_PAGE, PAGE_RECENT);
+            int mapped = old == 0 ? PAGE_RECENT
+                    : (old == 1 ? PAGE_NOTES
+                    : (old == 2 ? PAGE_COMMENTS : PAGE_ABOUT));
+            prefs.edit().putInt(KEY_SELECTED_PAGE, mapped)
+                    .putBoolean(KEY_PAGE_ORDER_V3, true).apply();
+        }
         int page = prefs.getInt(KEY_SELECTED_PAGE, PAGE_RECENT);
         return Math.max(0, Math.min(PAGE_COUNT - 1, page));
     }
@@ -293,10 +333,14 @@ public class MainActivity extends NotesActivity {
         } else if (page == PAGE_RECENT) {
             refreshRecentFiles();
             resetScrollTracking(page);
+        } else if (page == PAGE_RSS) {
+            refreshRssList();
+            resetScrollTracking(page);
         }
         applyBottomTranslation(PAGE_NOTES);
         applyBottomTranslation(PAGE_COMMENTS);
         applyBottomTranslation(PAGE_RECENT);
+        applyBottomTranslation(PAGE_RSS);
         applyBottomTranslation(PAGE_ABOUT);
     }
 
@@ -317,11 +361,14 @@ public class MainActivity extends NotesActivity {
                 Math.min(1f, Math.abs(position - PAGE_COMMENTS)));
         pagerPillDistance[PAGE_RECENT] = Math.max(0f,
                 Math.min(1f, Math.abs(position - PAGE_RECENT)));
+        pagerPillDistance[PAGE_RSS] = Math.max(0f,
+                Math.min(1f, Math.abs(position - PAGE_RSS)));
         pagerPillDistance[PAGE_ABOUT] = Math.max(0f,
                 Math.min(1f, Math.abs(position - PAGE_ABOUT)));
         applyBottomTranslation(PAGE_NOTES);
         applyBottomTranslation(PAGE_COMMENTS);
         applyBottomTranslation(PAGE_RECENT);
+        applyBottomTranslation(PAGE_RSS);
         applyBottomTranslation(PAGE_ABOUT);
     }
 
@@ -948,6 +995,10 @@ public class MainActivity extends NotesActivity {
         }
     }
 
+    private int color(int resId) {
+        return getResources().getColor(resId);
+    }
+
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -1112,11 +1163,459 @@ public class MainActivity extends NotesActivity {
         StorageAccess.rememberAccess(this);
         refreshRecentFiles();
         refreshCommentsList();
+        RssSummarizer.registerListener(rssSummaryListener);
+        refreshRssList();
         if (pager != null) {
             showPageChrome(currentPage);
             resetScrollTracking(currentPage);
             updatePillPagerOffsets(pager.getCurrentPosition());
         }
+    }
+
+    private void refreshRssList() {
+        if (rssList == null) return;
+        updateRssSummaryButton();
+        rssList.removeAllViews();
+        List<RssStore.Feed> feeds = RssStore.getFeeds(this);
+        AppLog.log("RSS", "feed list refreshed count=" + feeds.size());
+        if (feeds.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText(R.string.rss_empty);
+            empty.setTextColor(color(R.color.text_secondary));
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(40), 0, dp(40));
+            rssList.addView(empty, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            return;
+        }
+        for (final RssStore.Feed feed : feeds) {
+            rssList.addView(buildRssFeedCard(feed), rssCardParams());
+        }
+    }
+
+    private LinearLayout.LayoutParams rssCardParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(8);
+        return params;
+    }
+
+    private View buildRssFeedCard(final RssStore.Feed feed) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setBackgroundResource(R.drawable.note_card_background);
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+
+        FrameLayout iconBox = new FrameLayout(this);
+        Bitmap icon = null;
+        File iconFile = RssStore.faviconFile(this, feed.faviconFile);
+        if (iconFile != null && iconFile.isFile()) {
+            icon = BitmapFactory.decodeFile(iconFile.getAbsolutePath());
+        }
+        if (icon != null) {
+            ImageView image = new ImageView(this);
+            image.setImageBitmap(icon);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            image.setPadding(dp(2), dp(2), dp(2), dp(2));
+            iconBox.addView(image, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            TextView letter = new TextView(this);
+            String title = feed.title == null ? "" : feed.title.trim();
+            if (title.isEmpty()) title = RssStore.fallbackTitle(feed.url);
+            letter.setText(title.isEmpty() ? "?" : title.substring(0, 1).toUpperCase(Locale.getDefault()));
+            letter.setTextColor(Color.WHITE);
+            letter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+            letter.setTypeface(Typeface.DEFAULT_BOLD);
+            letter.setGravity(Gravity.CENTER);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(color(R.color.accent));
+            letter.setBackground(circle);
+            iconBox.addView(letter, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        card.addView(iconBox, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        LinearLayout textBox = new LinearLayout(this);
+        textBox.setOrientation(LinearLayout.VERTICAL);
+        TextView titleView = new TextView(this);
+        String title = feed.title == null || feed.title.trim().isEmpty()
+                ? RssStore.fallbackTitle(feed.url) : feed.title.trim();
+        titleView.setText(title);
+        titleView.setTextColor(color(R.color.text_primary));
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleView.setMaxLines(2);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        textBox.addView(titleView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView unreadView = new TextView(this);
+        unreadView.setText(getString(R.string.rss_unread_count, feed.unreadCount));
+        unreadView.setTextColor(color(feed.unreadCount > 0
+                ? R.color.accent : R.color.text_secondary));
+        unreadView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        LinearLayout.LayoutParams unreadParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        unreadParams.topMargin = dp(3);
+        textBox.addView(unreadView, unreadParams);
+        if (RssSummarizer.isEnabled(this)) {
+            String pendingSummary = RssSummarizer.getPendingSummary(feed.id);
+            boolean updating = pendingSummary == null || pendingSummary.trim().isEmpty();
+            if (RssSummarizer.isSummarizing(feed.id)
+                    || (updating && RssSummarizer.isUpdateSessionActive())) {
+                ShimmerTextView processingView = new ShimmerTextView(this);
+                processingView.setText(R.string.rss_summary_processing);
+                processingView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                LinearLayout.LayoutParams processingParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                processingParams.topMargin = dp(4);
+                textBox.addView(processingView, processingParams);
+            } else {
+                String shownSummary = pendingSummary != null && !pendingSummary.trim().isEmpty()
+                        ? pendingSummary.trim()
+                        : (feed.summary == null ? "" : feed.summary.trim());
+                if (!shownSummary.isEmpty()) {
+                    TextView summaryView = new TextView(this);
+                    summaryView.setText(shownSummary);
+                    summaryView.setTextColor(color(R.color.text_secondary));
+                    summaryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                    LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    summaryParams.topMargin = dp(4);
+                    textBox.addView(summaryView, summaryParams);
+                }
+            }
+        }
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textParams.leftMargin = dp(12);
+        card.addView(textBox, textParams);
+
+        card.setOnClickListener(v -> {
+            AppLog.log("RSS", "feed card click id=" + feed.id + " title=" + title
+                    + " unread=" + feed.unreadCount);
+            Intent intent = new Intent(this, RssFeedActivity.class);
+            intent.putExtra(RssFeedActivity.EXTRA_FEED_ID, feed.id);
+            startActivity(intent);
+        });
+        card.setOnLongClickListener(v -> {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.rss_delete)
+                    .setMessage(getString(R.string.rss_delete_confirm, title))
+                    .setPositiveButton(R.string.rss_delete, (dialog, which) -> {
+                        RssStore.deleteFeed(this, feed.id);
+                        refreshRssList();
+                        Toast.makeText(this, R.string.rss_deleted,
+                                Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return true;
+        });
+        return card;
+    }
+
+    private void updateRssSummaryButton() {
+        if (rssSummaryButton != null) {
+            int mode = RssSummarizer.getMode(this);
+            boolean enabled = mode != RssSummarizer.MODE_NONE;
+            rssSummaryButton.setColorFilter(color(enabled
+                    ? R.color.accent : R.color.text_secondary));
+            rssSummaryButton.setAlpha(enabled ? 1f : 0.65f);
+            String desc = getString(R.string.rss_summary_option);
+            if (mode == RssSummarizer.MODE_SHORT) {
+                desc += ": " + getString(R.string.rss_summary_short);
+            } else if (mode == RssSummarizer.MODE_SMART) {
+                desc += ": " + getString(R.string.rss_summary_smart);
+            } else {
+                desc += ": " + getString(R.string.rss_summary_none);
+            }
+            rssSummaryButton.setContentDescription(desc);
+        }
+    }
+
+    private void showRssSummaryDialog() {
+        String[] items = {
+                getString(R.string.rss_summary_none),
+                getString(R.string.rss_summary_short),
+                getString(R.string.rss_summary_smart)
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.rss_summary_option)
+                .setItems(items, (dialog, which) -> applyRssSummaryMode(which))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void applyRssSummaryMode(int mode) {
+        if (mode == RssSummarizer.MODE_SMART && !QwenModel.isInstalled(this)) {
+            showQwenDownloadDialog();
+            return;
+        }
+        RssSummarizer.cancelAll();
+        RssSummarizer.setMode(this, mode);
+        updateRssSummaryButton();
+        AppLog.log("RSS", "summary mode=" + mode);
+        refreshRssList();
+        if (mode == RssSummarizer.MODE_NONE) {
+            if (rssStatus != null) rssStatus.setVisibility(View.GONE);
+            return;
+        }
+        Toast.makeText(this,
+                mode == RssSummarizer.MODE_SMART
+                        ? R.string.rss_summary_smart : R.string.rss_summary_short,
+                Toast.LENGTH_SHORT).show();
+        startRssSummarizing();
+    }
+
+    private void startRssSummarizing() {
+        if (rssStatus != null) {
+            rssStatus.setVisibility(View.VISIBLE);
+            rssStatus.setText(R.string.rss_summary_updating);
+        }
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            try {
+                RssSummarizer.summarizeAll(app);
+            } catch (Throwable failure) {
+                AppLog.log("RSS", "summarizeAll failed: " + failure);
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                updateRssSummaryButton();
+                refreshRssList();
+                if (rssStatus != null && !rssRefreshing
+                        && !RssSummarizer.isAnySummarizing()) {
+                    rssStatus.setVisibility(View.GONE);
+                }
+            });
+        }, "rss-summary").start();
+    }
+
+    private void showQwenDownloadDialog() {
+        if (QwenModel.isDownloading()) {
+            Toast.makeText(this, getString(R.string.rss_qwen_downloading,
+                    Math.max(0, QwenModel.getPercent())), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.rss_qwen_download_title)
+                .setMessage(R.string.rss_qwen_download_message)
+                .setPositiveButton(R.string.rss_qwen_download_action,
+                        (dialog, which) -> downloadQwenModel())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void downloadQwenModel() {
+        if (rssStatus != null) {
+            rssStatus.setVisibility(View.VISIBLE);
+            rssStatus.setText(getString(R.string.rss_qwen_downloading, 0));
+        }
+        QwenModel.startDownload(this, new QwenModel.Listener() {
+            @Override
+            public void onProgress(int percent) {
+                if (isFinishing() || isDestroyed() || rssStatus == null) return;
+                rssStatus.setVisibility(View.VISIBLE);
+                rssStatus.setText(getString(R.string.rss_qwen_downloading, percent));
+            }
+
+            @Override
+            public void onFinished(boolean success) {
+                if (isFinishing() || isDestroyed()) return;
+                if (success) {
+                    Toast.makeText(MainActivity.this, R.string.rss_qwen_downloaded,
+                            Toast.LENGTH_SHORT).show();
+                    applyRssSummaryMode(RssSummarizer.MODE_SMART);
+                } else {
+                    if (rssStatus != null) rssStatus.setVisibility(View.GONE);
+                    Toast.makeText(MainActivity.this, R.string.rss_qwen_download_failed,
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+    }
+
+    private void showAddSubscriptionDialog() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setHint(R.string.rss_url_hint);
+        FrameLayout wrapper = new FrameLayout(this);
+        int pad = dp(20);
+        wrapper.setPadding(pad, dp(6), pad, 0);
+        wrapper.addView(input, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.rss_add_title)
+                .setView(wrapper)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String raw = input.getText() == null ? "" : input.getText().toString();
+                    String url = RssStore.normalizeUrl(raw);
+                    AppLog.log("RSS", "add subscription input=" + raw + " normalized=" + url);
+                    if (url.isEmpty()) {
+                        Toast.makeText(this, R.string.rss_add_invalid,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (RssStore.findFeedByUrl(this, url) != null) {
+                        Toast.makeText(this, R.string.rss_add_exists,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    long id = RssStore.addFeed(this, url, RssStore.fallbackTitle(url));
+                    if (id <= 0) {
+                        Toast.makeText(this, R.string.rss_add_failed,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    AppLog.log("RSS", "subscription added feed=" + id + " url=" + url);
+                    dialog.dismiss();
+                    Toast.makeText(this, R.string.rss_added, Toast.LENGTH_SHORT).show();
+                    refreshRssList();
+                    startRssRefresh(id);
+                }));
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+        input.requestFocus();
+    }
+
+    private void refreshRssFeeds() {
+        startRssRefresh(-1);
+    }
+
+    private void startRssRefresh(long feedId) {
+        if (rssRefreshing) {
+            AppLog.log("RSS", "refresh click ignored: already refreshing");
+            return;
+        }
+        AppLog.log("RSS", "refresh start feedId=" + feedId
+                + (feedId > 0 ? " single" : " all"));
+        rssRefreshing = true;
+        if (rssScroll != null) rssScroll.setRefreshing(true);
+        if (rssStatus != null) {
+            rssStatus.setVisibility(View.VISIBLE);
+            rssStatus.setText(R.string.rss_refreshing);
+        }
+        RssFetcher.RefreshListener listener = new RssFetcher.RefreshListener() {
+            @Override
+            public void onProgress(int done, int total) {
+                if (isFinishing() || isDestroyed() || rssStatus == null) return;
+                AppLog.log("RSS", "refresh progress " + done + "/" + total);
+                rssStatus.setVisibility(View.VISIBLE);
+                rssStatus.setText(getString(R.string.rss_refreshing_progress, done, total));
+            }
+
+            @Override
+            public void onCancelled() {
+                rssRefreshing = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (rssScroll != null) rssScroll.setRefreshing(false);
+                refreshRssList();
+                if (rssStatus != null) rssStatus.setVisibility(View.GONE);
+                Toast.makeText(MainActivity.this, R.string.rss_refresh_cancelled,
+                        Toast.LENGTH_SHORT).show();
+                AppLog.log("RSS", "refresh cancelled (UI)");
+            }
+
+            @Override
+            public void onFinished(int added, int failed) {
+                rssRefreshing = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (rssScroll != null) rssScroll.setRefreshing(false);
+                refreshRssList();
+                if (rssStatus != null) {
+                    rssStatus.setVisibility(View.VISIBLE);
+                    String text = failed > 0
+                            ? getString(R.string.rss_refresh_done_failed, added, failed)
+                            : getString(R.string.rss_refresh_done, added);
+                    rssStatus.setText(text);
+                    rssStatus.postDelayed(() -> {
+                        if (rssStatus != null && !rssRefreshing) {
+                            rssStatus.setVisibility(View.GONE);
+                        }
+                    }, 3000L);
+                }
+                AppLog.log("RSS", "refresh finished added=" + added + " failed=" + failed);
+            }
+        };
+        if (feedId > 0) RssFetcher.refreshFeed(this, feedId, listener);
+        else RssFetcher.refreshAll(this, listener);
+    }
+
+    private void pickOpmlFile() {
+        AppLog.log("RSS", "OPML picker opened");
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "text/xml", "application/xml", "text/x-opml",
+                "application/x-opml", "application/octet-stream"
+        });
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_OPML);
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.rss_import_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void importOpmlSubscriptions(final Uri uri) {
+        AppLog.log("RSS", "OPML import start uri=" + uri);
+        try {
+            getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) {
+            // Temporary read grant is enough for this import.
+        }
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            int added = -1;
+            try {
+                added = RssStore.importOpml(app, uri);
+            } catch (Exception failure) {
+                AppLog.log("RSS", "OPML import failed: " + failure);
+            }
+            final int result = added;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                AppLog.log("RSS", "OPML import result added=" + result + " uri=" + uri);
+                if (result < 0) {
+                    Toast.makeText(this, R.string.rss_import_failed,
+                            Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, getString(R.string.rss_import_done, result),
+                            Toast.LENGTH_SHORT).show();
+                    refreshRssList();
+                }
+            });
+        }, "rss-opml").start();
+    }
+
+    @Override
+    protected void onPause() {
+        RssSummarizer.unregisterListener(rssSummaryListener);
+        super.onPause();
     }
 
     private void pickFile() {
@@ -1174,6 +1673,11 @@ public class MainActivity extends NotesActivity {
         }
         if (requestCode == NewDocument.REQUEST_CODE) {
             NewDocument.openCreated(this, data);
+            return;
+        }
+        if (requestCode == REQUEST_IMPORT_OPML) {
+            Uri uri = data.getData();
+            if (uri != null) importOpmlSubscriptions(uri);
             return;
         }
         if (requestCode != REQUEST_OPEN_DOCUMENT) {

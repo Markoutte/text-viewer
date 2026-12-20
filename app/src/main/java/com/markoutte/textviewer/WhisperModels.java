@@ -409,6 +409,9 @@ final class WhisperModels {
                 }
                 container.addView(row, rowParams);
             }
+            container.addView(buildQwenModelRow(activity), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
         };
         registerListener(listener);
         dialog.setOnDismissListener(d -> {
@@ -417,6 +420,96 @@ final class WhisperModels {
         });
         refreshRef[0].run();
         dialog.show();
+    }
+
+    private static LinearLayout buildQwenModelRow(final Activity activity) {
+        boolean installed = QwenModel.isInstalled(activity);
+        boolean downloading = QwenModel.isDownloading();
+        int percent = QwenModel.getPercent();
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setBackgroundResource(R.drawable.dialog_input_background);
+        int rowPadH = dp(activity, 12);
+        row.setPadding(rowPadH, dp(activity, 10), rowPadH, dp(activity, 10));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.bottomMargin = dp(activity, 10);
+
+        TextView title = new TextView(activity);
+        title.setText(activity.getString(R.string.qwen_model_name)
+                + " · " + Util.formatBytes(QwenModel.EXPECTED_BYTES));
+        title.setTextColor(color(activity, R.color.text_primary));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        row.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView status = new TextView(activity);
+        StringBuilder statusText = new StringBuilder();
+        if (downloading) {
+            statusText.append(activity.getString(
+                    R.string.whisper_models_downloading, Math.max(0, percent)));
+        } else {
+            if (installed) {
+                statusText.append(activity.getString(
+                        R.string.whisper_models_downloaded_status)).append(" · ");
+            }
+            statusText.append(activity.getString(R.string.qwen_model_desc));
+        }
+        status.setText(statusText.toString());
+        status.setTextColor(color(activity, downloading
+                ? R.color.accent : R.color.text_secondary));
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = dp(activity, 3);
+        row.addView(status, statusParams);
+
+        if (!downloading) {
+            LinearLayout actions = new LinearLayout(activity);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            if (!installed) {
+                TextView download = makeActionButton(activity,
+                        R.string.whisper_models_download, R.color.accent);
+                download.setOnClickListener(v -> QwenModel.startDownload(activity,
+                        new QwenModel.Listener() {
+                            @Override
+                            public void onProgress(int progress) {
+                                // Progress refreshes through WhisperModels listeners.
+                            }
+
+                            @Override
+                            public void onFinished(boolean success) {
+                                Toast.makeText(activity,
+                                        success ? R.string.qwen_model_downloaded
+                                                : R.string.rss_qwen_download_failed,
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                        }));
+                actions.addView(download);
+            } else {
+                TextView delete = makeActionButton(activity,
+                        R.string.whisper_models_delete, R.color.danger);
+                delete.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                        .setMessage(activity.getString(
+                                R.string.whisper_models_delete_confirm,
+                                activity.getString(R.string.qwen_model_name)))
+                        .setPositiveButton(R.string.whisper_models_delete,
+                                (confirm, which) -> QwenModel.deleteModel(activity))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show());
+                actions.addView(delete);
+            }
+            if (actions.getChildCount() > 0) {
+                LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                actionParams.topMargin = dp(activity, 4);
+                row.addView(actions, actionParams);
+            }
+        }
+        return row;
     }
 
     private static TextView makeActionButton(Activity activity, int textRes, int colorRes) {
@@ -944,7 +1037,7 @@ final class WhisperModels {
         if (listener != null) LISTENERS.remove(listener);
     }
 
-    private static void notifyModelsChanged() {
+    static void notifyModelsChanged() {
         MAIN_HANDLER.post(() -> {
             for (Listener listener : LISTENERS) {
                 try {

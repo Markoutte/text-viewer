@@ -122,6 +122,21 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".RssFeedActivity"
+            android:exported="false"
+            android:label="@string/rss_title" />
+
+        <activity
+            android:name=".RssEntryActivity"
+            android:exported="false"
+            android:label="@string/rss_entry_title" />
+
+        <activity
+            android:name=".BrowserActivity"
+            android:exported="false"
+            android:label="@string/browser_title" />
+
+        <activity
             android:name=".ViewerActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true"

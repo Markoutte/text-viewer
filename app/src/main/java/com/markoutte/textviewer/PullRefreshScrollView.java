@@ -1,0 +1,365 @@
+package com.markoutte.textviewer;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.Drawable;
+import android.util.AttributeSet;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
+import android.widget.ScrollView;
+
+/** ScrollView with an animated pull-down-to-refresh indicator. */
+public final class PullRefreshScrollView extends ScrollView {
+    interface OnRefreshListener {
+        void onRefresh();
+    }
+
+    interface OnRefreshCancelListener {
+        void onRefreshCancel();
+    }
+
+    private final int touchSlop;
+    private final int triggerDistance;
+    private final int maxPullDistance;
+    private final int cancelThreshold;
+    private final int indicatorRadius;
+    private final Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Drawable refreshIcon;
+    private OnRefreshListener refreshListener;
+    private OnRefreshCancelListener refreshCancelListener;
+    private boolean cancelDragging;
+    private float cancelStartY;
+    private float refreshIndicatorY;
+    private float cancelMoved;
+    private ValueAnimator returnAnimator;
+    private float downY;
+    private boolean pulling;
+    private boolean refreshing;
+    private float pullDistance;
+    private float indicatorY = -1f;
+    private float indicatorAlpha;
+    private float rotation;
+    private ValueAnimator collapseAnimator;
+    private ValueAnimator spinAnimator;
+    private ValueAnimator hideAnimator;
+
+    public PullRefreshScrollView(Context context) {
+        this(context, null);
+    }
+
+    public PullRefreshScrollView(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        float density = getResources().getDisplayMetrics().density;
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        triggerDistance = Math.round(72f * density);
+        maxPullDistance = Math.round(140f * density);
+        cancelThreshold = Math.round(56f * density);
+        indicatorRadius = Math.round(20f * density);
+        circlePaint.setColor(getResources().getColor(R.color.surface));
+        circlePaint.setStyle(Paint.Style.FILL);
+        borderPaint.setColor(getResources().getColor(R.color.divider));
+        borderPaint.setStyle(Paint.Style.STROKE);
+        borderPaint.setStrokeWidth(Math.max(1f, density));
+        Drawable icon = getResources().getDrawable(R.drawable.ic_reload);
+        refreshIcon = icon == null ? null : icon.mutate();
+        if (refreshIcon != null) {
+            refreshIcon.setTint(getResources().getColor(R.color.accent));
+        }
+        setOverScrollMode(OVER_SCROLL_NEVER);
+    }
+
+    void setOnRefreshListener(OnRefreshListener listener) {
+        refreshListener = listener;
+    }
+
+    void setOnRefreshCancelListener(OnRefreshCancelListener listener) {
+        refreshCancelListener = listener;
+    }
+
+    void setRefreshing(boolean value) {
+        if (value) {
+            if (!refreshing) {
+                refreshing = true;
+                startSpinning();
+            }
+        } else if (refreshing) {
+            refreshing = false;
+            cancelDragging = false;
+            stopSpinning();
+            animateIndicatorAway();
+        }
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (refreshing && action == MotionEvent.ACTION_DOWN
+                && isOnIndicator(event.getX(), event.getY())) {
+            cancelAnimators();
+            cancelDragging = true;
+            cancelStartY = event.getY();
+            refreshIndicatorY = indicatorY;
+            cancelMoved = 0f;
+            return true;
+        }
+        if (!refreshing) cancelDragging = false;
+        if (action == MotionEvent.ACTION_DOWN) {
+            downY = event.getY();
+            if (!refreshing && getScrollY() <= 0) {
+                pulling = false;
+            }
+            return super.onInterceptTouchEvent(event);
+        }
+        if (action == MotionEvent.ACTION_MOVE && !refreshing && getScrollY() <= 0
+                && event.getY() - downY > touchSlop) {
+            pulling = true;
+            cancelAnimators();
+            return true;
+        }
+        return super.onInterceptTouchEvent(event);
+    }
+
+    private boolean isOnIndicator(float x, float y) {
+        if (indicatorY <= 0f) return false;
+        float dx = x - getWidth() / 2f;
+        float dy = y - indicatorY;
+        float hit = indicatorRadius + dp(12);
+        return dx * dx + dy * dy <= hit * hit;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (cancelDragging) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_MOVE) {
+                cancelMoved = Math.max(0f, cancelStartY - event.getY());
+                indicatorY = refreshIndicatorY - cancelMoved;
+                invalidate();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                cancelDragging = false;
+                if (action == MotionEvent.ACTION_UP && cancelMoved >= cancelThreshold) {
+                    refreshing = false;
+                    stopSpinning();
+                    if (refreshCancelListener != null) refreshCancelListener.onRefreshCancel();
+                    animateIndicatorAway();
+                } else {
+                    animateIndicatorBack();
+                }
+                return true;
+            }
+        }
+        if (pulling) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_MOVE) {
+                float raw = Math.max(0f, event.getY() - downY);
+                pullDistance = Math.min(maxPullDistance, raw * 0.55f);
+                updatePullVisuals();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                pulling = false;
+                if (action == MotionEvent.ACTION_UP && !refreshing
+                        && pullDistance >= triggerDistance) {
+                    beginRefreshing();
+                } else {
+                    collapseList();
+                }
+                return true;
+            }
+        }
+        return super.onTouchEvent(event);
+    }
+
+    private void updatePullVisuals() {
+        android.view.View child = getChildAt(0);
+        if (child != null) child.setTranslationY(pullDistance);
+        updatePullIndicator();
+        invalidate();
+    }
+
+    private void updatePullIndicator() {
+        if (pullDistance <= 0f) {
+            indicatorAlpha = 0f;
+            indicatorY = -1f;
+            rotation = 0f;
+            return;
+        }
+        float baseTop = getPaddingTop();
+        indicatorY = baseTop + Math.max(indicatorRadius + dp(2),
+                Math.min(pullDistance / 2f, pullDistance - indicatorRadius));
+        indicatorAlpha = Math.min(1f, pullDistance / (touchSlop * 2f));
+        rotation = pullDistance / Math.max(1f, triggerDistance) * 180f;
+    }
+
+    private void beginRefreshing() {
+        refreshing = true;
+        float minY = getPaddingTop() + indicatorRadius + dp(4);
+        if (indicatorY < minY) {
+            indicatorY = getPaddingTop() + indicatorRadius + dp(8);
+        }
+        indicatorAlpha = 1f;
+        collapseList();
+        startSpinning();
+        if (refreshListener != null) refreshListener.onRefresh();
+    }
+
+    private void collapseList() {
+        if (collapseAnimator != null) collapseAnimator.cancel();
+        final android.view.View child = getChildAt(0);
+        final float start = pullDistance;
+        if (child == null || start <= 0.01f) {
+            pullDistance = 0f;
+            if (child != null) child.setTranslationY(0f);
+            if (!refreshing) {
+                indicatorAlpha = 0f;
+                indicatorY = -1f;
+            }
+            invalidate();
+            return;
+        }
+        collapseAnimator = ValueAnimator.ofFloat(start, 0f);
+        collapseAnimator.setDuration(180L);
+        collapseAnimator.setInterpolator(new DecelerateInterpolator());
+        collapseAnimator.addUpdateListener(animation -> {
+            pullDistance = (Float) animation.getAnimatedValue();
+            if (child != null) child.setTranslationY(pullDistance);
+            if (!refreshing) updatePullIndicator();
+            invalidate();
+        });
+        collapseAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                pullDistance = 0f;
+                if (child != null) child.setTranslationY(0f);
+                if (!refreshing) {
+                    indicatorAlpha = 0f;
+                    indicatorY = -1f;
+                }
+                invalidate();
+            }
+        });
+        collapseAnimator.start();
+    }
+
+    private void startSpinning() {
+        stopSpinning();
+        refreshIndicatorY = indicatorY;
+        indicatorAlpha = 1f;
+        spinAnimator = ValueAnimator.ofFloat(0f, 360f);
+        spinAnimator.setDuration(950L);
+        spinAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        spinAnimator.setInterpolator(new LinearInterpolator());
+        spinAnimator.addUpdateListener(animation -> {
+            rotation = (Float) animation.getAnimatedValue();
+            invalidate();
+        });
+        spinAnimator.start();
+    }
+
+    private void stopSpinning() {
+        if (spinAnimator != null) {
+            spinAnimator.cancel();
+            spinAnimator = null;
+        }
+    }
+
+    private void animateIndicatorAway() {
+        if (hideAnimator != null) hideAnimator.cancel();
+        if (indicatorY < 0f) {
+            indicatorAlpha = 0f;
+            invalidate();
+            return;
+        }
+        final float startY = indicatorY;
+        hideAnimator = ValueAnimator.ofFloat(0f, 1f);
+        hideAnimator.setDuration(220L);
+        hideAnimator.setInterpolator(new AccelerateInterpolator());
+        hideAnimator.addUpdateListener(animation -> {
+            float value = (Float) animation.getAnimatedValue();
+            indicatorY = startY - (startY + indicatorRadius * 2.5f) * value;
+            indicatorAlpha = 1f - value;
+            invalidate();
+        });
+        hideAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                indicatorY = -1f;
+                indicatorAlpha = 0f;
+                invalidate();
+            }
+        });
+        hideAnimator.start();
+    }
+
+    private void animateIndicatorBack() {
+        if (indicatorY < 0f) return;
+        if (returnAnimator != null) returnAnimator.cancel();
+        float startY = indicatorY;
+        returnAnimator = ValueAnimator.ofFloat(startY, refreshIndicatorY);
+        returnAnimator.setDuration(150L);
+        returnAnimator.setInterpolator(new DecelerateInterpolator());
+        returnAnimator.addUpdateListener(animation -> {
+            indicatorY = (Float) animation.getAnimatedValue();
+            invalidate();
+        });
+        returnAnimator.start();
+    }
+
+    private void cancelAnimators() {
+        if (collapseAnimator != null) {
+            collapseAnimator.cancel();
+            collapseAnimator = null;
+        }
+        if (hideAnimator != null) {
+            hideAnimator.cancel();
+            hideAnimator = null;
+        }
+        if (returnAnimator != null) {
+            returnAnimator.cancel();
+            returnAnimator = null;
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelAnimators();
+        stopSpinning();
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (indicatorY <= 0f || indicatorAlpha <= 0f) return;
+        int cx = getWidth() / 2;
+        float cy = indicatorY;
+        int alpha = Math.max(0, Math.min(255, Math.round(indicatorAlpha * 255f)));
+        circlePaint.setAlpha(alpha);
+        borderPaint.setAlpha(alpha);
+        canvas.drawCircle(cx, cy, indicatorRadius, circlePaint);
+        canvas.drawCircle(cx, cy, indicatorRadius, borderPaint);
+        if (refreshIcon != null) {
+            int iconSize = Math.round(indicatorRadius * 1.15f);
+            int half = iconSize / 2;
+            refreshIcon.setBounds(cx - half, Math.round(cy) - half,
+                    cx + half, Math.round(cy) + half);
+            int save = canvas.save();
+            canvas.rotate(rotation, cx, cy);
+            refreshIcon.setAlpha(alpha);
+            refreshIcon.draw(canvas);
+            canvas.restoreToCount(save);
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}
