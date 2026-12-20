@@ -182,6 +182,30 @@ final class PreviewHtml {
         return html.toString();
     }
 
+    static String comic(String pagesHtml, boolean dark) {
+        StringBuilder html = new StringBuilder(pagesHtml.length() + 1200);
+        html.append("<!doctype html><html lang=\"").append(language())
+                .append("\" data-theme=\"").append(dark ? "dark" : "light")
+                .append("\"><head><meta charset=\"utf-8\">")
+                .append("<meta name=\"viewport\" content=\"width=device-width, ")
+                .append("initial-scale=1, minimum-scale=0.5, maximum-scale=6, ")
+                .append("user-scalable=yes\">")
+                .append("<link rel=\"stylesheet\" href=\"preview.css\">")
+                .append("<style>")
+                .append("html,body{margin:0;padding:0;}")
+                .append("body.mode-comic{padding:0;background:#111;overflow-x:hidden;}")
+                .append("html[data-theme=\"light\"] body.mode-comic{background:#e9e9eb;}")
+                .append(".comic-pages{display:flex;flex-direction:column;align-items:center;")
+                .append("gap:2px;margin:0;padding:0;}")
+                .append(".comic-page{display:block;width:100%;max-width:100%;height:auto;")
+                .append("margin:0;padding:0;background:#111;}")
+                .append("</style></head><body class=\"mode-comic\">")
+                .append("<main class=\"comic-pages\">")
+                .append(pagesHtml)
+                .append("</main></body></html>");
+        return html.toString();
+    }
+
     static String image(byte[] data, String mime, boolean dark) {
         return imageSrc("data:" + mime + ";base64,"
                 + Base64.encodeToString(data, Base64.NO_WRAP), "", dark);

@@ -198,7 +198,7 @@ public class ViewerActivity extends Activity {
     private static final long MAX_WATCH_HASH_BYTES = TextLoader.MAX_BYTES;
     private static final Set<String> ACTIVE_DRAFTS = Collections.synchronizedSet(new HashSet<>());
 
-    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV, FB2, EPUB, DOCX }
+    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV, FB2, EPUB, DOCX, COMIC }
 
     private static final class CachedDocument {
         TextLoader.Result result;
@@ -1899,25 +1899,36 @@ public class ViewerActivity extends Activity {
                     boolean fb2 = DocumentKind.isFb2Name(name);
                     boolean epub = DocumentKind.isEpubName(name);
                     boolean docx = DocumentKind.isDocxName(name);
-                    int maxBytes = pdf ? HEX_MAX_BYTES
-                            : (raster ? IMAGE_MAX_BYTES
-                            : (docx ? DOCX_MAX_BYTES
-                            : (epub ? EPUB_MAX_BYTES
-                            : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES))));
-                    TextLoader.Result result = TextLoader.load(appContext, target,
-                            maxBytes, raster || pdf);
-                    resolvedPath = Util.documentFile(appContext, target);
-                    if (!currentUriPersisted && !result.truncated) {
-                        fallbackCopy = writeRecentCopy(appContext, target, name, result);
-                    }
-                    boolean editable = canEdit(result);
-                    if (pdf) {
-                        int preferredPage = savedPdfPageForOpen(appContext, target, null);
-                        prepared = preparePdf(name, result, target, resolvedPath, editable,
-                                preferredPage);
+                    boolean cbz = DocumentKind.isCbzName(name) || isCbzMime(appContext, target);
+                    if (cbz) {
+                        resolvedPath = Util.documentFile(appContext, target);
+                        CbzParser.Result parsed = CbzParser.parse(appContext, target, null,
+                                darkTheme);
+                        epubResourceRoots.add(parsed.resourceRoot);
+                        TextLoader.Result result = TextLoader.archiveResult(parsed.archiveSize);
+                        prepared = new Prepared(result, Kind.COMIC, parsed.html, false,
+                                null, parsed.resourceRoot);
                     } else {
-                        prepared = prepare(name, result, allowMarkdownPreview, editable,
-                                allowExternalAtLoad);
+                        int maxBytes = pdf ? HEX_MAX_BYTES
+                                : (raster ? IMAGE_MAX_BYTES
+                                : (docx ? DOCX_MAX_BYTES
+                                : (epub ? EPUB_MAX_BYTES
+                                : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES))));
+                        TextLoader.Result result = TextLoader.load(appContext, target,
+                                maxBytes, raster || pdf);
+                        resolvedPath = Util.documentFile(appContext, target);
+                        if (!currentUriPersisted && !result.truncated) {
+                            fallbackCopy = writeRecentCopy(appContext, target, name, result);
+                        }
+                        boolean editable = canEdit(result);
+                        if (pdf) {
+                            int preferredPage = savedPdfPageForOpen(appContext, target, null);
+                            prepared = preparePdf(name, result, target, resolvedPath, editable,
+                                    preferredPage);
+                        } else {
+                            prepared = prepare(name, result, allowMarkdownPreview, editable,
+                                    allowExternalAtLoad);
+                        }
                     }
                 } catch (Throwable e) {
                     failure = e instanceof Exception ? (Exception) e
@@ -1934,21 +1945,32 @@ public class ViewerActivity extends Activity {
                             || DocumentKind.isEpubName(name);
                     boolean docx = DocumentKind.isDocxName(localTarget.getName())
                             || DocumentKind.isDocxName(name);
-                    int maxBytes = pdf ? HEX_MAX_BYTES
-                            : (raster ? IMAGE_MAX_BYTES
-                            : (docx ? DOCX_MAX_BYTES
-                            : (epub ? EPUB_MAX_BYTES
-                            : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES))));
-                    TextLoader.Result result = TextLoader.loadFile(localTarget,
-                            maxBytes, raster || pdf);
-                    boolean editable = canEdit(result);
-                    if (pdf) {
-                        int preferredPage = savedPdfPageForOpen(appContext, null, localTarget);
-                        prepared = preparePdf(name, result, null, localTarget, editable,
-                                preferredPage);
+                    boolean cbz = DocumentKind.isCbzName(localTarget.getName())
+                            || DocumentKind.isCbzName(name);
+                    if (cbz) {
+                        CbzParser.Result parsed = CbzParser.parse(appContext, null,
+                                localTarget, darkTheme);
+                        epubResourceRoots.add(parsed.resourceRoot);
+                        TextLoader.Result result = TextLoader.archiveResult(parsed.archiveSize);
+                        prepared = new Prepared(result, Kind.COMIC, parsed.html, false,
+                                null, parsed.resourceRoot);
                     } else {
-                        prepared = prepare(name, result, allowMarkdownPreview, editable,
-                                allowExternalAtLoad);
+                        int maxBytes = pdf ? HEX_MAX_BYTES
+                                : (raster ? IMAGE_MAX_BYTES
+                                : (docx ? DOCX_MAX_BYTES
+                                : (epub ? EPUB_MAX_BYTES
+                                : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES))));
+                        TextLoader.Result result = TextLoader.loadFile(localTarget,
+                                maxBytes, raster || pdf);
+                        boolean editable = canEdit(result);
+                        if (pdf) {
+                            int preferredPage = savedPdfPageForOpen(appContext, null, localTarget);
+                            prepared = preparePdf(name, result, null, localTarget, editable,
+                                    preferredPage);
+                        } else {
+                            prepared = prepare(name, result, allowMarkdownPreview, editable,
+                                    allowExternalAtLoad);
+                        }
                     }
                 } catch (Throwable e) {
                     failure = e instanceof Exception ? (Exception) e
@@ -2033,6 +2055,7 @@ public class ViewerActivity extends Activity {
                 || lower.equals("done.txt") || lower.endsWith(".todotxt")
                 || lower.endsWith(".todo") || lower.endsWith(".fb2")
                 || lower.endsWith(".epub") || lower.endsWith(".docx")
+                || lower.endsWith(".cbz")
                 || DocumentKind.isRasterImageName(name)
                 || DocumentKind.isPdfName(name);
     }
@@ -2043,6 +2066,19 @@ public class ViewerActivity extends Activity {
         try {
             return "application/pdf".equalsIgnoreCase(
                     context.getContentResolver().getType(target));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isCbzMime(Context context, Uri target) {
+        if (context == null || target == null) return false;
+        try {
+            String type = context.getContentResolver().getType(target);
+            if (type == null) return false;
+            String lower = type.toLowerCase(Locale.US);
+            return "application/vnd.comicbook+zip".equals(lower)
+                    || "application/x-cbz".equals(lower);
         } catch (Exception ignored) {
             return false;
         }
@@ -2590,7 +2626,8 @@ public class ViewerActivity extends Activity {
                       boolean preserveState, PdfPreview.Session previewSession,
                       File resourceRoot) {
         cancelRestoreScrollAnimation();
-        epubResourceRoot = newKind == Kind.EPUB ? resourceRoot : null;
+        epubResourceRoot = (newKind == Kind.EPUB || newKind == Kind.COMIC)
+                ? resourceRoot : null;
         if (resourceRoot != null) epubResourceRoots.add(resourceRoot);
         boolean preserve = preserveState && loaded != null;
         boolean keepPreview = preserve && canKeepRenderedPreview();
@@ -3405,11 +3442,12 @@ public class ViewerActivity extends Activity {
                 webView.setSelectionEditEnabled(canCommentInPreview() && !comments.isEmpty());
             }
             WebSettings webSettings = webView.getSettings();
-            boolean zoomable = (kind == Kind.IMAGE || kind == Kind.PDF)
-                    && !isHexEditing();
-            boolean htmlPage = (kind == Kind.HTML || kind == Kind.EPUB) && !isHexEditing();
+            boolean zoomable = (kind == Kind.IMAGE || kind == Kind.PDF
+                    || kind == Kind.COMIC) && !isHexEditing();
+            boolean htmlPage = (kind == Kind.HTML || kind == Kind.EPUB
+                    || kind == Kind.COMIC) && !isHexEditing();
             htmlPreviewActive = htmlPage;
-            if (kind == Kind.EPUB) {
+            if (kind == Kind.EPUB || kind == Kind.COMIC) {
                 htmlResourceRoot = epubResourceRoot;
             } else if (htmlPage) {
                 htmlResourceRoot = relatedLocalDir();
@@ -3542,8 +3580,8 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean isImagePreview() {
-        return ((kind == Kind.IMAGE || kind == Kind.PDF) && isPreviewActive())
-                || imagePreviewWebView != null;
+        return ((kind == Kind.IMAGE || kind == Kind.PDF || kind == Kind.COMIC)
+                && isPreviewActive()) || imagePreviewWebView != null;
     }
 
     private boolean isZoomableImagePreview() {
@@ -3889,7 +3927,9 @@ public class ViewerActivity extends Activity {
             String binaryLabel = kind == Kind.IMAGE && !isHexEditing()
                     ? getString(R.string.image)
                     : kind == Kind.PDF && !isHexEditing()
-                            ? getString(R.string.pdf) : getString(R.string.binary);
+                            ? getString(R.string.pdf)
+                            : kind == Kind.COMIC && !isHexEditing()
+                                    ? getString(R.string.comic) : getString(R.string.binary);
             long shownSize = result.totalSize > 0 ? result.totalSize : result.bytesRead;
             subtitle.append(Util.formatBytes(shownSize)).append(" · ")
                     .append(binaryLabel);
@@ -11273,6 +11313,7 @@ public class ViewerActivity extends Activity {
                 if ("css".equals(ext)) return "text/css";
                 if ("js".equals(ext) || "mjs".equals(ext)) return "application/javascript";
                 if ("svg".equals(ext)) return "image/svg+xml";
+                if ("avif".equals(ext)) return "image/avif";
                 if ("json".equals(ext)) return "application/json";
                 if ("wasm".equals(ext)) return "application/wasm";
                 if ("ttf".equals(ext)) return "font/ttf";

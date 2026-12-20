@@ -1714,6 +1714,8 @@ public class MainActivity extends NotesActivity {
                 "text/vnd.graphviz",
                 "application/pdf",
                 "application/epub+zip",
+                "application/vnd.comicbook+zip",
+                "application/x-cbz",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "application/x-fictionbook+xml",
                 "application/fb2+xml",

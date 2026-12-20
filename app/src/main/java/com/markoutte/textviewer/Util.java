@@ -108,9 +108,13 @@ final class Util {
                 extension = MimeTypeMap.getFileExtensionFromUrl(uri.getLastPathSegment());
             }
             if (extension != null && !extension.isEmpty()) {
-                String guessed = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
-                if (guessed != null) {
-                    type = guessed;
+                if ("cbz".equals(extension)) {
+                    type = "application/vnd.comicbook+zip";
+                } else {
+                    String guessed = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+                    if (guessed != null) {
+                        type = guessed;
+                    }
                 }
             }
         }

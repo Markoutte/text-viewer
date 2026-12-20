@@ -107,6 +107,11 @@ final class DocumentKind {
         return name != null && name.toLowerCase(Locale.US).endsWith(".epub");
     }
 
+    /** CBZ comic archives are extracted into a vertical page preview. */
+    static boolean isCbzName(String name) {
+        return name != null && name.toLowerCase(Locale.US).endsWith(".cbz");
+    }
+
     /** DOCX documents are converted into an HTML reading preview. */
     static boolean isDocxName(String name) {
         return name != null && name.toLowerCase(Locale.US).endsWith(".docx");

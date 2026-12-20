@@ -431,4 +431,7 @@
     <string name="rss_update_summary">Обновить описание</string>
     <string name="rss_summary_updated">Описание обновлено</string>
     <string name="rss_summary_update_failed">Не удалось обновить описание</string>
+    <string name="comic">Комикс</string>
+    <string name="cbz_empty">В CBZ-архиве нет изображений</string>
+    <string name="cbz_too_large">CBZ-архив слишком большой</string>
 </resources>

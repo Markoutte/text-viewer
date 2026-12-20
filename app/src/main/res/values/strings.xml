@@ -431,4 +431,7 @@
     <string name="rss_update_summary">Update description</string>
     <string name="rss_summary_updated">Description updated</string>
     <string name="rss_summary_update_failed">Could not update description</string>
+    <string name="comic">Comic</string>
+    <string name="cbz_empty">CBZ archive has no images</string>
+    <string name="cbz_too_large">CBZ archive is too large</string>
 </resources>

@@ -200,6 +200,12 @@ final class TextLoader {
         return binary(data, truncated);
     }
 
+    static Result archiveResult(long totalSize) {
+        Result result = new Result("", null, 0, totalSize, false, null, new byte[0]);
+        result.totalSize = totalSize;
+        return result;
+    }
+
     private static Result binary(byte[] data, boolean truncated) {
         Result result = new Result("", null, 0, data.length, truncated, null, data);
         if (!truncated) {
