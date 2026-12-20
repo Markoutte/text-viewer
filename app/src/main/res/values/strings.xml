@@ -425,4 +425,9 @@
     <string name="rss_tab_read">Read entries</string>
     <string name="rss_favorites_empty">No bookmarks yet</string>
     <string name="rss_read_empty">No read entries yet</string>
+    <string name="rss_tab_search">Search</string>
+    <string name="rss_search_hint">Search articles</string>
+    <string name="rss_search_prompt">Enter a query to search articles</string>
+    <string name="rss_search_empty">No matching articles</string>
+    <string name="rss_search_source">Subscription: %1$s</string>
 </resources>

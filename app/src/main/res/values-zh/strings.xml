@@ -425,4 +425,9 @@
     <string name="rss_tab_read">已读条目</string>
     <string name="rss_favorites_empty">暂无书签</string>
     <string name="rss_read_empty">暂无已读条目</string>
+    <string name="rss_tab_search">搜索</string>
+    <string name="rss_search_hint">搜索文章</string>
+    <string name="rss_search_prompt">输入关键词搜索文章</string>
+    <string name="rss_search_empty">没有找到文章</string>
+    <string name="rss_search_source">订阅：%1$s</string>
 </resources>

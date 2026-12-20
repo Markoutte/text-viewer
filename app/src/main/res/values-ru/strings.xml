@@ -425,4 +425,9 @@
     <string name="rss_tab_read">Прочитанные</string>
     <string name="rss_favorites_empty">Закладок пока нет</string>
     <string name="rss_read_empty">Прочитанных записей пока нет</string>
+    <string name="rss_tab_search">Поиск</string>
+    <string name="rss_search_hint">Поиск по статьям</string>
+    <string name="rss_search_prompt">Введите запрос для поиска статей</string>
+    <string name="rss_search_empty">Статьи не найдены</string>
+    <string name="rss_search_source">Подписка: %1$s</string>
 </resources>

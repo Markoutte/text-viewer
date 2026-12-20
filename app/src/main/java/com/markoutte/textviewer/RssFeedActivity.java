@@ -5,11 +5,14 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -42,6 +45,9 @@ public class RssFeedActivity extends Activity {
     private LinearLayout favoritesList;
     private LinearLayout newList;
     private LinearLayout readList;
+    private LinearLayout searchList;
+    private EditText searchInput;
+    private String searchQuery = "";
     private PullRefreshScrollView[] refreshScrolls;
     private ImageButton sortButton;
     private ImageButton selectButton;
@@ -49,6 +55,7 @@ public class RssFeedActivity extends Activity {
     private ImageButton favoritesModeButton;
     private ImageButton newModeButton;
     private ImageButton readModeButton;
+    private ImageButton searchModeButton;
     private boolean selectionMode;
     private final Set<Long> selectedIds = new HashSet<>();
     private boolean sortAscending = true;
@@ -71,10 +78,13 @@ public class RssFeedActivity extends Activity {
         favoritesList = findViewById(R.id.rss_favorites_list);
         newList = findViewById(R.id.rss_new_list);
         readList = findViewById(R.id.rss_read_list);
+        searchList = findViewById(R.id.rss_search_list);
+        searchInput = findViewById(R.id.rss_search_input);
         refreshScrolls = new PullRefreshScrollView[]{
                 findViewById(R.id.rss_favorites_scroll),
                 findViewById(R.id.rss_new_scroll),
-                findViewById(R.id.rss_read_scroll)
+                findViewById(R.id.rss_read_scroll),
+                findViewById(R.id.rss_search_scroll)
         };
         for (PullRefreshScrollView scroll : refreshScrolls) {
             scroll.setOnRefreshListener(this::refreshFeed);
@@ -86,15 +96,37 @@ public class RssFeedActivity extends Activity {
         favoritesModeButton = findViewById(R.id.rss_mode_favorites);
         newModeButton = findViewById(R.id.rss_mode_new);
         readModeButton = findViewById(R.id.rss_mode_read);
+        searchModeButton = findViewById(R.id.rss_mode_search);
         favoritesModeButton.setOnClickListener(v -> pager.setCurrentPage(0, true));
         newModeButton.setOnClickListener(v -> pager.setCurrentPage(1, true));
         readModeButton.setOnClickListener(v -> pager.setCurrentPage(2, true));
+        searchModeButton.setOnClickListener(v -> pager.setCurrentPage(3, true));
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                searchQuery = s == null ? "" : s.toString();
+                loadSearchResults();
+            }
+        });
         pager.setOnPageChangeListener(new HomePager.OnPageChangeListener() {
             @Override
             public void onPageSelected(int position) {
                 updateModeButtons(position);
                 AppLog.log("RSS", "feed page selected feed=" + feedId
                         + " page=" + position);
+                if (position == 3) {
+                    showSearchKeyboard();
+                } else {
+                    hideSearchKeyboard();
+                }
             }
 
             @Override
@@ -138,6 +170,33 @@ public class RssFeedActivity extends Activity {
         selectedIds.clear();
         updateSelectionUi();
         loadFeed();
+    }
+
+    private void showSearchKeyboard() {
+        if (searchInput == null) return;
+        searchInput.postDelayed(() -> {
+            if (isFinishing() || isDestroyed() || pager == null
+                    || pager.getCurrentPage() != 3) {
+                return;
+            }
+            searchInput.requestFocus();
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(
+                            INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(searchInput,
+                        android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            }
+        }, 60L);
+    }
+
+    private void hideSearchKeyboard() {
+        if (searchInput == null) return;
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) getSystemService(
+                        INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        searchInput.clearFocus();
     }
 
     private void updateSelectionUi() {
@@ -199,7 +258,8 @@ public class RssFeedActivity extends Activity {
         } else {
             favoritesModeButton.setImageResource(R.drawable.ic_bookmark_outline);
         }
-        ImageButton[] buttons = {favoritesModeButton, newModeButton, readModeButton};
+        ImageButton[] buttons = {favoritesModeButton, newModeButton, readModeButton,
+                searchModeButton};
         for (int i = 0; i < buttons.length; i++) {
             boolean selected = i == position;
             ImageButton button = buttons[i];
@@ -259,13 +319,7 @@ public class RssFeedActivity extends Activity {
                 ? RssStore.fallbackTitle(feed.url) : feed.title;
         titleView.setText(title);
         List<RssStore.Entry> entries = RssStore.getEntries(this, feedId);
-        entries.sort((left, right) -> {
-            long lt = left.publishedAt > 0 ? left.publishedAt : left.fetchedAt;
-            long rt = right.publishedAt > 0 ? right.publishedAt : right.fetchedAt;
-            int cmp = Long.compare(lt, rt);
-            if (cmp == 0) cmp = Long.compare(left.id, right.id);
-            return sortAscending ? cmp : -cmp;
-        });
+        entries.sort(this::compareEntries);
         List<RssStore.Entry> unread = new ArrayList<>();
         List<RssStore.Entry> favorites = new ArrayList<>();
         List<RssStore.Entry> read = new ArrayList<>();
@@ -285,6 +339,108 @@ public class RssFeedActivity extends Activity {
                 RssEntryActivity.CATEGORY_NEW);
         populateList(readList, read, R.string.rss_read_empty,
                 RssEntryActivity.CATEGORY_READ);
+        loadSearchResults();
+    }
+
+    private int compareEntries(RssStore.Entry left, RssStore.Entry right) {
+        long lt = left.publishedAt > 0 ? left.publishedAt : left.fetchedAt;
+        long rt = right.publishedAt > 0 ? right.publishedAt : right.fetchedAt;
+        int cmp = Long.compare(lt, rt);
+        if (cmp == 0) cmp = Long.compare(left.id, right.id);
+        return sortAscending ? cmp : -cmp;
+    }
+
+    private void loadSearchResults() {
+        if (searchList == null) return;
+        searchList.removeAllViews();
+        String query = searchQuery == null ? "" : searchQuery.trim();
+        if (query.isEmpty()) {
+            addEmptyView(searchList, R.string.rss_search_prompt);
+            return;
+        }
+        String[] tokens = query.toLowerCase(java.util.Locale.ROOT).split("\\s+");
+        List<RssStore.Entry> entries = RssStore.getEntries(this, feedId);
+        entries.sort(this::compareEntries);
+        List<RssStore.Entry> results = new ArrayList<>();
+        for (RssStore.Entry entry : entries) {
+            if (entry != null && matchesSearch(entry, tokens)) results.add(entry);
+        }
+        boolean otherFeeds = false;
+        java.util.Map<Long, String> feedTitles = new java.util.HashMap<>();
+        if (results.isEmpty()) {
+            otherFeeds = true;
+            List<RssStore.Feed> feeds = RssStore.getFeeds(this);
+            for (RssStore.Feed feed : feeds) {
+                if (feed == null || feed.id == feedId) continue;
+                String feedTitle = feed.title == null || feed.title.trim().isEmpty()
+                        ? RssStore.fallbackTitle(feed.url) : feed.title.trim();
+                List<RssStore.Entry> feedEntries = RssStore.getEntries(this, feed.id);
+                boolean addedFromFeed = false;
+                for (RssStore.Entry entry : feedEntries) {
+                    if (entry != null && matchesSearch(entry, tokens)) {
+                        results.add(entry);
+                        addedFromFeed = true;
+                    }
+                }
+                if (addedFromFeed) feedTitles.put(feed.id, feedTitle);
+            }
+            results.sort(this::compareEntries);
+        }
+        AppLog.log("RSS", "feed search feed=" + feedId + " query=" + query
+                + " results=" + results.size() + " otherFeeds=" + otherFeeds);
+        if (results.isEmpty()) {
+            addEmptyView(searchList, R.string.rss_search_empty);
+            return;
+        }
+        for (RssStore.Entry entry : results) {
+            String sourceLabel = null;
+            if (entry.feedId != feedId) {
+                String feedTitle = feedTitles.get(entry.feedId);
+                if (feedTitle != null) {
+                    sourceLabel = getString(R.string.rss_search_source, feedTitle);
+                }
+            }
+            addEntryCard(searchList, entry, inferCategory(entry), sourceLabel);
+        }
+    }
+
+    private static boolean matchesSearch(RssStore.Entry entry, String[] tokens) {
+        String haystack = joinSearchText(entry.title, entry.summary, entry.content,
+                entry.extractedText, entry.link).toLowerCase(java.util.Locale.ROOT);
+        for (String token : tokens) {
+            if (token != null && !token.isEmpty() && !haystack.contains(token)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String joinSearchText(String... values) {
+        StringBuilder out = new StringBuilder();
+        for (String value : values) {
+            if (value == null || value.trim().isEmpty()) continue;
+            if (out.length() > 0) out.append(' ');
+            out.append(value);
+        }
+        return out.toString();
+    }
+
+    private static String inferCategory(RssStore.Entry entry) {
+        if (entry.saved) return RssEntryActivity.CATEGORY_FAVORITES;
+        if (entry.read) return RssEntryActivity.CATEGORY_READ;
+        return RssEntryActivity.CATEGORY_NEW;
+    }
+
+    private void addEmptyView(LinearLayout target, int textRes) {
+        TextView empty = new TextView(this);
+        empty.setText(textRes);
+        empty.setTextColor(color(R.color.text_secondary));
+        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(0, dp(40), 0, dp(40));
+        target.addView(empty, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void populateList(LinearLayout target, List<RssStore.Entry> entries,
@@ -292,18 +448,10 @@ public class RssFeedActivity extends Activity {
         if (target == null) return;
         target.removeAllViews();
         if (entries.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText(emptyRes);
-            empty.setTextColor(color(R.color.text_secondary));
-            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, dp(40), 0, dp(40));
-            target.addView(empty, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            addEmptyView(target, emptyRes);
             return;
         }
-        for (RssStore.Entry entry : entries) addEntryCard(target, entry, category);
+        for (RssStore.Entry entry : entries) addEntryCard(target, entry, category, null);
     }
 
     private void updateSortButton() {
@@ -314,7 +462,7 @@ public class RssFeedActivity extends Activity {
     }
 
     private void addEntryCard(LinearLayout target, final RssStore.Entry entry,
-                              final String category) {
+                              final String category, String sourceFeedLabel) {
         LinearLayout rowContainer = new LinearLayout(this);
         rowContainer.setOrientation(LinearLayout.HORIZONTAL);
         rowContainer.setGravity(Gravity.CENTER_VERTICAL);
@@ -333,6 +481,20 @@ public class RssFeedActivity extends Activity {
         card.setFocusable(true);
         card.setBackgroundResource(R.drawable.note_card_background);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        if (sourceFeedLabel != null && !sourceFeedLabel.trim().isEmpty()) {
+            TextView source = new TextView(this);
+            source.setText(sourceFeedLabel.trim());
+            source.setTextColor(color(R.color.accent));
+            source.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            source.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            source.setMaxLines(1);
+            source.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams sourceParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sourceParams.bottomMargin = dp(4);
+            card.addView(source, sourceParams);
+        }
 
         TextView title = new TextView(this);
         String titleText = entry.title == null ? "" : entry.title.trim();
