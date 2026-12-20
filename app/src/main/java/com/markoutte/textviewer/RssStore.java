@@ -50,6 +50,8 @@ final class RssStore {
         long fetchedAt;
         boolean read;
         boolean saved;
+        long readAt;
+        long savedAt;
     }
 
     private static synchronized SQLiteDatabase db(Context context) {
@@ -351,7 +353,7 @@ final class RssStore {
         try (Cursor cursor = sql.query("entries",
                 new String[]{"id", "feed_id", "guid", "title", "link", "summary",
                         "content", "extracted_text", "published_at", "fetched_at", "is_read",
-                        "is_saved", "image_url"},
+                        "is_saved", "image_url", "read_at", "saved_at"},
                 "feed_id=?", new String[]{String.valueOf(feedId)}, null, null,
                 "published_at DESC, id DESC")) {
             while (cursor.moveToNext()) result.add(readEntry(cursor));
@@ -366,7 +368,7 @@ final class RssStore {
         try (Cursor cursor = sql.query("entries",
                 new String[]{"id", "feed_id", "guid", "title", "link", "summary",
                         "content", "extracted_text", "published_at", "fetched_at", "is_read",
-                        "is_saved", "image_url"},
+                        "is_saved", "image_url", "read_at", "saved_at"},
                 "id=?", new String[]{String.valueOf(entryId)}, null, null, null)) {
             if (cursor.moveToFirst()) return readEntry(cursor);
         } catch (Exception failure) {
@@ -395,13 +397,47 @@ final class RssStore {
         entry.read = cursor.getInt(10) != 0;
         entry.saved = cursor.getInt(11) != 0;
         entry.imageUrl = cursor.getString(12);
+        entry.readAt = cursor.getLong(13);
+        entry.savedAt = cursor.getLong(14);
         return entry;
+    }
+
+    private static long entryTime(RssStore.Entry entry) {
+        if (entry == null) return 0L;
+        return entry.publishedAt > 0 ? entry.publishedAt : entry.fetchedAt;
+    }
+
+    static int compareNewOrder(RssStore.Entry left, RssStore.Entry right) {
+        int cmp = Long.compare(entryTime(left), entryTime(right));
+        if (cmp == 0) cmp = Long.compare(left == null ? 0 : left.id,
+                right == null ? 0 : right.id);
+        return cmp;
+    }
+
+    static int compareReadOrder(RssStore.Entry left, RssStore.Entry right) {
+        long lr = left == null ? 0L : left.readAt;
+        long rr = right == null ? 0L : right.readAt;
+        int cmp = Long.compare(rr, lr);
+        if (cmp == 0) cmp = Long.compare(entryTime(right), entryTime(left));
+        if (cmp == 0) cmp = Long.compare(right == null ? 0 : right.id,
+                left == null ? 0 : left.id);
+        return cmp;
+    }
+
+    static int compareFavoritesOrder(RssStore.Entry left, RssStore.Entry right) {
+        long ls = left == null ? 0L : left.savedAt;
+        long rs = right == null ? 0L : right.savedAt;
+        int cmp = Long.compare(ls, rs);
+        if (cmp == 0) cmp = Long.compare(left == null ? 0 : left.id,
+                right == null ? 0 : right.id);
+        return cmp;
     }
 
     static synchronized void setEntrySaved(Context context, long entryId, boolean saved) {
         if (entryId <= 0) return;
         ContentValues values = new ContentValues();
         values.put("is_saved", saved ? 1 : 0);
+        values.put("saved_at", saved ? System.currentTimeMillis() : 0L);
         try {
             db(context).update("entries", values, "id=?",
                     new String[]{String.valueOf(entryId)});
@@ -414,6 +450,7 @@ final class RssStore {
         if (entryId <= 0) return;
         ContentValues values = new ContentValues();
         values.put("is_read", 1);
+        values.put("read_at", System.currentTimeMillis());
         try {
             db(context).update("entries", values, "id=? AND is_read=0",
                     new String[]{String.valueOf(entryId)});

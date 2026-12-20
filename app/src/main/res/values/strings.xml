@@ -412,8 +412,6 @@
     <string name="rss_favorite_remove">Remove from favorites</string>
     <string name="rss_favorite_added">Added to favorites</string>
     <string name="rss_favorite_removed">Removed from favorites</string>
-    <string name="rss_sort_oldest">Sorted oldest first</string>
-    <string name="rss_sort_newest">Sorted newest first</string>
     <string name="rss_mark_read">Mark as read</string>
     <string name="rss_marked_read">Marked as read</string>
     <string name="rss_refresh_cancelled">Refresh cancelled</string>
@@ -430,4 +428,7 @@
     <string name="rss_search_prompt">Enter a query to search articles</string>
     <string name="rss_search_empty">No matching articles</string>
     <string name="rss_search_source">Subscription: %1$s</string>
+    <string name="rss_update_summary">Update description</string>
+    <string name="rss_summary_updated">Description updated</string>
+    <string name="rss_summary_update_failed">Could not update description</string>
 </resources>

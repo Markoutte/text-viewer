@@ -1270,7 +1270,7 @@ public class MainActivity extends NotesActivity {
             String pendingSummary = RssSummarizer.getPendingSummary(feed.id);
             boolean updating = pendingSummary == null || pendingSummary.trim().isEmpty();
             if (RssSummarizer.isSummarizing(feed.id)
-                    || (updating && RssSummarizer.isUpdateSessionActive())) {
+                    || (updating && RssSummarizer.isFeedInUpdateSession(feed.id))) {
                 ShimmerTextView processingView = new ShimmerTextView(this);
                 processingView.setText(R.string.rss_summary_processing);
                 processingView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
@@ -1310,19 +1310,88 @@ public class MainActivity extends NotesActivity {
         });
         card.setOnLongClickListener(v -> {
             new AlertDialog.Builder(this)
-                    .setTitle(R.string.rss_delete)
-                    .setMessage(getString(R.string.rss_delete_confirm, title))
-                    .setPositiveButton(R.string.rss_delete, (dialog, which) -> {
-                        RssStore.deleteFeed(this, feed.id);
-                        refreshRssList();
-                        Toast.makeText(this, R.string.rss_deleted,
-                                Toast.LENGTH_SHORT).show();
+                    .setTitle(title)
+                    .setItems(new CharSequence[]{
+                            getString(R.string.rss_update_summary),
+                            getString(R.string.rss_delete)
+                    }, (dialog, which) -> {
+                        if (which == 0) {
+                            updateSingleRssSummary(feed);
+                        } else {
+                            confirmDeleteRssFeed(feed, title);
+                        }
                     })
                     .setNegativeButton(android.R.string.cancel, null)
                     .show();
             return true;
         });
         return card;
+    }
+
+    private void confirmDeleteRssFeed(final RssStore.Feed feed, String title) {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.rss_delete)
+                .setMessage(getString(R.string.rss_delete_confirm, title))
+                .setPositiveButton(R.string.rss_delete, (dialog, which) -> {
+                    RssStore.deleteFeed(this, feed.id);
+                    refreshRssList();
+                    Toast.makeText(this, R.string.rss_deleted,
+                            Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void updateSingleRssSummary(final RssStore.Feed feed) {
+        if (feed == null) return;
+        int mode = RssSummarizer.getMode(this);
+        if (mode == RssSummarizer.MODE_NONE) {
+            Toast.makeText(this, R.string.rss_summary_disabled,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (mode == RssSummarizer.MODE_SMART && !QwenModel.isInstalled(this)) {
+            showQwenDownloadDialog();
+            return;
+        }
+        RssSummarizer.cancelAll();
+        RssSummarizer.resetCancel();
+        AppLog.log("RSS", "single summary update start feed=" + feed.id
+                + " mode=" + mode);
+        if (rssStatus != null) {
+            rssStatus.setVisibility(View.VISIBLE);
+            rssStatus.setText(R.string.rss_summary_updating);
+        }
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            String result = null;
+            Throwable failure = null;
+            try {
+                result = RssSummarizer.summarizeFeed(app, feed.id);
+            } catch (Throwable error) {
+                failure = error;
+                AppLog.log("RSS", "single summary update failed feed=" + feed.id
+                        + " error=" + error);
+            }
+            final String summary = result;
+            final Throwable error = failure;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                refreshRssList();
+                if (rssStatus != null && !rssRefreshing
+                        && !RssSummarizer.isAnySummarizing()) {
+                    rssStatus.setVisibility(View.GONE);
+                }
+                boolean ok = error == null && summary != null
+                        && !summary.trim().isEmpty();
+                Toast.makeText(this, ok ? R.string.rss_summary_updated
+                                : R.string.rss_summary_update_failed,
+                        Toast.LENGTH_SHORT).show();
+                AppLog.log("RSS", "single summary update done feed=" + feed.id
+                        + " ok=" + ok + " chars="
+                        + (summary == null ? 0 : summary.length()));
+            });
+        }, "rss-feed-summary").start();
     }
 
     private void updateRssSummaryButton() {
@@ -1350,9 +1419,16 @@ public class MainActivity extends NotesActivity {
                 getString(R.string.rss_summary_short),
                 getString(R.string.rss_summary_smart)
         };
+        int currentMode = RssSummarizer.getMode(this);
+        if (currentMode < RssSummarizer.MODE_NONE || currentMode > RssSummarizer.MODE_SMART) {
+            currentMode = RssSummarizer.MODE_NONE;
+        }
         new AlertDialog.Builder(this)
                 .setTitle(R.string.rss_summary_option)
-                .setItems(items, (dialog, which) -> applyRssSummaryMode(which))
+                .setSingleChoiceItems(items, currentMode, (dialog, which) -> {
+                    dialog.dismiss();
+                    applyRssSummaryMode(which);
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }

@@ -412,8 +412,6 @@
     <string name="rss_favorite_remove">取消收藏</string>
     <string name="rss_favorite_added">已添加到收藏</string>
     <string name="rss_favorite_removed">已取消收藏</string>
-    <string name="rss_sort_oldest">按最早优先</string>
-    <string name="rss_sort_newest">按最新优先</string>
     <string name="rss_mark_read">标为已读</string>
     <string name="rss_marked_read">已标为已读</string>
     <string name="rss_refresh_cancelled">已取消刷新</string>
@@ -430,4 +428,7 @@
     <string name="rss_search_prompt">输入关键词搜索文章</string>
     <string name="rss_search_empty">没有找到文章</string>
     <string name="rss_search_source">订阅：%1$s</string>
+    <string name="rss_update_summary">更新摘要</string>
+    <string name="rss_summary_updated">摘要已更新</string>
+    <string name="rss_summary_update_failed">无法更新摘要</string>
 </resources>

@@ -38,6 +38,7 @@ final class RssSummarizer {
     private static final Set<Long> SUMMARIZING = ConcurrentHashMap.newKeySet();
     private static final Map<Long, String> PENDING_SUMMARIES = new ConcurrentHashMap<>();
     private static final AtomicBoolean SESSION_ACTIVE = new AtomicBoolean(false);
+    private static volatile long SESSION_FEED_ID = -1L;
     private static final AtomicBoolean CANCELLED = new AtomicBoolean(false);
     private static final List<Listener> LISTENERS = new CopyOnWriteArrayList<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -109,16 +110,32 @@ final class RssSummarizer {
         return SESSION_ACTIVE.get();
     }
 
+    static boolean isFeedInUpdateSession(long feedId) {
+        if (!SESSION_ACTIVE.get()) return false;
+        long onlyFeed = SESSION_FEED_ID;
+        return onlyFeed < 0 || onlyFeed == feedId;
+    }
+
     static String getPendingSummary(long feedId) {
         return PENDING_SUMMARIES.get(feedId);
     }
 
     static void beginSession(Context context) {
+        beginSessionFor(context, -1L);
+    }
+
+    private static void beginFeedSession(Context context, long feedId) {
+        beginSessionFor(context, feedId);
+    }
+
+    private static void beginSessionFor(Context context, long onlyFeedId) {
         if (context == null || !isEnabled(context)) return;
         PENDING_SUMMARIES.clear();
+        SESSION_FEED_ID = onlyFeedId;
         SESSION_ACTIVE.set(true);
         notifyStateChanged();
-        AppLog.log("RSS", "summary session begin mode=" + getMode(context));
+        AppLog.log("RSS", "summary session begin mode=" + getMode(context)
+                + " feed=" + onlyFeedId);
     }
 
     static void commitSession(Context context) {
@@ -134,6 +151,7 @@ final class RssSummarizer {
         }
         PENDING_SUMMARIES.clear();
         SESSION_ACTIVE.set(false);
+        SESSION_FEED_ID = -1L;
         notifyStateChanged();
     }
 
@@ -150,6 +168,7 @@ final class RssSummarizer {
         SUMMARIZING.clear();
         PENDING_SUMMARIES.clear();
         SESSION_ACTIVE.set(false);
+        SESSION_FEED_ID = -1L;
         if (changed) notifyStateChanged();
         AppLog.log("RSS", "summarization cancelled by user");
     }
@@ -196,6 +215,7 @@ final class RssSummarizer {
         if (CANCELLED.get()) {
             PENDING_SUMMARIES.clear();
             SESSION_ACTIVE.set(false);
+            SESSION_FEED_ID = -1L;
             notifyStateChanged();
         } else {
             commitSession(context);
@@ -245,7 +265,7 @@ final class RssSummarizer {
         if (context == null || feedId <= 0) return "";
         if (CANCELLED.get()) return "";
         boolean startedHere = !SESSION_ACTIVE.get();
-        if (startedHere) beginSession(context);
+        if (startedHere) beginFeedSession(context, feedId);
         setSummarizing(feedId, true);
         try {
         List<RssStore.Entry> entries = RssStore.getEntries(context, feedId);

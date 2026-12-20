@@ -49,7 +49,6 @@ public class RssFeedActivity extends Activity {
     private EditText searchInput;
     private String searchQuery = "";
     private PullRefreshScrollView[] refreshScrolls;
-    private ImageButton sortButton;
     private ImageButton selectButton;
     private ImageButton markReadButton;
     private ImageButton favoritesModeButton;
@@ -58,7 +57,6 @@ public class RssFeedActivity extends Activity {
     private ImageButton searchModeButton;
     private boolean selectionMode;
     private final Set<Long> selectedIds = new HashSet<>();
-    private boolean sortAscending = true;
     private boolean refreshing;
 
     @Override
@@ -90,7 +88,6 @@ public class RssFeedActivity extends Activity {
             scroll.setOnRefreshListener(this::refreshFeed);
             scroll.setOnRefreshCancelListener(() -> RssFetcher.cancelRefresh());
         }
-        sortButton = findViewById(R.id.rss_feed_sort);
         selectButton = findViewById(R.id.rss_feed_select);
         markReadButton = findViewById(R.id.rss_feed_mark_read);
         favoritesModeButton = findViewById(R.id.rss_mode_favorites);
@@ -135,15 +132,7 @@ public class RssFeedActivity extends Activity {
         });
         pager.setCurrentPage(1, false);
         updateModeButtons(1);
-        updateSortButton();
         updateSelectionUi();
-        sortButton.setOnClickListener(v -> {
-            sortAscending = !sortAscending;
-            updateSortButton();
-            Toast.makeText(this, sortAscending ? R.string.rss_sort_oldest
-                    : R.string.rss_sort_newest, Toast.LENGTH_SHORT).show();
-            loadFeed();
-        });
         selectButton.setOnClickListener(v -> enterSelectionMode(-1));
         markReadButton.setOnClickListener(v -> markSelectedAsRead());
     }
@@ -319,7 +308,6 @@ public class RssFeedActivity extends Activity {
                 ? RssStore.fallbackTitle(feed.url) : feed.title;
         titleView.setText(title);
         List<RssStore.Entry> entries = RssStore.getEntries(this, feedId);
-        entries.sort(this::compareEntries);
         List<RssStore.Entry> unread = new ArrayList<>();
         List<RssStore.Entry> favorites = new ArrayList<>();
         List<RssStore.Entry> read = new ArrayList<>();
@@ -329,10 +317,12 @@ public class RssFeedActivity extends Activity {
             else if (entry.read) read.add(entry);
             else unread.add(entry);
         }
+        favorites.sort(RssStore::compareFavoritesOrder);
+        unread.sort(RssStore::compareNewOrder);
+        read.sort(RssStore::compareReadOrder);
         AppLog.log("RSS", "feed screen loaded feed=" + feedId + " title=" + title
                 + " entries=" + entries.size() + " unread=" + unread.size()
-                + " favorites=" + favorites.size() + " read=" + read.size()
-                + " sortAscending=" + sortAscending);
+                + " favorites=" + favorites.size() + " read=" + read.size());
         populateList(favoritesList, favorites, R.string.rss_favorites_empty,
                 RssEntryActivity.CATEGORY_FAVORITES);
         populateList(newList, unread, R.string.rss_entries_empty,
@@ -340,14 +330,6 @@ public class RssFeedActivity extends Activity {
         populateList(readList, read, R.string.rss_read_empty,
                 RssEntryActivity.CATEGORY_READ);
         loadSearchResults();
-    }
-
-    private int compareEntries(RssStore.Entry left, RssStore.Entry right) {
-        long lt = left.publishedAt > 0 ? left.publishedAt : left.fetchedAt;
-        long rt = right.publishedAt > 0 ? right.publishedAt : right.fetchedAt;
-        int cmp = Long.compare(lt, rt);
-        if (cmp == 0) cmp = Long.compare(left.id, right.id);
-        return sortAscending ? cmp : -cmp;
     }
 
     private void loadSearchResults() {
@@ -360,7 +342,7 @@ public class RssFeedActivity extends Activity {
         }
         String[] tokens = query.toLowerCase(java.util.Locale.ROOT).split("\\s+");
         List<RssStore.Entry> entries = RssStore.getEntries(this, feedId);
-        entries.sort(this::compareEntries);
+        entries.sort(RssStore::compareNewOrder);
         List<RssStore.Entry> results = new ArrayList<>();
         for (RssStore.Entry entry : entries) {
             if (entry != null && matchesSearch(entry, tokens)) results.add(entry);
@@ -384,7 +366,7 @@ public class RssFeedActivity extends Activity {
                 }
                 if (addedFromFeed) feedTitles.put(feed.id, feedTitle);
             }
-            results.sort(this::compareEntries);
+            results.sort(RssStore::compareNewOrder);
         }
         AppLog.log("RSS", "feed search feed=" + feedId + " query=" + query
                 + " results=" + results.size() + " otherFeeds=" + otherFeeds);
@@ -452,13 +434,6 @@ public class RssFeedActivity extends Activity {
             return;
         }
         for (RssStore.Entry entry : entries) addEntryCard(target, entry, category, null);
-    }
-
-    private void updateSortButton() {
-        if (sortButton == null) return;
-        sortButton.setContentDescription(getString(sortAscending
-                ? R.string.rss_sort_oldest : R.string.rss_sort_newest));
-        sortButton.setRotation(sortAscending ? 0f : 180f);
     }
 
     private void addEntryCard(LinearLayout target, final RssStore.Entry entry,
@@ -593,12 +568,10 @@ public class RssFeedActivity extends Activity {
                 return;
             }
             AppLog.log("RSS", "entry click id=" + entry.id + " feed=" + feedId
-                    + " read=" + entry.read + " category=" + category
-                    + " sortAscending=" + sortAscending);
+                    + " read=" + entry.read + " category=" + category);
             Intent intent = new Intent(this, RssEntryActivity.class);
             intent.putExtra(RssEntryActivity.EXTRA_ENTRY_ID, entry.id);
             intent.putExtra(RssEntryActivity.EXTRA_CATEGORY, category);
-            intent.putExtra(RssEntryActivity.EXTRA_SORT_ASCENDING, sortAscending);
             startActivity(intent);
         });
         card.setOnLongClickListener(v -> {

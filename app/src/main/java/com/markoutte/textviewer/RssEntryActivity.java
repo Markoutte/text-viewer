@@ -36,8 +36,6 @@ import java.util.List;
 public class RssEntryActivity extends Activity {
     static final String EXTRA_ENTRY_ID = "com.markoutte.textviewer.extra.RSS_ENTRY_ID";
     static final String EXTRA_CATEGORY = "com.markoutte.textviewer.extra.RSS_ENTRY_CATEGORY";
-    static final String EXTRA_SORT_ASCENDING =
-            "com.markoutte.textviewer.extra.RSS_ENTRY_SORT_ASCENDING";
     static final String CATEGORY_FAVORITES = "favorites";
     static final String CATEGORY_NEW = "new";
     static final String CATEGORY_READ = "read";
@@ -64,7 +62,6 @@ public class RssEntryActivity extends Activity {
 
     private long entryId;
     private String entryCategory = CATEGORY_NEW;
-    private boolean sortAscending = true;
     private RssStore.Entry entry;
     private TextView heading;
     private TextView dateView;
@@ -160,12 +157,9 @@ public class RssEntryActivity extends Activity {
                 : getIntent().getStringExtra(EXTRA_CATEGORY);
         entryCategory = isValidCategory(requestedCategory)
                 ? requestedCategory : inferCategory(entry);
-        sortAscending = getIntent() == null
-                || getIntent().getBooleanExtra(EXTRA_SORT_ASCENDING, true);
         AppLog.log("RSS", "entry screen open id=" + entryId
                 + " title=" + entry.title + " link=" + entry.link
-                + " read=" + entry.read + " category=" + entryCategory
-                + " sortAscending=" + sortAscending);
+                + " read=" + entry.read + " category=" + entryCategory);
         updateMarkReadButton();
         updateFavoriteButton();
         String title = entry.title == null ? "" : entry.title.trim();
@@ -559,6 +553,7 @@ public class RssEntryActivity extends Activity {
         if (entry == null || entry.read) return;
         RssStore.markEntryRead(this, entry.id);
         entry.read = true;
+        entry.readAt = System.currentTimeMillis();
         updateMarkReadButton();
         AppLog.log("RSS", "entry marked read id=" + entryId);
         Toast.makeText(this, R.string.rss_marked_read, Toast.LENGTH_SHORT).show();
@@ -619,14 +614,14 @@ public class RssEntryActivity extends Activity {
         return !item.saved && !item.read;
     }
 
-    private static long entryTime(RssStore.Entry item) {
-        return item.publishedAt > 0 ? item.publishedAt : item.fetchedAt;
-    }
-
     private int compareEntryOrder(RssStore.Entry left, RssStore.Entry right) {
-        int cmp = Long.compare(entryTime(left), entryTime(right));
-        if (cmp == 0) cmp = Long.compare(left.id, right.id);
-        return sortAscending ? cmp : -cmp;
+        if (CATEGORY_FAVORITES.equals(entryCategory)) {
+            return RssStore.compareFavoritesOrder(left, right);
+        }
+        if (CATEGORY_READ.equals(entryCategory)) {
+            return RssStore.compareReadOrder(left, right);
+        }
+        return RssStore.compareNewOrder(left, right);
     }
 
     private List<RssStore.Entry> categoryEntries() {
@@ -685,12 +680,10 @@ public class RssEntryActivity extends Activity {
         if (target == null) return false;
         long targetId = target.id;
         AppLog.log("RSS", "entry navigate from=" + entry.id + " to=" + targetId
-                + " direction=" + direction + " category=" + entryCategory
-                + " sortAscending=" + sortAscending);
+                + " direction=" + direction + " category=" + entryCategory);
         Intent intent = new Intent(this, RssEntryActivity.class);
         intent.putExtra(EXTRA_ENTRY_ID, targetId);
         intent.putExtra(EXTRA_CATEGORY, entryCategory);
-        intent.putExtra(EXTRA_SORT_ASCENDING, sortAscending);
         startActivity(intent);
         finish();
         return true;
