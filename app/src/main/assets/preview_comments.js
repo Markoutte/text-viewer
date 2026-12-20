@@ -123,10 +123,10 @@
             'padding:0;border:0;background:transparent;color:#2f6feb;cursor:pointer;}' +
             '.app-comment-popup-edit svg{width:17px;height:17px;display:block;}' +
             'html[data-theme="dark"] .app-comment-popup-edit{color:#7aa7ff;}' +
-            '.pdf-comment-flag,.image-comment-flag{position:absolute;width:16px;' +
+            '.pdf-comment-flag,.image-comment-flag,.comic-comment-flag{position:absolute;width:16px;' +
             'height:16px;z-index:10;margin:0;padding:0;cursor:pointer;' +
             'transform:translate(-50%,-50%);}' +
-            '.pdf-comment-flag:before,.image-comment-flag:before{left:50%;top:50%;' +
+            '.pdf-comment-flag:before,.image-comment-flag:before,.comic-comment-flag:before{left:50%;top:50%;' +
             'width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;' +
             'background:rgba(255,213,79,0.55);}' +
             '.app-comment-flag.comment-has-audio{background:rgba(47,111,235,0.55);}' +
@@ -1018,6 +1018,16 @@
                 if (image) return { type: 'image', host: imageFrame, image: image };
             }
         }
+        if (window.PreviewComments && typeof window.PreviewComments.addComic === 'function'
+                && document.body && document.body.classList
+                && document.body.classList.contains('mode-comic')) {
+            var pageWrap = target.closest('.comic-page-wrap');
+            var comicImage = target.closest('.comic-page');
+            if (pageWrap && comicImage) {
+                return { type: 'comic', host: pageWrap, image: comicImage,
+                    page: pageWrap.getAttribute('data-comic-page') || '' };
+            }
+        }
         return null;
     }
 
@@ -1040,6 +1050,11 @@
                     && window.PreviewComments
                     && typeof window.PreviewComments.addImage === 'function') {
                 window.PreviewComments.addImage(String(x), String(y));
+            } else if (candidate.type === 'comic'
+                    && window.PreviewComments
+                    && typeof window.PreviewComments.addComic === 'function') {
+                window.PreviewComments.addComic(String(candidate.page || ''),
+                        String(x), String(y));
             }
         } catch (error) {
             // Native comment editor is unavailable.
@@ -1574,6 +1589,41 @@
             flag.style.left = (Math.max(0, Math.min(1, Number(comment.anchorX) || 0)) * 100) + '%';
             flag.style.top = (Math.max(0, Math.min(1, Number(comment.anchorY) || 0)) * 100) + '%';
             host.appendChild(flag);
+        }
+    };
+
+    window.__appApplyComicComments = function (json) {
+        var comments = [];
+        try {
+            comments = JSON.parse(json || '[]');
+        } catch (error) {
+            comments = [];
+        }
+        installStyle();
+        installClickHandler();
+        window.__appComments = comments;
+        logEvent('apply_comic_comments', 'count=' + comments.length);
+        var oldFlags = document.querySelectorAll('.comic-comment-flag');
+        for (var i = oldFlags.length - 1; i >= 0; i--) {
+            if (oldFlags[i].parentNode) oldFlags[i].parentNode.removeChild(oldFlags[i]);
+        }
+        var popup = document.getElementById('app-comment-popup');
+        if (popup && popup.parentNode) popup.parentNode.removeChild(popup);
+        for (var j = 0; j < comments.length; j++) {
+            var comment = comments[j];
+            if (!comment || !comment.anchorPage) continue;
+            var wrap = document.querySelector(
+                '.comic-page-wrap[data-comic-page="' + String(comment.anchorPage) + '"]');
+            if (!wrap) continue;
+            var flag = document.createElement('button');
+            flag.type = 'button';
+            flag.className = 'app-comment-flag comic-comment-flag'
+                    + (comment.hasAudio ? ' comment-has-audio' : '');
+            flag.setAttribute('data-app-comment-id', String(comment.id));
+            flag.setAttribute('aria-label', 'Footnote');
+            flag.style.left = (Math.max(0, Math.min(1, Number(comment.anchorX) || 0)) * 100) + '%';
+            flag.style.top = (Math.max(0, Math.min(1, Number(comment.anchorY) || 0)) * 100) + '%';
+            wrap.appendChild(flag);
         }
     };
 

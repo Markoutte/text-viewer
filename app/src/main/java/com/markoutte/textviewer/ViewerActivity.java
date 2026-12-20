@@ -1279,8 +1279,9 @@ public class ViewerActivity extends Activity {
         }
         final Uri sourceUri = uri;
         final File sourceFile = openedLocalFile != null ? openedLocalFile : resolvedDocumentFile;
+        final boolean metadataOnly = kind == Kind.COMIC;
         byte[] snapshotBytes = null;
-        if (!loaded.truncated) {
+        if (!metadataOnly && !loaded.truncated) {
             snapshotBytes = loaded.originalBytes;
             if (snapshotBytes == null && loaded.isBinary()) snapshotBytes = loaded.data;
         }
@@ -1292,7 +1293,8 @@ public class ViewerActivity extends Activity {
         new Thread(() -> {
             final byte[] snapshotHash = snapshot == null ? null : sha256(snapshot);
             DocumentState state = captureDocumentState(
-                    appContext, sourceUri, sourceFile, snapshotHash == null);
+                    appContext, sourceUri, sourceFile,
+                    !metadataOnly && snapshotHash == null);
             if (state != null && state.exists && snapshotHash != null) {
                 state = new DocumentState(true, state.lastModified, state.size, snapshotHash);
             }
@@ -1318,7 +1320,9 @@ public class ViewerActivity extends Activity {
         if (documentWatchHandler != null) {
             documentWatchHandler.removeCallbacks(documentWatchRunnable);
         }
-        byte[] snapshotBytes = !loaded.truncated ? loaded.originalBytes : null;
+        final boolean metadataOnly = kind == Kind.COMIC;
+        byte[] snapshotBytes = !metadataOnly && !loaded.truncated
+                ? loaded.originalBytes : null;
         if (snapshotBytes != null && snapshotBytes.length > MAX_WATCH_HASH_BYTES) {
             snapshotBytes = null;
         }
@@ -1328,7 +1332,8 @@ public class ViewerActivity extends Activity {
         final Context appContext = getApplicationContext();
         new Thread(() -> {
             final byte[] snapshotHash = snapshot == null ? null : sha256(snapshot);
-            DocumentState current = captureDocumentState(appContext, null, resolvedFile, true);
+            DocumentState current = captureDocumentState(appContext, null, resolvedFile,
+                    !metadataOnly);
             boolean changed = alreadyDetected;
             if (!changed && current != null && current.exists) {
                 if (snapshotHash != null) {
@@ -2672,7 +2677,8 @@ public class ViewerActivity extends Activity {
             editorInitialized = false;
             historyEnabled = false;
             comments.clear();
-            if (!result.isBinary() || kind == Kind.PDF || kind == Kind.IMAGE) {
+            if (!result.isBinary() || kind == Kind.PDF || kind == Kind.IMAGE
+                    || kind == Kind.COMIC) {
                 String commentKey = currentCommentKey();
                 if (commentKey != null) {
                     comments.addAll(CommentStore.load(this, commentKey));
@@ -3506,7 +3512,7 @@ public class ViewerActivity extends Activity {
                 }
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
                         || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2
-                        || kind == Kind.EPUB || kind == Kind.DOCX)) {
+                        || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.COMIC)) {
                     webView.addJavascriptInterface(new PreviewCommentsBridge(), "PreviewComments");
                 }
                 String html;
@@ -4842,7 +4848,8 @@ public class ViewerActivity extends Activity {
     }
 
     private void persistComments() {
-        if (loaded == null || loaded.isBinary() || kind == Kind.IMAGE) return;
+        if (loaded == null || (loaded.isBinary() && kind != Kind.COMIC)
+                || kind == Kind.IMAGE) return;
         String key = currentCommentKey();
         if (key == null) return;
         CommentStore.syncAnchors(this, key, displayName, comments);
@@ -4862,7 +4869,7 @@ public class ViewerActivity extends Activity {
                 || imagePreviewWebView != null) {
             return false;
         }
-        if (kind == Kind.PDF) return true;
+        if (kind == Kind.PDF || kind == Kind.COMIC) return true;
         return !loaded.isBinary()
                 && (kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.FB2
                 || kind == Kind.EPUB || kind == Kind.DOCX);
@@ -4998,6 +5005,27 @@ public class ViewerActivity extends Activity {
             });
             return;
         }
+        if (kind == Kind.COMIC) {
+            String quoted = JSONObject.quote(buildPdfCommentsJson());
+            StringBuilder call = new StringBuilder();
+            call.append("window.__appApplyComicComments && window.__appApplyComicComments(")
+                    .append(quoted).append(");");
+            long pendingToOpen = -1;
+            if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
+                pendingToOpen = pendingCommentId;
+                call.append(" window.__appOpenComment && window.__appOpenComment(")
+                        .append(pendingCommentId).append(");");
+                pendingCommentId = -1;
+            }
+            final long logId = pendingToOpen;
+            AppLog.log("COMMENTS", "refreshPreview kind=COMIC pendingOpen=" + logId
+                    + " ready=" + previewCommentsReady);
+            webView.evaluateJavascript(call.toString(), value -> {
+                if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
+                        + " result=" + value + " source=refreshComic");
+            });
+            return;
+        }
         if (kind == Kind.IMAGE) {
             String quoted = JSONObject.quote(buildPdfCommentsJson());
             StringBuilder call = new StringBuilder();
@@ -5110,7 +5138,7 @@ public class ViewerActivity extends Activity {
                 + " pendingBefore=" + pendingCommentId);
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
                 || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB
-                || kind == Kind.DOCX) && preview) {
+                || kind == Kind.DOCX || kind == Kind.COMIC) && preview) {
             if (previewCommentsReady && webView != null) {
                 String script = "window.__appOpenComment && window.__appOpenComment("
                         + comment.id + ")";
@@ -5147,7 +5175,7 @@ public class ViewerActivity extends Activity {
                 + " editing=" + showsTextEditor());
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
                 || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB
-                || kind == Kind.DOCX) && isPreviewActive()) {
+                || kind == Kind.DOCX || kind == Kind.COMIC) && isPreviewActive()) {
             if (previewCommentsReady) {
                 DocumentComment target = findCommentById(pendingCommentId);
                 AppLog.log("COMMENTS", "maybeOpenPending target found="
@@ -5352,6 +5380,44 @@ public class ViewerActivity extends Activity {
                 } catch (Exception ignored) {
                     // Invalid PDF annotation coordinates.
                 }
+            });
+        }
+
+        @JavascriptInterface
+        public void addComic(String pageText, String xText, String yText) {
+            runOnUiThread(() -> {
+                if (loaded == null || kind != Kind.COMIC || !isPreviewActive() || loading) {
+                    return;
+                }
+                if (webView != null && webView.shouldSuppressBackgroundClick()) return;
+                try {
+                    int page = Integer.parseInt(pageText);
+                    float x = Float.parseFloat(xText);
+                    float y = Float.parseFloat(yText);
+                    if (page <= 0) return;
+                    x = Math.max(0f, Math.min(1f, x));
+                    y = Math.max(0f, Math.min(1f, y));
+                    String quote = getString(R.string.pdf_page_alt, page);
+                    showCommentEditorDialog(-1, -1, -1, quote, 0, null, page, x, y);
+                } catch (Exception ignored) {
+                    // Invalid comic annotation coordinates.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void comicNavigate() {
+            runOnUiThread(() -> {
+                if (destroyed || kind != Kind.COMIC) return;
+                hideHeader();
+            });
+        }
+
+        @JavascriptInterface
+        public void comicShowHeader() {
+            runOnUiThread(() -> {
+                if (destroyed || kind != Kind.COMIC) return;
+                showHeader();
             });
         }
     }
@@ -11002,7 +11068,7 @@ public class ViewerActivity extends Activity {
                 if (kind != Kind.PDF) progress.hideIndicator();
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
                         || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2
-                        || kind == Kind.EPUB || kind == Kind.DOCX)
+                        || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.COMIC)
                         && imagePreviewWebView == null) {
                     previewCommentsReady = true;
                     previewCommentsScriptReady = false;

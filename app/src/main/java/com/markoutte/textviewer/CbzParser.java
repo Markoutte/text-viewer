@@ -111,19 +111,46 @@ final class CbzParser {
             }
             pages.sort((left, right) -> compareNatural(left.sourceName, right.sourceName));
             StringBuilder body = new StringBuilder(pages.size() * 96);
+            StringBuilder panelsJson = new StringBuilder(pages.size() * 48);
+            panelsJson.append('[');
+            int detectedPanels = 0;
             for (int i = 0; i < pages.size(); i++) {
                 String alt = context.getString(R.string.pdf_page_alt, i + 1);
-                body.append("<img class=\"comic-page\" src=\"/")
+                body.append("<div class=\"comic-page-wrap\" data-comic-page=\"")
+                        .append(i + 1)
+                        .append("\"><img class=\"comic-page\" src=\"/")
                         .append(pages.get(i).fileName)
                         .append("\" alt=\"")
                         .append(escapeAttr(alt))
-                        .append("\" loading=\"lazy\" decoding=\"async\">\n");
+                        .append("\" loading=\"lazy\" decoding=\"async\"></div>\n");
+                List<float[]> panels = ComicPanelDetector.detect(
+                        new File(root, pages.get(i).fileName));
+                if (panels.isEmpty()) {
+                    panels.add(new float[]{0f, 0f, 1f, 1f});
+                }
+                detectedPanels += panels.size();
+                if (i > 0) panelsJson.append(',');
+                panelsJson.append('[');
+                for (int j = 0; j < panels.size(); j++) {
+                    if (j > 0) panelsJson.append(',');
+                    float[] rect = panels.get(j);
+                    panelsJson.append('[');
+                    for (int k = 0; k < rect.length; k++) {
+                        if (k > 0) panelsJson.append(',');
+                        panelsJson.append(Math.round(rect[k] * 10000) / 10000f);
+                    }
+                    panelsJson.append(']');
+                }
+                panelsJson.append(']');
             }
+            panelsJson.append(']');
             long archiveSize = archiveSize(context, uri, file);
             if (archiveSize <= 0) archiveSize = totalBytes;
             AppLog.log("FILE", "cbz parsed pages=" + pages.size()
-                    + " bytes=" + archiveSize);
-            return new Result(PreviewHtml.comic(body.toString(), dark),
+                    + " panels=" + detectedPanels + " bytes=" + archiveSize);
+            return new Result(PreviewHtml.comic(body.toString(), panelsJson.toString(),
+                    context.getString(R.string.comic_guided),
+                    context.getString(R.string.comic_pages), dark),
                     root, pages.size(), archiveSize);
         } catch (Exception failure) {
             EpubParser.deleteDirectory(root);

@@ -434,4 +434,6 @@
     <string name="comic">Комикс</string>
     <string name="cbz_empty">В CBZ-архиве нет изображений</string>
     <string name="cbz_too_large">CBZ-архив слишком большой</string>
+    <string name="comic_guided">Панели</string>
+    <string name="comic_pages">Страницы</string>
 </resources>
