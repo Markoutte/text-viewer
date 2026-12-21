@@ -122,6 +122,7 @@
     <string name="edit_comment">Edit comment</string>
     <string name="delete_comment">Delete</string>
     <string name="comment_hint">Comment</string>
+    <string name="comment_hint_quote">Comment on \"%1$s\"</string>
     <string name="comment_empty">Comment cannot be empty.</string>
     <string name="menu_all_comments">All comments</string>
     <string name="all_comments_title">All comments</string>

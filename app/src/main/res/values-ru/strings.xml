@@ -122,6 +122,7 @@
     <string name="edit_comment">Изменить комментарий</string>
     <string name="delete_comment">Удалить</string>
     <string name="comment_hint">Комментарий</string>
+    <string name="comment_hint_quote">Комментарий к \"%1$s\"</string>
     <string name="comment_empty">Комментарий не может быть пустым.</string>
     <string name="menu_all_comments">Все комментарии</string>
     <string name="all_comments_title">Все комментарии</string>

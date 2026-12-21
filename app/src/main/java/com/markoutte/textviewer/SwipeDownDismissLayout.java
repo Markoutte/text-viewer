@@ -86,7 +86,15 @@ public class SwipeDownDismissLayout extends LinearLayout {
                     && dy > Math.max(thresholdMin, getHeight() * 0.12f);
             dragging = false;
             animate().cancel();
-            animate().translationY(dismiss ? getHeight() : 0f)
+            float hideDistance = getHeight();
+            View root = getRootView();
+            if (root != null && root.getHeight() > hideDistance) {
+                hideDistance = root.getHeight();
+            }
+            if (hideDistance <= 0f) {
+                hideDistance = getResources().getDisplayMetrics().heightPixels;
+            }
+            animate().translationY(dismiss ? hideDistance : 0f)
                     .setDuration(dismiss ? 170L : 150L)
                     .setInterpolator(new DecelerateInterpolator())
                     .withEndAction(() -> {

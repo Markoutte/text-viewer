@@ -122,6 +122,7 @@
     <string name="edit_comment">编辑评论</string>
     <string name="delete_comment">删除</string>
     <string name="comment_hint">评论</string>
+    <string name="comment_hint_quote">评论“%1$s”</string>
     <string name="comment_empty">评论不能为空。</string>
     <string name="menu_all_comments">所有评论</string>
     <string name="all_comments_title">所有评论</string>

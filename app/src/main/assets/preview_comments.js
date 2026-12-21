@@ -24,6 +24,12 @@
         return Date.now();
     }
 
+    function shortLogText(value, limit) {
+        var text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+        var max = limit || 80;
+        return text.length > max ? (text.slice(0, max) + '…') : text;
+    }
+
     window.addEventListener('error', function (event) {
         if (!event) return;
         logEvent('js_error', (event.message || 'error') + ' @ '
@@ -402,15 +408,28 @@
     }
 
     function applyOne(root, comment) {
-        var quote = String(comment.quote == null ? '' : comment.quote);
-        if (!quote) return;
+        var id = comment && comment.id != null ? String(comment.id) : '';
+        var quote = String(comment && comment.quote != null ? comment.quote : '');
+        if (!quote) {
+            logEvent('apply_comment', 'id=' + id + ' ok=0 reason=empty_quote');
+            return;
+        }
         var nodes = collectTextNodes(root);
         var full = buildFullText(nodes);
         var start = findAnchoredOccurrence(full.text, quote,
                 Number(comment.occurrence) || 0,
                 comment.anchorBefore, comment.anchorAfter,
                 Number(comment.anchorRatio) || 0);
-        if (start < 0) return;
+        if (start < 0) {
+            logEvent('apply_comment', 'id=' + id + ' ok=0 reason=not_found quoteLen='
+                    + quote.length + ' quote="' + shortLogText(quote) + '"'
+                    + ' occurrence=' + (Number(comment.occurrence) || 0)
+                    + ' beforeLen=' + String(comment.anchorBefore || '').length
+                    + ' afterLen=' + String(comment.anchorAfter || '').length
+                    + ' ratio=' + (Number(comment.anchorRatio) || 0)
+                    + ' domTextLen=' + full.text.length + ' nodes=' + nodes.length);
+            return;
+        }
         var end = start + quote.length;
         var affected = [];
         for (var i = 0; i < nodes.length; i++) {
@@ -426,7 +445,12 @@
                 });
             }
         }
-        if (!affected.length) return;
+        if (!affected.length) {
+            logEvent('apply_comment', 'id=' + id + ' ok=0 reason=no_affected_nodes'
+                    + ' start=' + start + ' end=' + end
+                    + ' quote="' + shortLogText(quote) + '"');
+            return;
+        }
         var wrapped = [];
         for (var j = affected.length - 1; j >= 0; j--) {
             var item = affected[j];
@@ -448,7 +472,11 @@
         }
         var first = wrapped[0];
         var last = wrapped[wrapped.length - 1];
-        if (!first || !last) return;
+        if (!first || !last) {
+            logEvent('apply_comment', 'id=' + id + ' ok=0 reason=no_wrapped'
+                    + ' wrapCount=' + wrapped.length);
+            return;
+        }
         var range = null;
         try {
             range = document.createRange();
@@ -466,6 +494,11 @@
         flag._commentRange = range;
         document.body.appendChild(flag);
         positionTextCommentMarker(flag);
+        logEvent('apply_comment', 'id=' + id + ' ok=1 start=' + start
+                + ' end=' + end + ' quoteLen=' + quote.length
+                + ' quote="' + shortLogText(quote) + '"'
+                + ' highlights=' + document.querySelectorAll('.app-comment-highlight').length
+                + ' flags=' + document.querySelectorAll('.app-comment-flag-overlay').length);
     }
 
     function escapeHtml(value) {
@@ -1130,7 +1163,8 @@
             if (flag) {
                 event.preventDefault();
                 event.stopPropagation();
-                showPopup(flag, window.__appComments || [], false);
+                var flagId = flag.getAttribute('data-app-comment-id');
+                if (flagId) editCommentFromMarker(flagId);
                 return;
             }
             var popup = document.getElementById('app-comment-popup');
@@ -1442,7 +1476,11 @@
     function applyPdfTextComment(wrap, comment) {
         var layer = wrap ? wrap.querySelector('.pdf-text-layer') : null;
         var quote = String(comment.quote == null ? '' : comment.quote);
-        if (!layer || !quote) return;
+        if (!layer || !quote) {
+            logEvent('apply_pdf_text_comment', 'id=' + String(comment.id)
+                    + ' ok=0 reason=' + (!layer ? 'no_layer' : 'empty_quote'));
+            return;
+        }
         var lines = pdfLines(layer);
         var starts = [];
         var text = '';
@@ -1455,7 +1493,17 @@
                 Number(comment.occurrence) || 0,
                 comment.anchorBefore, comment.anchorAfter,
                 Number(comment.anchorRatio) || 0);
-        if (index < 0) return;
+        if (index < 0) {
+            logEvent('apply_pdf_text_comment', 'id=' + String(comment.id)
+                    + ' ok=0 reason=not_found quoteLen=' + quote.length
+                    + ' quote="' + shortLogText(quote) + '" page='
+                    + String(comment.anchorPage) + ' layerTextLen=' + text.length
+                    + ' lines=' + lines.length);
+            return;
+        }
+        logEvent('apply_pdf_text_comment', 'id=' + String(comment.id)
+                + ' ok=1 page=' + String(comment.anchorPage) + ' index=' + index
+                + ' quoteLen=' + quote.length + ' quote="' + shortLogText(quote) + '"');
         var end = index + quote.length;
         for (var li = 0; li < lines.length; li++) {
             var lineStart = starts[li];
@@ -1762,13 +1810,29 @@
         installStyle();
         installClickHandler();
         window.__appComments = comments;
-        logEvent('apply_comments', 'count=' + comments.length);
         var root = contentRoot();
+        logEvent('apply_comments', 'count=' + comments.length
+                + ' root=' + (root && root.id ? root.id : 'body')
+                + ' domTextLen=' + String(root && root.textContent || '').length);
+        for (var ci = 0; ci < comments.length; ci++) {
+            var ciComment = comments[ci] || {};
+            logEvent('apply_comment_input', 'i=' + ci
+                    + ' id=' + String(ciComment.id)
+                    + ' quoteLen=' + String(ciComment.quote || '').length
+                    + ' quote="' + shortLogText(ciComment.quote) + '"'
+                    + ' occurrence=' + (Number(ciComment.occurrence) || 0)
+                    + ' beforeLen=' + String(ciComment.anchorBefore || '').length
+                    + ' afterLen=' + String(ciComment.anchorAfter || '').length
+                    + ' ratio=' + (Number(ciComment.anchorRatio) || 0));
+        }
         cleanup(root);
         for (var i = 0; i < comments.length; i++) {
             applyOne(root, comments[i]);
         }
         layoutTextCommentMarkers();
+        logEvent('apply_comments_done', 'count=' + comments.length
+                + ' highlights=' + document.querySelectorAll('.app-comment-highlight').length
+                + ' flags=' + document.querySelectorAll('.app-comment-flag-overlay').length);
         if (!window.__appTextMarkerObserverInstalled
                 && typeof ResizeObserver !== 'undefined') {
             try {
@@ -1797,6 +1861,7 @@
         if (hasActivePdfSelection()) {
             pendingPdfCommentsJson = json;
             pdfSelectionActive = true;
+            logEvent('apply_pdf_comments_deferred', 'jsonLen=' + String(json || '').length);
             return;
         }
         pendingPdfCommentsJson = null;
@@ -1850,6 +1915,9 @@
             }
         }
         if (affectedWraps.length) layoutPdfTextLayers(affectedWraps);
+        logEvent('apply_pdf_comments_done', 'count=' + comments.length
+                + ' flags=' + document.querySelectorAll('.pdf-comment-flag').length
+                + ' highlights=' + document.querySelectorAll('.pdf-text-highlight').length);
     };
 
     window.__appApplyImageComments = function (json) {
@@ -1886,6 +1954,8 @@
             host.appendChild(flag);
         }
         applyOcrCommentsToHost(host);
+        logEvent('apply_image_comments_done', 'count=' + comments.length
+                + ' flags=' + document.querySelectorAll('.image-comment-flag').length);
     };
 
     window.__appApplyComicComments = function (json) {
@@ -1927,6 +1997,8 @@
                 applyOcrCommentsToHost(ocrHosts[k]);
             }
         }
+        logEvent('apply_comic_comments_done', 'count=' + comments.length
+                + ' flags=' + document.querySelectorAll('.comic-comment-flag').length);
     };
 
     window.__appOpenComment = function (id) {
@@ -1985,6 +2057,8 @@
         beforeRange.selectNodeContents(root);
         beforeRange.setEnd(range.startContainer, range.startOffset);
         var before = String(beforeRange.toString() || '');
+        var totalTextLength = String(root.textContent || '').length;
+        var ratio = totalTextLength > 0 ? before.length / totalTextLength : 0;
         var occurrence = 0;
         var from = 0;
         while (true) {
@@ -1993,7 +2067,27 @@
             occurrence++;
             from = index + Math.max(1, quote.length);
         }
-        return JSON.stringify({ quote: quote, occurrence: occurrence });
+        var afterRange = document.createRange();
+        var after = '';
+        try {
+            afterRange.selectNodeContents(root);
+            afterRange.setStart(range.endContainer, range.endOffset);
+            after = String(afterRange.toString() || '');
+        } catch (error) {
+            after = '';
+        }
+        var anchorBefore = before.slice(-96);
+        var anchorAfter = after.slice(0, 96);
+        logEvent('capture_selection', 'quoteLen=' + quote.length
+                + ' occurrence=' + occurrence
+                + ' ratio=' + ratio
+                + ' beforeLen=' + before.length
+                + ' afterLen=' + after.length
+                + ' anchorBeforeLen=' + anchorBefore.length
+                + ' anchorAfterLen=' + anchorAfter.length
+                + ' textLen=' + totalTextLength);
+        return JSON.stringify({ quote: quote, occurrence: occurrence, ratio: ratio,
+            anchorBefore: anchorBefore, anchorAfter: anchorAfter });
     };
 
     var pdfPageNotifyRaf = 0;

@@ -60,6 +60,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewConfiguration;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.VelocityTracker;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
@@ -870,8 +872,8 @@ public class ViewerActivity extends Activity {
         baseContentLineSpacingExtra = contentView.getLineSpacingExtra();
         baseContentLineSpacingMultiplier = contentView.getLineSpacingMultiplier();
         editor.setLineSpacing(0f, EDITOR_LINE_SPACING_MULTIPLIER);
-        whitespaceLayout.setOnCommentClickListener(this::showCommentDetails);
-        editorLayout.setOnCommentClickListener(this::showCommentDetails);
+        whitespaceLayout.setOnCommentClickListener(this::openCommentEditorForComment);
+        editorLayout.setOnCommentClickListener(this::openCommentEditorForComment);
         contentView.setCustomSelectionActionModeCallback(
                 createCommentActionModeCallback(contentView));
         editor.setCustomSelectionActionModeCallback(
@@ -5187,8 +5189,11 @@ public class ViewerActivity extends Activity {
             }
             final long logId = pendingToOpen;
             AppLog.log("COMMENTS", "refreshPreview kind=PDF pendingOpen=" + logId
-                    + " ready=" + previewCommentsReady);
+                    + " ready=" + previewCommentsReady
+                    + " comments=" + comments.size()
+                    + " jsonLen=" + quoted.length());
             webView.evaluateJavascript(call.toString(), value -> {
+                AppLog.log("COMMENTS", "refreshPreview result kind=PDF value=" + value);
                 if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
                         + " result=" + value + " source=refreshPdf");
             });
@@ -5208,8 +5213,11 @@ public class ViewerActivity extends Activity {
             }
             final long logId = pendingToOpen;
             AppLog.log("COMMENTS", "refreshPreview kind=COMIC pendingOpen=" + logId
-                    + " ready=" + previewCommentsReady);
+                    + " ready=" + previewCommentsReady
+                    + " comments=" + comments.size()
+                    + " jsonLen=" + quoted.length());
             webView.evaluateJavascript(call.toString(), value -> {
+                AppLog.log("COMMENTS", "refreshPreview result kind=COMIC value=" + value);
                 if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
                         + " result=" + value + " source=refreshComic");
             });
@@ -5229,8 +5237,11 @@ public class ViewerActivity extends Activity {
             }
             final long logId = pendingToOpen;
             AppLog.log("COMMENTS", "refreshPreview kind=IMAGE pendingOpen=" + logId
-                    + " ready=" + previewCommentsReady);
+                    + " ready=" + previewCommentsReady
+                    + " comments=" + comments.size()
+                    + " jsonLen=" + quoted.length());
             webView.evaluateJavascript(call.toString(), value -> {
+                AppLog.log("COMMENTS", "refreshPreview result kind=IMAGE value=" + value);
                 if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
                         + " result=" + value + " source=refreshImage");
             });
@@ -5253,7 +5264,9 @@ public class ViewerActivity extends Activity {
         final long logId = pendingToOpen;
         AppLog.log("COMMENTS", "refreshPreview kind=" + kind
                 + " pendingOpen=" + logId
-                + " scriptReady=" + previewCommentsScriptReady);
+                + " scriptReady=" + previewCommentsScriptReady
+                + " comments=" + comments.size()
+                + " jsonLen=" + json.length());
         final ObservableWebView previewTarget = webView;
         if (!previewCommentsScriptReady) {
             String script = loadPreviewCommentsScript();
@@ -5261,6 +5274,8 @@ public class ViewerActivity extends Activity {
             previewCommentsScriptReady = true;
             previewTarget.evaluateJavascript(script + "\n;(function(){" + applyCall + "})()",
                     value -> {
+                        AppLog.log("COMMENTS", "refreshPreview result kind=" + kind
+                                + " value=" + value + " source=refreshScript");
                         if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
                                 + " result=" + value + " source=refreshScript");
                         if (kind == Kind.EPUB) {
@@ -5273,6 +5288,8 @@ public class ViewerActivity extends Activity {
                     });
         } else {
             previewTarget.evaluateJavascript(applyCall.toString(), value -> {
+                AppLog.log("COMMENTS", "refreshPreview result kind=" + kind
+                        + " value=" + value + " source=refresh");
                 if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
                         + " result=" + value + " source=refresh");
                 if (kind == Kind.EPUB) {
@@ -5682,11 +5699,26 @@ public class ViewerActivity extends Activity {
         return best;
     }
 
+    private void clearPreviewSelectionAfterComment() {
+        if (webView == null) return;
+        AppLog.log("COMMENTS", "clearPreviewSelection");
+        try {
+            webView.evaluateJavascript(
+                    "(function(){try{var s=window.getSelection?window.getSelection():null;"
+                            + "if(s&&s.removeAllRanges)s.removeAllRanges();}catch(e){}"
+                            + "return true;})()", null);
+        } catch (Exception ignored) {
+            // The page may already be gone.
+        }
+    }
+
     private void requestPreviewEditComment(final ObservableWebView view, final ActionMode mode) {
         if (!canCommentInPreview() || view == null) {
             if (mode != null) mode.finish();
             return;
         }
+        AppLog.log("COMMENTS", "selection edit request kind=" + kind
+                + " comments=" + comments.size());
         view.evaluateJavascript(
                 "(function(){return window.__appCaptureSelection ? "
                         + "window.__appCaptureSelection() : '';})()",
@@ -5722,17 +5754,29 @@ public class ViewerActivity extends Activity {
             if (mode != null) mode.finish();
             return;
         }
+        AppLog.log("COMMENTS", "selection add request kind=" + kind
+                + " previewReady=" + previewCommentsReady
+                + " scriptReady=" + previewCommentsScriptReady
+                + " comments=" + comments.size()
+                + " web=" + (webView != null));
         view.evaluateJavascript(
                 "(function(){return window.__appCaptureSelection ? "
                         + "window.__appCaptureSelection() : '';})()",
                 value -> {
                     String decoded = decodeEvaluateString(value);
                     if (mode != null) mode.finish();
+                    AppLog.log("COMMENTS", "selection captured kind=" + kind
+                            + " decodedLen=" + (decoded == null ? -1 : decoded.length())
+                            + " raw=" + (decoded == null ? "null"
+                            : commentQuoteForLog(decoded)));
                     if (destroyed || decoded == null || decoded.isEmpty()) return;
                     try {
                         JSONObject selection = new JSONObject(decoded);
                         String quote = selection.optString("quote", "").trim();
                         int occurrence = selection.optInt("occurrence", 0);
+                        double selectionRatio = selection.optDouble("ratio", -1d);
+                        String domAnchorBefore = selection.optString("anchorBefore", "");
+                        String domAnchorAfter = selection.optString("anchorAfter", "");
                         if (quote.isEmpty()) return;
                         boolean pageAnchored = kind == Kind.PDF
                                 || ((kind == Kind.COMIC || kind == Kind.IMAGE)
@@ -5745,8 +5789,13 @@ public class ViewerActivity extends Activity {
                                     selection.optDouble("x", 0.0)));
                             float y = (float) Math.max(0.0, Math.min(1.0,
                                     selection.optDouble("y", 0.0)));
-                            showCommentEditorDialog(-1, -1, -1, quote, occurrence,
-                                    null, page, x, y);
+                            DocumentComment created = createCommentWithoutDialog(-1, -1,
+                                    quote, occurrence, page, x, y);
+                            AppLog.log("COMMENTS", "selection add pageAnchored kind=" + kind
+                                    + " page=" + page + " x=" + x + " y=" + y
+                                    + " created=" + (created == null ? "null"
+                                    : created.id));
+                            clearPreviewSelectionAfterComment();
                             return;
                         }
                         int start = -1;
@@ -5754,13 +5803,35 @@ public class ViewerActivity extends Activity {
                         String source = previewText != null
                                 ? previewText : (loaded != null ? loaded.text : null);
                         if (source != null) {
-                            int found = findTextOccurrence(source, quote, 0);
+                            int found = findSelectionStartOffset(
+                                    source, quote, occurrence, selectionRatio);
                             if (found >= 0) {
                                 start = found;
                                 end = found + quote.length();
                             }
                         }
-                        showCommentEditorDialog(-1, start, end, quote, occurrence, null, 0, 0f, 0f);
+                        DocumentComment created = createCommentWithoutDialog(start, end,
+                                quote, occurrence, 0, 0f, 0f);
+                        if (created != null && (!domAnchorBefore.isEmpty()
+                                || !domAnchorAfter.isEmpty())) {
+                            float domRatio = selectionRatio >= 0d && selectionRatio <= 1d
+                                    ? (float) selectionRatio : created.anchorRatio;
+                            CommentStore.updateCommentAnchorContext(this, created,
+                                    domAnchorBefore, domAnchorAfter, domRatio);
+                            AppLog.log("COMMENTS", "selection anchors updated id="
+                                    + created.id + " ratio=" + domRatio
+                                    + " beforeLen=" + domAnchorBefore.length()
+                                    + " afterLen=" + domAnchorAfter.length());
+                        }
+                        AppLog.log("COMMENTS", "selection add text kind=" + kind
+                                + " occurrence=" + occurrence
+                                + " selectionRatio=" + selectionRatio
+                                + " start=" + start + " end=" + end
+                                + " sourceLen=" + (source == null ? -1 : source.length())
+                                + " quote=\"" + commentQuoteForLog(quote) + "\""
+                                + " created=" + (created == null ? "null"
+                                : created.id));
+                        clearPreviewSelectionAfterComment();
                     } catch (Exception ignored) {
                         // Invalid selection payload.
                     }
@@ -6037,7 +6108,17 @@ public class ViewerActivity extends Activity {
         if (start >= end) return;
         String quote = content.subSequence(start, end).toString();
         if (quote.trim().isEmpty()) return;
-        showCommentEditorDialog(-1, start, end, quote, 0, null, 0, 0f, 0f);
+        AppLog.log("COMMENTS", "native selection start=" + start + " end=" + end
+                + " contentLen=" + content.length()
+                + " source=" + sourceView.getClass().getSimpleName()
+                + " quote=\"" + commentQuoteForLog(quote) + "\"");
+        DocumentComment created = createCommentWithoutDialog(
+                start, end, quote, 0, 0, 0f, 0f);
+        AppLog.log("COMMENTS", "native selection created="
+                + (created == null ? "null" : created.id));
+        if (sourceView instanceof EditText) {
+            ((EditText) sourceView).setSelection(Math.min(end, content.length()));
+        }
     }
 
     private TextView createCommentDialogButton(int textRes, int textColor) {
@@ -6176,6 +6257,169 @@ public class ViewerActivity extends Activity {
                 state.anchorPage, state.anchorX, state.anchorY);
     }
 
+    private float commentDialogHideDistance(final FrameLayout root, final View card) {
+        int height = 0;
+        if (root != null) height = Math.max(height, root.getHeight());
+        if (card != null) height = Math.max(height, card.getHeight() + dp(32));
+        if (height <= 0) {
+            height = getResources().getDisplayMetrics().heightPixels;
+        }
+        return height;
+    }
+
+    private void prepareCommentEditorAppear(final Dialog dialog, final FrameLayout root,
+                                            final View card) {
+        if (dialog == null || root == null || card == null) return;
+        card.setAlpha(1f);
+        card.setTranslationY(commentDialogHideDistance(root, card));
+        final boolean[] started = {false};
+        final Runnable start = () -> {
+            if (started[0] || destroyed || !dialog.isShowing()) return;
+            started[0] = true;
+            card.animate().cancel();
+            card.setAlpha(1f);
+            card.animate()
+                    .translationY(0f)
+                    .setDuration(240L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        };
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                    WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                @Override
+                public WindowInsets onProgress(WindowInsets insets,
+                                               java.util.List<WindowInsetsAnimation> running) {
+                    if (started[0] || destroyed || !dialog.isShowing()) return insets;
+                    boolean ime = false;
+                    float fraction = 0f;
+                    for (WindowInsetsAnimation animation : running) {
+                        if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                            ime = true;
+                            fraction = Math.max(fraction,
+                                    animation.getInterpolatedFraction());
+                        }
+                    }
+                    if (ime) {
+                        card.setAlpha(1f);
+                        card.setTranslationY(commentDialogHideDistance(root, card)
+                                * (1f - Math.max(0f, Math.min(1f, fraction))));
+                        if (fraction >= 0.99f) {
+                            started[0] = true;
+                            card.setAlpha(1f);
+                            card.setTranslationY(0f);
+                        }
+                    }
+                    return insets;
+                }
+
+                @Override
+                public void onEnd(WindowInsetsAnimation animation) {
+                    if (!started[0] && (animation.getTypeMask()
+                            & WindowInsets.Type.ime()) != 0) {
+                        start.run();
+                    }
+                }
+            });
+        }
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (!started[0] && !destroyed && dialog.isShowing()) {
+                int imeBottom;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                } else {
+                    imeBottom = insets.getSystemWindowInsetBottom();
+                }
+                if (imeBottom > dp(80)) start.run();
+            }
+            return insets;
+        });
+        final int[] initialHeight = {0};
+        root.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                        oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (started[0]) return;
+            int height = bottom - top;
+            if (initialHeight[0] <= 0) {
+                initialHeight[0] = height;
+            } else if (height < initialHeight[0] - dp(80)) {
+                start.run();
+            }
+        });
+        root.getViewTreeObserver().addOnGlobalLayoutListener(
+                new ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        if (started[0] || destroyed || !dialog.isShowing()) return;
+                        Rect visible = new Rect();
+                        root.getWindowVisibleDisplayFrame(visible);
+                        int total = root.getRootView().getHeight();
+                        if (total > 0 && total - visible.bottom > dp(80)) {
+                            root.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                            start.run();
+                        }
+                    }
+                });
+        root.postDelayed(start, 350L);
+    }
+
+    private static String commentQuoteForLog(String quote) {
+        if (quote == null) return "null";
+        String compact = quote.replaceAll("\\s+", " ").trim();
+        if (compact.length() > 80) compact = compact.substring(0, 80) + "…";
+        return compact;
+    }
+
+    private DocumentComment createCommentWithoutDialog(final int start, final int end,
+                                                       final String quote,
+                                                       final int occurrence,
+                                                       final int anchorPage,
+                                                       final float anchorX,
+                                                       final float anchorY) {
+        if (loaded == null || quote == null || quote.trim().isEmpty()) return null;
+        String key = currentCommentKey();
+        if (key == null) return null;
+        AppLog.log("COMMENTS", "create begin kind=" + kind + " key=" + key
+                + " start=" + start + " end=" + end
+                + " occurrence=" + occurrence + " anchorPage=" + anchorPage
+                + " anchorX=" + anchorX + " anchorY=" + anchorY
+                + " quoteLen=" + quote.length()
+                + " quote=\"" + commentQuoteForLog(quote) + "\""
+                + " beforeComments=" + comments.size()
+                + " previewReady=" + previewCommentsReady
+                + " scriptReady=" + previewCommentsScriptReady);
+        DocumentComment created = CommentStore.addComment(this, key,
+                displayName, start, end, quote, "", occurrence,
+                anchorPage, anchorX, anchorY);
+        boolean dbCreated = created != null;
+        if (created == null) {
+            created = new DocumentComment(System.nanoTime(),
+                    start, end, quote, "");
+            created.occurrence = occurrence;
+            created.anchorPage = anchorPage;
+            created.anchorX = anchorX;
+            created.anchorY = anchorY;
+            created.createdAt = System.currentTimeMillis();
+            created.updatedAt = created.createdAt;
+        }
+        comments.add(created);
+        Collections.sort(comments, (left, right) ->
+                Integer.compare(left.start, right.start));
+        updateCommentAnchorContextFromText(created, start, end);
+        persistComments();
+        updateCommentOverlays();
+        AppLog.log("COMMENTS", "create done id=" + created.id
+                + " dbCreated=" + dbCreated + " active=" + created.active
+                + " page=" + anchorPage + " start=" + start + " end=" + end
+                + " quoteLen=" + quote.length()
+                + " anchorBeforeLen=" + (created.anchorBefore == null ? -1
+                : created.anchorBefore.length())
+                + " anchorAfterLen=" + (created.anchorAfter == null ? -1
+                : created.anchorAfter.length())
+                + " anchorRatio=" + created.anchorRatio
+                + " commentsNow=" + comments.size());
+        return created;
+    }
+
     private void showCommentEditorDialog(final int editIndex, final int start, final int end,
                                          final String quote, final int occurrence,
                                          final String existing, final int anchorPage,
@@ -6275,10 +6519,11 @@ public class ViewerActivity extends Activity {
         content.setPadding(dp(20), dp(6), dp(20), dp(16));
         content.setClipChildren(false);
         content.setClipToPadding(false);
-        content.setBackgroundColor(color(R.color.surface));
+        content.setBackgroundResource(R.drawable.dialog_background);
+        content.setElevation(dp(10));
         content.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -6294,7 +6539,15 @@ public class ViewerActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
 
         final EditText input = new EditText(this);
-        input.setHint(R.string.comment_hint);
+        String hintQuote = quote == null ? "" : quote.replaceAll("\\s+", " ").trim();
+        if (hintQuote.length() > 120) {
+            hintQuote = hintQuote.substring(0, 120).trim() + "…";
+        }
+        if (hintQuote.isEmpty()) {
+            input.setHint(R.string.comment_hint);
+        } else {
+            input.setHint(getString(R.string.comment_hint_quote, hintQuote));
+        }
         input.setSingleLine(false);
         input.setHorizontallyScrolling(false);
         input.setInputType(InputType.TYPE_CLASS_TEXT
@@ -6308,6 +6561,7 @@ public class ViewerActivity extends Activity {
         input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         input.setTypeface(android.graphics.Typeface.SANS_SERIF);
         input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f);
+        input.setBackgroundResource(R.drawable.dialog_input_background);
         final Handler textSaveHandler = new Handler(Looper.getMainLooper());
         final Runnable saveTextNow = () -> {
             DocumentComment target = targetComment[0];
@@ -6442,8 +6696,10 @@ public class ViewerActivity extends Activity {
                 expandSize, expandSize,
                 android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
         audioHeaderRow.addView(expandButton, expandParams);
-        content.addView(audioHeaderRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, headerHeight));
+        LinearLayout.LayoutParams audioHeaderParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, headerHeight);
+        audioHeaderParams.topMargin = dp(16);
+        content.addView(audioHeaderRow, audioHeaderParams);
 
         final ScrollView audioScroll = new ScrollView(this);
         audioScroll.setVisibility(View.GONE);
@@ -6954,18 +7210,30 @@ public class ViewerActivity extends Activity {
             return false;
         });
 
-        dialog.setContentView(content, new ViewGroup.LayoutParams(
+        FrameLayout dialogRoot = new FrameLayout(this);
+        dialogRoot.setClipChildren(false);
+        dialogRoot.setClipToPadding(false);
+        int margin = dp(16);
+        dialogRoot.setPadding(margin, margin, margin, margin);
+        dialogRoot.addView(content, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        content.setAlpha(1f);
+        content.setTranslationY(getResources().getDisplayMetrics().heightPixels);
+        dialog.setContentView(dialogRoot, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         dialog.show();
+        prepareCommentEditorAppear(dialog, dialogRoot, content);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
                     Color.TRANSPARENT));
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setDimAmount(0.2f);
+            window.setDimAmount(0.3f);
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setGravity(Gravity.CENTER);
             window.setSoftInputMode(
                     android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                             | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
@@ -6985,6 +7253,15 @@ public class ViewerActivity extends Activity {
                 if (!destroyed && dialog.isShowing()) expandButton.performClick();
             });
         }
+    }
+
+    private void openCommentEditorForComment(final DocumentComment comment) {
+        if (comment == null) return;
+        int index = comments.indexOf(comment);
+        if (index < 0) return;
+        showCommentEditorDialog(index, comment.start, comment.end,
+                comment.quote, comment.occurrence, comment.comment,
+                comment.anchorPage, comment.anchorX, comment.anchorY);
     }
 
     private void showCommentDetails(final DocumentComment comment) {
@@ -10240,6 +10517,37 @@ public class ViewerActivity extends Activity {
             if (found >= 0) return found;
         }
         return -1;
+    }
+
+    private static int findSelectionStartOffset(String source, String quote,
+                                                int occurrence, double ratio) {
+        if (source == null || quote == null || quote.isEmpty()) return -1;
+        List<Integer> matches = new ArrayList<>();
+        int from = 0;
+        while (matches.size() < 5000) {
+            int index = source.indexOf(quote, from);
+            if (index < 0) break;
+            matches.add(index);
+            from = index + Math.max(1, quote.length());
+        }
+        if (matches.isEmpty()) return -1;
+        int chosen = Math.max(0, Math.min(matches.size() - 1, occurrence));
+        if (ratio >= 0d && ratio <= 1d) {
+            double expected = ratio * source.length();
+            int chosenPosition = matches.get(chosen);
+            double tolerance = Math.max(256d, source.length() * 0.15d);
+            if (Math.abs(chosenPosition - expected) > tolerance) {
+                double bestDistance = Double.MAX_VALUE;
+                for (int i = 0; i < matches.size(); i++) {
+                    double distance = Math.abs(matches.get(i) - expected);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        chosen = i;
+                    }
+                }
+            }
+        }
+        return matches.get(chosen);
     }
 
     private static int findTextOccurrence(String text, String needle, double expected) {
