@@ -15,6 +15,7 @@ import android.content.DialogInterface;
 import android.annotation.TargetApi;
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.LabeledIntent;
 import android.graphics.drawable.Icon;
 import android.graphics.Insets;
@@ -77,6 +78,10 @@ import java.util.zip.ZipOutputStream;
 
 /** A simple expandable tree of in-app Markdown notes and folders. */
 public class NotesActivity extends Activity {
+
+    private static final String NOTES_STATE_PREFS = "notes_tree_state";
+    private static final String KEY_EXPANDED_FOLDERS = "expanded_folders";
+    private static final String KEY_SELECTED_FOLDER = "selected_folder";
 
     private File root;
     private File selectedFolder;
@@ -187,7 +192,7 @@ public class NotesActivity extends Activity {
         NoteStore.cleanupTrash(this);
         root = NoteStore.root(this);
         selectedFolder = root;
-        expandedFolders.add(canonical(root));
+        restoreNotesTreeState();
         scroll = findViewById(R.id.notes_tree).getParent() instanceof ScrollView
                 ? (ScrollView) findViewById(R.id.notes_tree).getParent() : null;
         tree = findViewById(R.id.notes_tree);
@@ -583,6 +588,7 @@ public class NotesActivity extends Activity {
 
     @Override
     protected void onPause() {
+        persistNotesTreeState();
         if (audioRecorder != null && audioRecorder.isRecording()) {
             stopAudioRecording();
         }
@@ -806,6 +812,64 @@ public class NotesActivity extends Activity {
                 ? R.string.comment_audio_stop : R.string.notes_new_audio));
     }
 
+    private void restoreNotesTreeState() {
+        expandedFolders.clear();
+        selectedFolder = root;
+        if (root == null) return;
+        String rootKey = canonical(root);
+        expandedFolders.add(rootKey);
+        SharedPreferences prefs = getSharedPreferences(NOTES_STATE_PREFS, MODE_PRIVATE);
+        Set<String> saved = prefs.getStringSet(KEY_EXPANDED_FOLDERS, null);
+        if (saved != null) {
+            for (String path : saved) {
+                if (path == null || path.isEmpty()) continue;
+                File folder = new File(path);
+                if (folder.isDirectory() && NoteStore.isInside(root, folder)) {
+                    expandedFolders.add(canonical(folder));
+                }
+            }
+        }
+        String selectedPath = prefs.getString(KEY_SELECTED_FOLDER, "");
+        if (selectedPath != null && !selectedPath.isEmpty()) {
+            File folder = new File(selectedPath);
+            if (folder.isDirectory() && NoteStore.isInside(root, folder)) {
+                selectedFolder = folder;
+                File current = folder;
+                while (current != null && NoteStore.isInside(root, current)) {
+                    expandedFolders.add(canonical(current));
+                    if (canonical(current).equals(rootKey)) break;
+                    current = current.getParentFile();
+                }
+            }
+        }
+    }
+
+    private void persistNotesTreeState() {
+        if (root == null) return;
+        Set<String> source = searchActive && savedSelectedFolder != null
+                ? savedExpandedFolders : expandedFolders;
+        File targetFolder = searchActive && savedSelectedFolder != null
+                ? savedSelectedFolder : selectedFolder;
+        Set<String> valid = new HashSet<>();
+        if (source != null) {
+            for (String path : source) {
+                if (path == null || path.isEmpty()) continue;
+                File folder = new File(path);
+                if (folder.isDirectory() && NoteStore.isInside(root, folder)) {
+                    valid.add(canonical(folder));
+                }
+            }
+        }
+        if (valid.isEmpty()) valid.add(canonical(root));
+        String selectedPath = targetFolder != null && targetFolder.isDirectory()
+                && NoteStore.isInside(root, targetFolder)
+                ? canonical(targetFolder) : canonical(root);
+        getSharedPreferences(NOTES_STATE_PREFS, MODE_PRIVATE).edit()
+                .putStringSet(KEY_EXPANDED_FOLDERS, valid)
+                .putString(KEY_SELECTED_FOLDER, selectedPath)
+                .apply();
+    }
+
     private void renderTree() {
         if (!root.isDirectory()) {
             //noinspection ResultOfMethodCallIgnored
@@ -816,6 +880,7 @@ public class NotesActivity extends Activity {
             selectedFolder = root;
         }
         if (!expandedFolders.contains(canonical(root))) expandedFolders.add(canonical(root));
+        persistNotesTreeState();
         NoteStore.cleanupTrash(this);
         subtitle.setText(getString(R.string.notes_create_in, folderPath(selectedFolder)));
         audioViews.clear();

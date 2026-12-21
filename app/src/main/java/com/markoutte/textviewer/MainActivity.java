@@ -1738,6 +1738,8 @@ public class MainActivity extends NotesActivity {
 
     @Override
     protected void onPause() {
+        getSharedPreferences(HOME_PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_SELECTED_PAGE, currentPage).commit();
         RssSummarizer.unregisterListener(rssSummaryListener);
         super.onPause();
     }
