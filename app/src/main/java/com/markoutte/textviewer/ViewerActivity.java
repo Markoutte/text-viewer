@@ -18,6 +18,8 @@ import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -29,6 +31,7 @@ import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -7536,27 +7539,58 @@ public class ViewerActivity extends Activity {
                         Toast.LENGTH_SHORT).show();
                 return;
             }
-            showHeadingsTreeDialog(buildPdfHeadingTree(outline));
+            List<HeadingNode> roots = buildPdfHeadingTree(outline);
+            HeadingNode current = findCurrentPdfHeading(roots, pageCurrentPage);
+            if (current != null) markHeadingPath(roots, current);
+            showHeadingsTreeDialog(roots);
             return;
         }
         if (kind != Kind.MARKDOWN && kind != Kind.FB2 && kind != Kind.EPUB
                 && kind != Kind.DOCX) {
             return;
         }
-        webView.evaluateJavascript(
-                "(function(){return window.markdownGetHeadings ? window.markdownGetHeadings() : [];})()",
-                value -> {
-                    if (destroyed || (kind != Kind.MARKDOWN && kind != Kind.FB2
-                            && kind != Kind.EPUB && kind != Kind.DOCX)
-                            || !isPreviewActive()) return;
-                    final List<String[]> headings = parseMarkdownHeadings(value);
-                    if (headings.isEmpty()) {
-                        Toast.makeText(this, R.string.markdown_no_headings,
-                                Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    showHeadingsTreeDialog(buildHeadingTree(headings));
-                });
+        String script = "(function(){"
+                + "var hs=window.markdownGetHeadings?window.markdownGetHeadings():[];"
+                + "var current='';"
+                + "try{"
+                + "var vh=window.innerHeight||document.documentElement.clientHeight||0;"
+                + "var threshold=Math.min(120,Math.max(32,vh*0.18));"
+                + "for(var i=0;i<hs.length;i++){"
+                + "var el=document.getElementById(hs[i].id);"
+                + "if(!el)continue;"
+                + "var r=el.getBoundingClientRect();"
+                + "if(r.width===0&&r.height===0)continue;"
+                + "if(r.top<=threshold)current=hs[i].id;else break;"
+                + "}"
+                + "if(!current&&hs.length)current=hs[0].id;"
+                + "}catch(e){}"
+                + "return JSON.stringify({headings:hs,currentId:current});"
+                + "})()";
+        webView.evaluateJavascript(script, value -> {
+            if (destroyed || (kind != Kind.MARKDOWN && kind != Kind.FB2
+                    && kind != Kind.EPUB && kind != Kind.DOCX)
+                    || !isPreviewActive()) return;
+            List<String[]> headings = Collections.emptyList();
+            String currentId = "";
+            try {
+                String decoded = decodeEvaluateString(value);
+                JSONObject payload = new JSONObject(decoded == null ? "" : decoded);
+                headings = parseHeadingArray(payload.optJSONArray("headings"));
+                currentId = payload.optString("currentId", "");
+            } catch (Exception ignored) {
+                headings = parseMarkdownHeadings(value);
+            }
+            if (headings.isEmpty()) {
+                Toast.makeText(this, R.string.markdown_no_headings,
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            List<HeadingNode> roots = buildHeadingTree(headings);
+            if (!markHeadingPath(roots, currentId) && !roots.isEmpty()) {
+                markHeadingPath(roots, roots.get(0));
+            }
+            showHeadingsTreeDialog(roots);
+        });
     }
 
     private static final class HeadingNode {
@@ -7567,6 +7601,7 @@ public class ViewerActivity extends Activity {
         int pdfPage;
         final List<HeadingNode> children = new ArrayList<>();
         boolean expanded;
+        boolean current;
         View rowView;
 
         HeadingNode(String id, String text, int level) {
@@ -7635,6 +7670,66 @@ public class ViewerActivity extends Activity {
         for (HeadingNode child : node.children) setDefaultHeadingExpansion(child);
     }
 
+    private static HeadingNode findCurrentPdfHeading(List<HeadingNode> roots, int page) {
+        List<HeadingNode> flat = new ArrayList<>();
+        collectHeadingNodes(roots, flat);
+        HeadingNode best = null;
+        for (HeadingNode node : flat) {
+            if (node.pdfPage > 0 && node.pdfPage <= page) best = node;
+        }
+        if (best == null && !flat.isEmpty()) best = flat.get(0);
+        return best;
+    }
+
+    private static void collectHeadingNodes(List<HeadingNode> nodes,
+                                            List<HeadingNode> out) {
+        if (nodes == null) return;
+        for (HeadingNode node : nodes) {
+            out.add(node);
+            collectHeadingNodes(node.children, out);
+        }
+    }
+
+    private static boolean markHeadingPath(List<HeadingNode> nodes, String id) {
+        if (nodes == null || id == null || id.isEmpty()) return false;
+        for (HeadingNode node : nodes) {
+            if (id.equals(node.id)) {
+                node.current = true;
+                return true;
+            }
+            if (markHeadingPath(node.children, id)) {
+                node.expanded = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean markHeadingPath(List<HeadingNode> nodes, HeadingNode target) {
+        if (nodes == null || target == null) return false;
+        for (HeadingNode node : nodes) {
+            if (node == target) {
+                node.current = true;
+                return true;
+            }
+            if (markHeadingPath(node.children, target)) {
+                node.expanded = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static View findCurrentHeadingRow(List<HeadingNode> roots) {
+        if (roots == null) return null;
+        for (HeadingNode node : roots) {
+            if (node.current && node.rowView != null) return node.rowView;
+            View child = findCurrentHeadingRow(node.children);
+            if (child != null) return child;
+        }
+        return null;
+    }
+
     private void showHeadingsTreeDialog(final List<HeadingNode> roots) {
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -7687,6 +7782,14 @@ public class ViewerActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             window.setGravity(android.view.Gravity.CENTER);
         }
+        final View currentRow = findCurrentHeadingRow(roots);
+        if (currentRow != null) {
+            scroll.postDelayed(() -> {
+                if (!dialog.isShowing()) return;
+                int top = Math.max(0, currentRow.getTop() - dp(24));
+                scroll.smoothScrollTo(0, top);
+            }, 80L);
+        }
     }
 
     private void addHeadingRows(final Dialog dialog, LinearLayout list,
@@ -7703,6 +7806,9 @@ public class ViewerActivity extends Activity {
                 && ripple.resourceId != 0) {
             toggleRipple = ripple.resourceId;
         }
+        int primaryColor = color(R.color.text_primary);
+        int accentColor = color(R.color.accent);
+        int secondaryColor = color(R.color.text_secondary);
         for (final HeadingNode node : nodes) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -7711,7 +7817,19 @@ public class ViewerActivity extends Activity {
             row.setClickable(true);
             row.setFocusable(true);
             row.setPadding(dp(2) + node.depth * dp(16), 0, dp(4), 0);
-            if (rowRipple != 0) row.setBackgroundResource(rowRipple);
+            if (node.current) {
+                GradientDrawable highlight = new GradientDrawable();
+                highlight.setColor(Color.argb(28, Color.red(accentColor),
+                        Color.green(accentColor), Color.blue(accentColor)));
+                highlight.setCornerRadius(dp(8));
+                row.setBackground(new RippleDrawable(
+                        ColorStateList.valueOf(Color.argb(48,
+                                Color.red(accentColor), Color.green(accentColor),
+                                Color.blue(accentColor))),
+                        highlight, null));
+            } else if (rowRipple != 0) {
+                row.setBackgroundResource(rowRipple);
+            }
             row.setOnClickListener(v -> {
                 dialog.dismiss();
                 if (node.pdfPage > 0) jumpToPage(node.pdfPage);
@@ -7721,7 +7839,7 @@ public class ViewerActivity extends Activity {
             if (!node.children.isEmpty()) {
                 final ImageButton toggle = new ImageButton(this);
                 toggle.setImageResource(R.drawable.ic_chevron_down);
-                toggle.setColorFilter(color(R.color.text_secondary));
+                toggle.setColorFilter(node.current ? accentColor : secondaryColor);
                 toggle.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 toggle.setPadding(dp(5), dp(5), dp(5), dp(5));
                 if (toggleRipple != 0) toggle.setBackgroundResource(toggleRipple);
@@ -7744,10 +7862,10 @@ public class ViewerActivity extends Activity {
 
             TextView text = new TextView(this);
             text.setText(node.text);
-            text.setTextColor(color(R.color.text_primary));
+            text.setTextColor(node.current ? accentColor : primaryColor);
             text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
                     node.level <= 1 ? 15f : 14f);
-            if (node.level <= 1) {
+            if (node.current || node.level <= 1) {
                 text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             }
             text.setPadding(dp(4), dp(8), 0, dp(8));
@@ -7783,18 +7901,24 @@ public class ViewerActivity extends Activity {
                 if (decoded instanceof String) value = ((String) decoded).trim();
             }
             if (!value.startsWith("[")) return headings;
-            JSONArray array = new JSONArray(value);
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject item = array.optJSONObject(i);
-                if (item == null) continue;
-                String id = item.optString("id", "");
-                String text = item.optString("text", "").trim();
-                if (id == null || id.isEmpty() || text.isEmpty()) continue;
-                int level = item.optInt("level", 1);
-                headings.add(new String[]{id, text, String.valueOf(level)});
-            }
+            return parseHeadingArray(new JSONArray(value));
         } catch (Exception ignored) {
             // Invalid heading payload: behave as if the document has no headings.
+        }
+        return headings;
+    }
+
+    private static List<String[]> parseHeadingArray(JSONArray array) {
+        List<String[]> headings = new ArrayList<>();
+        if (array == null) return headings;
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject item = array.optJSONObject(i);
+            if (item == null) continue;
+            String id = item.optString("id", "");
+            String text = item.optString("text", "").trim();
+            if (id == null || id.isEmpty() || text.isEmpty()) continue;
+            int level = item.optInt("level", 1);
+            headings.add(new String[]{id, text, String.valueOf(level)});
         }
         return headings;
     }
