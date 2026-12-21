@@ -1,5 +1,8 @@
 package com.markoutte.textviewer;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -7,12 +10,16 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.transition.ChangeBounds;
+import android.transition.TransitionManager;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -49,14 +56,22 @@ public class RssFeedActivity extends Activity {
     private EditText searchInput;
     private String searchQuery = "";
     private PullRefreshScrollView[] refreshScrolls;
-    private ImageButton selectButton;
+    private CheckBox selectAllCheckBox;
     private ImageButton markReadButton;
+    private ImageButton backButton;
+    private View modeGroup;
+    private View pillView;
+    private boolean animateSelectionEntryCheckBoxes;
+    private ValueAnimator selectionCheckBoxAnimator;
     private ImageButton favoritesModeButton;
     private ImageButton newModeButton;
     private ImageButton readModeButton;
     private ImageButton searchModeButton;
     private boolean selectionMode;
+    private boolean updatingSelectionCheckBoxes;
     private final Set<Long> selectedIds = new HashSet<>();
+    private final Set<Long> selectableFeedEntryIds = new HashSet<>();
+    private final Set<Long> searchResultIds = new HashSet<>();
     private boolean refreshing;
 
     @Override
@@ -70,13 +85,23 @@ public class RssFeedActivity extends Activity {
         }
         setContentView(R.layout.activity_rss_feed);
         titleView = findViewById(R.id.rss_feed_title);
-        ImageButton back = findViewById(R.id.rss_feed_back);
-        back.setOnClickListener(v -> finish());
+        backButton = findViewById(R.id.rss_feed_back);
+        backButton.setOnClickListener(v -> {
+            if (selectionMode) exitSelectionMode();
+            else finish();
+        });
         pager = findViewById(R.id.rss_feed_pager);
         favoritesList = findViewById(R.id.rss_favorites_list);
         newList = findViewById(R.id.rss_new_list);
         readList = findViewById(R.id.rss_read_list);
         searchList = findViewById(R.id.rss_search_list);
+        for (LinearLayout list : new LinearLayout[]{favoritesList, newList,
+                readList, searchList}) {
+            if (list != null) {
+                list.setClipChildren(false);
+                list.setClipToPadding(false);
+            }
+        }
         searchInput = findViewById(R.id.rss_search_input);
         refreshScrolls = new PullRefreshScrollView[]{
                 findViewById(R.id.rss_favorites_scroll),
@@ -88,8 +113,10 @@ public class RssFeedActivity extends Activity {
             scroll.setOnRefreshListener(this::refreshFeed);
             scroll.setOnRefreshCancelListener(() -> RssFetcher.cancelRefresh());
         }
-        selectButton = findViewById(R.id.rss_feed_select);
+        selectAllCheckBox = findViewById(R.id.rss_feed_select_all);
         markReadButton = findViewById(R.id.rss_feed_mark_read);
+        modeGroup = findViewById(R.id.rss_feed_mode_group);
+        pillView = findViewById(R.id.rss_feed_pill);
         favoritesModeButton = findViewById(R.id.rss_mode_favorites);
         newModeButton = findViewById(R.id.rss_mode_new);
         readModeButton = findViewById(R.id.rss_mode_read);
@@ -133,7 +160,12 @@ public class RssFeedActivity extends Activity {
         pager.setCurrentPage(1, false);
         updateModeButtons(1);
         updateSelectionUi();
-        selectButton.setOnClickListener(v -> enterSelectionMode(-1));
+        if (selectAllCheckBox != null) {
+            selectAllCheckBox.setOnCheckedChangeListener((button, checked) -> {
+                if (updatingSelectionCheckBoxes || !selectionMode) return;
+                setAllEntriesSelected(checked);
+            });
+        }
         markReadButton.setOnClickListener(v -> markSelectedAsRead());
     }
 
@@ -144,13 +176,17 @@ public class RssFeedActivity extends Activity {
     }
 
     private void enterSelectionMode(long initialId) {
-        if (!selectionMode) {
+        boolean entering = !selectionMode;
+        if (entering) {
             selectionMode = true;
             selectedIds.clear();
+            cancelSelectionCheckBoxAnimation();
+            animateSelectionEntryCheckBoxes = true;
         }
         if (initialId >= 0) selectedIds.add(initialId);
         updateSelectionUi();
         loadFeed();
+        animateSelectionEntryCheckBoxes = false;
     }
 
     private void exitSelectionMode() {
@@ -158,7 +194,7 @@ public class RssFeedActivity extends Activity {
         selectionMode = false;
         selectedIds.clear();
         updateSelectionUi();
-        loadFeed();
+        animateSelectionCheckBoxesOut(this::loadFeed);
     }
 
     private void showSearchKeyboard() {
@@ -189,20 +225,191 @@ public class RssFeedActivity extends Activity {
     }
 
     private void updateSelectionUi() {
-        if (selectButton == null || markReadButton == null) return;
-        selectButton.setVisibility(selectionMode ? android.view.View.GONE
-                : android.view.View.VISIBLE);
-        markReadButton.setVisibility(selectionMode ? android.view.View.VISIBLE
-                : android.view.View.GONE);
+        if (markReadButton == null) return;
+        int desiredBack = selectionMode ? android.view.View.GONE
+                : android.view.View.VISIBLE;
+        int desiredModes = selectionMode ? android.view.View.GONE
+                : android.view.View.VISIBLE;
+        int desiredMarkRead = selectionMode ? android.view.View.VISIBLE
+                : android.view.View.GONE;
+        int desiredSelectAll = selectionMode ? android.view.View.VISIBLE
+                : android.view.View.GONE;
+        boolean visibilityChanged =
+                (backButton != null && backButton.getVisibility() != desiredBack)
+                || (modeGroup != null && modeGroup.getVisibility() != desiredModes)
+                || markReadButton.getVisibility() != desiredMarkRead
+                || (selectAllCheckBox != null
+                && selectAllCheckBox.getVisibility() != desiredSelectAll);
+        if (visibilityChanged && pillView != null
+                && pillView.getParent() instanceof ViewGroup) {
+            ChangeBounds transition = new ChangeBounds();
+            transition.setDuration(220L);
+            transition.setInterpolator(new DecelerateInterpolator());
+            TransitionManager.beginDelayedTransition((ViewGroup) pillView.getParent(),
+                    transition);
+        }
+        if (backButton != null) backButton.setVisibility(desiredBack);
+        if (modeGroup != null) modeGroup.setVisibility(desiredModes);
+        markReadButton.setVisibility(desiredMarkRead);
         boolean hasSelection = !selectedIds.isEmpty();
         markReadButton.setEnabled(hasSelection);
         markReadButton.setAlpha(hasSelection ? 1f : 0.35f);
+        if (selectAllCheckBox != null) {
+            selectAllCheckBox.setVisibility(desiredSelectAll);
+            Set<Long> all = collectSelectableIds();
+            boolean allSelected = !all.isEmpty() && selectedIds.containsAll(all);
+            updatingSelectionCheckBoxes = true;
+            if (selectAllCheckBox.isChecked() != allSelected) {
+                selectAllCheckBox.setChecked(allSelected);
+            }
+            selectAllCheckBox.setEnabled(selectionMode && !all.isEmpty());
+            selectAllCheckBox.setAlpha(selectionMode && !all.isEmpty() ? 1f : 0.35f);
+            updatingSelectionCheckBoxes = false;
+        }
+    }
+
+    private Set<Long> collectSelectableIds() {
+        Set<Long> all = new HashSet<>(selectableFeedEntryIds);
+        all.addAll(searchResultIds);
+        return all;
+    }
+
+    private void setAllEntriesSelected(boolean selected) {
+        Set<Long> all = collectSelectableIds();
+        if (selected) {
+            selectedIds.addAll(all);
+        } else {
+            selectedIds.clear();
+        }
+        updatingSelectionCheckBoxes = true;
+        refreshEntryCheckBoxes();
+        updatingSelectionCheckBoxes = false;
+        updateSelectionUi();
+    }
+
+    private void refreshEntryCheckBoxes() {
+        LinearLayout[] lists = {favoritesList, newList, readList, searchList};
+        for (LinearLayout list : lists) {
+            if (list == null) continue;
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View row = list.getChildAt(i);
+                if (!(row instanceof ViewGroup)) continue;
+                ViewGroup group = (ViewGroup) row;
+                for (int j = 0; j < group.getChildCount(); j++) {
+                    View child = group.getChildAt(j);
+                    if (!(child instanceof CheckBox)) continue;
+                    CheckBox box = (CheckBox) child;
+                    Object tag = box.getTag();
+                    if (tag instanceof Long) {
+                        box.setChecked(selectedIds.contains((Long) tag));
+                    }
+                }
+            }
+        }
     }
 
     private void onEntrySelectionChanged(long entryId, boolean selected) {
         if (selected) selectedIds.add(entryId);
         else selectedIds.remove(entryId);
         updateSelectionUi();
+    }
+
+    private void cancelSelectionCheckBoxAnimation() {
+        ValueAnimator animator = selectionCheckBoxAnimator;
+        selectionCheckBoxAnimator = null;
+        if (animator != null) animator.cancel();
+    }
+
+    private float selectionCheckBoxRestX() {
+        return -dp(2);
+    }
+
+    private float selectionCardShift() {
+        return dp(44);
+    }
+
+    private void animateSelectionCheckBoxIn(final CheckBox box, final View card) {
+        if (box == null || card == null) return;
+        final float finalBoxX = selectionCheckBoxRestX();
+        final float cardShift = selectionCardShift();
+        final float startBoxX = finalBoxX - dp(44);
+        box.setTranslationX(startBoxX);
+        card.setTranslationX(0f);
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(240L);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            if (box.getParent() == null || card.getParent() == null) {
+                animation.cancel();
+                return;
+            }
+            float t = (Float) animation.getAnimatedValue();
+            box.setTranslationX(startBoxX + (finalBoxX - startBoxX) * t);
+            card.setTranslationX(cardShift * t);
+        });
+        animator.start();
+    }
+
+    private void animateSelectionCheckBoxesOut(final Runnable endAction) {
+        final List<CheckBox> boxes = new ArrayList<>();
+        final List<View> cards = new ArrayList<>();
+        LinearLayout[] lists = {favoritesList, newList, readList, searchList};
+        for (LinearLayout list : lists) {
+            if (list == null) continue;
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View row = list.getChildAt(i);
+                if (!(row instanceof ViewGroup)) continue;
+                ViewGroup group = (ViewGroup) row;
+                for (int j = 0; j < group.getChildCount(); j++) {
+                    View child = group.getChildAt(j);
+                    if (!(child instanceof CheckBox)) continue;
+                    boxes.add((CheckBox) child);
+                    View card = null;
+                    for (int k = 0; k < group.getChildCount(); k++) {
+                        View sibling = group.getChildAt(k);
+                        if (sibling != child && sibling instanceof ViewGroup) {
+                            card = sibling;
+                            break;
+                        }
+                    }
+                    cards.add(card);
+                }
+            }
+        }
+        if (boxes.isEmpty()) {
+            if (endAction != null) endAction.run();
+            return;
+        }
+        cancelSelectionCheckBoxAnimation();
+        final float finalBoxX = selectionCheckBoxRestX();
+        final float endBoxX = finalBoxX - dp(44);
+        final float cardShift = selectionCardShift();
+        final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(180L);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            float t = (Float) animation.getAnimatedValue();
+            for (int i = 0; i < boxes.size(); i++) {
+                CheckBox box = boxes.get(i);
+                if (box.getParent() != null) {
+                    box.setTranslationX(finalBoxX + (endBoxX - finalBoxX) * t);
+                }
+                View card = cards.get(i);
+                if (card != null && card.getParent() != null) {
+                    card.setTranslationX(cardShift * (1f - t));
+                }
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (selectionCheckBoxAnimator != animator) return;
+                selectionCheckBoxAnimator = null;
+                if (endAction != null) endAction.run();
+            }
+        });
+        selectionCheckBoxAnimator = animator;
+        animator.start();
     }
 
     private void markSelectedAsRead() {
@@ -217,7 +424,7 @@ public class RssFeedActivity extends Activity {
         selectionMode = false;
         selectedIds.clear();
         updateSelectionUi();
-        loadFeed();
+        animateSelectionCheckBoxesOut(this::loadFeed);
         AppLog.log("RSS", "entries marked read count=" + count + " feed=" + feedId);
         Toast.makeText(this, R.string.rss_marked_read, Toast.LENGTH_SHORT).show();
     }
@@ -298,6 +505,10 @@ public class RssFeedActivity extends Activity {
     }
 
     private void loadFeed() {
+        if (selectionCheckBoxAnimator != null) {
+            selectionCheckBoxAnimator = null;
+            selectionCheckBoxAnimator.cancel();
+        }
         RssStore.Feed feed = RssStore.getFeed(this, feedId);
         if (feed == null) {
             AppLog.log("RSS", "feed screen missing feed=" + feedId);
@@ -308,6 +519,10 @@ public class RssFeedActivity extends Activity {
                 ? RssStore.fallbackTitle(feed.url) : feed.title;
         titleView.setText(title);
         List<RssStore.Entry> entries = RssStore.getEntries(this, feedId);
+        selectableFeedEntryIds.clear();
+        for (RssStore.Entry entry : entries) {
+            if (entry != null) selectableFeedEntryIds.add(entry.id);
+        }
         List<RssStore.Entry> unread = new ArrayList<>();
         List<RssStore.Entry> favorites = new ArrayList<>();
         List<RssStore.Entry> read = new ArrayList<>();
@@ -330,14 +545,17 @@ public class RssFeedActivity extends Activity {
         populateList(readList, read, R.string.rss_read_empty,
                 RssEntryActivity.CATEGORY_READ);
         loadSearchResults();
+        updateSelectionUi();
     }
 
     private void loadSearchResults() {
         if (searchList == null) return;
         searchList.removeAllViews();
+        searchResultIds.clear();
         String query = searchQuery == null ? "" : searchQuery.trim();
         if (query.isEmpty()) {
             addEmptyView(searchList, R.string.rss_search_prompt);
+            if (selectionMode) updateSelectionUi();
             return;
         }
         String[] tokens = query.toLowerCase(java.util.Locale.ROOT).split("\\s+");
@@ -372,9 +590,11 @@ public class RssFeedActivity extends Activity {
                 + " results=" + results.size() + " otherFeeds=" + otherFeeds);
         if (results.isEmpty()) {
             addEmptyView(searchList, R.string.rss_search_empty);
+            if (selectionMode) updateSelectionUi();
             return;
         }
         for (RssStore.Entry entry : results) {
+            searchResultIds.add(entry.id);
             String sourceLabel = null;
             if (entry.feedId != feedId) {
                 String feedTitle = feedTitles.get(entry.feedId);
@@ -384,6 +604,7 @@ public class RssFeedActivity extends Activity {
             }
             addEntryCard(searchList, entry, inferCategory(entry), sourceLabel);
         }
+        if (selectionMode) updateSelectionUi();
     }
 
     private static boolean matchesSearch(RssStore.Entry entry, String[] tokens) {
@@ -438,24 +659,40 @@ public class RssFeedActivity extends Activity {
 
     private void addEntryCard(LinearLayout target, final RssStore.Entry entry,
                               final String category, String sourceFeedLabel) {
-        LinearLayout rowContainer = new LinearLayout(this);
-        rowContainer.setOrientation(LinearLayout.HORIZONTAL);
-        rowContainer.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout rowContainer = new FrameLayout(this);
+        rowContainer.setClipChildren(false);
+        rowContainer.setClipToPadding(false);
+        final CheckBox[] entryCheckBoxRef = new CheckBox[1];
         if (selectionMode) {
             final CheckBox checkBox = new CheckBox(this);
+            checkBox.setTag(entry.id);
             checkBox.setChecked(selectedIds.contains(entry.id));
             checkBox.setContentDescription(getString(R.string.comments_select));
-            checkBox.setOnCheckedChangeListener((button, checked) ->
-                    onEntrySelectionChanged(entry.id, checked));
-            rowContainer.addView(checkBox, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            checkBox.setGravity(Gravity.CENTER);
+            checkBox.setPadding(0, 0, 0, 0);
+            checkBox.setOnCheckedChangeListener((button, checked) -> {
+                if (updatingSelectionCheckBoxes) return;
+                onEntrySelectionChanged(entry.id, checked);
+            });
+            if (animateSelectionEntryCheckBoxes) {
+                checkBox.setTranslationX(selectionCheckBoxRestX() - dp(44));
+            } else {
+                checkBox.setTranslationX(selectionCheckBoxRestX());
+            }
+            entryCheckBoxRef[0] = checkBox;
         }
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setFocusable(true);
         card.setBackgroundResource(R.drawable.note_card_background);
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setPadding(0, 0, 0, 0);
+        LinearLayout contentColumn = new LinearLayout(this);
+        contentColumn.setOrientation(LinearLayout.VERTICAL);
+        contentColumn.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.addView(contentColumn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (sourceFeedLabel != null && !sourceFeedLabel.trim().isEmpty()) {
             TextView source = new TextView(this);
@@ -468,7 +705,7 @@ public class RssFeedActivity extends Activity {
             LinearLayout.LayoutParams sourceParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             sourceParams.bottomMargin = dp(4);
-            card.addView(source, sourceParams);
+            contentColumn.addView(source, sourceParams);
         }
 
         TextView title = new TextView(this);
@@ -480,7 +717,7 @@ public class RssFeedActivity extends Activity {
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setMaxLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        card.addView(title, new LinearLayout.LayoutParams(
+        contentColumn.addView(title, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         boolean hasThumbnail = (entry.imageUrl != null && !entry.imageUrl.trim().isEmpty())
@@ -495,7 +732,7 @@ public class RssFeedActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             thumbParams.topMargin = dp(8);
             thumbParams.gravity = Gravity.CENTER_HORIZONTAL;
-            card.addView(thumb, thumbParams);
+            contentColumn.addView(thumb, thumbParams);
             final long thumbEntryId = entry.id;
             final RssStore.Entry thumbEntry = entry;
             final android.content.Context appContext = getApplicationContext();
@@ -549,7 +786,7 @@ public class RssFeedActivity extends Activity {
             LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             bodyParams.topMargin = dp(4);
-            card.addView(body, bodyParams);
+            contentColumn.addView(body, bodyParams);
         }
 
         TextView date = new TextView(this);
@@ -560,7 +797,7 @@ public class RssFeedActivity extends Activity {
         LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dateParams.topMargin = dp(6);
-        card.addView(date, dateParams);
+        contentColumn.addView(date, dateParams);
 
         card.setOnClickListener(v -> {
             if (selectionMode) {
@@ -583,15 +820,30 @@ public class RssFeedActivity extends Activity {
             }
             return true;
         });
-        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        if (selectionMode) cardParams.leftMargin = dp(4);
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (selectionMode) {
+            card.setTranslationX(animateSelectionEntryCheckBoxes
+                    ? 0f : selectionCardShift());
+        }
         rowContainer.addView(card, cardParams);
+        if (entryCheckBoxRef[0] != null) {
+            FrameLayout.LayoutParams checkParams = new FrameLayout.LayoutParams(
+                    dp(44), dp(44), Gravity.START | Gravity.CENTER_VERTICAL);
+            rowContainer.addView(entryCheckBoxRef[0], checkParams);
+            entryCheckBoxRef[0].bringToFront();
+        }
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = dp(8);
         target.addView(rowContainer, params);
+        if (entryCheckBoxRef[0] != null && animateSelectionEntryCheckBoxes) {
+            final CheckBox checkBoxToAnimate = entryCheckBoxRef[0];
+            rowContainer.post(() -> animateSelectionCheckBoxIn(
+                    checkBoxToAnimate, card));
+        }
     }
 
     private void toggleEntrySelection(long entryId, View rowContainer) {

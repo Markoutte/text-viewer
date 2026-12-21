@@ -106,7 +106,6 @@ final class RssFetcher {
         RssSummarizer.resetCancel();
         final Context app = context.getApplicationContext();
         final boolean summarize = RssSummarizer.isEnabled(app);
-        if (summarize) RssSummarizer.beginSession(app);
         new Thread(() -> {
             try {
                 List<RssStore.Feed> feeds = provided != null
@@ -119,6 +118,8 @@ final class RssFetcher {
                 final AtomicInteger addedCount = new AtomicInteger();
                 final AtomicInteger failedCount = new AtomicInteger();
                 final AtomicInteger doneCount = new AtomicInteger();
+                final java.util.Set<Long> feedsWithNewEntries =
+                        ConcurrentHashMap.newKeySet();
                 final CountDownLatch latch = new CountDownLatch(total);
                 ExecutorService pool = Executors.newFixedThreadPool(
                         Math.min(4, Math.max(1, total)));
@@ -135,6 +136,7 @@ final class RssFetcher {
                                             + feed.id);
                                 } else {
                                     addedCount.addAndGet(result[0]);
+                                    if (result[0] > 0) feedsWithNewEntries.add(feed.id);
                                     if (result[1] != 0) failedCount.incrementAndGet();
                                 }
                             }
@@ -163,11 +165,28 @@ final class RssFetcher {
                     AppLog.log("RSS", "refresh cancelled");
                     if (listener != null) MAIN.post(listener::onCancelled);
                 } else {
-                    if (summarize) RssSummarizer.commitSession(app);
                     final int added = addedCount.get();
                     final int failed = failedCount.get();
                     AppLog.log("RSS", "refresh finished added=" + added + " failed=" + failed);
                     if (listener != null) MAIN.post(() -> listener.onFinished(added, failed));
+                    if (summarize && !feedsWithNewEntries.isEmpty()) {
+                        AppLog.log("RSS", "content update start after refresh feeds="
+                                + feedsWithNewEntries.size() + " added=" + added);
+                        for (final RssStore.Feed feed : feeds) {
+                            if (CANCELLED.get()) break;
+                            if (!feedsWithNewEntries.contains(feed.id)) continue;
+                            try {
+                                AppLog.log("RSS", "content update feed=" + feed.id);
+                                RssSummarizer.summarizeFeed(app, feed.id);
+                            } catch (Throwable failure) {
+                                AppLog.log("RSS", "content update failed feed=" + feed.id
+                                        + " error=" + failure);
+                            }
+                        }
+                        AppLog.log("RSS", "content update done cancelled=" + CANCELLED.get());
+                    } else if (summarize) {
+                        AppLog.log("RSS", "content update skipped: no new entries");
+                    }
                 }
             } catch (Exception failure) {
                 AppLog.log("RSS", "refresh failed: " + failure);
@@ -217,14 +236,6 @@ final class RssFetcher {
             File existingIcon = RssStore.faviconFile(context, feed.faviconFile);
             if (existingIcon == null || !existingIcon.isFile()) {
                 fetchFavicon(context, feed.id, siteUrl, imageUrl);
-            }
-            if (RssSummarizer.isEnabled(context)
-                    && (added > 0 || feed.summary == null || feed.summary.trim().isEmpty())) {
-                try {
-                    RssSummarizer.summarizeFeed(context, feed.id);
-                } catch (Throwable failure) {
-                    AppLog.log("RSS", "summary failed feed=" + feed.id + " error=" + failure);
-                }
             }
             AppLog.log("RSS", "fetch ok feed=" + feed.id + " added=" + added
                     + " entries=" + parsed.entries.size());

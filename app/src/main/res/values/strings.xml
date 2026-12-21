@@ -417,6 +417,7 @@
     <string name="rss_favorite_added">Added to favorites</string>
     <string name="rss_favorite_removed">Removed from favorites</string>
     <string name="rss_mark_read">Mark as read</string>
+    <string name="rss_select_all">Select all</string>
     <string name="rss_marked_read">Marked as read</string>
     <string name="rss_refresh_cancelled">Refresh cancelled</string>
     <string name="rss_loading_full">Loading full article…</string>

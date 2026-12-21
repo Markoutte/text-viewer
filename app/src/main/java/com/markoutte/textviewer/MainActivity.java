@@ -80,10 +80,11 @@ public class MainActivity extends NotesActivity {
     private static final String KEY_SELECTED_PAGE = "selected_page";
     private static final String KEY_PAGE_ORDER_V2 = "page_order_v2";
     private static final String KEY_PAGE_ORDER_V3 = "page_order_v3";
+    private static final String KEY_PAGE_ORDER_V4 = "page_order_v4";
     private static final int PAGE_RECENT = 0;
     private static final int PAGE_NOTES = 1;
-    private static final int PAGE_COMMENTS = 2;
-    private static final int PAGE_RSS = 3;
+    private static final int PAGE_RSS = 2;
+    private static final int PAGE_COMMENTS = 3;
     private static final int PAGE_ABOUT = 4;
     private static final int PAGE_COUNT = 5;
     private static final int SHORTCUT_AUDIO = 1;
@@ -289,9 +290,9 @@ public class MainActivity extends NotesActivity {
             if (prefs.contains(KEY_SELECTED_PAGE)) {
                 int old = Math.max(0, Math.min(PAGE_COUNT - 1,
                         prefs.getInt(KEY_SELECTED_PAGE, 0)));
-                int mapped = old == 0 ? PAGE_NOTES
-                        : (old == 1 ? PAGE_COMMENTS
-                        : (old == 2 ? PAGE_RECENT : PAGE_ABOUT));
+                int mapped = old == 0 ? 1
+                        : (old == 1 ? 2
+                        : (old == 2 ? 0 : 3));
                 prefs.edit().putInt(KEY_SELECTED_PAGE, mapped)
                         .putBoolean(KEY_PAGE_ORDER_V2, true).apply();
             } else {
@@ -300,11 +301,20 @@ public class MainActivity extends NotesActivity {
         }
         if (!prefs.getBoolean(KEY_PAGE_ORDER_V3, false)) {
             int old = prefs.getInt(KEY_SELECTED_PAGE, PAGE_RECENT);
-            int mapped = old == 0 ? PAGE_RECENT
-                    : (old == 1 ? PAGE_NOTES
-                    : (old == 2 ? PAGE_COMMENTS : PAGE_ABOUT));
+            int mapped = old == 0 ? 0
+                    : (old == 1 ? 1
+                    : (old == 2 ? 2 : 4));
             prefs.edit().putInt(KEY_SELECTED_PAGE, mapped)
                     .putBoolean(KEY_PAGE_ORDER_V3, true).apply();
+        }
+        if (!prefs.getBoolean(KEY_PAGE_ORDER_V4, false)) {
+            int old = prefs.getInt(KEY_SELECTED_PAGE, PAGE_RECENT);
+            int mapped = old == 0 ? PAGE_RECENT
+                    : (old == 1 ? PAGE_NOTES
+                    : (old == 2 ? PAGE_COMMENTS
+                    : (old == 3 ? PAGE_RSS : PAGE_ABOUT)));
+            prefs.edit().putInt(KEY_SELECTED_PAGE, mapped)
+                    .putBoolean(KEY_PAGE_ORDER_V4, true).apply();
         }
         int page = prefs.getInt(KEY_SELECTED_PAGE, PAGE_RECENT);
         return Math.max(0, Math.min(PAGE_COUNT - 1, page));

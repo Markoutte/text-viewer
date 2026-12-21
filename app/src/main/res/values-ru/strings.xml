@@ -417,6 +417,7 @@
     <string name="rss_favorite_added">Добавлено в избранное</string>
     <string name="rss_favorite_removed">Удалено из избранного</string>
     <string name="rss_mark_read">Пометить прочитанными</string>
+    <string name="rss_select_all">Выбрать все</string>
     <string name="rss_marked_read">Отмечено как прочитанное</string>
     <string name="rss_refresh_cancelled">Обновление отменено</string>
     <string name="rss_loading_full">Загружаем полностью</string>

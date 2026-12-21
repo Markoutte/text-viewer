@@ -417,6 +417,7 @@
     <string name="rss_favorite_added">已添加到收藏</string>
     <string name="rss_favorite_removed">已取消收藏</string>
     <string name="rss_mark_read">标为已读</string>
+    <string name="rss_select_all">全选</string>
     <string name="rss_marked_read">已标为已读</string>
     <string name="rss_refresh_cancelled">已取消刷新</string>
     <string name="rss_loading_full">正在加载全文…</string>

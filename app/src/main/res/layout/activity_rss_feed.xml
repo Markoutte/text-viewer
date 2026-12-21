@@ -2,7 +2,9 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/background">
+    android:background="@color/background"
+    android:clipChildren="false"
+    android:clipToPadding="false">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -30,6 +32,17 @@
                 android:src="@drawable/ic_arrow_back"
                 android:tint="@color/text_primary" />
 
+            <CheckBox
+                android:id="@+id/rss_feed_select_all"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:visibility="gone"
+                android:contentDescription="@string/rss_select_all" />
+
             <TextView
                 android:id="@+id/rss_feed_title"
                 android:layout_width="0dp"
@@ -44,28 +57,6 @@
                 android:textColor="@color/text_primary"
                 android:textSize="17sp" />
 
-            <ImageButton
-                android:id="@+id/rss_feed_select"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/comments_select"
-                android:padding="10dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_format_todo"
-                android:tint="@color/accent" />
-
-            <ImageButton
-                android:id="@+id/rss_feed_mark_read"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/rss_mark_read"
-                android:padding="10dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_canvas_done"
-                android:tint="@color/accent"
-                android:visibility="gone" />
         </LinearLayout>
 
         <View
@@ -206,12 +197,20 @@
         </com.markoutte.textviewer.HomePager>
     </LinearLayout>
 
+    <FrameLayout
+        android:id="@+id/rss_feed_pill_host"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:padding="24dp">
+
     <LinearLayout
         android:id="@+id/rss_feed_pill"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="24dp"
         android:background="@drawable/bubble_background"
         android:elevation="8dp"
         android:gravity="center_vertical"
@@ -221,44 +220,66 @@
         android:paddingEnd="4dp"
         android:paddingBottom="4dp">
 
-        <ImageButton
-            android:id="@+id/rss_mode_favorites"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/rss_tab_favorites"
-            android:padding="9dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_bookmark_outline" />
+        <LinearLayout
+            android:id="@+id/rss_feed_mode_group"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/rss_mode_favorites"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/rss_tab_favorites"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_bookmark_outline" />
+
+            <ImageButton
+                android:id="@+id/rss_mode_new"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/rss_tab_new"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_circle_outline" />
+
+            <ImageButton
+                android:id="@+id/rss_mode_read"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/rss_tab_read"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_canvas_done" />
+
+            <ImageButton
+                android:id="@+id/rss_mode_search"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/rss_tab_search"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_search" />
+        </LinearLayout>
 
         <ImageButton
-            android:id="@+id/rss_mode_new"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:id="@+id/rss_feed_mark_read"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/rss_tab_new"
-            android:padding="9dp"
+            android:contentDescription="@string/rss_mark_read"
+            android:padding="8dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_circle_outline" />
-
-        <ImageButton
-            android:id="@+id/rss_mode_read"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/rss_tab_read"
-            android:padding="9dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_canvas_done" />
-
-        <ImageButton
-            android:id="@+id/rss_mode_search"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/rss_tab_search"
-            android:padding="9dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_search" />
+            android:src="@drawable/ic_canvas_done"
+            android:tint="@color/accent"
+            android:visibility="gone" />
     </LinearLayout>
+    </FrameLayout>
 </FrameLayout>
