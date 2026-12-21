@@ -194,7 +194,7 @@ public class RssFeedActivity extends Activity {
         selectionMode = false;
         selectedIds.clear();
         updateSelectionUi();
-        animateSelectionCheckBoxesOut(this::loadFeed);
+        animateSelectionCheckBoxesOut(this::removeSelectionCheckBoxes);
     }
 
     private void showSearchKeyboard() {
@@ -410,6 +410,26 @@ public class RssFeedActivity extends Activity {
         });
         selectionCheckBoxAnimator = animator;
         animator.start();
+    }
+
+    private void removeSelectionCheckBoxes() {
+        LinearLayout[] lists = {favoritesList, newList, readList, searchList};
+        for (LinearLayout list : lists) {
+            if (list == null) continue;
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View row = list.getChildAt(i);
+                if (!(row instanceof ViewGroup)) continue;
+                ViewGroup group = (ViewGroup) row;
+                for (int j = group.getChildCount() - 1; j >= 0; j--) {
+                    View child = group.getChildAt(j);
+                    if (child instanceof CheckBox) {
+                        group.removeViewAt(j);
+                    } else if (child instanceof ViewGroup) {
+                        child.setTranslationX(0f);
+                    }
+                }
+            }
+        }
     }
 
     private void markSelectedAsRead() {
