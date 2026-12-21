@@ -7794,8 +7794,26 @@ public class ViewerActivity extends Activity {
         updatePageControlForHeader();
     }
 
+    private void updatePageSliderVerticalInset() {
+        if (pageSlider == null) return;
+        int visibleHeader = 0;
+        if (headerOverlay != null) {
+            int overlayHeight = headerOverlay.getHeight();
+            if (overlayHeight <= 0 && headerView != null) {
+                overlayHeight = measureHeaderFullHeight();
+            }
+            visibleHeader = Math.max(0, overlayHeight - headerCollapseOffset);
+        } else if (headerView != null) {
+            int height = headerView.getHeight();
+            if (height <= 0) height = measureHeaderFullHeight();
+            visibleHeader = Math.max(0, height - headerCollapseOffset);
+        }
+        pageSlider.setProgressVerticalTopInset(visibleHeader);
+    }
+
     private void updatePageControlForHeader() {
         if (pageControl == null || destroyed) return;
+        updatePageSliderVerticalInset();
         if (!isPageControlEligible()) {
             pageControl.setVisibility(View.GONE);
             return;

@@ -96,6 +96,7 @@ public class IconStepSliderView extends View {
     private boolean progressArmed;
     private float actionLift;
     private float progressDeflectDistance;
+    private int progressVerticalTopInset;
     private int gestureMode = GESTURE_NONE;
     private boolean progressFlipLocked;
     private ValueAnimator actionLiftAnimator;
@@ -246,6 +247,13 @@ public class IconStepSliderView extends View {
         this.acceleratingRepeat = accelerating;
     }
 
+    public void setProgressVerticalTopInset(int pixels) {
+        int next = Math.max(0, pixels);
+        if (progressVerticalTopInset == next) return;
+        progressVerticalTopInset = next;
+        invalidate();
+    }
+
     public void setVertical(boolean vertical) {
         if (this.vertical == vertical) return;
         boolean wasDragging = dragging;
@@ -333,21 +341,28 @@ public class IconStepSliderView extends View {
         if (buttonSize <= 0f) return;
 
         float lineRadius = lineHeight / 2f;
-        float lineTop = centerY - lineHeight / 2f;
-        float lineBottom = centerY + lineHeight / 2f;
         boolean canDecrease = value > minValue;
         boolean canIncrease = value < maxValue;
         float lineHalf = buttonSize / 2f + maxTravel;
         float maxLift = maxActionLift();
-        float reveal = !vertical && maxLift > 0f
+        float reveal = maxLift > 0f
                 ? Math.max(0f, Math.min(1f, actionLift / maxLift)) : 0f;
-        boolean progressVisible = !vertical
-                && (progressArmed || actionLift > 0.001f);
+        boolean progressVisible = progressArmed || actionLift > 0.001f;
+        float stripOffset = maxLift > 0f
+                ? actionLift * (buttonSize * 2f + buttonSize / 2f - maxLift
+                + lineHeight / 2f) / maxLift
+                : 0f;
         if (vertical) {
-            drawTwoToneVerticalLine(canvas, centerY - lineHalf, centerY + lineHalf,
-                    lineRadius,
-                    canDecrease ? linePaint : lineDisabledPaint,
-                    canIncrease ? linePaint : lineDisabledPaint);
+            if (!progressVisible) {
+                drawTwoToneVerticalLine(canvas,
+                        centerX - lineHeight / 2f, centerX + lineHeight / 2f,
+                        centerY - lineHalf, centerY + lineHalf, lineRadius,
+                        canDecrease ? linePaint : lineDisabledPaint,
+                        canIncrease ? linePaint : lineDisabledPaint, 1f);
+            } else {
+                drawActionProgressVertical(canvas, lineRadius, lineHalf, reveal,
+                        centerX - stripOffset);
+            }
         } else if (!progressVisible) {
             drawTwoToneHorizontalLine(canvas, centerX - lineHalf,
                     centerX + lineHalf, lineRadius,
@@ -356,21 +371,22 @@ public class IconStepSliderView extends View {
         } else {
             // The small strip morphs into the progress line instead of
             // disappearing and appearing elsewhere.
-            float stripOffset = maxLift > 0f
-                    ? actionLift * (buttonSize * 2f + lineHeight / 2f) / maxLift
-                    : 0f;
             drawActionProgress(canvas, lineRadius, lineHalf, reveal,
                     centerY - stripOffset);
         }
 
-        float centerThumbX = thumbCenterX();
+        float centerThumbX = thumbCenterX() + (vertical ? actionLift : 0f);
         float centerThumbY = thumbCenterY() + (vertical ? 0f : actionLift);
         float radius = buttonSize / 2f;
         canvas.drawCircle(centerThumbX, centerThumbY, radius, buttonFillPaint);
         canvas.drawCircle(centerThumbX, centerThumbY, radius, buttonStrokePaint);
 
-        if (progressFlipLocked && !vertical) {
-            drawLeftRightIcon(canvas, centerThumbX, centerThumbY, iconSize);
+        if (progressFlipLocked) {
+            if (vertical) {
+                drawUpDownIcon(canvas, centerThumbX, centerThumbY, iconSize);
+            } else {
+                drawLeftRightIcon(canvas, centerThumbX, centerThumbY, iconSize);
+            }
         } else {
             Drawable activeIcon = verticalActionArmed
                     ? verticalActionIconDrawable : iconDrawable;
@@ -423,19 +439,18 @@ public class IconStepSliderView extends View {
         }
     }
 
-    private void drawTwoToneVerticalLine(Canvas canvas, float top, float bottom,
-                                         float lineRadius, Paint topPaint,
-                                         Paint bottomPaint) {
-        if (bottom <= top) return;
-        float left = centerX - lineHeight / 2f;
-        float right = centerX + lineHeight / 2f;
+    private void drawTwoToneVerticalLine(Canvas canvas, float left, float right,
+                                         float top, float bottom, float lineRadius,
+                                         Paint topPaint, Paint bottomPaint,
+                                         float alpha) {
+        if (bottom <= top || right <= left) return;
         rect.set(left, top, right, bottom);
-        canvas.drawRoundRect(rect, lineRadius, lineRadius, topPaint);
+        drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, topPaint, alpha);
         if (bottomPaint != topPaint) {
             int save = canvas.save();
             canvas.clipRect(left, centerY, right, bottom);
             rect.set(left, top, right, bottom);
-            canvas.drawRoundRect(rect, lineRadius, lineRadius, bottomPaint);
+            drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, bottomPaint, alpha);
             canvas.restoreToCount(save);
         }
     }
@@ -501,6 +516,109 @@ public class IconStepSliderView extends View {
         drawProgressCapsule(canvas, dotX, progressCenterY, reveal);
     }
 
+    private void drawActionProgressVertical(Canvas canvas, float lineRadius,
+                                            float lineHalf, float reveal,
+                                            float progressCenterX) {
+        float lineLeft = progressCenterX - lineHeight / 2f;
+        float lineRight = progressCenterX + lineHeight / 2f;
+        float[] extent = progressVerticalExtent();
+        float fullTop = extent[0];
+        float fullBottom = extent[1];
+        float normalTop = centerY - lineHalf;
+        float normalBottom = centerY + lineHalf;
+        float top = normalTop + (fullTop - normalTop) * reveal;
+        float bottom = normalBottom + (fullBottom - normalBottom) * reveal;
+        if (bottom - top < 1f) return;
+        float baseAlpha = 1f - reveal;
+        if (baseAlpha > 0.001f) {
+            boolean canDecrease = value > minValue;
+            boolean canIncrease = value < maxValue;
+            drawTwoToneVerticalLine(canvas, lineLeft, lineRight, top, bottom,
+                    lineRadius,
+                    canDecrease ? linePaint : lineDisabledPaint,
+                    canIncrease ? linePaint : lineDisabledPaint, baseAlpha);
+        }
+        rect.set(lineLeft, top, lineRight, bottom);
+        drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius,
+                progressTrackPaint, reveal);
+        float progress = maxValue > 0
+                ? Math.max(0f, Math.min(1f, value / (float) maxValue)) : 0f;
+        float dotY = top + lineRadius + (bottom - top - 2f * lineRadius) * progress;
+        if (dotY > top + 0.5f) {
+            int save = canvas.save();
+            canvas.clipRect(lineLeft - 1f, top, lineRight + 1f, dotY);
+            rect.set(lineLeft, top, lineRight, bottom);
+            drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, linePaint, reveal);
+            canvas.restoreToCount(save);
+        }
+        float dotRadius = lineRadius * reveal;
+        if (dotRadius > 0.25f) {
+            int alpha = Math.round(255f * reveal);
+            progressDotPaint.setAlpha(alpha);
+            canvas.drawCircle(progressCenterX, dotY, dotRadius, progressDotPaint);
+            float ringWidth = Math.max(dp(1.0f), lineHeight * 0.22f);
+            float innerRadius = dotRadius - ringWidth;
+            if (innerRadius > 0.15f) {
+                int oldFillAlpha = buttonFillPaint.getAlpha();
+                buttonFillPaint.setAlpha(alpha);
+                canvas.drawCircle(progressCenterX, dotY, innerRadius, buttonFillPaint);
+                buttonFillPaint.setAlpha(oldFillAlpha);
+            }
+            progressDotPaint.setAlpha(255);
+        }
+        drawProgressCapsuleVertical(canvas, progressCenterX, dotY, reveal);
+    }
+
+    private void drawUpDownIcon(Canvas canvas, float cx, float cy, float size) {
+        float half = size * 0.40f;
+        float offset = size * 0.20f;
+        float head = size * 0.22f;
+        float xUp = cx - offset;
+        float xDown = cx + offset;
+        float top = cy - half;
+        float bottom = cy + half;
+        canvas.drawLine(xUp, bottom, xUp, top, horizontalActionIconPaint);
+        canvas.drawLine(xUp, top, xUp + head, top + head,
+                horizontalActionIconPaint);
+        canvas.drawLine(xUp, top, xUp - head, top + head,
+                horizontalActionIconPaint);
+        canvas.drawLine(xDown, top, xDown, bottom, horizontalActionIconPaint);
+        canvas.drawLine(xDown, bottom, xDown + head, bottom - head,
+                horizontalActionIconPaint);
+        canvas.drawLine(xDown, bottom, xDown - head, bottom - head,
+                horizontalActionIconPaint);
+    }
+
+    private void drawProgressCapsuleVertical(Canvas canvas, float progressCenterX,
+                                             float dotY, float reveal) {
+        if (reveal <= 0.01f || maxValue <= 0) return;
+        int page = Math.max(0, Math.min(maxValue, value));
+        String text = page + "/" + maxValue;
+        float pad = dp(9f);
+        float capsuleHeight = dp(24f);
+        float capsuleWidth = progressCapsuleTextPaint.measureText(text) + pad * 2f;
+        float[] extent = progressVerticalExtent();
+        float minCy = extent[0] + capsuleHeight / 2f + dp(2f);
+        float maxCy = extent[1] - capsuleHeight / 2f - dp(2f);
+        float capsuleCy = maxCy >= minCy
+                ? Math.max(minCy, Math.min(maxCy, dotY)) : dotY;
+        float capsuleRight = progressCenterX - lineHeight / 2f - dp(6f);
+        float capsuleLeft = capsuleRight - capsuleWidth;
+        int alpha = Math.round(255f * reveal);
+        progressCapsulePaint.setAlpha(alpha);
+        rect.set(capsuleLeft, capsuleCy - capsuleHeight / 2f,
+                capsuleRight, capsuleCy + capsuleHeight / 2f);
+        canvas.drawRoundRect(rect, capsuleHeight / 2f, capsuleHeight / 2f,
+                progressCapsulePaint);
+        progressCapsuleTextPaint.setAlpha(alpha);
+        Paint.FontMetrics metrics = progressCapsuleTextPaint.getFontMetrics();
+        float baseline = capsuleCy - (metrics.ascent + metrics.descent) / 2f;
+        canvas.drawText(text, capsuleLeft + capsuleWidth / 2f, baseline,
+                progressCapsuleTextPaint);
+        progressCapsulePaint.setAlpha(255);
+        progressCapsuleTextPaint.setAlpha(255);
+    }
+
     private void drawLeftRightIcon(Canvas canvas, float cx, float cy, float size) {
         float half = size * 0.42f;
         float gap = size * 0.08f;
@@ -564,9 +682,66 @@ public class IconStepSliderView extends View {
         return new float[]{left, right};
     }
 
+    private float[] fullHeightBounds() {
+        View root = getRootView();
+        if (root == null) return new float[]{0f, getHeight()};
+        int[] rootLocation = new int[2];
+        int[] ownLocation = new int[2];
+        root.getLocationInWindow(rootLocation);
+        getLocationInWindow(ownLocation);
+        float top = rootLocation[1] - ownLocation[1];
+        float bottom = rootLocation[1] + root.getHeight() - ownLocation[1];
+        if (bottom - top < getHeight()) return new float[]{0f, getHeight()};
+        return new float[]{top, bottom};
+    }
+
+    private float[] progressVerticalExtent() {
+        float[] bounds = fullHeightBounds();
+        float margin = dp(18f);
+        float top = bounds[0] + progressVerticalTopInset + margin;
+        float bottom = bounds[1] - margin;
+        if (bottom - top < getHeight() * 0.5f) {
+            top = bounds[0] + progressVerticalTopInset;
+            bottom = bounds[1];
+        }
+        return new float[]{top, bottom};
+    }
+
+    private float[] progressVerticalTravel() {
+        float[] extent = progressVerticalExtent();
+        float radius = buttonSize / 2f;
+        float minCenter = extent[0] + radius;
+        float maxCenter = extent[1] - radius;
+        if (maxCenter < minCenter) {
+            minCenter = extent[0];
+            maxCenter = extent[1];
+        }
+        return new float[]{minCenter - centerY, maxCenter - centerY};
+    }
+
     private float maxActionLift() {
-        // Downward progress mode moves the thumb by at most one circle radius.
-        return buttonSize / 2f;
+        float radius = buttonSize / 2f;
+        View root = getRootView();
+        if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) {
+            return radius;
+        }
+        int[] rootLocation = new int[2];
+        int[] ownLocation = new int[2];
+        root.getLocationInWindow(rootLocation);
+        getLocationInWindow(ownLocation);
+        float margin = dp(6f);
+        float available;
+        if (vertical) {
+            float rightEdge = rootLocation[0] + root.getWidth() - margin;
+            float restRight = ownLocation[0] + centerX + radius;
+            available = rightEdge - restRight;
+        } else {
+            float bottomEdge = rootLocation[1] + root.getHeight() - margin;
+            float restBottom = ownLocation[1] + centerY + radius;
+            available = bottomEdge - restBottom;
+        }
+        if (available <= 0f) return 0f;
+        return Math.min(radius, available);
     }
 
     private float[] progressHorizontalExtent() {
@@ -736,75 +911,21 @@ public class IconStepSliderView extends View {
                 float y = event.getY(index);
                 float totalDx = x - downX;
                 float totalDy = y - downY;
-                float valueDelta = vertical ? totalDy : totalDx;
+                float valueMotion = vertical ? totalDy : totalDx;
+                float actionMotion = vertical ? totalDx : totalDy;
                 float actionThreshold = Math.max(dp(10f), buttonSize * 0.25f);
-
-                if (vertical) {
-                    float actionDelta = -totalDx;
-                    if (verticalActionArmed) {
-                        if (actionDelta < actionThreshold * 0.35f) {
-                            verticalActionArmed = false;
-                            invalidate();
-                        }
-                        return true;
-                    }
-                    if (verticalActionListener != null) {
-                        if (actionDelta >= actionThreshold
-                                && actionDelta > Math.abs(valueDelta)) {
-                            verticalActionArmed = true;
-                            edgeDirection = 0;
-                            repeatStepCount = 0;
-                            removeCallbacks(repeatRunnable);
-                            thumbOffset = 0f;
-                            actionLift = 0f;
-                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                            invalidate();
-                            return true;
-                        }
-                        if (actionDelta >= actionThreshold * 0.5f
-                                && actionDelta >= Math.abs(valueDelta) * 0.8f) {
-                            if (edgeDirection != 0) {
-                                edgeDirection = 0;
-                                repeatStepCount = 0;
-                                removeCallbacks(repeatRunnable);
-                            }
-                            thumbOffset = 0f;
-                            invalidate();
-                            return true;
-                        }
-                    }
-                    thumbOffset = startThumbOffset + valueDelta;
-                    thumbOffset = Math.max(-maxTravel, Math.min(maxTravel, thumbOffset));
-                    float displacement = maxTravel > 0f ? thumbOffset / maxTravel : 0f;
-                    int direction = 0;
-                    if (displacement <= -DIRECTION_THRESHOLD) {
-                        direction = -1;
-                    } else if (displacement >= DIRECTION_THRESHOLD) {
-                        direction = 1;
-                    }
-                    if (direction != edgeDirection) {
-                        edgeDirection = direction;
-                        removeCallbacks(repeatRunnable);
-                        repeatStepCount = 0;
-                        if (direction != 0) {
-                            repeatStepCount = 1;
-                            if (performStep(direction)) scheduleRepeat();
-                        }
-                    }
-                    invalidate();
-                    return true;
-                }
-
-                // Lock the gesture to one axis after the initial movement so
-                // vertical and horizontal drags cannot trigger each other.
                 boolean progressAvailable = verticalActionEnabled
                         || verticalActionListener != null;
+
+                // Lock to one axis after the first movement so perpendicular
+                // drift cannot trigger the wrong action.
                 if (gestureMode == GESTURE_NONE) {
                     float decisionSlop = Math.max(dp(4f), actionThreshold * 0.5f);
-                    if (Math.max(Math.abs(totalDx), Math.abs(totalDy)) >= decisionSlop) {
-                        if (Math.abs(totalDx) > Math.abs(totalDy)) {
+                    if (Math.max(Math.abs(valueMotion), Math.abs(actionMotion))
+                            >= decisionSlop) {
+                        if (Math.abs(valueMotion) > Math.abs(actionMotion)) {
                             gestureMode = GESTURE_HORIZONTAL;
-                        } else if (totalDy > 0f) {
+                        } else if (actionMotion > 0f) {
                             gestureMode = progressAvailable
                                     ? GESTURE_PROGRESS : GESTURE_HORIZONTAL;
                         } else {
@@ -823,7 +944,7 @@ public class IconStepSliderView extends View {
                 }
 
                 if (gestureMode == GESTURE_UP_ACTION) {
-                    float upDelta = -totalDy;
+                    float upDelta = -actionMotion;
                     if (verticalActionArmed) {
                         if (upDelta < actionThreshold * 0.35f) {
                             verticalActionArmed = false;
@@ -848,7 +969,7 @@ public class IconStepSliderView extends View {
                 }
 
                 if (gestureMode == GESTURE_PROGRESS) {
-                    float downDelta = totalDy;
+                    float downDelta = actionMotion;
                     if (!progressArmed) {
                         if (downDelta >= actionThreshold) {
                             progressArmed = true;
@@ -882,15 +1003,17 @@ public class IconStepSliderView extends View {
                         actionLift = Math.max(0f, Math.min(maxActionLift(),
                                 downDelta - actionThreshold));
                     }
-                    progressDeflectDistance = Math.abs(totalDx);
-                    float[] travel = progressHorizontalTravel();
+                    float deflection = valueMotion;
+                    progressDeflectDistance = Math.abs(deflection);
+                    float[] travel = vertical
+                            ? progressVerticalTravel() : progressHorizontalTravel();
                     thumbOffset = Math.max(travel[0],
-                            Math.min(travel[1], totalDx));
+                            Math.min(travel[1], deflection));
                     float radius = Math.max(1f, buttonSize / 2f);
                     int direction = 0;
-                    if (totalDx <= -radius) {
+                    if (deflection <= -radius) {
                         direction = -1;
-                    } else if (totalDx >= radius) {
+                    } else if (deflection >= radius) {
                         direction = 1;
                     }
                     if (direction != edgeDirection) {
@@ -914,7 +1037,7 @@ public class IconStepSliderView extends View {
                     return true;
                 }
 
-                thumbOffset = startThumbOffset + totalDx;
+                thumbOffset = startThumbOffset + valueMotion;
                 thumbOffset = Math.max(-maxTravel, Math.min(maxTravel, thumbOffset));
                 float displacement = maxTravel > 0f ? thumbOffset / maxTravel : 0f;
                 int direction = 0;
