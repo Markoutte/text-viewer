@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -62,6 +63,7 @@ public class IconStepSliderView extends View {
     private final Paint progressCapsuleTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint horizontalActionIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final Path clipPath = new Path();
     private Drawable iconDrawable;
     private Drawable verticalActionIconDrawable;
     private float iconSize;
@@ -111,6 +113,15 @@ public class IconStepSliderView extends View {
             if (!dragging || edgeDirection == 0) return;
             if (performStep(edgeDirection)) {
                 repeatStepCount++;
+                if (!progressArmed && verticalActionEnabled
+                        && ((edgeDirection < 0 && value <= minValue)
+                        || (edgeDirection > 0 && value >= maxValue))) {
+                    edgeDirection = 0;
+                    repeatStepCount = 0;
+                    repeatScheduledAt = 0L;
+                    animateThumbToCenter();
+                    return;
+                }
                 long delay;
                 if (progressArmed) {
                     delay = nextProgressRepeatDelay();
@@ -123,6 +134,11 @@ public class IconStepSliderView extends View {
                 postDelayed(this, delay);
             } else {
                 repeatScheduledAt = 0L;
+                if (!progressArmed && verticalActionEnabled) {
+                    edgeDirection = 0;
+                    repeatStepCount = 0;
+                    animateThumbToCenter();
+                }
             }
         }
     };
@@ -442,14 +458,17 @@ public class IconStepSliderView extends View {
                                            float alpha) {
         if (right <= left) return;
         rect.set(left, top, right, bottom);
-        drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, leftPaint, alpha);
-        if (rightPaint != leftPaint) {
-            int save = canvas.save();
-            canvas.clipRect(centerX, top, right, bottom);
-            rect.set(left, top, right, bottom);
-            drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, rightPaint, alpha);
-            canvas.restoreToCount(save);
+        if (leftPaint == rightPaint) {
+            drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, leftPaint, alpha);
+            return;
         }
+        clipPath.reset();
+        clipPath.addRoundRect(rect, lineRadius, lineRadius, Path.Direction.CW);
+        int save = canvas.save();
+        canvas.clipPath(clipPath);
+        drawRectAlpha(canvas, left, top, centerX, bottom, leftPaint, alpha);
+        drawRectAlpha(canvas, centerX, top, right, bottom, rightPaint, alpha);
+        canvas.restoreToCount(save);
     }
 
     private void drawTwoToneVerticalLine(Canvas canvas, float left, float right,
@@ -458,14 +477,17 @@ public class IconStepSliderView extends View {
                                          float alpha) {
         if (bottom <= top || right <= left) return;
         rect.set(left, top, right, bottom);
-        drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, topPaint, alpha);
-        if (bottomPaint != topPaint) {
-            int save = canvas.save();
-            canvas.clipRect(left, centerY, right, bottom);
-            rect.set(left, top, right, bottom);
-            drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, bottomPaint, alpha);
-            canvas.restoreToCount(save);
+        if (topPaint == bottomPaint) {
+            drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, topPaint, alpha);
+            return;
         }
+        clipPath.reset();
+        clipPath.addRoundRect(rect, lineRadius, lineRadius, Path.Direction.CW);
+        int save = canvas.save();
+        canvas.clipPath(clipPath);
+        drawRectAlpha(canvas, left, top, right, centerY, topPaint, alpha);
+        drawRectAlpha(canvas, left, centerY, right, bottom, bottomPaint, alpha);
+        canvas.restoreToCount(save);
     }
 
     private void drawRoundRectAlpha(Canvas canvas, RectF bounds, float rx, float ry,
@@ -474,6 +496,16 @@ public class IconStepSliderView extends View {
         int nextAlpha = Math.round(oldAlpha * Math.max(0f, Math.min(1f, alpha)));
         paint.setAlpha(nextAlpha);
         canvas.drawRoundRect(bounds, rx, ry, paint);
+        paint.setAlpha(oldAlpha);
+    }
+
+    private void drawRectAlpha(Canvas canvas, float left, float top, float right,
+                               float bottom, Paint paint, float alpha) {
+        if (right <= left || bottom <= top) return;
+        int oldAlpha = paint.getAlpha();
+        int nextAlpha = Math.round(oldAlpha * Math.max(0f, Math.min(1f, alpha)));
+        paint.setAlpha(nextAlpha);
+        canvas.drawRect(left, top, right, bottom, paint);
         paint.setAlpha(oldAlpha);
     }
 
@@ -1072,6 +1104,23 @@ public class IconStepSliderView extends View {
                 }
 
                 float rawOffset = startThumbOffset + valueMotion;
+                boolean blockedNegative = value <= minValue && rawOffset < 0f;
+                boolean blockedPositive = value >= maxValue && rawOffset > 0f;
+                if (blockedNegative || blockedPositive) {
+                    edgeDirection = 0;
+                    repeatStepCount = 0;
+                    removeCallbacks(repeatRunnable);
+                    repeatScheduledAt = 0L;
+                    if (returnAnimator == null || !returnAnimator.isRunning()) {
+                        animateThumbToCenter();
+                    }
+                    normalDeflectDistance = 0f;
+                    invalidate();
+                    return true;
+                }
+                if (returnAnimator != null && returnAnimator.isRunning()) {
+                    cancelReturnAnimation();
+                }
                 thumbOffset = Math.max(-maxTravel, Math.min(maxTravel, rawOffset));
                 normalDeflectDistance = Math.abs(rawOffset);
                 int direction = 0;
@@ -1097,7 +1146,15 @@ public class IconStepSliderView extends View {
                         repeatStepCount = 1;
                         if (performStep(direction)) {
                             if (verticalActionEnabled) {
-                                scheduleNormalRepeat();
+                                if ((direction < 0 && value <= minValue)
+                                        || (direction > 0 && value >= maxValue)) {
+                                    edgeDirection = 0;
+                                    repeatStepCount = 0;
+                                    repeatScheduledAt = 0L;
+                                    animateThumbToCenter();
+                                } else {
+                                    scheduleNormalRepeat();
+                                }
                             } else {
                                 scheduleRepeat();
                             }
