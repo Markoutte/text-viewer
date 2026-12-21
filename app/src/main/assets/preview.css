@@ -236,6 +236,9 @@ input[type="checkbox"] {
 input[type="checkbox"].md-task {
     cursor: pointer;
     accent-color: var(--link);
+    vertical-align: middle;
+    position: relative;
+    top: 0;
 }
 
 pre code.hljs {

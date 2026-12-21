@@ -35,8 +35,11 @@ final class PreviewHtml {
                 .append("#note-content:empty:before{content:attr(data-placeholder);"
                         + "color:var(--muted);pointer-events:none;}")
                 .append("#note-content:focus{outline:none;}")
-                .append("#note-content li.note-task-item{list-style:none;}")
+                .append("#note-content li.note-task-item{list-style:none;display:flex;"
+                        + "align-items:flex-start;}")
                 .append("#note-content li.note-task-item::marker{content:'';}")
+                .append("#note-content li.note-task-item>input[type=\"checkbox\"].md-task{"
+                        + "flex:0 0 auto;width:16px;height:16px;margin:0.36em 0.5em 0 0;}")
                 .append("#note-content table{display:table;width:100%;table-layout:fixed;"
                         + "border-collapse:collapse;margin:8px 0;}")
                 .append("#note-content th,#note-content td{border:1px solid var(--border);"

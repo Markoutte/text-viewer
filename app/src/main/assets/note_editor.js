@@ -506,6 +506,36 @@
         if (!item || !content.contains(item)) return;
         var checkbox = item.querySelector('input[type="checkbox"]');
         if (!checkbox) return;
+        var itemText = String(item.textContent || '')
+                .replace(/\u00a0/g, ' ').trim();
+        if (!itemText) {
+            event.preventDefault();
+            commitHistory();
+            var todoList = item.closest ? item.closest('ul, ol') : item.parentNode;
+            if (item.parentNode) item.parentNode.removeChild(item);
+            var paragraph = document.createElement('p');
+            paragraph.appendChild(document.createElement('br'));
+            if (todoList && todoList.parentNode) {
+                if (todoList.querySelector('li')) {
+                    todoList.parentNode.insertBefore(paragraph, todoList.nextSibling);
+                } else {
+                    todoList.parentNode.replaceChild(paragraph, todoList);
+                }
+            } else {
+                content.appendChild(paragraph);
+            }
+            content.focus();
+            var doneRange = document.createRange();
+            doneRange.selectNodeContents(paragraph);
+            doneRange.collapse(false);
+            selection.removeAllRanges();
+            selection.addRange(doneRange);
+            try { savedRange = doneRange.cloneRange(); } catch (error) { /* ignore */ }
+            markTaskItems();
+            scheduleChange();
+            commitHistory();
+            return;
+        }
         event.preventDefault();
         commitHistory();
         var nextItem = document.createElement('li');
@@ -1022,9 +1052,45 @@
                 case 'todo': {
                     var todoSelection = window.getSelection ? window.getSelection() : null;
                     var todoText = todoSelection && !todoSelection.isCollapsed
-                            ? todoSelection.toString() : 'Task';
-                    insertHtml('<ul><li><input type="checkbox" class="md-task"> '
-                            + escapeHtml(todoText) + '</li></ul><div><br></div>');
+                            ? todoSelection.toString() : '';
+                    var todoMarker = 'todo-' + Date.now() + '-'
+                            + Math.random().toString(36).slice(2);
+                    insertHtml('<ul data-note-new-todo="' + todoMarker
+                            + '"><li class="note-task-item">'
+                            + '<input type="checkbox" class="md-task">'
+                            + (todoText ? ' ' + escapeHtml(todoText) : '')
+                            + '</li></ul>');
+                    var todoList = content.querySelector(
+                            'ul[data-note-new-todo="' + todoMarker + '"]');
+                    if (todoList) {
+                        todoList.removeAttribute('data-note-new-todo');
+                        var todoItem = todoList.querySelector('li');
+                        var todoCheckbox = todoItem
+                                ? todoItem.querySelector('input[type="checkbox"]') : null;
+                        if (todoItem && todoCheckbox) {
+                            var todoRange = document.createRange();
+                            if (todoText) {
+                                todoRange.selectNodeContents(todoItem);
+                                todoRange.collapse(false);
+                            } else {
+                                var todoSpace = document.createTextNode('\u00a0');
+                                if (todoCheckbox.nextSibling) {
+                                    todoItem.insertBefore(todoSpace, todoCheckbox.nextSibling);
+                                } else {
+                                    todoItem.appendChild(todoSpace);
+                                }
+                                todoRange.setStart(todoSpace, 1);
+                                todoRange.collapse(true);
+                            }
+                            var todoWinSelection = window.getSelection
+                                    ? window.getSelection() : null;
+                            if (todoWinSelection) {
+                                todoWinSelection.removeAllRanges();
+                                todoWinSelection.addRange(todoRange);
+                            }
+                            try { savedRange = todoRange.cloneRange(); } catch (error) { /* ignore */ }
+                        }
+                    }
                     break;
                 }
                 case 'code': {

@@ -7520,7 +7520,7 @@ public class ViewerActivity extends Activity {
         overflowButton.setEnabled(!loading);
         if (headingButton != null) {
             boolean showHeadings = loaded != null && !loading
-                    && (kind == Kind.MARKDOWN || kind == Kind.FB2 || kind == Kind.EPUB
+                    && (kind == Kind.MARKDOWN || kind == Kind.FB2
                     || kind == Kind.DOCX)
                     && isPreviewActive() && imagePreviewWebView == null;
             headingButton.setVisibility(showHeadings ? View.VISIBLE : View.GONE);
@@ -8455,15 +8455,16 @@ public class ViewerActivity extends Activity {
             pageControl.setTranslationY(0f);
             return;
         }
-        boolean pdfKind = kind == Kind.PDF;
-        if (pdfKind && !pageActionPdf) {
+        boolean chaptersActionKind = kind == Kind.PDF || kind == Kind.EPUB;
+        if (chaptersActionKind && !pageActionPdf) {
             pageSlider.setVerticalActionIcon(R.drawable.ic_chapters, () -> {
-                if (kind == Kind.PDF && !destroyed && !isFinishing()) {
+                if ((kind == Kind.PDF || kind == Kind.EPUB)
+                        && !destroyed && !isFinishing()) {
                     showMarkdownHeadings();
                 }
             });
             pageActionPdf = true;
-        } else if (!pdfKind && pageActionPdf) {
+        } else if (!chaptersActionKind && pageActionPdf) {
             pageSlider.clearVerticalActionIcon();
             pageActionPdf = false;
         }
