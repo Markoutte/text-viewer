@@ -4,3 +4,4 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 -keep class com.markoutte.textviewer.BuildConfig { *; }
+-keep class ai.onnxruntime.** { *; }
