@@ -580,6 +580,8 @@ public class ViewerActivity extends Activity {
     };
     private ValueAnimator headerAnimator;
     private int lastScrollY = -1;
+    private long lastEpubScrollLogAt;
+    private int lastEpubScrollLogY = Integer.MIN_VALUE;
     private int scrollDownAmount;
     private int scrollUpAmount;
     private boolean pdfPinchActive;
@@ -631,6 +633,9 @@ public class ViewerActivity extends Activity {
     private ViewTreeObserver.OnPreDrawListener fontSnapshotPreDrawListener;
     private final Runnable fontSnapshotHideRunnable = this::clearFontSnapshot;
     private String pendingWebAnchorScript;
+    private ReloadPosition pendingEpubRestorePosition;
+    private boolean pendingEpubRestoreSmooth;
+    private boolean pendingEpubRestoreLayoutReady;
     private volatile File htmlResourceRoot;
     private volatile File epubResourceRoot;
     private final Set<File> epubResourceRoots =
@@ -1781,6 +1786,78 @@ public class ViewerActivity extends Activity {
         return null;
     }
 
+    private static String summarizeWebAnchor(String anchorJson) {
+        if (anchorJson == null || anchorJson.isEmpty()) return "none";
+        try {
+            JSONObject object = new JSONObject(anchorJson);
+            JSONArray anchors = object.optJSONArray("anchors");
+            StringBuilder out = new StringBuilder();
+            out.append("len=").append(anchorJson.length())
+                    .append(" x=").append(object.optInt("scrollX", 0))
+                    .append(" y=").append(object.optInt("scrollY", 0))
+                    .append(" ratio=").append(Math.round(
+                            object.optDouble("ratio", 0d) * 10000d) / 10000d)
+                    .append(" docH=").append(object.optInt("docHeight", 0))
+                    .append(" vh=").append(object.optInt("viewportHeight", 0))
+                    .append(" anchors=").append(anchors == null ? 0 : anchors.length());
+            if (anchors != null) {
+                int limit = Math.min(4, anchors.length());
+                for (int i = 0; i < limit; i++) {
+                    JSONObject anchor = anchors.optJSONObject(i);
+                    if (anchor == null) continue;
+                    String text = anchor.optString("text", "");
+                    if (text.length() > 60) text = text.substring(0, 60);
+                    out.append(" [").append(i).append(" kind=")
+                            .append(anchor.optString("kind", ""))
+                            .append(" idx=").append(anchor.optInt("index", -1))
+                            .append(" top=").append(anchor.optInt("top", 0))
+                            .append(" text=").append(text).append("] ");
+                }
+            }
+            return out.toString();
+        } catch (Exception e) {
+            return "len=" + anchorJson.length() + " parseError=" + e;
+        }
+    }
+
+    private void logEpubDiagnostics(final ObservableWebView target, final String stage,
+                                    final int generation) {
+        if (target == null || destroyed) return;
+        try {
+            target.evaluateJavascript(ReloadAnchorScripts.DIAGNOSTICS, value -> {
+                if (destroyed) return;
+                String data = decodeEvaluateString(value);
+                if (data == null) data = value;
+                AppLog.log("EPUB", "diag " + stage + " kind=" + kind
+                        + " gen=" + generation + "/" + restoreScrollGeneration
+                        + " currentView=" + (webView == target)
+                        + " previewReady=" + previewPageReady
+                        + " data=" + data);
+            });
+        } catch (Exception e) {
+            AppLog.log("EPUB", "diag " + stage + " error=" + e);
+        }
+    }
+
+    private void logEpubScroll(ObservableWebView view, int scrollY) {
+        if (kind != Kind.EPUB || view == null || destroyed) return;
+        long now = SystemClock.uptimeMillis();
+        if (lastEpubScrollLogAt > 0 && now - lastEpubScrollLogAt < 100L) return;
+        if (scrollY == lastEpubScrollLogY && now - lastEpubScrollLogAt < 400L) return;
+        lastEpubScrollLogAt = now;
+        lastEpubScrollLogY = scrollY;
+        AppLog.log("EPUB", "scroll y=" + scrollY
+                + " range=" + view.contentScrollRange()
+                + " extent=" + view.contentScrollExtent()
+                + " offset=" + view.contentScrollOffset()
+                + " user=" + view.isUserScrollActive()
+                + " restoring=" + suppressHeaderDuringPositionRestore
+                + " pendingAnchor=" + (pendingWebAnchorScript != null)
+                + " pendingScroll=" + pendingWebScroll
+                + " smooth=" + smoothWebRestoreActive
+                + " generation=" + restoreScrollGeneration);
+    }
+
     private static String documentKeyForOpen(Uri target, File localFile) {
         if (target != null) return "uri:" + target.toString();
         if (localFile != null) {
@@ -2353,10 +2430,24 @@ public class ViewerActivity extends Activity {
         if (result.data == null || result.truncated) {
             throw new IOException("EPUB is incomplete");
         }
-        EpubParser.Result parsed = EpubParser.parse(
-                getApplicationContext(), result.data, darkTheme);
+        AppLog.log("EPUB", "prepare start bytes=" + result.data.length);
+        long startedAt = SystemClock.uptimeMillis();
+        EpubParser.Result parsed;
+        try {
+            parsed = EpubParser.parse(
+                    getApplicationContext(), result.data, darkTheme);
+        } catch (Exception e) {
+            AppLog.log("EPUB", "prepare failed ms="
+                    + (SystemClock.uptimeMillis() - startedAt) + " error=" + e);
+            throw e;
+        }
         epubResourceRoots.add(parsed.resourceRoot);
         TextLoader.Result decoded = TextLoader.fromSharedText(parsed.plainText, null);
+        AppLog.log("EPUB", "prepare done ms="
+                + (SystemClock.uptimeMillis() - startedAt)
+                + " htmlLen=" + (parsed.html == null ? -1 : parsed.html.length())
+                + " plainLen=" + (parsed.plainText == null ? -1 : parsed.plainText.length())
+                + " resourceRoot=" + parsed.resourceRoot);
         return new Prepared(decoded, Kind.EPUB, parsed.html, false, null,
                 parsed.resourceRoot);
     }
@@ -2860,6 +2951,18 @@ public class ViewerActivity extends Activity {
         boolean restoreStoredPosition = !preserve && !startEditing
                 && pendingCommentId < 0 && pendingRestore == null
                 && pendingReloadPosition == null;
+        if (kind == Kind.EPUB) {
+            AppLog.log("EPUB", "bind key=" + currentCommentKey()
+                    + " preserve=" + preserve + " cachedPreview=" + cachedPreview
+                    + " restoreStored=" + restoreStoredPosition
+                    + " pendingRestore=" + (pendingRestore != null)
+                    + " pendingReload=" + (pendingReloadPosition != null)
+                    + " pendingComment=" + (pendingCommentId >= 0)
+                    + " editing=" + editing + " previewLoaded=" + previewLoaded
+                    + " previewPageReady=" + previewPageReady
+                    + " web=" + (webView != null)
+                    + " resourceRoot=" + epubResourceRoot);
+        }
         AppLog.log("COMMENTS", "bind kind=" + kind + " comments=" + comments.size()
                 + " pendingId=" + pendingCommentId + " editing=" + editing
                 + " previewActive=" + isPreviewActive()
@@ -2999,6 +3102,9 @@ public class ViewerActivity extends Activity {
         pendingWebScroll = false;
         pendingWebScrollSmooth = false;
         pendingWebAnchorScript = null;
+        pendingEpubRestorePosition = null;
+        pendingEpubRestoreSmooth = false;
+        pendingEpubRestoreLayoutReady = false;
         ValueAnimator animator = restoreScrollAnimator;
         restoreScrollAnimator = null;
         if (animator != null) animator.cancel();
@@ -3579,6 +3685,10 @@ public class ViewerActivity extends Activity {
                 } else if (htmlPage) {
                     html = previewHtml != null ? previewHtml
                             : (previewText != null ? previewText : loaded.text);
+                    if (kind == Kind.EPUB) {
+                        AppLog.log("EPUB", "loadData htmlLen=" + html.length()
+                                + " base=" + HTML_BASE_URL + " resetScroll=" + resetScroll);
+                    }
                     webView.loadDataWithBaseURL(HTML_BASE_URL, html, "text/html",
                             "UTF-8", null);
                 } else {
@@ -5124,19 +5234,22 @@ public class ViewerActivity extends Activity {
         AppLog.log("COMMENTS", "refreshPreview kind=" + kind
                 + " pendingOpen=" + logId
                 + " scriptReady=" + previewCommentsScriptReady);
+        final ObservableWebView previewTarget = webView;
         if (!previewCommentsScriptReady) {
             String script = loadPreviewCommentsScript();
             if (script == null || script.isEmpty()) return;
             previewCommentsScriptReady = true;
-            webView.evaluateJavascript(script + "\n;(function(){" + applyCall + "})()",
+            previewTarget.evaluateJavascript(script + "\n;(function(){" + applyCall + "})()",
                     value -> {
                         if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
                                 + " result=" + value + " source=refreshScript");
+                        if (kind == Kind.EPUB) onEpubRestoreLayoutReady(previewTarget);
                     });
         } else {
-            webView.evaluateJavascript(applyCall.toString(), value -> {
+            previewTarget.evaluateJavascript(applyCall.toString(), value -> {
                 if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
                         + " result=" + value + " source=refresh");
+                if (kind == Kind.EPUB) onEpubRestoreLayoutReady(previewTarget);
             });
         }
     }
@@ -9314,26 +9427,67 @@ public class ViewerActivity extends Activity {
         if (loaded == null || loading || destroyed) return;
         String key = currentCommentKey();
         if (key == null) return;
+        if (kind == Kind.EPUB && pendingEpubRestorePosition != null) {
+            AppLog.log("EPUB", "save skipped key=" + key
+                    + " reason=pendingRestoreFinalize generation="
+                    + restoreScrollGeneration);
+            return;
+        }
         ScrollState fallback = captureReloadScrollState();
-        if (fallback == null) return;
+        if (fallback == null) {
+            if (kind == Kind.EPUB) {
+                AppLog.log("EPUB", "save skipped key=" + key + " reason=noScrollState");
+            }
+            return;
+        }
         ReloadPosition position = captureReloadPosition(fallback, null);
         if (position == null) return;
         String data = serializeReloadPosition(position);
         if (data != null) CommentStore.saveDocumentPosition(this, key, data);
+        if (kind == Kind.EPUB) {
+            AppLog.log("EPUB", "save fallback key=" + key
+                    + " mode=" + fallback.mode + " x=" + fallback.x + " y=" + fallback.y
+                    + " saved=" + (data != null)
+                    + " web=" + (webView != null)
+                    + " previewLoaded=" + previewLoaded
+                    + " previewPageReady=" + previewPageReady
+                    + " pendingAnchor=" + (pendingWebAnchorScript != null)
+                    + " pendingFinalize=" + (pendingEpubRestorePosition != null)
+                    + " smooth=" + smoothWebRestoreActive
+                    + " generation=" + restoreScrollGeneration);
+        }
         if (fallback.mode == 1 && webView != null) {
             final String savedKey = key;
             final ReloadPosition base = position;
+            final int saveToken = loadToken;
+            final boolean epubSave = kind == Kind.EPUB;
+            final ObservableWebView saveView = webView;
             try {
-                webView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
+                saveView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
                     String anchor = decodeEvaluateString(value);
+                    if (epubSave) {
+                        AppLog.log("EPUB", "save anchor capture token=" + saveToken
+                                + "/" + loadToken + " kindNow=" + kind
+                                + " currentView=" + (webView == saveView)
+                                + " key=" + savedKey
+                                + " savedKeyNow=" + currentCommentKey()
+                                + " anchor=" + summarizeWebAnchor(anchor));
+                    }
                     if (anchor == null) return;
                     String updated = serializeReloadPosition(base.withWebAnchor(anchor));
                     if (updated != null) {
                         CommentStore.saveDocumentPosition(
                                 getApplicationContext(), savedKey, updated);
+                        if (epubSave) {
+                            AppLog.log("EPUB", "save anchor written key=" + savedKey
+                                    + " anchor=" + summarizeWebAnchor(anchor));
+                        }
                     }
                 });
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                if (epubSave) {
+                    AppLog.log("EPUB", "save anchor capture error=" + e);
+                }
                 // The page may already be destroyed; the simple scroll offset is enough.
             }
         }
@@ -9342,8 +9496,17 @@ public class ViewerActivity extends Activity {
     private void restoreSavedReadingPosition() {
         String key = currentCommentKey();
         if (key == null) return;
-        ReloadPosition saved = parseReloadPosition(
-                CommentStore.loadDocumentPosition(this, key));
+        String rawSaved = CommentStore.loadDocumentPosition(this, key);
+        ReloadPosition saved = parseReloadPosition(rawSaved);
+        boolean epub = kind == Kind.EPUB;
+        if (epub) {
+            AppLog.log("EPUB", "restore lookup key=" + key
+                    + " found=" + (rawSaved != null && !rawSaved.isEmpty())
+                    + " rawLen=" + (rawSaved == null ? 0 : rawSaved.length())
+                    + " parsed=" + (saved != null && saved.fallback != null)
+                    + " rawHead=" + (rawSaved == null ? ""
+                    : rawSaved.substring(0, Math.min(180, rawSaved.length()))));
+        }
         if (saved == null || saved.fallback == null) return;
         int currentMode = showsTextEditor() ? 2
                 : (webView != null && webView.getVisibility() == View.VISIBLE
@@ -9356,7 +9519,15 @@ public class ViewerActivity extends Activity {
                 saved = new ReloadPosition(state, saved.textSnippet,
                         saved.oldTextOffset, saved.oldTextLength,
                         saved.lineDelta, saved.webAnchorJson);
+                if (epub) {
+                    AppLog.log("EPUB", "restore mode remap from=" + state.mode
+                            + " to=" + currentMode);
+                }
             } else {
+                if (epub) {
+                    AppLog.log("EPUB", "restore skipped modeMismatch savedMode="
+                            + state.mode + " currentMode=" + currentMode);
+                }
                 return;
             }
         }
@@ -9370,6 +9541,16 @@ public class ViewerActivity extends Activity {
         }
         boolean smooth = pendingCachedRestore == null && !isLargeDocument()
                 && kind != Kind.PDF;
+        if (epub) {
+            AppLog.log("EPUB", "restore apply currentMode=" + currentMode
+                    + " x=" + state.x + " y=" + state.y + " smooth=" + smooth
+                    + " cached=" + (pendingCachedRestore != null)
+                    + " large=" + isLargeDocument()
+                    + " previewLoaded=" + previewLoaded
+                    + " previewPageReady=" + previewPageReady
+                    + " web=" + (webView != null)
+                    + " anchor=" + summarizeWebAnchor(saved.webAnchorJson));
+        }
         if (currentMode == 1) {
             if (saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty()) {
                 applyReloadWebAnchor(saved, smooth);
@@ -9385,6 +9566,16 @@ public class ViewerActivity extends Activity {
 
     private void schedulePendingScrollRestore() {
         final int generation = restoreScrollGeneration;
+        if (kind == Kind.EPUB) {
+            AppLog.log("EPUB", "schedulePendingRestore hasHistory=" + (pendingRestore != null)
+                    + " historyY=" + (pendingRestore == null ? -1 : pendingRestore.scrollY)
+                    + " hasReload=" + (pendingReloadPosition != null)
+                    + " reloadY=" + (pendingReloadPosition == null
+                    || pendingReloadPosition.fallback == null ? -1
+                    : pendingReloadPosition.fallback.y)
+                    + " previewLoaded=" + previewLoaded
+                    + " previewPageReady=" + previewPageReady);
+        }
         final HistoryEntry restore = pendingRestore;
         if (restore != null) {
             pendingRestore = null;
@@ -9464,13 +9655,110 @@ public class ViewerActivity extends Activity {
         return !showsTextEditor() && !isPreviewActive() && !isHexEditing();
     }
 
+    private void scheduleEpubRestoreFinalize(final ObservableWebView target,
+                                             final int generation) {
+        final ReloadPosition position = pendingEpubRestorePosition;
+        if (kind != Kind.EPUB || target == null || position == null
+                || position.webAnchorJson == null) {
+            return;
+        }
+        final boolean smooth = pendingEpubRestoreSmooth;
+        final String script = smooth
+                ? ReloadAnchorScripts.applySmooth(position.webAnchorJson)
+                : ReloadAnchorScripts.apply(position.webAnchorJson);
+        final long[] delays = {0L, 250L, 700L, 1400L};
+        for (final long delay : delays) {
+            target.postDelayed(() -> {
+                if (destroyed || kind != Kind.EPUB || webView != target
+                        || generation != restoreScrollGeneration
+                        || pendingEpubRestorePosition != position) {
+                    return;
+                }
+                if (isDocumentUserScrollActive()) {
+                    AppLog.log("EPUB", "restore finalize cancelled by user delay="
+                            + delay + " gen=" + generation);
+                    pendingEpubRestorePosition = null;
+                    pendingEpubRestoreSmooth = false;
+                    pendingEpubRestoreLayoutReady = false;
+                    return;
+                }
+                AppLog.log("EPUB", "restore finalize apply delay=" + delay
+                        + " gen=" + generation + " smooth=" + smooth
+                        + " viewY=" + target.getScrollY()
+                        + " viewRange=" + target.contentScrollRange());
+                target.evaluateJavascript(script, value -> {
+                    if (destroyed) return;
+                    AppLog.log("EPUB", "restore finalize result delay=" + delay
+                            + " value=" + value + " gen=" + generation
+                            + "/" + restoreScrollGeneration
+                            + " pending=" + (pendingEpubRestorePosition == position));
+                    logEpubDiagnostics(target, "finalize+" + delay, generation);
+                });
+            }, delay);
+        }
+        target.postDelayed(() -> {
+            if (destroyed || kind != Kind.EPUB
+                    || pendingEpubRestorePosition != position) {
+                return;
+            }
+            pendingEpubRestorePosition = null;
+            pendingEpubRestoreSmooth = false;
+            pendingEpubRestoreLayoutReady = false;
+            AppLog.log("EPUB", "restore finalize complete gen=" + generation
+                    + " viewY=" + target.getScrollY()
+                    + " viewRange=" + target.contentScrollRange());
+        }, 2000L);
+    }
+
+    private void onEpubRestoreLayoutReady(final ObservableWebView target) {
+        if (kind != Kind.EPUB || target == null
+                || pendingEpubRestorePosition == null
+                || pendingEpubRestoreLayoutReady) {
+            return;
+        }
+        if (webView != target || destroyed) return;
+        pendingEpubRestoreLayoutReady = true;
+        final int generation = restoreScrollGeneration;
+        AppLog.log("EPUB", "restore layout ready gen=" + generation
+                + " smooth=" + pendingEpubRestoreSmooth
+                + " viewY=" + target.getScrollY()
+                + " viewRange=" + target.contentScrollRange());
+        scheduleEpubRestoreFinalize(target, generation);
+    }
+
     private void applyReloadWebAnchor(final ReloadPosition position) {
         applyReloadWebAnchor(position, false);
     }
 
     private void applyReloadWebAnchor(final ReloadPosition position, final boolean smooth) {
         if (webView == null || position == null || position.webAnchorJson == null) {
+            if (kind == Kind.EPUB) {
+                AppLog.log("EPUB", "anchor skipped web=" + (webView != null)
+                        + " position=" + (position != null)
+                        + " anchor=" + (position == null ? "none"
+                        : summarizeWebAnchor(position.webAnchorJson)));
+            }
             if (position != null) restoreScrollState(position.fallback, smooth);
+            return;
+        }
+        final int generation = restoreScrollGeneration;
+        if (kind == Kind.EPUB) {
+            pendingEpubRestorePosition = position;
+            pendingEpubRestoreSmooth = smooth;
+            pendingEpubRestoreLayoutReady = false;
+            pendingWebAnchorScript = null;
+            AppLog.log("EPUB", "anchor deferred gen=" + generation
+                    + " smooth=" + smooth + " fallbackY=" + position.fallback.y
+                    + " previewLoaded=" + previewLoaded
+                    + " previewPageReady=" + previewPageReady
+                    + " commentsReady=" + previewCommentsReady
+                    + " commentsScriptReady=" + previewCommentsScriptReady
+                    + " anchor=" + summarizeWebAnchor(position.webAnchorJson));
+            if (previewLoaded && previewPageReady && previewCommentsReady
+                    && previewCommentsScriptReady) {
+                final ObservableWebView target = webView;
+                webView.post(() -> onEpubRestoreLayoutReady(target));
+            }
             return;
         }
         final String script = smooth
@@ -9478,23 +9766,50 @@ public class ViewerActivity extends Activity {
                 : ReloadAnchorScripts.apply(position.webAnchorJson);
         pendingWebAnchorScript = script;
         if (smooth) smoothWebRestoreActive = true;
-        final int generation = restoreScrollGeneration;
         final boolean pdfAnchor = kind == Kind.PDF;
         final Runnable apply = () -> {
-            if (generation != restoreScrollGeneration) return;
-            if (destroyed || webView == null || pendingWebAnchorScript != script) return;
-            if (!(isPreviewActive() || isHexEditing())) return;
-            if (pdfAnchor) {
-                webView.evaluateJavascript(script, value -> {
-                    if (value != null && "true".equals(value.trim())
-                            && generation == restoreScrollGeneration
-                            && pendingWebAnchorScript == script) {
-                        pendingWebAnchorScript = null;
-                    }
-                });
-            } else {
-                webView.evaluateJavascript(script, null);
+            if (generation != restoreScrollGeneration) {
+                if (kind == Kind.EPUB) {
+                    AppLog.log("EPUB", "anchor apply skipped generation=" + generation
+                            + "/" + restoreScrollGeneration);
+                }
+                return;
             }
+            if (destroyed || webView == null || pendingWebAnchorScript != script) {
+                if (kind == Kind.EPUB) {
+                    AppLog.log("EPUB", "anchor apply skipped destroyed=" + destroyed
+                            + " web=" + (webView != null)
+                            + " pending=" + (pendingWebAnchorScript == script));
+                }
+                return;
+            }
+            if (!(isPreviewActive() || isHexEditing())) {
+                if (kind == Kind.EPUB) {
+                    AppLog.log("EPUB", "anchor apply skipped previewInactive");
+                }
+                return;
+            }
+            final ObservableWebView target = webView;
+            if (kind == Kind.EPUB) {
+                AppLog.log("EPUB", "anchor apply gen=" + generation
+                        + " ready=" + previewPageReady
+                        + " viewY=" + target.getScrollY()
+                        + " viewRange=" + target.contentScrollRange());
+            }
+            target.evaluateJavascript(script, value -> {
+                if (kind == Kind.EPUB) {
+                    AppLog.log("EPUB", "anchor result value=" + value
+                            + " gen=" + generation + "/" + restoreScrollGeneration
+                            + " pending=" + (pendingWebAnchorScript == script)
+                            + " currentView=" + (webView == target));
+                    logEpubDiagnostics(target, "anchorResult", generation);
+                }
+                if (pdfAnchor && value != null && "true".equals(value.trim())
+                        && generation == restoreScrollGeneration
+                        && pendingWebAnchorScript == script) {
+                    pendingWebAnchorScript = null;
+                }
+            });
         };
         webView.post(apply);
         webView.postDelayed(apply, 120L);
@@ -9504,6 +9819,9 @@ public class ViewerActivity extends Activity {
         webView.postDelayed(() -> {
             if (generation != restoreScrollGeneration) return;
             if (pendingWebAnchorScript == script) {
+                if (kind == Kind.EPUB) {
+                    AppLog.log("EPUB", "anchor final apply gen=" + generation);
+                }
                 apply.run();
                 pendingWebAnchorScript = null;
             }
@@ -9639,6 +9957,13 @@ public class ViewerActivity extends Activity {
 
     private void applyPendingWebScroll() {
         if (!pendingWebScroll || webView == null || loaded == null) return;
+        if (kind == Kind.EPUB) {
+            AppLog.log("EPUB", "pendingWebScroll apply x=" + pendingWebScrollX
+                    + " y=" + pendingWebScrollY + " smooth=" + pendingWebScrollSmooth
+                    + " previewReady=" + previewPageReady
+                    + " viewY=" + webView.getScrollY()
+                    + " viewRange=" + webView.contentScrollRange());
+        }
         clearDocumentUserScrollState();
         if (pendingWebScrollSmooth) {
             if (!(isPreviewActive() || isHexEditing())) return;
@@ -11456,6 +11781,7 @@ public class ViewerActivity extends Activity {
         view.setOnScrollListener(scrollY -> {
             if (webView == view && isPreviewActive() && !imageZoomDragging
                     && !pinching) {
+                logEpubScroll(view, scrollY);
                 handleDocumentScroll(scrollY);
             }
         });
@@ -11515,6 +11841,34 @@ public class ViewerActivity extends Activity {
                 if (webView != view) return;
                 AppLog.log("WEB", "onPageFinished kind=" + kind);
                 previewPageReady = true;
+                if (kind == Kind.EPUB && view instanceof ObservableWebView) {
+                    final ObservableWebView target = (ObservableWebView) view;
+                    final int epubGeneration = restoreScrollGeneration;
+                    AppLog.log("EPUB", "pageFinished url=" + url
+                            + " pendingScroll=" + pendingWebScroll
+                            + " pendingScrollY=" + (pendingWebScroll ? pendingWebScrollY : -1)
+                            + " pendingAnchor=" + (pendingWebAnchorScript != null)
+                            + " pendingFinalize=" + (pendingEpubRestorePosition != null)
+                            + " viewY=" + target.getScrollY());
+                    if (pendingEpubRestorePosition != null
+                            && !pendingEpubRestoreLayoutReady) {
+                        target.postDelayed(() -> {
+                            if (!destroyed && kind == Kind.EPUB && webView == target
+                                    && pendingEpubRestorePosition != null
+                                    && !pendingEpubRestoreLayoutReady
+                                    && epubGeneration == restoreScrollGeneration) {
+                                AppLog.log("EPUB", "restore layout fallback after pageFinished");
+                                onEpubRestoreLayoutReady(target);
+                            }
+                        }, 1200L);
+                    }
+                    target.postDelayed(() -> logEpubDiagnostics(
+                            target, "pageFinished+120", epubGeneration), 120L);
+                    target.postDelayed(() -> logEpubDiagnostics(
+                            target, "pageFinished+600", epubGeneration), 600L);
+                    target.postDelayed(() -> logEpubDiagnostics(
+                            target, "pageFinished+1600", epubGeneration), 1600L);
+                }
                 if (pendingToggleWebRatio >= 0f
                         && pendingToggleWebGeneration == toggleScrollGeneration
                         && !pendingToggleWebApplied) {

@@ -102,6 +102,30 @@ final class ReloadAnchorScripts {
                 + "}";
     }
 
+    static final String DIAGNOSTICS = "(function(){try{"
+            + "var sx=window.pageXOffset||document.documentElement.scrollLeft||0;"
+            + "var sy=window.pageYOffset||document.documentElement.scrollTop||0;"
+            + "var de=document.documentElement;var b=document.body;"
+            + "var vh=window.innerHeight||de.clientHeight||0;"
+            + "var vw=window.innerWidth||de.clientWidth||0;"
+            + "var dh=Math.max(b?b.scrollHeight:0,de.scrollHeight||0);"
+            + "var bh=b?b.scrollHeight:0;var dsh=de.scrollHeight||0;"
+            + "var max=Math.max(0,dh-vh);"
+            + "var imgs=document.querySelectorAll('img'),done=0;"
+            + "for(var i=0;i<imgs.length;i++){if(imgs[i].complete)done++;}"
+            + "var st=window.__appRestoreScrollState||null;"
+            + "return JSON.stringify({sx:Math.round(sx),sy:Math.round(sy),"
+            + "docH:Math.round(dh),bodyH:Math.round(bh),htmlH:Math.round(dsh),"
+            + "vh:Math.round(vh),vw:Math.round(vw),maxY:Math.round(max),"
+            + "ratio:max>0?Math.round(sy/max*10000)/10000:0,"
+            + "deTop:Math.round(de.scrollTop||0),bodyTop:Math.round(b?b.scrollTop:0),"
+            + "ready:document.readyState,"
+            + "bodyClass:b&&b.className?String(b.className):'',"
+            + "imgs:imgs.length,imgsDone:done,"
+            + "smooth:st&&st.active?1:0,smoothTarget:st?st.targetY:null,"
+            + "last:window.__appLastAnchorApply||null});"
+            + "}catch(e){return 'diag_error:'+(e&&e.message?e.message:e);}})()";
+
     static String apply(String anchorJson) {
         return applyScript(anchorJson, false);
     }
@@ -175,6 +199,8 @@ final class ReloadAnchorScripts {
                 + "var ptarget=Math.round(psy+pr.top-Number(pan.top||0));"
                 + "ptarget=Math.max(0,Math.min(max,ptarget));"
                 + "var ax=Math.round(saved.scrollX||0);var target=ptarget;"
+                + "window.__appLastAnchorApply={matched:true,source:'pdf',kind:'image',"
+                + "index:pidx,score:100,sy:sy,docHeight:dh,viewportHeight:vh,maxY:max,targetY:ptarget};"
                 + setBest
                 + "return true;}}"
                 + "for(var ai=0;ai<anchors.length;ai++){"
@@ -204,11 +230,19 @@ final class ReloadAnchorScripts {
                 + "var target=Math.round(sy+br.top-best.an.top);"
                 + "target=Math.max(0,Math.min(max,target));"
                 + "var ax=Math.round(saved.scrollX||0);"
+                + "window.__appLastAnchorApply={matched:true,source:'anchor',"
+                + "kind:best.an.kind||'block',index:best.an.index,id:best.an.id||'',"
+                + "text:String(best.an.text||'').slice(0,80),score:Math.round(bestScore),"
+                + "sy:sy,docHeight:dh,viewportHeight:vh,maxY:max,targetY:target,"
+                + "expected:Math.round(expected)};"
                 + setBest
                 + "return true;}"
                 + "var fallback=Math.round(saved.scrollY||0);"
                 + "var fx=Math.round(saved.scrollX||0);"
                 + "var fy=Math.max(0,Math.min(max,fallback));"
+                + "window.__appLastAnchorApply={matched:false,source:'fallback',"
+                + "sy:sy,docHeight:dh,viewportHeight:vh,maxY:max,targetY:fy,"
+                + "fallbackY:fallback,expected:Math.round(expected)};"
                 + setFallback
                 + "return false;"
                 + "}catch(e){return false;}})(" + org.json.JSONObject.quote(anchorJson) + ")";

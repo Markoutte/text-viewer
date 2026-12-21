@@ -1,6 +1,7 @@
 package com.markoutte.textviewer;
 
 import android.content.Context;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.util.Xml;
 
@@ -192,6 +193,7 @@ final class EpubParser {
 
             List<String> cssLinks = new ArrayList<>();
             Set<String> cssSeen = new HashSet<>();
+            Map<String, int[]> imageSizes = new HashMap<>();
             StringBuilder content = new StringBuilder();
             TrackedStringBuilder plain = new TrackedStringBuilder();
             content.append("<div id=\"content\" class=\"epub-content\">");
@@ -205,7 +207,13 @@ final class EpubParser {
             }
             if (cover != null && isImagePath(cover.path) && files.containsKey(cover.path)) {
                 content.append("<div class=\"epub-cover\"><img alt=\"\" src=\"/")
-                        .append(encodePath(cover.path)).append("\"></div>");
+                        .append(encodePath(cover.path)).append("\"");
+                int[] coverSize = imageDimensions(files.get(cover.path), imageSizes);
+                if (coverSize != null) {
+                    content.append(" width=\"").append(coverSize[0])
+                            .append("\" height=\"").append(coverSize[1]).append("\"");
+                }
+                content.append(" loading=\"lazy\" decoding=\"async\"></div>");
             }
             int chapters = 0;
             for (int i = 0; i < spinePaths.size(); i++) {
@@ -228,7 +236,7 @@ final class EpubParser {
                 Node body = firstDescendant(document, "body");
                 if (body == null) body = document;
                 Renderer renderer = new Renderer(path, chapters, spineIndex, files,
-                        content, plain);
+                        content, plain, imageSizes);
                 content.append("<section class=\"epub-chapter\" id=\"epub-chapter-")
                         .append(chapters).append("\">");
                 renderer.renderChildren(body);
@@ -653,6 +661,82 @@ final class EpubParser {
         }
     }
 
+    private static int positiveDimension(String value) {
+        if (value == null) return 0;
+        String trimmed = value.trim();
+        if (!trimmed.matches("[0-9]{1,5}")) return 0;
+        try {
+            int parsed = Integer.parseInt(trimmed);
+            return parsed > 0 ? Math.min(parsed, 100000) : 0;
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private static int[] imageDimensions(File file, Map<String, int[]> cache) {
+        if (file == null || !file.isFile()) return null;
+        String key;
+        try {
+            key = file.getCanonicalPath();
+        } catch (Exception ignored) {
+            key = file.getAbsolutePath();
+        }
+        if (cache.containsKey(key)) return cache.get(key);
+        int[] result = null;
+        String lower = file.getName().toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".svg")) {
+            result = svgImageDimensions(file);
+        } else {
+            try {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+                if (options.outWidth > 0 && options.outHeight > 0) {
+                    result = new int[]{options.outWidth, options.outHeight};
+                }
+            } catch (Throwable ignored) {
+                result = null;
+            }
+        }
+        cache.put(key, result);
+        return result;
+    }
+
+    private static int[] svgImageDimensions(File file) {
+        try {
+            String text = readTextFile(file);
+            if (text == null) return null;
+            String head = text.substring(0, Math.min(text.length(), 4096));
+            Matcher viewBox = Pattern.compile(
+                    "(?i)viewBox\\s*=\\s*[\"']\\s*[-+0-9.eE]+\\s+[-+0-9.eE]+"
+                            + "\\s+([0-9.]+)\\s+([0-9.]+)").matcher(head);
+            double width = 0d;
+            double height = 0d;
+            if (viewBox.find()) {
+                width = Double.parseDouble(viewBox.group(1));
+                height = Double.parseDouble(viewBox.group(2));
+            } else {
+                Matcher w = Pattern.compile(
+                        "(?i)\\bwidth\\s*=\\s*[\"']\\s*([0-9.]+)(?:px)?\\s*[\"']")
+                        .matcher(head);
+                Matcher h = Pattern.compile(
+                        "(?i)\\bheight\\s*=\\s*[\"']\\s*([0-9.]+)(?:px)?\\s*[\"']")
+                        .matcher(head);
+                if (w.find()) width = Double.parseDouble(w.group(1));
+                if (h.find()) height = Double.parseDouble(h.group(1));
+            }
+            if (width > 0d && height > 0d) {
+                return new int[]{
+                        Math.max(1, Math.min(100000, (int) Math.round(width))),
+                        Math.max(1, Math.min(100000, (int) Math.round(height)))
+                };
+            }
+        } catch (Throwable ignored) {
+            // Missing or malformed SVG dimensions are optional.
+        }
+        return null;
+    }
+
     private static final class Renderer {
         private final String chapterPath;
         private final String chapterDir;
@@ -662,9 +746,11 @@ final class EpubParser {
         private final Map<String, File> files;
         private final StringBuilder out;
         private final TrackedStringBuilder plain;
+        private final Map<String, int[]> imageSizes;
 
         Renderer(String chapterPath, int chapterIndex, Map<String, Integer> spineIndex,
-                 Map<String, File> files, StringBuilder out, TrackedStringBuilder plain) {
+                 Map<String, File> files, StringBuilder out, TrackedStringBuilder plain,
+                 Map<String, int[]> imageSizes) {
             this.chapterPath = chapterPath;
             this.chapterDir = directoryOf(chapterPath);
             this.chapterIndex = chapterIndex;
@@ -673,6 +759,7 @@ final class EpubParser {
             this.files = files;
             this.out = out;
             this.plain = plain;
+            this.imageSizes = imageSizes;
         }
 
         void renderChildren(Node node) {
@@ -894,17 +981,24 @@ final class EpubParser {
             if (style != null && !style.trim().isEmpty()) {
                 String sanitized = rewriteCssUrls(style, chapterDir, files)
                         .replaceAll("(?i)(expression|javascript|behavior)\\s*[:(]", "");
-                out.append(" style=\"").append(escape(sanitized)).append('"');
+                out.append(" style=\"").append(escape(sanitized)).append('\"');
             }
-            String width = attr(node, "width");
-            if (width != null && width.trim().matches("[0-9]{1,4}")) {
-                out.append(" width=\"").append(width.trim()).append('"');
+            int width = positiveDimension(attr(node, "width"));
+            int height = positiveDimension(attr(node, "height"));
+            String localPath = resolveLocalResourcePath(src);
+            File imageFile = localPath == null ? null : files.get(localPath);
+            int[] dimensions = imageDimensions(imageFile, imageSizes);
+            if (dimensions != null) {
+                if (width <= 0) width = dimensions[0];
+                if (height <= 0) height = dimensions[1];
             }
-            String height = attr(node, "height");
-            if (height != null && height.trim().matches("[0-9]{1,4}")) {
-                out.append(" height=\"").append(height.trim()).append('"');
+            if (width > 0) {
+                out.append(" width=\"").append(width).append('\"');
             }
-            out.append('>');
+            if (height > 0) {
+                out.append(" height=\"").append(height).append('\"');
+            }
+            out.append(" loading=\"lazy\" decoding=\"async\">");
         }
 
         private void renderLink(Node node) {
@@ -926,6 +1020,18 @@ final class EpubParser {
             out.append('>');
             renderChildren(node);
             out.append("</a>");
+        }
+
+        private String resolveLocalResourcePath(String raw) {
+            if (raw == null) return null;
+            String value = raw.trim();
+            if (value.isEmpty() || value.startsWith("#")) return null;
+            String lower = value.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("data:") || lower.startsWith("http:")
+                    || lower.startsWith("https:") || lower.startsWith("//")) {
+                return null;
+            }
+            return resolvePath(chapterDir, value);
         }
 
         private String resolveResourceUrl(String raw) {
