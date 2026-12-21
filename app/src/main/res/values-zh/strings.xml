@@ -161,6 +161,9 @@
     <string name="recent_title">最近文档</string>
     <string name="open_folder">打开文件夹</string>
     <string name="no_recent_files">暂无最近文件</string>
+    <string name="recent_pin">固定</string>
+    <string name="recent_unpin">取消固定</string>
+    <string name="recent_remove">从列表中移除</string>
     <string name="show_footnotes">显示脚注</string>
     <string name="canvas_notes">画布笔记</string>
     <string name="canvas_pen">钢笔</string>

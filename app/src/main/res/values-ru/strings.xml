@@ -161,6 +161,9 @@
     <string name="recent_title">Недавние документы</string>
     <string name="open_folder">Открыть папку</string>
     <string name="no_recent_files">Нет недавних файлов</string>
+    <string name="recent_pin">Закрепить</string>
+    <string name="recent_unpin">Открепить</string>
+    <string name="recent_remove">Удалить из списка</string>
     <string name="show_footnotes">Показать сноски</string>
     <string name="canvas_notes">Поле заметок</string>
     <string name="canvas_pen">Ручка</string>

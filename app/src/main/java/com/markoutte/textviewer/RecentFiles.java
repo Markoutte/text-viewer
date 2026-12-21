@@ -9,6 +9,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** Stores the most recently opened files for the launcher screen. */
@@ -26,6 +27,7 @@ final class RecentFiles {
         String folder;
         String mime;
         long openedAt;
+        boolean pinned;
     }
 
     private RecentFiles() {
@@ -48,6 +50,7 @@ final class RecentFiles {
                 entry.folder = item.optString("folder", "");
                 entry.mime = item.optString("mime", "");
                 entry.openedAt = item.optLong("openedAt", 0L);
+                entry.pinned = item.optBoolean("pinned", false);
                 if (entry.uri == null && entry.localPath == null
                         && entry.cachePath == null) continue;
                 if (entry.folder == null || entry.folder.isEmpty()
@@ -62,6 +65,11 @@ final class RecentFiles {
                 }
                 result.add(entry);
             }
+            Collections.sort(result, (left, right) -> {
+                int pinned = Boolean.compare(right.pinned, left.pinned);
+                if (pinned != 0) return pinned;
+                return Long.compare(right.openedAt, left.openedAt);
+            });
         } catch (Exception ignored) {
             // Return whatever could be parsed.
         }
@@ -98,12 +106,19 @@ final class RecentFiles {
         }
         if (uriText == null && localPath == null && cachePath == null) return;
         List<Entry> entries = load(context);
-        String key = uriText != null ? "uri:" + uriText : "file:" + localPath;
+        String key = uriText != null ? "uri:" + uriText
+                : localPath != null ? "file:" + localPath
+                : "cache:" + cachePath;
+        boolean wasPinned = false;
         for (int i = entries.size() - 1; i >= 0; i--) {
             Entry existing = entries.get(i);
             String existingKey = existing.uri != null ? "uri:" + existing.uri
-                    : "file:" + existing.localPath;
-            if (key.equals(existingKey)) entries.remove(i);
+                    : existing.localPath != null ? "file:" + existing.localPath
+                    : "cache:" + existing.cachePath;
+            if (key.equals(existingKey)) {
+                wasPinned = existing.pinned;
+                entries.remove(i);
+            }
         }
         Entry entry = new Entry();
         entry.uri = uriText;
@@ -124,8 +139,14 @@ final class RecentFiles {
         }
         entry.mime = uri == null ? "" : Util.guessMimeType(context, uri, entry.name);
         entry.openedAt = System.currentTimeMillis();
+        entry.pinned = wasPinned;
         entries.add(0, entry);
-        while (entries.size() > MAX_ITEMS) entries.remove(entries.size() - 1);
+        Collections.sort(entries, (left, right) -> {
+            int pinned = Boolean.compare(right.pinned, left.pinned);
+            if (pinned != 0) return pinned;
+            return Long.compare(right.openedAt, left.openedAt);
+        });
+        trimToLimit(entries);
         save(context, entries);
     }
 
@@ -186,6 +207,60 @@ final class RecentFiles {
         if (changed) save(context, entries);
     }
 
+    private static String keyFor(Entry entry) {
+        if (entry == null) return null;
+        if (entry.uri != null) return "uri:" + entry.uri;
+        if (entry.localPath != null) return "file:" + entry.localPath;
+        if (entry.cachePath != null) return "cache:" + entry.cachePath;
+        return null;
+    }
+
+    static synchronized void setPinned(Context context, Entry target, boolean pinned) {
+        if (context == null || target == null) return;
+        String targetKey = keyFor(target);
+        if (targetKey == null) return;
+        List<Entry> entries = load(context);
+        boolean changed = false;
+        for (Entry entry : entries) {
+            if (entry == null || !targetKey.equals(keyFor(entry))) continue;
+            if (entry.pinned != pinned) {
+                entry.pinned = pinned;
+                changed = true;
+            }
+            break;
+        }
+        if (!changed) return;
+        Collections.sort(entries, (left, right) -> {
+            int pin = Boolean.compare(right.pinned, left.pinned);
+            if (pin != 0) return pin;
+            return Long.compare(right.openedAt, left.openedAt);
+        });
+        save(context, entries);
+    }
+
+    static synchronized void remove(Context context, Entry target) {
+        if (context == null || target == null) return;
+        String targetKey = keyFor(target);
+        if (targetKey == null) return;
+        List<Entry> entries = load(context);
+        boolean changed = false;
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            Entry entry = entries.get(i);
+            if (entry != null && targetKey.equals(keyFor(entry))) {
+                entries.remove(i);
+                changed = true;
+            }
+        }
+        if (changed) save(context, entries);
+    }
+
+    private static void trimToLimit(List<Entry> entries) {
+        for (int i = entries.size() - 1; i >= 0 && entries.size() > MAX_ITEMS; i--) {
+            if (!entries.get(i).pinned) entries.remove(i);
+        }
+        while (entries.size() > MAX_ITEMS) entries.remove(entries.size() - 1);
+    }
+
     private static void save(Context context, List<Entry> entries) {
         try {
             JSONArray array = new JSONArray();
@@ -198,6 +273,7 @@ final class RecentFiles {
                 item.put("folder", entry.folder == null ? "" : entry.folder);
                 item.put("mime", entry.mime == null ? "" : entry.mime);
                 item.put("openedAt", entry.openedAt);
+                item.put("pinned", entry.pinned);
                 array.put(item);
             }
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

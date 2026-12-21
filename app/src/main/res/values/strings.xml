@@ -161,6 +161,9 @@
     <string name="recent_title">Recent documents</string>
     <string name="open_folder">Open folder</string>
     <string name="no_recent_files">No recent files</string>
+    <string name="recent_pin">Pin</string>
+    <string name="recent_unpin">Unpin</string>
+    <string name="recent_remove">Remove from list</string>
     <string name="show_footnotes">Show footnotes</string>
     <string name="canvas_notes">Notes canvas</string>
     <string name="canvas_pen">Pen</string>

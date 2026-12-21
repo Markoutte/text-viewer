@@ -39,6 +39,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -1029,14 +1030,37 @@ public class MainActivity extends NotesActivity {
                     LinearLayout.LayoutParams.WRAP_CONTENT));
             return;
         }
+        boolean hasPinned = entries.get(0).pinned;
+        boolean separatorAdded = false;
         for (final RecentFiles.Entry entry : entries) {
+            if (hasPinned && !entry.pinned && !separatorAdded) {
+                WaveLineView wave = new WaveLineView(this, secondary);
+                LinearLayout.LayoutParams waveParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, Math.round(22 * density));
+                waveParams.leftMargin = Math.round(12 * density);
+                waveParams.rightMargin = Math.round(12 * density);
+                waveParams.topMargin = Math.round(2 * density);
+                waveParams.bottomMargin = Math.round(2 * density);
+                list.addView(wave, waveParams);
+                separatorAdded = true;
+            }
             LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(Math.round(10 * density), Math.round(9 * density),
                     Math.round(10 * density), Math.round(9 * density));
             if (ripple != 0) row.setBackgroundResource(ripple);
             row.setClickable(true);
             row.setOnClickListener(v -> openRecent(entry));
+            row.setOnLongClickListener(v -> {
+                showRecentItemMenu(v, entry);
+                return true;
+            });
+
+            LinearLayout content = new LinearLayout(this);
+            content.setOrientation(LinearLayout.VERTICAL);
+            row.addView(content, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView nameView = new TextView(this);
             nameView.setText(entry.name == null || entry.name.isEmpty()
@@ -1046,7 +1070,7 @@ public class MainActivity extends NotesActivity {
             nameView.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
             nameView.setMaxLines(1);
             nameView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            row.addView(nameView, new LinearLayout.LayoutParams(
+            content.addView(nameView, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -1057,7 +1081,7 @@ public class MainActivity extends NotesActivity {
                 folderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
                 folderView.setMaxLines(1);
                 folderView.setEllipsize(TextUtils.TruncateAt.START);
-                row.addView(folderView, new LinearLayout.LayoutParams(
+                content.addView(folderView, new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT));
             }
@@ -1069,16 +1093,40 @@ public class MainActivity extends NotesActivity {
                 meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
                 meta.setMaxLines(1);
                 meta.setEllipsize(TextUtils.TruncateAt.END);
-                row.addView(meta, new LinearLayout.LayoutParams(
+                content.addView(meta, new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT));
             }
+
+
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
             rowParams.bottomMargin = Math.round(2 * density);
             list.addView(row, rowParams);
         }
+    }
+
+    private void showRecentItemMenu(View anchor, RecentFiles.Entry entry) {
+        if (anchor == null || entry == null) return;
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenu().add(0, 1, 0,
+                getString(entry.pinned ? R.string.recent_unpin : R.string.recent_pin));
+        popup.getMenu().add(0, 2, 1, getString(R.string.recent_remove));
+        popup.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) {
+                RecentFiles.setPinned(this, entry, !entry.pinned);
+                refreshRecentFiles();
+                return true;
+            }
+            if (item.getItemId() == 2) {
+                RecentFiles.remove(this, entry);
+                refreshRecentFiles();
+                return true;
+            }
+            return false;
+        });
+        popup.show();
     }
 
     private void openRecent(RecentFiles.Entry entry) {
