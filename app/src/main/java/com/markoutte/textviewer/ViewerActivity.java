@@ -94,6 +94,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -162,6 +163,7 @@ public class ViewerActivity extends Activity {
     private static final String KEY_WHITESPACE = "show_whitespace";
     private static final String KEY_LINE_NUMBERS = "line_numbers";
     private static final String KEY_SYNTAX = "syntax_highlighting";
+    private static final String KEY_OCR_LANGUAGE = "ocr_language";
     private static final int DEFAULT_FONT_SIZE = 15;
     private static final int MIN_FONT_SIZE = 9;
     private static final int MAX_FONT_SIZE = 32;
@@ -212,6 +214,7 @@ public class ViewerActivity extends Activity {
         File resourceRoot;
         int comicPageCount;
         int comicPage;
+        List<File> comicPageFiles;
         ObservableWebView webView;
         boolean previewLoaded;
         boolean previewPageReady;
@@ -247,23 +250,25 @@ public class ViewerActivity extends Activity {
         final PdfPreview.Session pdfSession;
         final File resourceRoot;
         final int comicPageCount;
+        final List<File> comicPageFiles;
 
         Prepared(TextLoader.Result result, Kind kind, String html, boolean editable) {
-            this(result, kind, html, editable, null, null, 0);
+            this(result, kind, html, editable, null, null, 0, null);
         }
 
         Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
                  PdfPreview.Session pdfSession) {
-            this(result, kind, html, editable, pdfSession, null, 0);
+            this(result, kind, html, editable, pdfSession, null, 0, null);
         }
 
         Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
                  PdfPreview.Session pdfSession, File resourceRoot) {
-            this(result, kind, html, editable, pdfSession, resourceRoot, 0);
+            this(result, kind, html, editable, pdfSession, resourceRoot, 0, null);
         }
 
         Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
-                 PdfPreview.Session pdfSession, File resourceRoot, int comicPageCount) {
+                 PdfPreview.Session pdfSession, File resourceRoot, int comicPageCount,
+                 List<File> comicPageFiles) {
             this.result = result;
             this.kind = kind;
             this.html = html;
@@ -271,6 +276,8 @@ public class ViewerActivity extends Activity {
             this.pdfSession = pdfSession;
             this.resourceRoot = resourceRoot;
             this.comicPageCount = comicPageCount;
+            this.comicPageFiles = comicPageFiles == null
+                    ? Collections.emptyList() : new ArrayList<>(comicPageFiles);
         }
     }
 
@@ -638,6 +645,28 @@ public class ViewerActivity extends Activity {
     private boolean pageControlLandscape;
     private boolean pageControlLandscapeConfigured;
     private boolean pageActionPdf;
+    private List<File> comicPageFiles = Collections.emptyList();
+    private final Object ocrLock = new Object();
+    private final ArrayDeque<int[]> ocrQueue = new ArrayDeque<>();
+    private final Set<Integer> ocrQueuedPages = new HashSet<>();
+    private final Set<Integer> ocrDonePages = new HashSet<>();
+    private final Map<Integer, String> ocrLayerPayloads = new HashMap<>();
+    private String ocrImagePayload;
+    private volatile int ocrGeneration;
+    private volatile boolean ocrEnabled;
+    private volatile PaddleOcr.Language ocrLanguage;
+    private volatile Kind ocrTargetKind;
+    private volatile List<File> ocrComicFiles = Collections.emptyList();
+    private volatile byte[] ocrImageBytes;
+    private volatile File ocrImageFile;
+    private boolean ocrWorkerRunning;
+    private volatile Thread ocrWorkerThread;
+    private int ocrUiPage = 1;
+    private int ocrUiPrepare;
+    private int ocrUiDetect;
+    private int ocrUiRecognizeCurrent;
+    private int ocrUiRecognizeTotal;
+    private int ocrUiApply;
     private final Runnable pdfSelectionExtractionResume = () -> {
         PdfPreview.Session session = pdfSession;
         if (session != null) session.setTextExtractionPaused(false);
@@ -761,6 +790,9 @@ public class ViewerActivity extends Activity {
                 if (!dragging && pageSlider != null) {
                     pageCurrentPage = pageSlider.getValue();
                     updatePageControlLabel(pageCurrentPage);
+                    if (kind == Kind.COMIC && ocrEnabled) {
+                        enqueueOcrPage(pageCurrentPage, ocrGeneration);
+                    }
                 }
             });
             updatePageControlOrientation();
@@ -1918,7 +1950,7 @@ public class ViewerActivity extends Activity {
                         epubResourceRoots.add(parsed.resourceRoot);
                         TextLoader.Result result = TextLoader.archiveResult(parsed.archiveSize);
                         prepared = new Prepared(result, Kind.COMIC, parsed.html, false,
-                                null, parsed.resourceRoot, parsed.pageCount);
+                                null, parsed.resourceRoot, parsed.pageCount, parsed.pageFiles);
                     } else {
                         int maxBytes = pdf ? HEX_MAX_BYTES
                                 : (raster ? IMAGE_MAX_BYTES
@@ -1964,7 +1996,7 @@ public class ViewerActivity extends Activity {
                         epubResourceRoots.add(parsed.resourceRoot);
                         TextLoader.Result result = TextLoader.archiveResult(parsed.archiveSize);
                         prepared = new Prepared(result, Kind.COMIC, parsed.html, false,
-                                null, parsed.resourceRoot, parsed.pageCount);
+                                null, parsed.resourceRoot, parsed.pageCount, parsed.pageFiles);
                     } else {
                         int maxBytes = pdf ? HEX_MAX_BYTES
                                 : (raster ? IMAGE_MAX_BYTES
@@ -2017,7 +2049,7 @@ public class ViewerActivity extends Activity {
                     bind(finalPrepared.result, finalLanguage, finalHighlighted,
                             finalPrepared.kind, finalPrepared.html, finalPrepared.editable,
                             false, finalPrepared.pdfSession, finalPrepared.resourceRoot,
-                            finalPrepared.comicPageCount, 1);
+                            finalPrepared.comicPageCount, 1, finalPrepared.comicPageFiles);
                     if (target != null
                             && (finalResolvedPath == null || !finalResolvedPath.isFile())
                             && finalPrepared.kind != Kind.IMAGE
@@ -2050,7 +2082,7 @@ public class ViewerActivity extends Activity {
             detected = SyntaxHighlighter.Language.PLAIN;
         }
         bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT,
-                null, canEdit(result), false, null, null, 0, 1);
+                null, canEdit(result), false, null, null, 0, 1, null);
     }
 
     private static boolean mightUsePreview(String name) {
@@ -2636,8 +2668,10 @@ public class ViewerActivity extends Activity {
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
                       CharSequence highlighted, Kind newKind, String html, boolean editable,
                       boolean preserveState, PdfPreview.Session previewSession,
-                      File resourceRoot, int comicPageCount, int comicPage) {
+                      File resourceRoot, int comicPageCount, int comicPage,
+                      List<File> comicPageFiles) {
         cancelRestoreScrollAnimation();
+        resetImageZoomGesture();
         epubResourceRoot = (newKind == Kind.EPUB || newKind == Kind.COMIC)
                 ? resourceRoot : null;
         if (resourceRoot != null) epubResourceRoots.add(resourceRoot);
@@ -2651,7 +2685,12 @@ public class ViewerActivity extends Activity {
             pageTotalPages = Math.max(1, comicPageCount);
             pageCurrentPage = Math.max(1, Math.min(pageTotalPages,
                     comicPage > 0 ? comicPage : 1));
+            this.comicPageFiles = comicPageFiles == null
+                    ? Collections.emptyList() : new ArrayList<>(comicPageFiles);
+        } else {
+            this.comicPageFiles = Collections.emptyList();
         }
+        resetOcrState();
         loading = false;
         loaded = result;
         loadedEditable = editable;
@@ -3492,6 +3531,9 @@ public class ViewerActivity extends Activity {
             webSettings.setSupportZoom(zoomable);
             webSettings.setBuiltInZoomControls(zoomable);
             webSettings.setDisplayZoomControls(false);
+            boolean comicZoom = kind == Kind.COMIC;
+            webSettings.setUseWideViewPort(comicZoom);
+            webSettings.setLoadWithOverviewMode(false);
             verticalScroll.setVisibility(View.GONE);
             webView.setVisibility(View.VISIBLE);
             applyWebTextZoom();
@@ -3604,7 +3646,8 @@ public class ViewerActivity extends Activity {
 
     private boolean isZoomableImagePreview() {
         return imagePreviewWebView != null
-                || (kind == Kind.IMAGE && isPreviewActive() && !isHexEditing());
+                || ((kind == Kind.IMAGE || kind == Kind.COMIC)
+                && isPreviewActive() && !isHexEditing());
     }
 
     private boolean handleImageZoomGesture(MotionEvent event) {
@@ -4006,6 +4049,7 @@ public class ViewerActivity extends Activity {
     private void showError(String message) {
         closeImagePreview();
         adoptPdfSession(null);
+        resetOcrState();
         pageTotalPages = 0;
         pageCurrentPage = 1;
         clearDocumentWatch();
@@ -4883,7 +4927,7 @@ public class ViewerActivity extends Activity {
                 || imagePreviewWebView != null) {
             return false;
         }
-        if (kind == Kind.PDF || kind == Kind.COMIC) return true;
+        if (kind == Kind.PDF || kind == Kind.COMIC || kind == Kind.IMAGE) return true;
         return !loaded.isBinary()
                 && (kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.FB2
                 || kind == Kind.EPUB || kind == Kind.DOCX);
@@ -5246,6 +5290,9 @@ public class ViewerActivity extends Activity {
                         if (pageTotalPages > 0) page = Math.min(page, pageTotalPages);
                         pageCurrentPage = page;
                         updatePageControl();
+                        if (kind == Kind.COMIC && ocrEnabled) {
+                            enqueueOcrPage(page, ocrGeneration);
+                        }
                     }
                 } catch (Exception ignored) {
                     // Ignore malformed page notifications.
@@ -5375,6 +5422,7 @@ public class ViewerActivity extends Activity {
                     float y = Float.parseFloat(yText);
                     x = Math.max(0f, Math.min(1f, x));
                     y = Math.max(0f, Math.min(1f, y));
+                    if (blockFootnoteForOcr(Kind.IMAGE, 1)) return;
                     String quote = getString(R.string.image);
                     showCommentEditorDialog(-1, -1, -1, quote, 0, null, 1, x, y);
                 } catch (Exception ignored) {
@@ -5417,6 +5465,7 @@ public class ViewerActivity extends Activity {
                     if (page <= 0) return;
                     x = Math.max(0f, Math.min(1f, x));
                     y = Math.max(0f, Math.min(1f, y));
+                    if (blockFootnoteForOcr(Kind.COMIC, page)) return;
                     String quote = getString(R.string.pdf_page_alt, page);
                     showCommentEditorDialog(-1, -1, -1, quote, 0, null, page, x, y);
                 } catch (Exception ignored) {
@@ -5504,7 +5553,10 @@ public class ViewerActivity extends Activity {
                         String quote = selection.optString("quote", "").trim();
                         int occurrence = selection.optInt("occurrence", 0);
                         int page = selection.optInt("page", 0);
-                        int index = kind == Kind.PDF
+                        boolean pageAnchored = kind == Kind.PDF
+                                || ((kind == Kind.COMIC || kind == Kind.IMAGE)
+                                && selection.optBoolean("ocr", false));
+                        int index = pageAnchored
                                 ? findCommentIndexForPdfSelection(quote, occurrence, page)
                                 : findCommentIndexForPreviewSelection(quote, occurrence);
                         if (index >= 0 && index < comments.size()) {
@@ -5536,8 +5588,12 @@ public class ViewerActivity extends Activity {
                         String quote = selection.optString("quote", "").trim();
                         int occurrence = selection.optInt("occurrence", 0);
                         if (quote.isEmpty()) return;
-                        if (kind == Kind.PDF) {
-                            int page = selection.optInt("page", 0);
+                        boolean pageAnchored = kind == Kind.PDF
+                                || ((kind == Kind.COMIC || kind == Kind.IMAGE)
+                                && selection.optBoolean("ocr", false));
+                        if (pageAnchored) {
+                            int page = selection.optInt("page",
+                                    kind == Kind.IMAGE ? 1 : 0);
                             if (page <= 0) return;
                             float x = (float) Math.max(0.0, Math.min(1.0,
                                     selection.optDouble("x", 0.0)));
@@ -9031,6 +9087,8 @@ public class ViewerActivity extends Activity {
         cached.resourceRoot = epubResourceRoot;
         cached.comicPageCount = kind == Kind.COMIC ? pageTotalPages : 0;
         cached.comicPage = kind == Kind.COMIC ? pageCurrentPage : 1;
+        cached.comicPageFiles = kind == Kind.COMIC
+                ? new ArrayList<>(comicPageFiles) : null;
         boolean usesWebView = isPreviewActive() || isHexEditing();
         if (usesWebView && webView != null && previewLoaded && previewPageReady) {
             cached.webView = webView;
@@ -9168,7 +9226,8 @@ public class ViewerActivity extends Activity {
         resetHeader();
         bind(cached.result, cached.language, cached.highlighted, cached.kind,
                 cached.html, cached.editable, false, cached.pdfSession,
-                cached.resourceRoot, cached.comicPageCount, cached.comicPage);
+                cached.resourceRoot, cached.comicPageCount, cached.comicPage,
+                cached.comicPageFiles);
         pendingCachedRestore = null;
         pendingCachedEditingMode = null;
         return true;
@@ -9916,7 +9975,7 @@ public class ViewerActivity extends Activity {
                                     : makeHighlightedText(detected, saved.text),
                             prepared.kind, prepared.html, editableSaved, true,
                             prepared.pdfSession, prepared.resourceRoot,
-                            prepared.comicPageCount, 1);
+                            prepared.comicPageCount, 1, prepared.comicPageFiles);
                     if (!saved.isBinary() && selectionStart >= 0 && selectionEnd >= 0) {
                         editor.setSelection(Math.min(selectionStart, editor.length()),
                                 Math.min(selectionEnd, editor.length()));
@@ -10405,6 +10464,363 @@ public class ViewerActivity extends Activity {
                 .start();
     }
 
+    private boolean isOcrSupportedKind() {
+        return kind == Kind.IMAGE || kind == Kind.COMIC;
+    }
+
+    private PaddleOcr.Language loadOcrLanguage() {
+        String saved = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(KEY_OCR_LANGUAGE, null);
+        if (saved != null) return PaddleOcr.Language.fromCode(saved);
+        return PaddleOcr.Language.AUTO;
+    }
+
+    private void resetOcrState() {
+        ocrGeneration++;
+        synchronized (ocrLock) {
+            ocrQueue.clear();
+            ocrQueuedPages.clear();
+        }
+        ocrDonePages.clear();
+        ocrLayerPayloads.clear();
+        ocrImagePayload = null;
+        ocrEnabled = false;
+        ocrLanguage = null;
+        ocrTargetKind = null;
+        ocrComicFiles = Collections.emptyList();
+        ocrImageBytes = null;
+        ocrImageFile = null;
+        ocrUiPage = 1;
+        ocrUiPrepare = 0;
+        ocrUiDetect = 0;
+        ocrUiRecognizeCurrent = 0;
+        ocrUiRecognizeTotal = 0;
+        ocrUiApply = 0;
+    }
+
+    private void showOcrLanguageDialog() {
+        if (!isOcrSupportedKind() || loaded == null || loading || !isPreviewActive()
+                || webView == null) {
+            return;
+        }
+        final PaddleOcr.Language[] languages = new PaddleOcr.Language[]{
+                PaddleOcr.Language.AUTO, PaddleOcr.Language.RU,
+                PaddleOcr.Language.EN, PaddleOcr.Language.ZH
+        };
+        String[] labels = new String[]{
+                getString(R.string.ocr_language_auto),
+                getString(R.string.ocr_language_ru),
+                getString(R.string.ocr_language_en),
+                getString(R.string.ocr_language_zh)
+        };
+        PaddleOcr.Language current = loadOcrLanguage();
+        int checked = 0;
+        for (int i = 0; i < languages.length; i++) {
+            if (languages[i] == current) {
+                checked = i;
+                break;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.ocr_language_title)
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    PaddleOcr.Language chosen = languages[which];
+                    getSharedPreferences(PREFS, MODE_PRIVATE)
+                            .edit().putString(KEY_OCR_LANGUAGE, chosen.code).apply();
+                    dialog.dismiss();
+                    startOcr(chosen);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void startOcr(PaddleOcr.Language language) {
+        startOcrForPage(language, kind == Kind.COMIC ? pageCurrentPage : 1);
+    }
+
+    private void startOcrForPage(PaddleOcr.Language language, int page) {
+        if (language == null || !isOcrSupportedKind() || loaded == null || loading
+                || !isPreviewActive() || webView == null) {
+            return;
+        }
+        Kind targetKind = kind;
+        int targetPage = targetKind == Kind.COMIC ? page : 1;
+        if (targetKind == Kind.COMIC && (targetPage < 1 || targetPage > pageTotalPages)) {
+            return;
+        }
+        resetOcrState();
+        PaddleOcr.resetAutoDetection();
+        ocrEnabled = true;
+        ocrLanguage = language;
+        ocrTargetKind = targetKind;
+        ocrComicFiles = targetKind == Kind.COMIC
+                ? new ArrayList<>(comicPageFiles) : Collections.emptyList();
+        if (targetKind == Kind.IMAGE) {
+            ocrImageBytes = loaded.data;
+            ocrImageFile = resolvedDocumentFile != null
+                    ? resolvedDocumentFile : openedLocalFile;
+        }
+        int generation = ocrGeneration;
+        webView.evaluateJavascript(
+                "window.__appClearOcrLayers && window.__appClearOcrLayers();", null);
+        enqueueOcrPage(targetPage, generation);
+    }
+
+    private boolean blockFootnoteForOcr(Kind targetKind, int page) {
+        if (!isOcrSupportedKind() || kind != targetKind) return false;
+        if (loaded == null || loading || !isPreviewActive() || webView == null) return false;
+        if (page <= 0) return false;
+        if (!ocrEnabled || ocrTargetKind != targetKind || ocrLanguage == null) {
+            startOcrForPage(loadOcrLanguage(),
+                    targetKind == Kind.COMIC ? page : 1);
+            return true;
+        }
+        boolean pageDone = ocrDonePages.contains(page);
+        boolean pageQueued = ocrQueuedPages.contains(page);
+        if (!pageDone || pageQueued || !ocrQueuedPages.isEmpty()) {
+            if (!pageDone && !pageQueued) {
+                enqueueOcrPage(page, ocrGeneration);
+            }
+            showOcrProgressUi();
+            return true;
+        }
+        return false;
+    }
+
+    private void enqueueOcrPage(int page, int generation) {
+        if (generation != ocrGeneration || !ocrEnabled || ocrTargetKind == null) return;
+        if (ocrTargetKind == Kind.COMIC) {
+            if (page < 1 || page > pageTotalPages) return;
+        } else if (ocrTargetKind == Kind.IMAGE) {
+            if (page != 1) return;
+        } else {
+            return;
+        }
+        boolean startWorker = false;
+        synchronized (ocrLock) {
+            if (generation != ocrGeneration || !ocrEnabled) return;
+            if (ocrDonePages.contains(page) || ocrQueuedPages.contains(page)) return;
+            ocrQueuedPages.add(page);
+            ocrQueue.addLast(new int[]{generation, page});
+            if (!ocrWorkerRunning) {
+                ocrWorkerRunning = true;
+                startWorker = true;
+            }
+        }
+        showOcrProgressUi();
+        if (startWorker) {
+            Thread worker = new Thread(this::runOcrWorker, "paddle-ocr");
+            ocrWorkerThread = worker;
+            worker.start();
+        }
+    }
+
+    private List<ProcessingProgressView.Task> buildOcrProgressTasks() {
+        List<ProcessingProgressView.Task> tasks = new ArrayList<>(4);
+        tasks.add(new ProcessingProgressView.Task(
+                getString(R.string.ocr_task_prepare),
+                Math.max(0, Math.min(100, ocrUiPrepare)), 100));
+        tasks.add(new ProcessingProgressView.Task(
+                getString(R.string.ocr_task_detect),
+                Math.max(0, Math.min(100, ocrUiDetect)), 100));
+        tasks.add(new ProcessingProgressView.Task(
+                getString(R.string.ocr_task_recognize),
+                Math.max(0, ocrUiRecognizeCurrent),
+                Math.max(1, ocrUiRecognizeTotal)));
+        tasks.add(new ProcessingProgressView.Task(
+                getString(R.string.ocr_task_apply), ocrUiApply, 1));
+        return tasks;
+    }
+
+    private void showOcrProgressUi() {
+        if (progress == null || destroyed) return;
+        if (progress.getVisibility() != View.VISIBLE) progress.showIndicator();
+        progress.setTasks(buildOcrProgressTasks());
+    }
+
+    private void startOcrPageProgress(int generation, int page) {
+        if (destroyed || generation != ocrGeneration) return;
+        ocrUiPage = page;
+        ocrUiPrepare = 0;
+        ocrUiDetect = 0;
+        ocrUiRecognizeCurrent = 0;
+        ocrUiRecognizeTotal = 0;
+        ocrUiApply = 0;
+        showOcrProgressUi();
+    }
+
+    private void onOcrProgress(int generation, int stage, int current, int total) {
+        if (destroyed || generation != ocrGeneration) return;
+        if (stage == PaddleOcr.ProgressListener.STAGE_PREPARE) {
+            ocrUiPrepare = Math.max(0, Math.min(100, current));
+        } else if (stage == PaddleOcr.ProgressListener.STAGE_DETECT) {
+            ocrUiDetect = Math.max(0, Math.min(100, current));
+        } else if (stage == PaddleOcr.ProgressListener.STAGE_RECOGNIZE) {
+            ocrUiRecognizeCurrent = Math.max(0, current);
+            ocrUiRecognizeTotal = Math.max(1, total);
+        }
+        showOcrProgressUi();
+    }
+
+    private void runOcrWorker() {
+        Context appContext = getApplicationContext();
+        while (true) {
+            int[] request;
+            synchronized (ocrLock) {
+                if (ocrQueue.isEmpty()) {
+                    ocrWorkerRunning = false;
+                    ocrWorkerThread = null;
+                    request = null;
+                } else {
+                    request = ocrQueue.pollFirst();
+                }
+            }
+            if (request == null) {
+                runOnUiThread(this::onOcrWorkerIdle);
+                return;
+            }
+            final int generation = request[0];
+            final int page = request[1];
+            if (generation != ocrGeneration || !ocrEnabled) continue;
+            final Kind targetKind = ocrTargetKind;
+            final PaddleOcr.Language language = ocrLanguage;
+            if (targetKind == null || language == null) continue;
+            runOnUiThread(() -> startOcrPageProgress(generation, page));
+            final PaddleOcr.ProgressListener progressListener = (stage, current, total) -> {
+                if (generation != ocrGeneration) return;
+                runOnUiThread(() -> onOcrProgress(generation, stage, current, total));
+            };
+            String payload = null;
+            int lineCount = 0;
+            Exception failure = null;
+            try {
+                PaddleOcr.Result result;
+                if (targetKind == Kind.COMIC) {
+                    List<File> files = ocrComicFiles;
+                    if (page < 1 || page > files.size()) {
+                        throw new IOException("Comic page is unavailable");
+                    }
+                    result = PaddleOcr.recognizeFile(appContext, files.get(page - 1),
+                            language, progressListener);
+                } else {
+                    result = PaddleOcr.recognizeBytes(appContext, ocrImageBytes,
+                            ocrImageFile, language, progressListener);
+                }
+                lineCount = result.lines.size();
+                payload = buildOcrPayload(
+                        targetKind == Kind.COMIC ? "comic" : "image", page, result);
+            } catch (Throwable error) {
+                failure = error instanceof Exception ? (Exception) error
+                        : new Exception(error.toString(), error);
+                AppLog.log("OCR", "failed kind=" + targetKind + " page=" + page
+                        + " error=" + error);
+            }
+            final String finalPayload = payload;
+            final int finalLineCount = lineCount;
+            final Exception finalFailure = failure;
+            runOnUiThread(() -> finishOcrPage(generation, page, targetKind,
+                    finalPayload, finalLineCount, finalFailure));
+        }
+    }
+
+    private void onOcrWorkerIdle() {
+        if (destroyed) return;
+        if (kind != Kind.IMAGE && kind != Kind.COMIC) return;
+        if (!ocrEnabled || ocrQueuedPages.isEmpty()) {
+            if (progress != null) progress.hideIndicator();
+        } else {
+            showOcrProgressUi();
+        }
+    }
+
+    private void finishOcrPage(int generation, int page, Kind targetKind,
+                               String payload, int lineCount, Exception failure) {
+        if (destroyed || generation != ocrGeneration) return;
+        if (failure != null) {
+            ocrQueuedPages.remove(page);
+            ocrDonePages.add(page);
+            Toast.makeText(this, R.string.ocr_failed, Toast.LENGTH_SHORT).show();
+            if (ocrQueuedPages.isEmpty()) {
+                if (progress != null) progress.hideIndicator();
+            } else {
+                showOcrProgressUi();
+            }
+            return;
+        }
+        if (payload != null) {
+            if (targetKind == Kind.COMIC) {
+                ocrLayerPayloads.put(page, payload);
+            } else {
+                ocrImagePayload = payload;
+            }
+            ocrUiPrepare = 100;
+            ocrUiDetect = 100;
+            if (ocrUiRecognizeTotal <= 0) {
+                ocrUiRecognizeTotal = Math.max(1, lineCount);
+            }
+            ocrUiRecognizeCurrent = ocrUiRecognizeTotal;
+            ocrUiApply = 0;
+            showOcrProgressUi();
+            applyOcrPayload(payload);
+            ocrUiApply = 1;
+            showOcrProgressUi();
+            if (targetKind == Kind.IMAGE && lineCount == 0) {
+                Toast.makeText(this, R.string.ocr_no_text, Toast.LENGTH_SHORT).show();
+            }
+        }
+        ocrQueuedPages.remove(page);
+        ocrDonePages.add(page);
+        if (ocrQueuedPages.isEmpty()) {
+            if (progress != null) progress.hideIndicator();
+        } else {
+            showOcrProgressUi();
+        }
+    }
+
+    private static String buildOcrPayload(String kind, int page, PaddleOcr.Result result)
+            throws Exception {
+        JSONObject root = new JSONObject();
+        root.put("kind", kind);
+        root.put("page", page);
+        JSONArray lines = new JSONArray();
+        for (PaddleOcr.Line line : result.lines) {
+            if (line == null || line.text == null || line.text.isEmpty()) continue;
+            JSONObject item = new JSONObject();
+            item.put("text", line.text);
+            item.put("x", line.x);
+            item.put("y", line.y);
+            item.put("w", line.width);
+            item.put("h", line.height);
+            item.put("angle", line.angle);
+            lines.put(item);
+        }
+        root.put("lines", lines);
+        return root.toString();
+    }
+
+    private void applyOcrPayload(String payload) {
+        if (payload == null || webView == null || destroyed || !isPreviewActive()
+                || !previewCommentsReady) {
+            return;
+        }
+        webView.evaluateJavascript(
+                "window.__appApplyOcrLayer && window.__appApplyOcrLayer("
+                        + JSONObject.quote(payload) + ");", null);
+    }
+
+    private void reapplyOcrLayersIfReady() {
+        if (destroyed || webView == null || !isPreviewActive() || !previewCommentsReady) {
+            return;
+        }
+        if (kind == Kind.IMAGE && ocrImagePayload != null) {
+            applyOcrPayload(ocrImagePayload);
+        } else if (kind == Kind.COMIC && !ocrLayerPayloads.isEmpty()) {
+            for (Map.Entry<Integer, String> entry : ocrLayerPayloads.entrySet()) {
+                applyOcrPayload(entry.getValue());
+            }
+        }
+    }
+
     private void showViewerMenu(View anchor) {
         boolean previewActive = isPreviewActive() || isHexEditing();
         PopupMenu popup = new PopupMenu(this, anchor);
@@ -10415,6 +10831,10 @@ public class ViewerActivity extends Activity {
         popup.getMenu().findItem(R.id.action_font_settings)
                 .setVisible(!editing && loaded != null && !loading
                         && supportsFontSettingsKind());
+        popup.getMenu().findItem(R.id.action_ocr)
+                .setVisible(loaded != null && !loading && isPreviewActive()
+                        && (kind == Kind.IMAGE || kind == Kind.COMIC))
+                .setEnabled(loaded != null && !loading);
         popup.getMenu().findItem(R.id.action_wrap).setChecked(wrap);
         popup.getMenu().findItem(R.id.action_wrap).setVisible(!previewActive);
         popup.getMenu().findItem(R.id.action_whitespace).setChecked(showWhitespace);
@@ -10470,6 +10890,10 @@ public class ViewerActivity extends Activity {
         }
         if (id == R.id.action_font_settings) {
             showFontSettingsDialog();
+            return true;
+        }
+        if (id == R.id.action_ocr) {
+            showOcrLanguageDialog();
             return true;
         }
         if (id == R.id.action_cached_data) {
@@ -11011,7 +11435,8 @@ public class ViewerActivity extends Activity {
         view.setOverScrollMode(View.OVER_SCROLL_NEVER);
         view.setVisibility(View.GONE);
         view.setOnScrollListener(scrollY -> {
-            if (webView == view && isPreviewActive()) {
+            if (webView == view && isPreviewActive() && !imageZoomDragging
+                    && !pinching) {
                 handleDocumentScroll(scrollY);
             }
         });
@@ -11100,6 +11525,9 @@ public class ViewerActivity extends Activity {
                     previewCommentsReady = true;
                     previewCommentsScriptReady = false;
                     view.postDelayed(ViewerActivity.this::refreshPreviewComments, 80L);
+                    if (kind == Kind.IMAGE || kind == Kind.COMIC) {
+                        view.postDelayed(ViewerActivity.this::reapplyOcrLayersIfReady, 220L);
+                    }
                 }
                 if (kind == Kind.PDF) {
                     appliedPdfTextPages.clear();
@@ -12035,6 +12463,14 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        ocrGeneration++;
+        synchronized (ocrLock) {
+            ocrQueue.clear();
+        }
+        if (ocrWorkerThread != null) {
+            ocrWorkerThread.interrupt();
+            ocrWorkerThread = null;
+        }
         cancelScreenTransition();
         cancelRestoreScrollAnimation();
         clearFontSnapshot();

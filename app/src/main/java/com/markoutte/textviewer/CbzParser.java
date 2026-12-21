@@ -33,12 +33,15 @@ final class CbzParser {
         final String html;
         final File resourceRoot;
         final int pageCount;
+        final List<File> pageFiles;
         final long archiveSize;
 
-        Result(String html, File resourceRoot, int pageCount, long archiveSize) {
+        Result(String html, File resourceRoot, int pageCount, List<File> pageFiles,
+               long archiveSize) {
             this.html = html;
             this.resourceRoot = resourceRoot;
             this.pageCount = pageCount;
+            this.pageFiles = pageFiles;
             this.archiveSize = archiveSize;
         }
     }
@@ -131,12 +134,16 @@ final class CbzParser {
                 }
                 body.append(" loading=\"lazy\" decoding=\"async\"></div>\n");
             }
+            List<File> pageFiles = new ArrayList<>(pages.size());
+            for (Page page : pages) {
+                pageFiles.add(new File(root, page.fileName));
+            }
             long archiveSize = archiveSize(context, uri, file);
             if (archiveSize <= 0) archiveSize = totalBytes;
             AppLog.log("FILE", "cbz parsed pages=" + pages.size()
                     + " bytes=" + archiveSize);
             return new Result(PreviewHtml.comic(body.toString(), dark),
-                    root, pages.size(), archiveSize);
+                    root, pages.size(), pageFiles, archiveSize);
         } catch (Exception failure) {
             EpubParser.deleteDirectory(root);
             throw failure;

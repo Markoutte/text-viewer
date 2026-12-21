@@ -434,4 +434,17 @@
     <string name="comic">Комикс</string>
     <string name="cbz_empty">В CBZ-архиве нет изображений</string>
     <string name="cbz_too_large">CBZ-архив слишком большой</string>
+    <string name="menu_ocr">Распознать текст</string>
+    <string name="ocr_language_title">Язык распознавания</string>
+    <string name="ocr_language_auto">Авто</string>
+    <string name="ocr_language_ru">Русский</string>
+    <string name="ocr_language_en">English</string>
+    <string name="ocr_language_zh">Китайский</string>
+    <string name="ocr_processing">Распознавание текста…</string>
+    <string name="ocr_no_text">Текст не распознан</string>
+    <string name="ocr_failed">Не удалось распознать текст</string>
+    <string name="ocr_task_prepare">Подготовка изображения</string>
+    <string name="ocr_task_detect">Поиск текста</string>
+    <string name="ocr_task_recognize">Распознавание текста</string>
+    <string name="ocr_task_apply">Применение текстового слоя</string>
 </resources>

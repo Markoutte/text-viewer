@@ -148,7 +148,17 @@
             'color:transparent;-webkit-text-fill-color:transparent;' +
             'text-decoration:underline;text-decoration-style:wavy;' +
             'text-decoration-color:#FFC107;text-decoration-thickness:1.5px;' +
-            'text-underline-offset:2px;-webkit-text-decoration-color:#FFC107;}';
+            'text-underline-offset:2px;-webkit-text-decoration-color:#FFC107;}' +
+            '.ocr-text-layer{position:absolute;left:0;top:0;width:100%;height:100%;' +
+            'overflow:hidden;color:transparent;-webkit-text-fill-color:transparent;' +
+            'user-select:text;-webkit-user-select:text;z-index:3;line-height:1;' +
+            'font-family:-apple-system,Roboto,sans-serif;pointer-events:none;}' +
+            '.ocr-text-line{position:absolute;display:block;white-space:pre;' +
+            'transform-origin:0 0;color:transparent;-webkit-text-fill-color:transparent;' +
+            'cursor:text;line-height:1;font-family:inherit;user-select:text;' +
+            '-webkit-user-select:text;pointer-events:auto;}' +
+            '.ocr-text-layer::selection,.ocr-text-line::selection{' +
+            'background:rgba(47,111,235,0.35);}';
         (document.head || document.documentElement).appendChild(style);
     }
 
@@ -1006,6 +1016,7 @@
         if (target.closest('.app-comment-flag') || target.closest('#app-comment-popup')) {
             return null;
         }
+        if (target.closest('.ocr-text-layer')) return null;
         var selection = window.getSelection ? window.getSelection() : null;
         if (selection && !selection.isCollapsed) return null;
         if (window.PreviewComments && typeof window.PreviewComments.addImage === 'function'
@@ -1280,7 +1291,8 @@
     function findLineIndex(lines, node) {
         var element = node && node.nodeType === 1 ? node
                 : (node && node.parentElement ? node.parentElement : null);
-        var line = element && element.closest ? element.closest('.pdf-text-line') : null;
+        var line = element && element.closest
+                ? element.closest('.pdf-text-line, .ocr-text-line') : null;
         if (!line) return -1;
         for (var i = 0; i < lines.length; i++) {
             if (lines[i] === line) return i;
@@ -1457,6 +1469,289 @@
         }
     }
 
+    function closestOcrLayer(node) {
+        var element = node && node.nodeType === 1 ? node
+                : (node && node.parentElement ? node.parentElement : null);
+        return element && element.closest ? element.closest('.ocr-text-layer') : null;
+    }
+
+    function ocrHostForLayer(layer) {
+        if (!layer || !layer.closest) return null;
+        return layer.closest('.comic-page-wrap, .image-frame, .image-stage');
+    }
+
+    function ocrHostPage(host) {
+        if (host && host.classList && host.classList.contains('comic-page-wrap')) {
+            return parseInt(host.getAttribute('data-page'), 10) || 1;
+        }
+        return 1;
+    }
+
+    function ocrLines(layer) {
+        var result = [];
+        if (!layer) return result;
+        var nodes = layer.querySelectorAll('.ocr-text-line');
+        for (var i = 0; i < nodes.length; i++) result.push(nodes[i]);
+        return result;
+    }
+
+    function captureOcrSelection(layer, range) {
+        var host = ocrHostForLayer(layer);
+        if (!host) return null;
+        var page = ocrHostPage(host);
+        var lines = ocrLines(layer);
+        var starts = [];
+        var text = '';
+        for (var i = 0; i < lines.length; i++) {
+            starts.push(text.length);
+            text += String(lines[i].textContent || '');
+            if (i < lines.length - 1) text += '\n';
+        }
+        var quote = '';
+        var occurrence = 0;
+        var startLine = findLineIndex(lines, range.startContainer);
+        var endLine = findLineIndex(lines, range.endContainer);
+        if (startLine >= 0) {
+            var startLocal = offsetInsideLine(lines[startLine],
+                    range.startContainer, range.startOffset);
+            var endLocal;
+            if (endLine >= 0) {
+                endLocal = offsetInsideLine(lines[endLine],
+                        range.endContainer, range.endOffset);
+            } else {
+                endLine = lines.length - 1;
+                endLocal = String(lines[endLine].textContent || '').length;
+            }
+            var startGlobal = starts[startLine] + startLocal;
+            var endGlobal = starts[endLine] + endLocal;
+            if (endGlobal > startGlobal) {
+                quote = text.slice(startGlobal, endGlobal).trim();
+                if (quote) {
+                    var idx = text.indexOf(quote, 0);
+                    while (idx >= 0 && idx < startGlobal) {
+                        occurrence++;
+                        idx = text.indexOf(quote, idx + Math.max(1, quote.length));
+                    }
+                }
+            }
+        }
+        if (!quote) quote = String(range.toString() || '').trim();
+        if (!quote) return null;
+        var x = 0;
+        var y = 0;
+        var image = host.querySelector ? host.querySelector('img') : null;
+        var imageRect = image ? image.getBoundingClientRect()
+                : (host.getBoundingClientRect ? host.getBoundingClientRect() : null);
+        if (imageRect && imageRect.width > 0 && imageRect.height > 0) {
+            var rects = range.getClientRects ? range.getClientRects() : [];
+            var chosen = null;
+            for (var r = rects.length - 1; r >= 0; r--) {
+                if (rects[r].width > 0 && rects[r].height > 0) {
+                    chosen = rects[r];
+                    break;
+                }
+            }
+            if (!chosen && range.getBoundingClientRect) {
+                chosen = range.getBoundingClientRect();
+            }
+            if (chosen) {
+                x = (chosen.right - imageRect.left) / imageRect.width;
+                y = (chosen.top - imageRect.top) / imageRect.height;
+                if (!isFinite(x)) x = 0;
+                if (!isFinite(y)) y = 0;
+                x = Math.max(0, Math.min(1, x));
+                y = Math.max(0, Math.min(1, y));
+            }
+        }
+        return { quote: quote, occurrence: occurrence, page: page, x: x, y: y, ocr: true };
+    }
+
+    function unwrapOcrHighlights(layer) {
+        if (!layer) return;
+        var spans = layer.querySelectorAll('.pdf-text-highlight');
+        for (var i = spans.length - 1; i >= 0; i--) {
+            var span = spans[i];
+            var parent = span.parentNode;
+            if (!parent) continue;
+            parent.replaceChild(document.createTextNode(span.textContent || ''), span);
+        }
+        var lines = layer.querySelectorAll('.ocr-text-line');
+        for (var j = 0; j < lines.length; j++) {
+            try {
+                lines[j].normalize();
+            } catch (error) {
+                // Ignore normalization failures.
+            }
+        }
+    }
+
+    function applyOcrTextComment(layer, comment) {
+        var quote = String(comment && comment.quote != null ? comment.quote : '');
+        if (!layer || !quote) return;
+        var lines = ocrLines(layer);
+        var starts = [];
+        var text = '';
+        for (var i = 0; i < lines.length; i++) {
+            starts.push(text.length);
+            text += String(lines[i].textContent || '');
+            if (i < lines.length - 1) text += '\n';
+        }
+        var index = findAnchoredOccurrence(text, quote,
+                Number(comment.occurrence) || 0,
+                comment.anchorBefore, comment.anchorAfter,
+                Number(comment.anchorRatio) || 0);
+        if (index < 0) return;
+        var end = index + quote.length;
+        for (var li = 0; li < lines.length; li++) {
+            var lineStart = starts[li];
+            var lineEnd = lineStart + String(lines[li].textContent || '').length;
+            var a = Math.max(index, lineStart);
+            var b = Math.min(end, lineEnd);
+            if (a < b) {
+                wrapPdfLineRange(lines[li], a - lineStart, b - lineStart,
+                        String(comment.id));
+            }
+        }
+    }
+
+    function applyOcrCommentsToHost(host) {
+        if (!host) return;
+        var layer = host.querySelector('.ocr-text-layer');
+        if (!layer) return;
+        unwrapOcrHighlights(layer);
+        var comments = window.__appComments || [];
+        var page = ocrHostPage(host);
+        for (var i = 0; i < comments.length; i++) {
+            var comment = comments[i];
+            if (!comment || (parseInt(comment.anchorPage, 10) || 0) !== page) continue;
+            applyOcrTextComment(layer, comment);
+        }
+    }
+
+    function layoutOcrHost(host) {
+        if (!host) return;
+        var image = host.querySelector('img');
+        var layer = host.querySelector('.ocr-text-layer');
+        if (!image || !layer) return;
+        var rect = image.getBoundingClientRect();
+        if (!(rect.width > 0) || !(rect.height > 0)) {
+            host.__ocrNeedsLayout = true;
+            return;
+        }
+        var lines = layer.querySelectorAll('.ocr-text-line');
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            var nx = parseFloat(line.getAttribute('data-x')) || 0;
+            var ny = parseFloat(line.getAttribute('data-y')) || 0;
+            var nw = parseFloat(line.getAttribute('data-w')) || 0;
+            var nh = parseFloat(line.getAttribute('data-h')) || 0;
+            var angle = parseFloat(line.getAttribute('data-angle')) || 0;
+            var left = (nx * rect.width) + 'px';
+            var top = (ny * rect.height) + 'px';
+            var targetWidth = Math.max(1, nw * rect.width);
+            var targetHeight = Math.max(1, nh * rect.height);
+            var font = Math.max(4, targetHeight * 0.82) + 'px';
+            var transform = Math.abs(angle) > 0.5
+                    ? ('rotate(' + angle + 'deg)') : '';
+            var key = [left, top, font, transform, rect.width, rect.height,
+                targetWidth].join('|');
+            if (line.__ocrLayoutKey === key) continue;
+            line.style.left = left;
+            line.style.top = top;
+            line.style.fontSize = font;
+            line.style.transform = transform;
+            line.style.letterSpacing = '0px';
+            var length = String(line.textContent || '').length;
+            if (length > 1 && targetWidth > 0) {
+                var naturalWidth = line.scrollWidth || 0;
+                var spacing = naturalWidth > 0
+                        ? (targetWidth - naturalWidth) / (length - 1) : 0;
+                if (spacing > 12) spacing = 12;
+                if (spacing < -4) spacing = -4;
+                line.style.letterSpacing = spacing + 'px';
+            }
+            line.__ocrLayoutKey = key;
+        }
+        host.__ocrNeedsLayout = false;
+    }
+
+    var ocrLayoutScheduled = false;
+
+    function layoutAllOcrHosts() {
+        var hosts = document.querySelectorAll('.comic-page-wrap, .image-frame');
+        for (var i = 0; i < hosts.length; i++) {
+            if (hosts[i].querySelector('.ocr-text-layer')) layoutOcrHost(hosts[i]);
+        }
+    }
+
+    function scheduleOcrLayout() {
+        if (ocrLayoutScheduled) return;
+        ocrLayoutScheduled = true;
+        var raf = window.requestAnimationFrame
+                ? window.requestAnimationFrame.bind(window)
+                : function (callback) { return setTimeout(callback, 50); };
+        raf(function () {
+            ocrLayoutScheduled = false;
+            layoutAllOcrHosts();
+        });
+    }
+
+    window.__appApplyOcrLayer = function (json) {
+        installStyle();
+        var data;
+        try {
+            data = JSON.parse(json || '{}');
+        } catch (error) {
+            return false;
+        }
+        var kind = String(data.kind || '');
+        var page = parseInt(data.page, 10) || 1;
+        var lines = data.lines || [];
+        var host;
+        if (kind === 'comic') {
+            host = document.querySelector('.comic-page-wrap[data-page="'
+                    + String(page) + '"]');
+        } else if (kind === 'image') {
+            host = document.querySelector('.image-frame')
+                    || document.querySelector('.image-stage');
+        }
+        if (!host) return false;
+        var old = host.querySelector('.ocr-text-layer');
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+        var layer = document.createElement('div');
+        layer.className = 'ocr-text-layer';
+        layer.setAttribute('data-ocr-page', String(page));
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            if (!line || !line.text) continue;
+            var element = document.createElement('div');
+            element.className = 'ocr-text-line';
+            element.textContent = String(line.text);
+            element.setAttribute('data-x', String(Number(line.x) || 0));
+            element.setAttribute('data-y', String(Number(line.y) || 0));
+            element.setAttribute('data-w', String(Number(line.w) || 0));
+            element.setAttribute('data-h', String(Number(line.h) || 0));
+            element.setAttribute('data-angle', String(Number(line.angle) || 0));
+            layer.appendChild(element);
+        }
+        host.appendChild(layer);
+        applyOcrCommentsToHost(host);
+        layoutOcrHost(host);
+        scheduleOcrLayout();
+        setTimeout(function () { if (host.isConnected !== false) layoutOcrHost(host); }, 180);
+        logEvent('apply_ocr_layer', 'kind=' + kind + ' page=' + page
+                + ' lines=' + lines.length);
+        return true;
+    };
+
+    window.__appClearOcrLayers = function () {
+        var layers = document.querySelectorAll('.ocr-text-layer');
+        for (var i = layers.length - 1; i >= 0; i--) {
+            if (layers[i].parentNode) layers[i].parentNode.removeChild(layers[i]);
+        }
+        return layers.length;
+    };
+
     window.__appApplyComments = function (json) {
         var comments = [];
         try {
@@ -1590,6 +1885,7 @@
             flag.style.top = (Math.max(0, Math.min(1, Number(comment.anchorY) || 0)) * 100) + '%';
             host.appendChild(flag);
         }
+        applyOcrCommentsToHost(host);
     };
 
     window.__appApplyComicComments = function (json) {
@@ -1624,6 +1920,12 @@
             flag.style.left = (Math.max(0, Math.min(1, Number(comment.anchorX) || 0)) * 100) + '%';
             flag.style.top = (Math.max(0, Math.min(1, Number(comment.anchorY) || 0)) * 100) + '%';
             wrap.appendChild(flag);
+        }
+        var ocrHosts = document.querySelectorAll('.comic-page-wrap');
+        for (var k = 0; k < ocrHosts.length; k++) {
+            if (ocrHosts[k].querySelector('.ocr-text-layer')) {
+                applyOcrCommentsToHost(ocrHosts[k]);
+            }
         }
     };
 
@@ -1668,6 +1970,12 @@
         if (pdfLayer) {
             var pdfInfo = capturePdfSelection(pdfLayer, range);
             if (pdfInfo) return JSON.stringify(pdfInfo);
+        }
+        var ocrLayer = closestOcrLayer(range.startContainer)
+                || closestOcrLayer(range.endContainer);
+        if (ocrLayer) {
+            var ocrInfo = captureOcrSelection(ocrLayer, range);
+            if (ocrInfo) return JSON.stringify(ocrInfo);
         }
         var root = contentRoot();
         if (!root || !root.contains(range.commonAncestorContainer)) return '';
@@ -2556,4 +2864,12 @@
         setTimeout(scheduleComicPageNotification, 120);
         setTimeout(scheduleComicPageNotification, 500);
     }
+
+    window.addEventListener('resize', scheduleOcrLayout, { passive: true });
+    document.addEventListener('load', function (event) {
+        var target = event && event.target;
+        if (target && target.tagName && String(target.tagName).toUpperCase() === 'IMG') {
+            scheduleOcrLayout();
+        }
+    }, true);
 })();

@@ -434,4 +434,17 @@
     <string name="comic">Comic</string>
     <string name="cbz_empty">CBZ archive has no images</string>
     <string name="cbz_too_large">CBZ archive is too large</string>
+    <string name="menu_ocr">Recognize text</string>
+    <string name="ocr_language_title">OCR language</string>
+    <string name="ocr_language_auto">Auto</string>
+    <string name="ocr_language_ru">Russian</string>
+    <string name="ocr_language_en">English</string>
+    <string name="ocr_language_zh">Chinese</string>
+    <string name="ocr_processing">Recognizing text…</string>
+    <string name="ocr_no_text">No text recognized</string>
+    <string name="ocr_failed">Could not recognize text</string>
+    <string name="ocr_task_prepare">Preparing image</string>
+    <string name="ocr_task_detect">Detecting text</string>
+    <string name="ocr_task_recognize">Recognizing text</string>
+    <string name="ocr_task_apply">Applying text layer</string>
 </resources>
