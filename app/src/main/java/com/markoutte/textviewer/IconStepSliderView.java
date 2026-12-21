@@ -175,6 +175,13 @@ public class IconStepSliderView extends View {
         invalidate();
     }
 
+    public void clearVerticalActionIcon() {
+        verticalActionIconDrawable = null;
+        verticalActionListener = null;
+        verticalActionArmed = false;
+        invalidate();
+    }
+
     public void setTextLabel(String label) {
         this.label = label;
         invalidate();

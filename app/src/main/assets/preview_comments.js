@@ -1025,7 +1025,7 @@
             var comicImage = target.closest('.comic-page');
             if (pageWrap && comicImage) {
                 return { type: 'comic', host: pageWrap, image: comicImage,
-                    page: pageWrap.getAttribute('data-comic-page') || '' };
+                    page: pageWrap.getAttribute('data-page') || '' };
             }
         }
         return null;
@@ -1613,7 +1613,7 @@
             var comment = comments[j];
             if (!comment || !comment.anchorPage) continue;
             var wrap = document.querySelector(
-                '.comic-page-wrap[data-comic-page="' + String(comment.anchorPage) + '"]');
+                '.comic-page-wrap[data-page="' + String(comment.anchorPage) + '"]');
             if (!wrap) continue;
             var flag = document.createElement('button');
             flag.type = 'button';
@@ -2499,5 +2499,61 @@
         setTimeout(function () {
             layoutTextCommentMarkers();
         }, 150);
+    }
+
+    var lastNotifiedComicPage = 0;
+    var comicPageNotifyRaf = 0;
+
+    function isComicMode() {
+        return !!(document.body && document.body.classList
+                && document.body.classList.contains('mode-comic'));
+    }
+
+    function currentComicPage() {
+        var wraps = document.querySelectorAll('.comic-page-wrap');
+        if (!wraps.length) return 0;
+        var scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+        var viewHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+        var middle = scrollY + viewHeight / 2;
+        var chosenPage = parseInt(wraps[0].getAttribute('data-page'), 10) || 0;
+        for (var i = 0; i < wraps.length; i++) {
+            var rect = wraps[i].getBoundingClientRect();
+            var top = rect.top + scrollY;
+            var bottom = rect.bottom + scrollY;
+            if (bottom <= top) continue;
+            if (middle < top) break;
+            chosenPage = parseInt(wraps[i].getAttribute('data-page'), 10) || 0;
+            if (middle <= bottom) break;
+        }
+        return chosenPage;
+    }
+
+    function scheduleComicPageNotification() {
+        if (!isComicMode() || comicPageNotifyRaf) return;
+        var raf = window.requestAnimationFrame
+                ? window.requestAnimationFrame.bind(window)
+                : function (callback) { return setTimeout(callback, 50); };
+        comicPageNotifyRaf = raf(function () {
+            comicPageNotifyRaf = 0;
+            if (!isComicMode()) return;
+            var page = currentComicPage();
+            if (page <= 0 || page === lastNotifiedComicPage) return;
+            lastNotifiedComicPage = page;
+            try {
+                if (window.PreviewComments
+                        && typeof window.PreviewComments.setPdfPage === 'function') {
+                    window.PreviewComments.setPdfPage(String(page));
+                }
+            } catch (error) {
+                // Native bridge is unavailable.
+            }
+        });
+    }
+
+    if (isComicMode()) {
+        window.addEventListener('scroll', scheduleComicPageNotification, { passive: true });
+        window.addEventListener('resize', scheduleComicPageNotification, { passive: true });
+        setTimeout(scheduleComicPageNotification, 120);
+        setTimeout(scheduleComicPageNotification, 500);
     }
 })();

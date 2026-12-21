@@ -2,6 +2,7 @@ package com.markoutte.textviewer;
 
 import android.content.Context;
 import android.database.Cursor;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 
@@ -111,51 +112,50 @@ final class CbzParser {
             }
             pages.sort((left, right) -> compareNatural(left.sourceName, right.sourceName));
             StringBuilder body = new StringBuilder(pages.size() * 96);
-            StringBuilder panelsJson = new StringBuilder(pages.size() * 48);
-            panelsJson.append('[');
-            int detectedPanels = 0;
             for (int i = 0; i < pages.size(); i++) {
                 String alt = context.getString(R.string.pdf_page_alt, i + 1);
-                body.append("<div class=\"comic-page-wrap\" data-comic-page=\"")
+                Page page = pages.get(i);
+                int[] size = imageSize(new File(root, page.fileName));
+                body.append("<div class=\"comic-page-wrap\" data-page=\"")
                         .append(i + 1)
                         .append("\"><img class=\"comic-page\" src=\"/")
-                        .append(pages.get(i).fileName)
+                        .append(page.fileName)
                         .append("\" alt=\"")
                         .append(escapeAttr(alt))
-                        .append("\" loading=\"lazy\" decoding=\"async\"></div>\n");
-                List<float[]> panels = ComicPanelDetector.detect(
-                        new File(root, pages.get(i).fileName));
-                if (panels.isEmpty()) {
-                    panels.add(new float[]{0f, 0f, 1f, 1f});
+                        .append("\"");
+                if (size != null) {
+                    body.append(" width=\"").append(size[0])
+                            .append("\" height=\"").append(size[1])
+                            .append("\" style=\"aspect-ratio:")
+                            .append(size[0]).append(" / ").append(size[1]).append("\"");
                 }
-                detectedPanels += panels.size();
-                if (i > 0) panelsJson.append(',');
-                panelsJson.append('[');
-                for (int j = 0; j < panels.size(); j++) {
-                    if (j > 0) panelsJson.append(',');
-                    float[] rect = panels.get(j);
-                    panelsJson.append('[');
-                    for (int k = 0; k < rect.length; k++) {
-                        if (k > 0) panelsJson.append(',');
-                        panelsJson.append(Math.round(rect[k] * 10000) / 10000f);
-                    }
-                    panelsJson.append(']');
-                }
-                panelsJson.append(']');
+                body.append(" loading=\"lazy\" decoding=\"async\"></div>\n");
             }
-            panelsJson.append(']');
             long archiveSize = archiveSize(context, uri, file);
             if (archiveSize <= 0) archiveSize = totalBytes;
             AppLog.log("FILE", "cbz parsed pages=" + pages.size()
-                    + " panels=" + detectedPanels + " bytes=" + archiveSize);
-            return new Result(PreviewHtml.comic(body.toString(), panelsJson.toString(),
-                    context.getString(R.string.comic_guided),
-                    context.getString(R.string.comic_pages), dark),
+                    + " bytes=" + archiveSize);
+            return new Result(PreviewHtml.comic(body.toString(), dark),
                     root, pages.size(), archiveSize);
         } catch (Exception failure) {
             EpubParser.deleteDirectory(root);
             throw failure;
         }
+    }
+
+    private static int[] imageSize(File file) {
+        if (file == null || !file.isFile()) return null;
+        try {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+            if (options.outWidth > 0 && options.outHeight > 0) {
+                return new int[]{options.outWidth, options.outHeight};
+            }
+        } catch (Throwable ignored) {
+            // Some image formats cannot be measured; the page still renders once loaded.
+        }
+        return null;
     }
 
     private static long archiveSize(Context context, Uri uri, File file) {

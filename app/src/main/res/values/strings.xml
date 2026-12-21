@@ -434,6 +434,4 @@
     <string name="comic">Comic</string>
     <string name="cbz_empty">CBZ archive has no images</string>
     <string name="cbz_too_large">CBZ archive is too large</string>
-    <string name="comic_guided">Panels</string>
-    <string name="comic_pages">Pages</string>
 </resources>

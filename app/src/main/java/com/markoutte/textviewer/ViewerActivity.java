@@ -210,6 +210,8 @@ public class ViewerActivity extends Activity {
         boolean editing;
         PdfPreview.Session pdfSession;
         File resourceRoot;
+        int comicPageCount;
+        int comicPage;
         ObservableWebView webView;
         boolean previewLoaded;
         boolean previewPageReady;
@@ -244,24 +246,31 @@ public class ViewerActivity extends Activity {
         final boolean editable;
         final PdfPreview.Session pdfSession;
         final File resourceRoot;
+        final int comicPageCount;
 
         Prepared(TextLoader.Result result, Kind kind, String html, boolean editable) {
-            this(result, kind, html, editable, null, null);
+            this(result, kind, html, editable, null, null, 0);
         }
 
         Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
                  PdfPreview.Session pdfSession) {
-            this(result, kind, html, editable, pdfSession, null);
+            this(result, kind, html, editable, pdfSession, null, 0);
         }
 
         Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
                  PdfPreview.Session pdfSession, File resourceRoot) {
+            this(result, kind, html, editable, pdfSession, resourceRoot, 0);
+        }
+
+        Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
+                 PdfPreview.Session pdfSession, File resourceRoot, int comicPageCount) {
             this.result = result;
             this.kind = kind;
             this.html = html;
             this.editable = editable;
             this.pdfSession = pdfSession;
             this.resourceRoot = resourceRoot;
+            this.comicPageCount = comicPageCount;
         }
     }
 
@@ -621,13 +630,14 @@ public class ViewerActivity extends Activity {
             Collections.synchronizedSet(new HashSet<>());
     private volatile PdfPreview.Session pdfSession;
     private volatile int pdfPriorityPage = 1;
-    private View pdfPageControl;
-    private IconStepSliderView pdfPageSlider;
-    private int pdfCurrentPage = 1;
-    private int pdfTotalPages;
-    private boolean pdfPageControlDragging;
-    private boolean pdfPageControlLandscape;
-    private boolean pdfPageControlLandscapeConfigured;
+    private View pageControl;
+    private IconStepSliderView pageSlider;
+    private int pageCurrentPage = 1;
+    private int pageTotalPages;
+    private boolean pageControlDragging;
+    private boolean pageControlLandscape;
+    private boolean pageControlLandscapeConfigured;
+    private boolean pageActionPdf;
     private final Runnable pdfSelectionExtractionResume = () -> {
         PdfPreview.Session session = pdfSession;
         if (session != null) session.setTextExtractionPaused(false);
@@ -730,42 +740,37 @@ public class ViewerActivity extends Activity {
         externalWarningButton = findViewById(R.id.viewer_external_warning);
         externalWarningButton.setOnClickListener(v -> showExternalResourcesDialog());
         bubbleContainer = findViewById(R.id.viewer_bubble);
-        pdfPageControl = findViewById(R.id.viewer_page_control);
-        pdfPageSlider = findViewById(R.id.viewer_page_slider);
-        if (pdfPageSlider != null) {
-            pdfPageSlider.setAcceleratingRepeat(true);
-            pdfPageSlider.setRange(1, 1, 1);
-            pdfPageSlider.setOnValueChangeListener(value -> {
-                if (kind != Kind.PDF || loading || pdfSession == null
-                        || pdfTotalPages <= 0) {
+        pageControl = findViewById(R.id.viewer_page_control);
+        pageSlider = findViewById(R.id.viewer_page_slider);
+        if (pageSlider != null) {
+            pageSlider.setAcceleratingRepeat(true);
+            pageSlider.setRange(1, 1, 1);
+            pageSlider.setOnValueChangeListener(value -> {
+                if (loading || !isPageControlKind() || pageTotalPages <= 0) {
                     return;
                 }
-                int page = Math.max(1, Math.min(pdfTotalPages, value));
-                pdfCurrentPage = page;
-                updatePdfPageControlLabel(page);
-                jumpToPdfPage(page);
-                AppLog.log("PDF", "page control=" + page);
+                int page = Math.max(1, Math.min(pageTotalPages, value));
+                pageCurrentPage = page;
+                updatePageControlLabel(page);
+                jumpToPage(page);
+                AppLog.log(kind == Kind.COMIC ? "COMIC" : "PDF",
+                        "page control=" + page);
             });
-            pdfPageSlider.setOnDragStateListener(dragging -> {
-                pdfPageControlDragging = dragging;
-                if (!dragging && pdfPageSlider != null) {
-                    pdfCurrentPage = pdfPageSlider.getValue();
-                    updatePdfPageControlLabel(pdfCurrentPage);
+            pageSlider.setOnDragStateListener(dragging -> {
+                pageControlDragging = dragging;
+                if (!dragging && pageSlider != null) {
+                    pageCurrentPage = pageSlider.getValue();
+                    updatePageControlLabel(pageCurrentPage);
                 }
             });
-            pdfPageSlider.setVerticalActionIcon(R.drawable.ic_chapters, () -> {
-                if (kind == Kind.PDF && !destroyed && !isFinishing()) {
-                    showMarkdownHeadings();
-                }
-            });
-            updatePdfPageControlOrientation();
+            updatePageControlOrientation();
         }
         if (screenRoot != null) {
             screenRoot.addOnLayoutChangeListener((v, left, top, right, bottom,
                                                   oldLeft, oldTop, oldRight, oldBottom) -> {
                 if ((right - left) != (oldRight - oldLeft)
                         || (bottom - top) != (oldBottom - oldTop)) {
-                    updatePdfPageControlOrientation();
+                    updatePageControlOrientation();
                 }
             });
         }
@@ -1078,7 +1083,8 @@ public class ViewerActivity extends Activity {
                 || pendingCommentEditorRestore != null) {
             return;
         }
-        if (!(!loaded.isBinary() || kind == Kind.PDF || kind == Kind.IMAGE)) return;
+        if (!(!loaded.isBinary() || kind == Kind.PDF || kind == Kind.IMAGE
+                || kind == Kind.COMIC)) return;
         String key = currentCommentKey();
         if (key == null) return;
         List<DocumentComment> fresh = CommentStore.load(this, key);
@@ -1912,7 +1918,7 @@ public class ViewerActivity extends Activity {
                         epubResourceRoots.add(parsed.resourceRoot);
                         TextLoader.Result result = TextLoader.archiveResult(parsed.archiveSize);
                         prepared = new Prepared(result, Kind.COMIC, parsed.html, false,
-                                null, parsed.resourceRoot);
+                                null, parsed.resourceRoot, parsed.pageCount);
                     } else {
                         int maxBytes = pdf ? HEX_MAX_BYTES
                                 : (raster ? IMAGE_MAX_BYTES
@@ -1958,7 +1964,7 @@ public class ViewerActivity extends Activity {
                         epubResourceRoots.add(parsed.resourceRoot);
                         TextLoader.Result result = TextLoader.archiveResult(parsed.archiveSize);
                         prepared = new Prepared(result, Kind.COMIC, parsed.html, false,
-                                null, parsed.resourceRoot);
+                                null, parsed.resourceRoot, parsed.pageCount);
                     } else {
                         int maxBytes = pdf ? HEX_MAX_BYTES
                                 : (raster ? IMAGE_MAX_BYTES
@@ -2010,7 +2016,8 @@ public class ViewerActivity extends Activity {
                             + " loadMs=" + (System.currentTimeMillis() - loadStartedAt));
                     bind(finalPrepared.result, finalLanguage, finalHighlighted,
                             finalPrepared.kind, finalPrepared.html, finalPrepared.editable,
-                            false, finalPrepared.pdfSession, finalPrepared.resourceRoot);
+                            false, finalPrepared.pdfSession, finalPrepared.resourceRoot,
+                            finalPrepared.comicPageCount, 1);
                     if (target != null
                             && (finalResolvedPath == null || !finalResolvedPath.isFile())
                             && finalPrepared.kind != Kind.IMAGE
@@ -2043,7 +2050,7 @@ public class ViewerActivity extends Activity {
             detected = SyntaxHighlighter.Language.PLAIN;
         }
         bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT,
-                null, canEdit(result), false, null, null);
+                null, canEdit(result), false, null, null, 0, 1);
     }
 
     private static boolean mightUsePreview(String name) {
@@ -2385,15 +2392,15 @@ public class ViewerActivity extends Activity {
             }
         }
         pdfSession = next;
-        pdfTotalPages = next == null ? 0 : next.getPageCount();
-        if (next != null && pdfTotalPages > 0) {
-            pdfCurrentPage = Math.max(1,
-                    Math.min(pdfTotalPages, next.getPriorityPage() + 1));
+        pageTotalPages = next == null ? 0 : next.getPageCount();
+        if (next != null && pageTotalPages > 0) {
+            pageCurrentPage = Math.max(1,
+                    Math.min(pageTotalPages, next.getPriorityPage() + 1));
         } else {
-            pdfCurrentPage = 1;
+            pageCurrentPage = 1;
         }
-        pdfPageControlDragging = false;
-        pdfPriorityPage = pdfCurrentPage;
+        pageControlDragging = false;
+        pdfPriorityPage = pageCurrentPage;
         appliedPdfTextPages.clear();
         pdfProgressCompleteLogged = false;
         pdfTextUiScheduled = false;
@@ -2629,7 +2636,7 @@ public class ViewerActivity extends Activity {
     private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
                       CharSequence highlighted, Kind newKind, String html, boolean editable,
                       boolean preserveState, PdfPreview.Session previewSession,
-                      File resourceRoot) {
+                      File resourceRoot, int comicPageCount, int comicPage) {
         cancelRestoreScrollAnimation();
         epubResourceRoot = (newKind == Kind.EPUB || newKind == Kind.COMIC)
                 ? resourceRoot : null;
@@ -2640,6 +2647,11 @@ public class ViewerActivity extends Activity {
         boolean cachedPreview = restoreCache != null && restoreCache.webView != null
                 && restoreCache.previewLoaded;
         adoptPdfSession(newKind == Kind.PDF ? previewSession : null);
+        if (newKind == Kind.COMIC) {
+            pageTotalPages = Math.max(1, comicPageCount);
+            pageCurrentPage = Math.max(1, Math.min(pageTotalPages,
+                    comicPage > 0 ? comicPage : 1));
+        }
         loading = false;
         loaded = result;
         loadedEditable = editable;
@@ -2832,7 +2844,7 @@ public class ViewerActivity extends Activity {
                     loadedFallbackCopy, displayName, sourceFolder);
         }
         AppLog.log("UI", "bind kind=" + kind + " name=" + displayName);
-        updatePdfPageControl();
+        updatePageControl();
         if (kind == Kind.PDF && pdfSession != null) {
             updatePdfProcessingTasks();
         } else {
@@ -3994,6 +4006,8 @@ public class ViewerActivity extends Activity {
     private void showError(String message) {
         closeImagePreview();
         adoptPdfSession(null);
+        pageTotalPages = 0;
+        pageCurrentPage = 1;
         clearDocumentWatch();
         pendingReloadPosition = null;
         pendingReloadKind = null;
@@ -5216,16 +5230,22 @@ public class ViewerActivity extends Activity {
         @JavascriptInterface
         public void setPdfPage(String pageText) {
             runOnUiThread(() -> {
-                if (destroyed || kind != Kind.PDF) return;
+                if (destroyed || !isPageControlKind()) return;
                 try {
                     int page = Integer.parseInt(pageText);
-                    AppLog.log("PDF", "visible page=" + page);
-                    if (page > 0) pdfPriorityPage = page;
-                    PdfPreview.Session session = pdfSession;
-                    if (session != null && page > 0) session.setPriorityPage(page - 1);
-                    if (page > 0 && !pdfPageControlDragging) {
-                        pdfCurrentPage = page;
-                        updatePdfPageControl();
+                    if (page <= 0) return;
+                    if (kind == Kind.PDF) {
+                        AppLog.log("PDF", "visible page=" + page);
+                        pdfPriorityPage = page;
+                        PdfPreview.Session session = pdfSession;
+                        if (session != null) session.setPriorityPage(page - 1);
+                    } else {
+                        AppLog.log("COMIC", "visible page=" + page);
+                    }
+                    if (!pageControlDragging) {
+                        if (pageTotalPages > 0) page = Math.min(page, pageTotalPages);
+                        pageCurrentPage = page;
+                        updatePageControl();
                     }
                 } catch (Exception ignored) {
                     // Ignore malformed page notifications.
@@ -5405,21 +5425,6 @@ public class ViewerActivity extends Activity {
             });
         }
 
-        @JavascriptInterface
-        public void comicNavigate() {
-            runOnUiThread(() -> {
-                if (destroyed || kind != Kind.COMIC) return;
-                hideHeader();
-            });
-        }
-
-        @JavascriptInterface
-        public void comicShowHeader() {
-            runOnUiThread(() -> {
-                if (destroyed || kind != Kind.COMIC) return;
-                showHeader();
-            });
-        }
     }
 
     private int findCommentIndexForPreviewSelection(String quote, int occurrence) {
@@ -7050,7 +7055,7 @@ public class ViewerActivity extends Activity {
             externalWarningButton.setEnabled(!loading && !editing);
         }
         if (loaded != null) updateHeader();
-        updatePdfPageControl();
+        updatePageControl();
     }
 
     private static boolean containsExternalReferences(String text) {
@@ -7539,7 +7544,7 @@ public class ViewerActivity extends Activity {
             if (rowRipple != 0) row.setBackgroundResource(rowRipple);
             row.setOnClickListener(v -> {
                 dialog.dismiss();
-                if (node.pdfPage > 0) jumpToPdfPage(node.pdfPage);
+                if (node.pdfPage > 0) jumpToPage(node.pdfPage);
                 else jumpToMarkdownHeading(node.id);
             });
 
@@ -7636,24 +7641,29 @@ public class ViewerActivity extends Activity {
                         + JSONObject.quote(id) + (large ? ",true" : "") + ");})()", null);
     }
 
-    private boolean isPdfPageControlEligible() {
-        return kind == Kind.PDF && loaded != null && !loading && isPreviewActive()
-                && webView != null && previewLoaded
-                && pdfSession != null && !pdfSession.isClosed()
-                && pdfTotalPages > 0;
+    private boolean isPageControlKind() {
+        return kind == Kind.PDF || kind == Kind.COMIC;
     }
 
-    private void updatePdfPageControlLabel(int page) {
-        if (pdfPageSlider == null) return;
-        int total = Math.max(1, pdfTotalPages);
+    private boolean isPageControlEligible() {
+        if (!isPageControlKind() || loaded == null || loading || !isPreviewActive()
+                || webView == null || !previewLoaded || pageTotalPages <= 0) {
+            return false;
+        }
+        return kind != Kind.PDF || (pdfSession != null && !pdfSession.isClosed());
+    }
+
+    private void updatePageControlLabel(int page) {
+        if (pageSlider == null) return;
+        int total = Math.max(1, pageTotalPages);
         page = Math.max(1, Math.min(total, page));
-        pdfPageSlider.setTextLabel(String.valueOf(page));
-        pdfPageSlider.setContentDescription(
+        pageSlider.setTextLabel(String.valueOf(page));
+        pageSlider.setContentDescription(
                 getString(R.string.pdf_page_control_desc, page, total));
     }
 
-    private void updatePdfPageControlOrientation() {
-        if (pdfPageControl == null || pdfPageSlider == null) return;
+    private void updatePageControlOrientation() {
+        if (pageControl == null || pageSlider == null) return;
         boolean landscape;
         if (screenRoot != null && screenRoot.getWidth() > 0
                 && screenRoot.getHeight() > 0) {
@@ -7663,13 +7673,13 @@ public class ViewerActivity extends Activity {
                     getResources().getDisplayMetrics();
             landscape = metrics.widthPixels > metrics.heightPixels;
         }
-        if (pdfPageControlLandscapeConfigured
-                && landscape == pdfPageControlLandscape) {
+        if (pageControlLandscapeConfigured
+                && landscape == pageControlLandscape) {
             return;
         }
-        pdfPageControlLandscape = landscape;
-        pdfPageControlLandscapeConfigured = true;
-        ViewGroup.LayoutParams controlParams = pdfPageControl.getLayoutParams();
+        pageControlLandscape = landscape;
+        pageControlLandscapeConfigured = true;
+        ViewGroup.LayoutParams controlParams = pageControl.getLayoutParams();
         if (controlParams instanceof FrameLayout.LayoutParams) {
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) controlParams;
             params.setMargins(0, 0, 0, 0);
@@ -7682,9 +7692,9 @@ public class ViewerActivity extends Activity {
                 params.bottomMargin = dp(18);
                 params.setMarginEnd(0);
             }
-            pdfPageControl.setLayoutParams(params);
+            pageControl.setLayoutParams(params);
         }
-        ViewGroup.LayoutParams sliderParams = pdfPageSlider.getLayoutParams();
+        ViewGroup.LayoutParams sliderParams = pageSlider.getLayoutParams();
         if (sliderParams != null) {
             if (landscape) {
                 sliderParams.width = dp(44);
@@ -7693,32 +7703,44 @@ public class ViewerActivity extends Activity {
                 sliderParams.width = dp(66);
                 sliderParams.height = dp(44);
             }
-            pdfPageSlider.setLayoutParams(sliderParams);
+            pageSlider.setLayoutParams(sliderParams);
         }
-        pdfPageSlider.setVertical(landscape);
-        updatePdfPageControlForHeader();
+        pageSlider.setVertical(landscape);
+        updatePageControlForHeader();
     }
 
-    private void updatePdfPageControl() {
-        if (pdfPageControl == null || pdfPageSlider == null || destroyed) return;
-        if (!isPdfPageControlEligible()) {
-            pdfPageControl.setVisibility(View.GONE);
-            pdfPageControl.setTranslationY(0f);
+    private void updatePageControl() {
+        if (pageControl == null || pageSlider == null || destroyed) return;
+        if (!isPageControlEligible()) {
+            pageControl.setVisibility(View.GONE);
+            pageControl.setTranslationY(0f);
             return;
         }
-        int page = Math.max(1, Math.min(pdfTotalPages, pdfCurrentPage));
-        pdfPageSlider.setRange(1, pdfTotalPages, 1);
-        if (!pdfPageControlDragging) {
-            pdfPageSlider.setValue(page);
-            updatePdfPageControlLabel(page);
+        boolean pdfKind = kind == Kind.PDF;
+        if (pdfKind && !pageActionPdf) {
+            pageSlider.setVerticalActionIcon(R.drawable.ic_chapters, () -> {
+                if (kind == Kind.PDF && !destroyed && !isFinishing()) {
+                    showMarkdownHeadings();
+                }
+            });
+            pageActionPdf = true;
+        } else if (!pdfKind && pageActionPdf) {
+            pageSlider.clearVerticalActionIcon();
+            pageActionPdf = false;
         }
-        updatePdfPageControlForHeader();
+        int page = Math.max(1, Math.min(pageTotalPages, pageCurrentPage));
+        pageSlider.setRange(1, pageTotalPages, 1);
+        if (!pageControlDragging) {
+            pageSlider.setValue(page);
+            updatePageControlLabel(page);
+        }
+        updatePageControlForHeader();
     }
 
-    private void updatePdfPageControlForHeader() {
-        if (pdfPageControl == null || destroyed) return;
-        if (!isPdfPageControlEligible()) {
-            pdfPageControl.setVisibility(View.GONE);
+    private void updatePageControlForHeader() {
+        if (pageControl == null || destroyed) return;
+        if (!isPageControlEligible()) {
+            pageControl.setVisibility(View.GONE);
             return;
         }
         if (headerFullHeight <= 0 && headerView != null) {
@@ -7728,37 +7750,37 @@ public class ViewerActivity extends Activity {
         float progress = Math.max(0f, Math.min(1f,
                 headerCollapseOffset / (float) Math.max(1, full)));
         float hiddenDistance;
-        if (pdfPageControlLandscape) {
-            int width = pdfPageControl.getWidth();
+        if (pageControlLandscape) {
+            int width = pageControl.getWidth();
             if (width <= 0) width = dp(44);
             hiddenDistance = width + dp(12) + dp(4);
         } else {
-            int height = pdfPageControl.getHeight();
+            int height = pageControl.getHeight();
             if (height <= 0) height = dp(44);
             hiddenDistance = height + dp(18) + dp(2);
         }
         if (progress >= 0.999f) {
-            if (pdfPageControlLandscape) {
-                pdfPageControl.setTranslationX(hiddenDistance);
-                pdfPageControl.setTranslationY(0f);
+            if (pageControlLandscape) {
+                pageControl.setTranslationX(hiddenDistance);
+                pageControl.setTranslationY(0f);
             } else {
-                pdfPageControl.setTranslationX(0f);
-                pdfPageControl.setTranslationY(hiddenDistance);
+                pageControl.setTranslationX(0f);
+                pageControl.setTranslationY(hiddenDistance);
             }
-            pdfPageControl.setVisibility(View.GONE);
+            pageControl.setVisibility(View.GONE);
         } else {
-            pdfPageControl.setVisibility(View.VISIBLE);
-            if (pdfPageControlLandscape) {
-                pdfPageControl.setTranslationX(hiddenDistance * progress);
-                pdfPageControl.setTranslationY(0f);
+            pageControl.setVisibility(View.VISIBLE);
+            if (pageControlLandscape) {
+                pageControl.setTranslationX(hiddenDistance * progress);
+                pageControl.setTranslationY(0f);
             } else {
-                pdfPageControl.setTranslationX(0f);
-                pdfPageControl.setTranslationY(hiddenDistance * progress);
+                pageControl.setTranslationX(0f);
+                pageControl.setTranslationY(hiddenDistance * progress);
             }
         }
     }
 
-    private void jumpToPdfPage(int page) {
+    private void jumpToPage(int page) {
         if (webView == null || page < 1) return;
         clearDocumentUserScrollState();
         cancelRestoreScrollAnimation();
@@ -7769,8 +7791,10 @@ public class ViewerActivity extends Activity {
         float visibleHeaderCss = density > 0f ? visibleHeaderPx / density : 0f;
         String topOffset = String.format(java.util.Locale.US, "%.2f",
                 visibleHeaderCss + 8f);
-        String script = "(function(){var el=document.querySelector('.pdf-page-wrap[data-page=\""
-                + page + "\"]');if(!el)return;var y=el.getBoundingClientRect().top"
+        String selector = kind == Kind.COMIC ? ".comic-page-wrap" : ".pdf-page-wrap";
+        String script = "(function(){var el=document.querySelector('" + selector
+                + "[data-page=\"" + page + "\"]');if(!el)return;"
+                + "var y=el.getBoundingClientRect().top"
                 + "+(window.pageYOffset||document.documentElement.scrollTop||0)-"
                 + topOffset + ";"
                 + "window.scrollTo(0,Math.max(0,y));})()";
@@ -9005,6 +9029,8 @@ public class ViewerActivity extends Activity {
         cached.editing = editing;
         cached.pdfSession = pdfSession;
         cached.resourceRoot = epubResourceRoot;
+        cached.comicPageCount = kind == Kind.COMIC ? pageTotalPages : 0;
+        cached.comicPage = kind == Kind.COMIC ? pageCurrentPage : 1;
         boolean usesWebView = isPreviewActive() || isHexEditing();
         if (usesWebView && webView != null && previewLoaded && previewPageReady) {
             cached.webView = webView;
@@ -9142,7 +9168,7 @@ public class ViewerActivity extends Activity {
         resetHeader();
         bind(cached.result, cached.language, cached.highlighted, cached.kind,
                 cached.html, cached.editable, false, cached.pdfSession,
-                cached.resourceRoot);
+                cached.resourceRoot, cached.comicPageCount, cached.comicPage);
         pendingCachedRestore = null;
         pendingCachedEditingMode = null;
         return true;
@@ -9889,7 +9915,8 @@ public class ViewerActivity extends Activity {
                     bind(saved, detected, saved.isBinary() ? null
                                     : makeHighlightedText(detected, saved.text),
                             prepared.kind, prepared.html, editableSaved, true,
-                            prepared.pdfSession, prepared.resourceRoot);
+                            prepared.pdfSession, prepared.resourceRoot,
+                            prepared.comicPageCount, 1);
                     if (!saved.isBinary() && selectionStart >= 0 && selectionEnd >= 0) {
                         editor.setSelection(Math.min(selectionStart, editor.length()),
                                 Math.min(selectionEnd, editor.length()));
@@ -11456,11 +11483,11 @@ public class ViewerActivity extends Activity {
         int width = screenRoot.getWidth();
         int height = screenRoot.getHeight();
         if (x < 0f || y < 0f || x > width || y > height) return false;
-        if (pdfPageControl != null && pdfPageControl.getVisibility() == View.VISIBLE) {
-            float left = pdfPageControl.getLeft() + pdfPageControl.getTranslationX();
-            float top = pdfPageControl.getTop() + pdfPageControl.getTranslationY();
-            float right = left + pdfPageControl.getWidth();
-            float bottom = top + pdfPageControl.getHeight();
+        if (pageControl != null && pageControl.getVisibility() == View.VISIBLE) {
+            float left = pageControl.getLeft() + pageControl.getTranslationX();
+            float top = pageControl.getTop() + pageControl.getTranslationY();
+            float right = left + pageControl.getWidth();
+            float bottom = top + pageControl.getHeight();
             if (x >= left && x <= right && y >= top && y <= bottom) {
                 return false;
             }
@@ -11514,7 +11541,7 @@ public class ViewerActivity extends Activity {
     }
 
     private boolean isDocumentUserScrollActive() {
-        if (pdfPageControlDragging) return false;
+        if (pageControlDragging) return false;
         if (webView != null && webView.getVisibility() == View.VISIBLE
                 && webView.isUserScrollActive()) {
             return true;
@@ -11555,7 +11582,7 @@ public class ViewerActivity extends Activity {
         if (overlay != headerView) headerView.setTranslationY(0f);
         headerView.setAlpha(1f);
         headerView.setVisibility(View.VISIBLE);
-        updatePdfPageControlForHeader();
+        updatePageControlForHeader();
     }
 
     private void setHeaderCollapseOffset(int offset) {
@@ -11835,7 +11862,7 @@ public class ViewerActivity extends Activity {
             headerView.setVisibility(View.VISIBLE);
         }
         if (headerOverlay != null) headerOverlay.setTranslationY(0f);
-        updatePdfPageControlForHeader();
+        updatePageControlForHeader();
         lastScrollY = -1;
         scrollDownAmount = 0;
         scrollUpAmount = 0;
@@ -11849,7 +11876,7 @@ public class ViewerActivity extends Activity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         resetHeader();
-        updatePdfPageControlOrientation();
+        updatePageControlOrientation();
     }
 
     private boolean hasRecentUserGesture() {
