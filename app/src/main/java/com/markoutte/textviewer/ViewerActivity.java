@@ -628,6 +628,7 @@ public class ViewerActivity extends Activity {
     private long pendingToggleGestureBaseline;
     private int restoreScrollGeneration;
     private ValueAnimator restoreScrollAnimator;
+    private ValueAnimator epubPageScrollAnimator;
     private ImageView fontSnapshotView;
     private Bitmap fontSnapshotBitmap;
     private boolean fontSnapshotCapturing;
@@ -791,8 +792,9 @@ public class ViewerActivity extends Activity {
                 pageCurrentPage = page;
                 updatePageControlLabel(page);
                 jumpToPage(page);
-                AppLog.log(kind == Kind.COMIC ? "COMIC" : "PDF",
-                        "page control=" + page);
+                String logTag = kind == Kind.COMIC ? "COMIC"
+                        : kind == Kind.EPUB ? "EPUB" : "PDF";
+                AppLog.log(logTag, "page control=" + page);
             });
             pageSlider.setOnDragStateListener(dragging -> {
                 pageControlDragging = dragging;
@@ -812,6 +814,10 @@ public class ViewerActivity extends Activity {
                 if ((right - left) != (oldRight - oldLeft)
                         || (bottom - top) != (oldBottom - oldTop)) {
                     updatePageControlOrientation();
+                    if (kind == Kind.EPUB && webView != null) {
+                        webView.postDelayed(
+                                ViewerActivity.this::refreshEpubPageControlFromView, 140L);
+                    }
                 }
             });
         }
@@ -3100,7 +3106,14 @@ public class ViewerActivity extends Activity {
         animator.start();
     }
 
+    private void cancelEpubPageScrollAnimation() {
+        ValueAnimator animator = epubPageScrollAnimator;
+        epubPageScrollAnimator = null;
+        if (animator != null) animator.cancel();
+    }
+
     private void cancelRestoreScrollAnimation() {
+        cancelEpubPageScrollAnimation();
         restoreScrollGeneration++;
         pendingWebScroll = false;
         pendingWebScrollSmooth = false;
@@ -4588,6 +4601,10 @@ public class ViewerActivity extends Activity {
             boolean reading = isReadingPreviewKind();
             String script = buildWebFontSettingsScript(reading);
             webView.evaluateJavascript(script, null);
+            if (kind == Kind.EPUB && webView != null) {
+                webView.postDelayed(this::refreshEpubPageControlFromView, 180L);
+                webView.postDelayed(this::refreshEpubPageControlFromView, 480L);
+            }
             if (reading && kind == Kind.MARKDOWN && !editing) {
                 for (CachedDocument cached : documentCache.values()) {
                     if (cached == null || cached.kind != Kind.MARKDOWN
@@ -5246,13 +5263,25 @@ public class ViewerActivity extends Activity {
                     value -> {
                         if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
                                 + " result=" + value + " source=refreshScript");
-                        if (kind == Kind.EPUB) onEpubRestoreLayoutReady(previewTarget);
+                        if (kind == Kind.EPUB) {
+                            onEpubRestoreLayoutReady(previewTarget);
+                            if (pendingEpubRestorePosition == null) {
+                                previewTarget.postDelayed(ViewerActivity.this
+                                        ::refreshEpubPageControlFromView, 80L);
+                            }
+                        }
                     });
         } else {
             previewTarget.evaluateJavascript(applyCall.toString(), value -> {
                 if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
                         + " result=" + value + " source=refresh");
-                if (kind == Kind.EPUB) onEpubRestoreLayoutReady(previewTarget);
+                if (kind == Kind.EPUB) {
+                    onEpubRestoreLayoutReady(previewTarget);
+                    if (pendingEpubRestorePosition == null) {
+                        previewTarget.postDelayed(ViewerActivity.this
+                                ::refreshEpubPageControlFromView, 80L);
+                    }
+                }
             });
         }
     }
@@ -7935,8 +7964,142 @@ public class ViewerActivity extends Activity {
                         + JSONObject.quote(id) + (large ? ",true" : "") + ");})()", null);
     }
 
+    private float epubPageStepPx(ObservableWebView view) {
+        int extent = view == null ? 0 : view.contentScrollExtent();
+        if (extent <= 0 && view != null) extent = view.getHeight();
+        return Math.max(1f, extent * 0.75f);
+    }
+
+    private int epubPageMaxScroll(ObservableWebView view) {
+        if (view == null) return 0;
+        int range = view.contentScrollRange();
+        int extent = view.contentScrollExtent();
+        if (extent <= 0) extent = view.getHeight();
+        if (range <= 0 || extent <= 0) return 0;
+        return Math.max(0, range - extent);
+    }
+
+    private int computeEpubPageTotal(ObservableWebView view) {
+        if (view == null) return 0;
+        int range = view.contentScrollRange();
+        int extent = view.contentScrollExtent();
+        if (extent <= 0) extent = view.getHeight();
+        if (range <= 0 || extent <= 0) return 0;
+        int maxScroll = Math.max(0, range - extent);
+        if (maxScroll <= 0) return 1;
+        float step = Math.max(1f, extent * 0.75f);
+        return Math.max(1, (int) Math.ceil(maxScroll / step) + 1);
+    }
+
+    private int epubPageTargetY(int page, float step, int maxScroll) {
+        if (page <= 1) return 0;
+        return Math.min(maxScroll, Math.max(0, Math.round((page - 1) * step)));
+    }
+
+    private int epubPageForScroll(int scrollY, int total, ObservableWebView view) {
+        if (total <= 1 || view == null) return 1;
+        int maxScroll = epubPageMaxScroll(view);
+        float step = epubPageStepPx(view);
+        if (maxScroll <= 0 || step <= 0f) return 1;
+        int previousTarget = epubPageTargetY(total - 1, step, maxScroll);
+        if (scrollY >= (previousTarget + maxScroll) / 2f) return total;
+        int page = Math.round(scrollY / step) + 1;
+        return Math.max(1, Math.min(total - 1, page));
+    }
+
+    private void refreshEpubPageControlFromView() {
+        if (kind != Kind.EPUB || destroyed || webView == null || loading
+                || !isPreviewActive()) {
+            return;
+        }
+        int total = computeEpubPageTotal(webView);
+        if (total <= 0) return;
+        boolean changed = total != pageTotalPages;
+        pageTotalPages = total;
+        if (!pageControlDragging
+                && !(epubPageScrollAnimator != null
+                && epubPageScrollAnimator.isRunning())) {
+            int page = epubPageForScroll(webView.getScrollY(), total, webView);
+            if (page != pageCurrentPage) changed = true;
+            pageCurrentPage = page;
+        }
+        updatePageControl();
+        if (changed) {
+            AppLog.log("EPUB", "page metrics total=" + pageTotalPages
+                    + " current=" + pageCurrentPage
+                    + " y=" + webView.getScrollY()
+                    + " extent=" + webView.contentScrollExtent()
+                    + " range=" + webView.contentScrollRange());
+        }
+    }
+
+    private void updateEpubPageFromScroll(ObservableWebView view, int scrollY) {
+        if (kind != Kind.EPUB || destroyed || view == null || view != webView) return;
+        int total = computeEpubPageTotal(view);
+        if (total <= 0) return;
+        boolean changed = total != pageTotalPages;
+        pageTotalPages = total;
+        if (!pageControlDragging
+                && !(epubPageScrollAnimator != null
+                && epubPageScrollAnimator.isRunning())) {
+            int page = epubPageForScroll(scrollY, total, view);
+            if (page != pageCurrentPage) changed = true;
+            pageCurrentPage = page;
+        }
+        if (changed || (pageControl != null && pageControl.getVisibility() != View.VISIBLE)) {
+            updatePageControl();
+            if (changed) {
+                AppLog.log("EPUB", "page metrics total=" + pageTotalPages
+                        + " current=" + pageCurrentPage + " y=" + scrollY
+                        + " extent=" + view.contentScrollExtent()
+                        + " range=" + view.contentScrollRange());
+            }
+        }
+    }
+
+    private void animateEpubToScrollY(final int targetY) {
+        if (webView == null || kind != Kind.EPUB || destroyed) return;
+        final ObservableWebView targetView = webView;
+        cancelEpubPageScrollAnimation();
+        int startY = targetView.getScrollY();
+        int maxScroll = epubPageMaxScroll(targetView);
+        final int clampedTarget = Math.max(0, Math.min(maxScroll, targetY));
+        if (Math.abs(clampedTarget - startY) <= 1) {
+            targetView.scrollTo(0, clampedTarget);
+            return;
+        }
+        int extent = targetView.contentScrollExtent();
+        if (extent <= 0) extent = targetView.getHeight();
+        int distance = Math.abs(clampedTarget - startY);
+        int duration = Math.min(320, Math.max(180,
+                180 + Math.round(distance * 140f / Math.max(1, extent))));
+        final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(duration);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            if (destroyed || webView != targetView) return;
+            float t = (Float) animation.getAnimatedValue();
+            targetView.scrollTo(0,
+                    Math.round(startY + (clampedTarget - startY) * t));
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (epubPageScrollAnimator != animator) return;
+                epubPageScrollAnimator = null;
+                if (!destroyed && webView == targetView) {
+                    targetView.scrollTo(0, clampedTarget);
+                    updatePageControlLabel(Math.max(1,
+                            Math.min(pageTotalPages, pageCurrentPage)));
+                }
+            }
+        });
+        epubPageScrollAnimator = animator;
+        animator.start();
+    }
+
     private boolean isPageControlKind() {
-        return kind == Kind.PDF || kind == Kind.COMIC;
+        return kind == Kind.PDF || kind == Kind.COMIC || kind == Kind.EPUB;
     }
 
     private boolean isPageControlEligible() {
@@ -7944,7 +8107,9 @@ public class ViewerActivity extends Activity {
                 || webView == null || !previewLoaded || pageTotalPages <= 0) {
             return false;
         }
-        return kind != Kind.PDF || (pdfSession != null && !pdfSession.isClosed());
+        if (kind == Kind.PDF) return pdfSession != null && !pdfSession.isClosed();
+        if (kind == Kind.EPUB) return previewPageReady;
+        return true;
     }
 
     private void updatePageControlLabel(int page) {
@@ -8001,6 +8166,9 @@ public class ViewerActivity extends Activity {
         }
         pageSlider.setVertical(landscape);
         updatePageControlForHeader();
+        if (kind == Kind.EPUB && webView != null) {
+            webView.postDelayed(this::refreshEpubPageControlFromView, 120L);
+        }
     }
 
     private void updatePageControl() {
@@ -8097,6 +8265,18 @@ public class ViewerActivity extends Activity {
         clearDocumentUserScrollState();
         cancelRestoreScrollAnimation();
         pendingWebAnchorScript = null;
+        if (kind == Kind.EPUB) {
+            if (pageTotalPages <= 0) return;
+            int targetPage = Math.max(1, Math.min(pageTotalPages, page));
+            float step = epubPageStepPx(webView);
+            int maxScroll = epubPageMaxScroll(webView);
+            int targetY = epubPageTargetY(targetPage, step, maxScroll);
+            AppLog.log("EPUB", "jump page=" + targetPage + "/" + pageTotalPages
+                    + " y=" + targetY + " from=" + webView.getScrollY()
+                    + " step=" + Math.round(step) + " max=" + maxScroll);
+            animateEpubToScrollY(targetY);
+            return;
+        }
         if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
         int visibleHeaderPx = Math.max(0, headerFullHeight - headerCollapseOffset);
         float density = getResources().getDisplayMetrics().density;
@@ -9817,6 +9997,7 @@ public class ViewerActivity extends Activity {
                             + "/" + restoreScrollGeneration
                             + " pending=" + (pendingEpubRestorePosition == position));
                     logEpubDiagnostics(target, "finalize+" + delay, generation);
+                    refreshEpubPageControlFromView();
                 });
             }, delay);
         }
@@ -9831,6 +10012,7 @@ public class ViewerActivity extends Activity {
             AppLog.log("EPUB", "restore finalize complete gen=" + generation
                     + " viewY=" + target.getScrollY()
                     + " viewRange=" + target.contentScrollRange());
+            refreshEpubPageControlFromView();
         }, 2000L);
     }
 
@@ -11906,6 +12088,7 @@ public class ViewerActivity extends Activity {
             if (webView == view && isPreviewActive() && !imageZoomDragging
                     && !pinching) {
                 logEpubScroll(view, scrollY);
+                updateEpubPageFromScroll(view, scrollY);
                 handleDocumentScroll(scrollY);
             }
         });
@@ -11992,6 +12175,8 @@ public class ViewerActivity extends Activity {
                             target, "pageFinished+600", epubGeneration), 600L);
                     target.postDelayed(() -> logEpubDiagnostics(
                             target, "pageFinished+1600", epubGeneration), 1600L);
+                    target.postDelayed(ViewerActivity.this::refreshEpubPageControlFromView, 180L);
+                    target.postDelayed(ViewerActivity.this::refreshEpubPageControlFromView, 700L);
                 }
                 if (pendingToggleWebRatio >= 0f
                         && pendingToggleWebGeneration == toggleScrollGeneration
@@ -12802,6 +12987,9 @@ public class ViewerActivity extends Activity {
         super.onConfigurationChanged(newConfig);
         resetHeader();
         updatePageControlOrientation();
+        if (kind == Kind.EPUB && webView != null) {
+            webView.postDelayed(this::refreshEpubPageControlFromView, 160L);
+        }
     }
 
     private boolean hasRecentUserGesture() {
