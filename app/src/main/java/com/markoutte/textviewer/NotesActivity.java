@@ -7,6 +7,7 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -146,8 +147,11 @@ public class NotesActivity extends Activity {
         }
     };
     private static final int REQUEST_RECORD_AUDIO = 2005;
+    private static final int REQUEST_IMPORT_NOTES = 2009;
     private static final int REQUEST_NOTIFICATIONS = 2008;
     private boolean pendingAutoStartAudio;
+    private boolean notesImporting;
+    private View notesImportButton;
     protected boolean searchActive;
     private boolean updatingSearchField;
     private String searchQuery = "";
@@ -199,6 +203,10 @@ public class NotesActivity extends Activity {
         subtitle = findViewById(R.id.notes_subtitle);
         ImageButton back = findViewById(R.id.notes_back);
         back.setOnClickListener(v -> finish());
+        notesImportButton = findViewById(R.id.notes_import);
+        if (notesImportButton != null) {
+            notesImportButton.setOnClickListener(v -> pickNotesArchive());
+        }
         View exportButton = findViewById(R.id.notes_export);
         exportButton.setOnClickListener(v -> exportNotes(exportButton));
         actionPill = findViewById(R.id.notes_action_pill);
@@ -1662,6 +1670,12 @@ public class NotesActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_IMPORT_NOTES) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                importNotesArchive(data.getData());
+            }
+            return;
+        }
         if (requestCode != REQUEST_TAKE_PHOTO) return;
         File temp = pendingPhotoTemp;
         File folder = pendingPhotoFolder;
@@ -2024,6 +2038,76 @@ public class NotesActivity extends Activity {
         cleaned = cleaned.replaceAll("<[^>]+>", "");
         cleaned = cleaned.replace("&nbsp;", " ");
         return cleaned.replaceAll("\\s+", " ").trim();
+    }
+
+    private void pickNotesArchive() {
+        if (notesImporting) return;
+        AppLog.log("NOTES", "import picker opened");
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/zip", "application/x-zip-compressed",
+                "application/x-zip", "application/octet-stream"
+        });
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_NOTES);
+        } catch (Exception e) {
+            AppLog.log("NOTES", "import picker failed: " + e);
+            Toast.makeText(this, R.string.notes_import_failed,
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void importNotesArchive(final Uri uri) {
+        if (notesImporting || uri == null) return;
+        notesImporting = true;
+        if (notesImportButton != null) notesImportButton.setEnabled(false);
+        AppLog.log("NOTES", "import start uri=" + uri);
+        try {
+            getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) {
+            // Temporary read grant is enough for this import.
+        }
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            NotesImporter.Result result = null;
+            try {
+                result = NotesImporter.importArchive(app, uri);
+            } catch (Exception e) {
+                AppLog.log("NOTES", "import failed: " + e);
+            }
+            final NotesImporter.Result finalResult = result;
+            runOnUiThread(() -> {
+                notesImporting = false;
+                if (notesImportButton != null) notesImportButton.setEnabled(true);
+                if (isFinishing() || isDestroyed()) return;
+                if (finalResult == null || !finalResult.success) {
+                    AppLog.log("NOTES", "import result failed uri=" + uri);
+                    Toast.makeText(this, R.string.notes_import_failed,
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                AppLog.log("NOTES", "import result files=" + finalResult.files
+                        + " folders=" + finalResult.folders
+                        + " skipped=" + finalResult.skipped + " uri=" + uri);
+                if (finalResult.total() == 0) {
+                    Toast.makeText(this, R.string.notes_import_empty,
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (searchActive) closeSearch();
+                selectedFolder = root;
+                if (root != null) expandedFolders.add(canonical(root));
+                renderTree();
+                ReminderScheduler.rescheduleAll(this);
+                Toast.makeText(this, getString(R.string.notes_import_done,
+                        finalResult.total()), Toast.LENGTH_SHORT).show();
+            });
+        }, "notes-import").start();
     }
 
     private void exportNotes(View exportButton) {

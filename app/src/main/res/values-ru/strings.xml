@@ -244,6 +244,10 @@
     <string name="notes_default_note">Новая заметка</string>
     <string name="notes_collapse_folder">Свернуть %1$s</string>
     <string name="notes_export">Экспорт заметок</string>
+    <string name="notes_import">Импорт заметок</string>
+    <string name="notes_import_done">Импортировано элементов: %1$d</string>
+    <string name="notes_import_empty">В архиве нет заметок</string>
+    <string name="notes_import_failed">Не удалось импортировать заметки</string>
     <string name="notes_export_title">Мои заметки</string>
     <string name="notes_export_save">Сохранить на телефон</string>
     <string name="notes_export_save_clear">Сохранить и очистить</string>
@@ -284,7 +288,7 @@
     <string name="about_title">О программе</string>
     <string name="about_description">ESPm — приложение для чтения документов, работы с заметками и ведения сносок. Открывайте файлы из памяти устройства, читайте их в удобной теме, редактируйте текст и сохраняйте всё важное в одном месте.</string>
     <string name="about_features_title">Возможности</string>
-    <string name="about_features">• Чтение текстовых документов с подсветкой синтаксиса, переносами строк и поиском\n• Редактор заметок Markdown: заголовки, списки, задачи, таблицы, блоки кода и цитаты\n• Папки заметок, поиск и экспорт архива\n• Рисование и редактирование схем в SVG\n• Аудиозаметки с записью, воспроизведением и расшифровкой в текст\n• Фото-заметки с камеры\n• Сноски и комментарии к документам, включая голосовые\n• Недавние документы и быстрый доступ к файлам\n• Светлая и тёмная темы, цветной экран и журнал событий</string>
+    <string name="about_features">• Чтение текстовых документов с подсветкой синтаксиса, переносами строк и поиском\n• Редактор заметок Markdown: заголовки, списки, задачи, таблицы, блоки кода и цитаты\n• Папки заметок, поиск, импорт и экспорт архива\n• Рисование и редактирование схем в SVG\n• Аудиозаметки с записью, воспроизведением и расшифровкой в текст\n• Фото-заметки с камеры\n• Сноски и комментарии к документам, включая голосовые\n• Недавние документы и быстрый доступ к файлам\n• Светлая и тёмная темы, цветной экран и журнал событий</string>
     <string name="about_files_title">Поддерживаемые файлы</string>
     <string name="about_files">• Текст и код: TXT, MD, Markdown, JSON, XML, HTML, CSS, JS/TS, Java, Kotlin, Python, C/C++, Go, Rust, PHP, SQL, YAML, INI, TOML, shell и другие\n• Документы: PDF, EPUB, FB2, DOCX\n• Таблицы: CSV, TSV, TAB\n• Графы: DOT, GV\n• Изображения: PNG, JPG/JPEG, GIF, WebP, BMP, ICO, SVG\n• Списки задач: todo.txt, *.todo.txt, *.todotxt, *.todo\n• Папка заметок приложения: Markdown, SVG, M4A, JPG\n• Другие файлы: HEX-просмотр и редактирование</string>
     <string name="comments_search_hint">Поиск сносок</string>

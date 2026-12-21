@@ -244,6 +244,10 @@
     <string name="notes_default_note">New note</string>
     <string name="notes_collapse_folder">Collapse %1$s</string>
     <string name="notes_export">Export notes</string>
+    <string name="notes_import">Import notes</string>
+    <string name="notes_import_done">Imported items: %1$d</string>
+    <string name="notes_import_empty">Archive contains no notes</string>
+    <string name="notes_import_failed">Could not import notes</string>
     <string name="notes_export_title">My notes</string>
     <string name="notes_export_save">Save to phone</string>
     <string name="notes_export_save_clear">Save and clear</string>
@@ -284,7 +288,7 @@
     <string name="about_title">About</string>
     <string name="about_description">ESPm is a document reader, notes app and footnote manager. Open files from your device, read them in a comfortable theme, edit text and keep everything important in one place.</string>
     <string name="about_features_title">Features</string>
-    <string name="about_features">• Reading text documents with syntax highlighting, word wrap and search\n• Markdown note editor: headings, lists, tasks, tables, code blocks and quotes\n• Notes folders, search and archive export\n• Drawing and editing SVG diagrams\n• Audio notes with recording, playback and transcription to text\n• Photo notes from the camera\n• Footnotes and document comments, including voice comments\n• Recent documents and quick file access\n• Light and dark themes, solid colour screen and event log</string>
+    <string name="about_features">• Reading text documents with syntax highlighting, word wrap and search\n• Markdown note editor: headings, lists, tasks, tables, code blocks and quotes\n• Notes folders, search and archive import/export\n• Drawing and editing SVG diagrams\n• Audio notes with recording, playback and transcription to text\n• Photo notes from the camera\n• Footnotes and document comments, including voice comments\n• Recent documents and quick file access\n• Light and dark themes, solid colour screen and event log</string>
     <string name="about_files_title">Supported files</string>
     <string name="about_files">• Text and code: TXT, MD, Markdown, JSON, XML, HTML, CSS, JS/TS, Java, Kotlin, Python, C/C++, Go, Rust, PHP, SQL, YAML, INI, TOML, shell and more\n• Documents: PDF, EPUB, FB2, DOCX\n• Spreadsheets: CSV, TSV, TAB\n• Graphs: DOT, GV\n• Images: PNG, JPG/JPEG, GIF, WebP, BMP, ICO, SVG\n• Task lists: todo.txt, *.todo.txt, *.todotxt, *.todo\n• App notes folder: Markdown, SVG, M4A, JPG\n• Other files: HEX viewer and editor</string>
     <string name="comments_search_hint">Search footnotes</string>
