@@ -165,6 +165,7 @@ public class MainActivity extends NotesActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         AppLog.init(getApplicationContext());
+        RecentFiles.ensureHashesAsync(getApplicationContext());
         AppShortcuts.clearDynamicShortcuts(this);
         AppLog.log("UI", "MainActivity.onCreate");
         super.onCreate(savedInstanceState);

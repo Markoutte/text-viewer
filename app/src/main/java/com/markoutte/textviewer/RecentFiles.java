@@ -8,9 +8,16 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Stores the most recently opened files for the launcher screen. */
 final class RecentFiles {
@@ -18,6 +25,12 @@ final class RecentFiles {
     private static final String PREFS = "recent_files";
     private static final String KEY_ITEMS = "items";
     private static final int MAX_ITEMS = 20;
+    private static final ExecutorService HASH_EXECUTOR = Executors.newSingleThreadExecutor(
+            runnable -> {
+                Thread thread = new Thread(runnable, "recent-hashes");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     static final class Entry {
         String uri;
@@ -26,6 +39,7 @@ final class RecentFiles {
         String name;
         String folder;
         String mime;
+        String contentHash;
         long openedAt;
         boolean pinned;
     }
@@ -49,6 +63,7 @@ final class RecentFiles {
                 entry.name = item.optString("name", "");
                 entry.folder = item.optString("folder", "");
                 entry.mime = item.optString("mime", "");
+                entry.contentHash = emptyToNull(item.optString("hash", ""));
                 entry.openedAt = item.optLong("openedAt", 0L);
                 entry.pinned = item.optBoolean("pinned", false);
                 if (entry.uri == null && entry.localPath == null
@@ -76,6 +91,143 @@ final class RecentFiles {
         return result;
     }
 
+    static String sha256Hex(byte[] bytes) {
+        if (bytes == null) return null;
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(bytes);
+            StringBuilder out = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                out.append(String.format(java.util.Locale.US, "%02x", b & 0xff));
+            }
+            return out.toString();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String sha256Hex(InputStream input) {
+        if (input == null) return null;
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[32 * 1024];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                if (read > 0) digest.update(buffer, 0, read);
+            }
+            byte[] hash = digest.digest();
+            StringBuilder out = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                out.append(String.format(java.util.Locale.US, "%02x", b & 0xff));
+            }
+            return out.toString();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String sha256Hex(File file) {
+        if (file == null || !file.isFile()) return null;
+        try (InputStream input = new FileInputStream(file)) {
+            return sha256Hex(input);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    static String computeHash(Context context, Uri uri, File localFile,
+                              File cacheFile, byte[] knownBytes) {
+        if (knownBytes != null) return sha256Hex(knownBytes);
+        String hash = sha256Hex(localFile);
+        if (hash != null) return hash;
+        hash = sha256Hex(cacheFile);
+        if (hash != null) return hash;
+        if (context != null && uri != null) {
+            try (InputStream input = context.getContentResolver().openInputStream(uri)) {
+                hash = sha256Hex(input);
+                if (hash != null) return hash;
+            } catch (Exception ignored) {
+                // The URI may no longer be readable.
+            }
+        }
+        return null;
+    }
+
+    private static String hashForEntry(Context context, Entry entry) {
+        if (entry == null) return null;
+        if (entry.contentHash != null && !entry.contentHash.isEmpty()) {
+            return entry.contentHash;
+        }
+        File localFile = entry.localPath == null ? null : new File(entry.localPath);
+        File cacheFile = entry.cachePath == null ? null : new File(entry.cachePath);
+        Uri uri = entry.uri == null ? null : Uri.parse(entry.uri);
+        entry.contentHash = computeHash(context, uri, localFile, cacheFile, null);
+        return entry.contentHash;
+    }
+
+    static void ensureHashesAsync(Context context) {
+        if (context == null) return;
+        final Context app = context.getApplicationContext();
+        HASH_EXECUTOR.execute(() -> {
+            List<Entry> snapshot;
+            synchronized (RecentFiles.class) {
+                snapshot = load(app);
+            }
+            java.util.Map<String, String> computed = new java.util.HashMap<>();
+            for (Entry entry : snapshot) {
+                if (entry == null || (entry.contentHash != null
+                        && !entry.contentHash.isEmpty())) continue;
+                String key = keyFor(entry);
+                if (key == null) continue;
+                String hash = hashForEntry(app, entry);
+                if (hash != null && !hash.isEmpty()) computed.put(key, hash);
+            }
+            if (computed.isEmpty()) return;
+            synchronized (RecentFiles.class) {
+                List<Entry> entries = load(app);
+                boolean changed = false;
+                for (Entry entry : entries) {
+                    if (entry == null || (entry.contentHash != null
+                            && !entry.contentHash.isEmpty())) continue;
+                    String key = keyFor(entry);
+                    String hash = key == null ? null : computed.get(key);
+                    if (hash != null) {
+                        entry.contentHash = hash;
+                        changed = true;
+                    }
+                }
+                if (dedupeByHash(entries)) changed = true;
+                if (changed) save(app, entries);
+            }
+        });
+    }
+
+    private static boolean dedupeByHash(List<Entry> entries) {
+        if (entries == null || entries.size() < 2) return false;
+        Set<String> seen = new HashSet<>();
+        boolean changed = false;
+        for (int i = 0; i < entries.size(); ) {
+            Entry entry = entries.get(i);
+            if (entry == null) {
+                entries.remove(i);
+                changed = true;
+                continue;
+            }
+            String hash = entry.contentHash;
+            if (hash == null || hash.isEmpty()) {
+                i++;
+                continue;
+            }
+            if (seen.add(hash)) {
+                i++;
+                continue;
+            }
+            entries.remove(i);
+            changed = true;
+        }
+        return changed;
+    }
+
     static synchronized void record(Context context, Uri uri, File localFile, String name) {
         record(context, uri, localFile, null, name, null);
     }
@@ -87,6 +239,12 @@ final class RecentFiles {
 
     static synchronized void record(Context context, Uri uri, File localFile,
                                     File cacheFile, String name, String sourceFolder) {
+        record(context, uri, localFile, cacheFile, name, sourceFolder, null);
+    }
+
+    static synchronized void record(Context context, Uri uri, File localFile,
+                                    File cacheFile, String name, String sourceFolder,
+                                    String knownHash) {
         String uriText = uri == null ? null : uri.toString();
         String localPath = null;
         if (localFile != null) {
@@ -105,18 +263,34 @@ final class RecentFiles {
             }
         }
         if (uriText == null && localPath == null && cachePath == null) return;
+        String contentHash = knownHash;
+        if (contentHash == null || contentHash.isEmpty()) {
+            contentHash = computeHash(context, uri, localFile, cacheFile, null);
+        }
         List<Entry> entries = load(context);
+        for (Entry existing : entries) {
+            if (existing != null && existing.contentHash == null) {
+                hashForEntry(context, existing);
+            }
+        }
         String key = uriText != null ? "uri:" + uriText
                 : localPath != null ? "file:" + localPath
                 : "cache:" + cachePath;
         boolean wasPinned = false;
         for (int i = entries.size() - 1; i >= 0; i--) {
             Entry existing = entries.get(i);
+            if (existing == null) {
+                entries.remove(i);
+                continue;
+            }
             String existingKey = existing.uri != null ? "uri:" + existing.uri
                     : existing.localPath != null ? "file:" + existing.localPath
                     : "cache:" + existing.cachePath;
-            if (key.equals(existingKey)) {
-                wasPinned = existing.pinned;
+            boolean sameFile = key.equals(existingKey)
+                    || (contentHash != null && !contentHash.isEmpty()
+                    && contentHash.equals(existing.contentHash));
+            if (sameFile) {
+                if (existing.pinned) wasPinned = true;
                 entries.remove(i);
             }
         }
@@ -138,6 +312,7 @@ final class RecentFiles {
             entry.folder = context.getString(R.string.recent_copy_no_path);
         }
         entry.mime = uri == null ? "" : Util.guessMimeType(context, uri, entry.name);
+        entry.contentHash = contentHash;
         entry.openedAt = System.currentTimeMillis();
         entry.pinned = wasPinned;
         entries.add(0, entry);
@@ -146,6 +321,7 @@ final class RecentFiles {
             if (pinned != 0) return pinned;
             return Long.compare(right.openedAt, left.openedAt);
         });
+        dedupeByHash(entries);
         trimToLimit(entries);
         save(context, entries);
     }
@@ -272,6 +448,7 @@ final class RecentFiles {
                 item.put("name", entry.name == null ? "" : entry.name);
                 item.put("folder", entry.folder == null ? "" : entry.folder);
                 item.put("mime", entry.mime == null ? "" : entry.mime);
+                item.put("hash", entry.contentHash == null ? "" : entry.contentHash);
                 item.put("openedAt", entry.openedAt);
                 item.put("pinned", entry.pinned);
                 array.put(item);

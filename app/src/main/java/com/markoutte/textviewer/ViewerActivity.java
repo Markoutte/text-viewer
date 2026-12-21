@@ -219,6 +219,7 @@ public class ViewerActivity extends Activity {
         File resourceRoot;
         int comicPageCount;
         int comicPage;
+        String contentHash;
         List<File> comicPageFiles;
         ObservableWebView webView;
         boolean previewLoaded;
@@ -469,6 +470,7 @@ public class ViewerActivity extends Activity {
     private boolean restoredEditing;
     private File draftFile;
     private File loadedFallbackCopy;
+    private String currentDocumentHash;
     private boolean currentUriPersisted;
     private String previewText;
     private byte[] restoredSourceHash;
@@ -2112,6 +2114,22 @@ public class ViewerActivity extends Activity {
             final Prepared finalPrepared = prepared;
             final File finalResolvedPath = resolvedPath;
             final File finalFallbackCopy = fallbackCopy;
+            final String finalRecentHash;
+            if (finalPrepared != null) {
+                byte[] hashBytes = null;
+                if (finalPrepared.kind != Kind.COMIC
+                        && finalPrepared.result != null
+                        && !finalPrepared.result.truncated) {
+                    hashBytes = finalPrepared.result.originalBytes != null
+                            ? finalPrepared.result.originalBytes
+                            : finalPrepared.result.data;
+                }
+                finalRecentHash = RecentFiles.computeHash(appContext, target,
+                        localTarget != null ? localTarget : finalResolvedPath,
+                        finalFallbackCopy, hashBytes);
+            } else {
+                finalRecentHash = null;
+            }
             final SyntaxHighlighter.Language finalLanguage = prepared != null
                     && !prepared.result.isBinary()
                     ? SyntaxHighlighter.detect(name) : SyntaxHighlighter.Language.PLAIN;
@@ -2138,7 +2156,8 @@ public class ViewerActivity extends Activity {
                     bind(finalPrepared.result, finalLanguage, finalHighlighted,
                             finalPrepared.kind, finalPrepared.html, finalPrepared.editable,
                             false, finalPrepared.pdfSession, finalPrepared.resourceRoot,
-                            finalPrepared.comicPageCount, 1, finalPrepared.comicPageFiles);
+                            finalPrepared.comicPageCount, 1, finalPrepared.comicPageFiles,
+                            finalRecentHash);
                     if (target != null
                             && (finalResolvedPath == null || !finalResolvedPath.isFile())
                             && finalPrepared.kind != Kind.IMAGE
@@ -2171,7 +2190,9 @@ public class ViewerActivity extends Activity {
             detected = SyntaxHighlighter.Language.PLAIN;
         }
         bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT,
-                null, canEdit(result), false, null, null, 0, 1, null);
+                null, canEdit(result), false, null, null, 0, 1, null,
+                result.originalBytes == null ? null
+                        : RecentFiles.sha256Hex(result.originalBytes));
     }
 
     private static boolean mightUsePreview(String name) {
@@ -2772,7 +2793,10 @@ public class ViewerActivity extends Activity {
                       CharSequence highlighted, Kind newKind, String html, boolean editable,
                       boolean preserveState, PdfPreview.Session previewSession,
                       File resourceRoot, int comicPageCount, int comicPage,
-                      List<File> comicPageFiles) {
+                      List<File> comicPageFiles, String contentHash) {
+        currentDocumentHash = contentHash != null ? contentHash
+                : (result != null && result.originalBytes != null
+                ? RecentFiles.sha256Hex(result.originalBytes) : null);
         cancelRestoreScrollAnimation();
         resetImageZoomGesture();
         epubResourceRoot = (newKind == Kind.EPUB || newKind == Kind.COMIC)
@@ -2995,7 +3019,7 @@ public class ViewerActivity extends Activity {
             }
             RecentFiles.record(this, uri,
                     openedLocalFile != null ? openedLocalFile : resolvedDocumentFile,
-                    loadedFallbackCopy, displayName, sourceFolder);
+                    loadedFallbackCopy, displayName, sourceFolder, currentDocumentHash);
         }
         AppLog.log("UI", "bind kind=" + kind + " name=" + displayName);
         updatePageControl();
@@ -9801,6 +9825,7 @@ public class ViewerActivity extends Activity {
         cached.resourceRoot = epubResourceRoot;
         cached.comicPageCount = kind == Kind.COMIC ? pageTotalPages : 0;
         cached.comicPage = kind == Kind.COMIC ? pageCurrentPage : 1;
+        cached.contentHash = currentDocumentHash;
         cached.comicPageFiles = kind == Kind.COMIC
                 ? new ArrayList<>(comicPageFiles) : null;
         boolean usesWebView = isPreviewActive() || isHexEditing();
@@ -9941,7 +9966,7 @@ public class ViewerActivity extends Activity {
         bind(cached.result, cached.language, cached.highlighted, cached.kind,
                 cached.html, cached.editable, false, cached.pdfSession,
                 cached.resourceRoot, cached.comicPageCount, cached.comicPage,
-                cached.comicPageFiles);
+                cached.comicPageFiles, cached.contentHash);
         pendingCachedRestore = null;
         pendingCachedEditingMode = null;
         return true;
@@ -10934,7 +10959,9 @@ public class ViewerActivity extends Activity {
                                     : makeHighlightedText(detected, saved.text),
                             prepared.kind, prepared.html, editableSaved, true,
                             prepared.pdfSession, prepared.resourceRoot,
-                            prepared.comicPageCount, 1, prepared.comicPageFiles);
+                            prepared.comicPageCount, 1, prepared.comicPageFiles,
+                            saved.originalBytes == null ? null
+                                    : RecentFiles.sha256Hex(saved.originalBytes));
                     if (!saved.isBinary() && selectionStart >= 0 && selectionEnd >= 0) {
                         editor.setSelection(Math.min(selectionStart, editor.length()),
                                 Math.min(selectionEnd, editor.length()));
