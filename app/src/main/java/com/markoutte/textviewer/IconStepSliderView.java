@@ -3,6 +3,7 @@ package com.markoutte.textviewer;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
@@ -43,12 +44,22 @@ public class IconStepSliderView extends View {
     private static final long REPEAT_ACCELERATION_STEP_MS = 30L;
     private static final int ACCELERATE_AFTER_STEPS = 5;
     private static final float DIRECTION_THRESHOLD = 0.35f;
+    private static final int GESTURE_NONE = 0;
+    private static final int GESTURE_HORIZONTAL = 1;
+    private static final int GESTURE_UP_ACTION = 2;
+    private static final int GESTURE_PROGRESS = 3;
+    private static final int GESTURE_IGNORED = 4;
 
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint lineDisabledPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint buttonFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint buttonStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint progressTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint progressDotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint progressCapsulePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint progressCapsuleTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint horizontalActionIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private Drawable iconDrawable;
     private Drawable verticalActionIconDrawable;
@@ -81,6 +92,13 @@ public class IconStepSliderView extends View {
     private float downY;
     private float startThumbOffset;
     private int edgeDirection;
+    private boolean verticalActionEnabled;
+    private boolean progressArmed;
+    private float actionLift;
+    private float progressDeflectDistance;
+    private int gestureMode = GESTURE_NONE;
+    private boolean progressFlipLocked;
+    private ValueAnimator actionLiftAnimator;
     private ValueAnimator returnAnimator;
 
     private final Runnable repeatRunnable = new Runnable() {
@@ -89,7 +107,8 @@ public class IconStepSliderView extends View {
             if (!dragging || edgeDirection == 0) return;
             if (performStep(edgeDirection)) {
                 repeatStepCount++;
-                postDelayed(this, nextRepeatDelay());
+                postDelayed(this, progressArmed && !vertical
+                        ? nextProgressRepeatDelay() : nextRepeatDelay());
             }
         }
     };
@@ -115,6 +134,21 @@ public class IconStepSliderView extends View {
         linePaint.setColor(getResources().getColor(R.color.accent));
         linePaint.setAlpha(255);
         lineDisabledPaint.setColor(0x408A8A8E);
+
+        progressTrackPaint.setColor(lineDisabledPaint.getColor());
+        progressTrackPaint.setAlpha(Color.alpha(lineDisabledPaint.getColor()));
+        progressDotPaint.setColor(getResources().getColor(R.color.accent));
+        progressCapsulePaint.setColor(getResources().getColor(R.color.accent));
+        progressCapsuleTextPaint.setColor(Color.WHITE);
+        progressCapsuleTextPaint.setTextAlign(Paint.Align.CENTER);
+        progressCapsuleTextPaint.setTypeface(
+                Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        progressCapsuleTextPaint.setTextSize(sp(12f));
+        horizontalActionIconPaint.setColor(getResources().getColor(R.color.accent));
+        horizontalActionIconPaint.setStyle(Paint.Style.STROKE);
+        horizontalActionIconPaint.setStrokeCap(Paint.Cap.ROUND);
+        horizontalActionIconPaint.setStrokeJoin(Paint.Join.ROUND);
+        horizontalActionIconPaint.setStrokeWidth(dp(1.8f));
 
         buttonFillPaint.setColor(getResources().getColor(R.color.surface));
         buttonFillPaint.setStyle(Paint.Style.FILL);
@@ -172,13 +206,34 @@ public class IconStepSliderView extends View {
         }
         verticalActionIconDrawable = drawable;
         verticalActionListener = listener;
+        verticalActionEnabled = true;
         invalidate();
+    }
+
+    public void setVerticalActionGestureEnabled(boolean enabled) {
+        if (verticalActionEnabled == enabled) return;
+        verticalActionEnabled = enabled;
+        if (!enabled) {
+            verticalActionArmed = false;
+            progressArmed = false;
+            progressFlipLocked = false;
+            cancelActionLiftAnimator();
+            gestureMode = GESTURE_NONE;
+            actionLift = 0f;
+            progressDeflectDistance = 0f;
+            invalidate();
+        }
     }
 
     public void clearVerticalActionIcon() {
         verticalActionIconDrawable = null;
         verticalActionListener = null;
         verticalActionArmed = false;
+        progressArmed = false;
+        progressFlipLocked = false;
+        cancelActionLiftAnimator();
+        actionLift = 0f;
+        progressDeflectDistance = 0f;
         invalidate();
     }
 
@@ -197,6 +252,12 @@ public class IconStepSliderView extends View {
         this.vertical = vertical;
         dragging = false;
         verticalActionArmed = false;
+        progressArmed = false;
+        progressFlipLocked = false;
+        cancelActionLiftAnimator();
+        gestureMode = GESTURE_NONE;
+        actionLift = 0f;
+        progressDeflectDistance = 0f;
         edgeDirection = 0;
         repeatStepCount = 0;
         thumbOffset = 0f;
@@ -277,52 +338,272 @@ public class IconStepSliderView extends View {
         boolean canDecrease = value > minValue;
         boolean canIncrease = value < maxValue;
         float lineHalf = buttonSize / 2f + maxTravel;
+        float maxLift = maxActionLift();
+        float reveal = !vertical && maxLift > 0f
+                ? Math.max(0f, Math.min(1f, actionLift / maxLift)) : 0f;
+        boolean progressVisible = !vertical
+                && (progressArmed || actionLift > 0.001f);
         if (vertical) {
-            rect.set(centerX - lineHeight / 2f, centerY - lineHalf,
-                    centerX + lineHeight / 2f, centerY);
-            canvas.drawRoundRect(rect, lineRadius, lineRadius,
-                    canDecrease ? linePaint : lineDisabledPaint);
-            rect.set(centerX - lineHeight / 2f, centerY,
-                    centerX + lineHeight / 2f, centerY + lineHalf);
-            canvas.drawRoundRect(rect, lineRadius, lineRadius,
+            drawTwoToneVerticalLine(canvas, centerY - lineHalf, centerY + lineHalf,
+                    lineRadius,
+                    canDecrease ? linePaint : lineDisabledPaint,
+                    canIncrease ? linePaint : lineDisabledPaint);
+        } else if (!progressVisible) {
+            drawTwoToneHorizontalLine(canvas, centerX - lineHalf,
+                    centerX + lineHalf, lineRadius,
+                    canDecrease ? linePaint : lineDisabledPaint,
                     canIncrease ? linePaint : lineDisabledPaint);
         } else {
-            rect.set(centerX - lineHalf, lineTop, centerX, lineBottom);
-            canvas.drawRoundRect(rect, lineRadius, lineRadius,
-                    canDecrease ? linePaint : lineDisabledPaint);
-            rect.set(centerX, lineTop, centerX + lineHalf, lineBottom);
-            canvas.drawRoundRect(rect, lineRadius, lineRadius,
-                    canIncrease ? linePaint : lineDisabledPaint);
+            // The small strip morphs into the progress line instead of
+            // disappearing and appearing elsewhere.
+            float stripOffset = maxLift > 0f
+                    ? actionLift * (buttonSize * 2f + lineHeight / 2f) / maxLift
+                    : 0f;
+            drawActionProgress(canvas, lineRadius, lineHalf, reveal,
+                    centerY - stripOffset);
         }
 
         float centerThumbX = thumbCenterX();
-        float centerThumbY = thumbCenterY();
+        float centerThumbY = thumbCenterY() + (vertical ? 0f : actionLift);
         float radius = buttonSize / 2f;
         canvas.drawCircle(centerThumbX, centerThumbY, radius, buttonFillPaint);
         canvas.drawCircle(centerThumbX, centerThumbY, radius, buttonStrokePaint);
 
-        Drawable activeIcon = verticalActionArmed
-                ? verticalActionIconDrawable : iconDrawable;
-        if (activeIcon != null) {
-            float halfIcon = iconSize / 2f;
-            activeIcon.setBounds(Math.round(centerThumbX - halfIcon),
-                    Math.round(centerThumbY - halfIcon),
-                    Math.round(centerThumbX + halfIcon),
-                    Math.round(centerThumbY + halfIcon));
-            activeIcon.draw(canvas);
+        if (progressFlipLocked && !vertical) {
+            drawLeftRightIcon(canvas, centerThumbX, centerThumbY, iconSize);
         } else {
-            String text = label != null && !label.isEmpty() ? label : "Aa";
-            iconPaint.setTextSize(sp(14f));
-            float maxTextWidth = Math.max(1f, buttonSize - dp(10f));
-            float textWidth = iconPaint.measureText(text);
-            if (textWidth > maxTextWidth) {
-                float adjusted = Math.max(sp(8f), sp(14f) * maxTextWidth / textWidth);
-                iconPaint.setTextSize(adjusted);
+            Drawable activeIcon = verticalActionArmed
+                    ? verticalActionIconDrawable : iconDrawable;
+            if (activeIcon != null) {
+                float halfIcon = iconSize / 2f;
+                activeIcon.setBounds(Math.round(centerThumbX - halfIcon),
+                        Math.round(centerThumbY - halfIcon),
+                        Math.round(centerThumbX + halfIcon),
+                        Math.round(centerThumbY + halfIcon));
+                activeIcon.draw(canvas);
+            } else {
+                String text = label != null && !label.isEmpty() ? label : "Aa";
+                iconPaint.setTextSize(sp(14f));
+                float maxTextWidth = Math.max(1f, buttonSize - dp(10f));
+                float textWidth = iconPaint.measureText(text);
+                if (textWidth > maxTextWidth) {
+                    float adjusted = Math.max(sp(8f), sp(14f) * maxTextWidth / textWidth);
+                    iconPaint.setTextSize(adjusted);
+                }
+                Paint.FontMetrics metrics = iconPaint.getFontMetrics();
+                float baseline = centerThumbY - (metrics.ascent + metrics.descent) / 2f;
+                canvas.drawText(text, centerThumbX, baseline, iconPaint);
             }
-            Paint.FontMetrics metrics = iconPaint.getFontMetrics();
-            float baseline = centerThumbY - (metrics.ascent + metrics.descent) / 2f;
-            canvas.drawText(text, centerThumbX, baseline, iconPaint);
         }
+    }
+
+    private void drawTwoToneHorizontalLine(Canvas canvas, float left, float right,
+                                           float lineRadius, Paint leftPaint,
+                                           Paint rightPaint) {
+        if (right <= left) return;
+        float top = centerY - lineHeight / 2f;
+        float bottom = centerY + lineHeight / 2f;
+        drawTwoToneHorizontalLine(canvas, left, right, top, bottom, lineRadius,
+                leftPaint, rightPaint, 1f);
+    }
+
+    private void drawTwoToneHorizontalLine(Canvas canvas, float left, float right,
+                                           float top, float bottom, float lineRadius,
+                                           Paint leftPaint, Paint rightPaint,
+                                           float alpha) {
+        if (right <= left) return;
+        rect.set(left, top, right, bottom);
+        drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, leftPaint, alpha);
+        if (rightPaint != leftPaint) {
+            int save = canvas.save();
+            canvas.clipRect(centerX, top, right, bottom);
+            rect.set(left, top, right, bottom);
+            drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, rightPaint, alpha);
+            canvas.restoreToCount(save);
+        }
+    }
+
+    private void drawTwoToneVerticalLine(Canvas canvas, float top, float bottom,
+                                         float lineRadius, Paint topPaint,
+                                         Paint bottomPaint) {
+        if (bottom <= top) return;
+        float left = centerX - lineHeight / 2f;
+        float right = centerX + lineHeight / 2f;
+        rect.set(left, top, right, bottom);
+        canvas.drawRoundRect(rect, lineRadius, lineRadius, topPaint);
+        if (bottomPaint != topPaint) {
+            int save = canvas.save();
+            canvas.clipRect(left, centerY, right, bottom);
+            rect.set(left, top, right, bottom);
+            canvas.drawRoundRect(rect, lineRadius, lineRadius, bottomPaint);
+            canvas.restoreToCount(save);
+        }
+    }
+
+    private void drawRoundRectAlpha(Canvas canvas, RectF bounds, float rx, float ry,
+                                    Paint paint, float alpha) {
+        int oldAlpha = paint.getAlpha();
+        int nextAlpha = Math.round(oldAlpha * Math.max(0f, Math.min(1f, alpha)));
+        paint.setAlpha(nextAlpha);
+        canvas.drawRoundRect(bounds, rx, ry, paint);
+        paint.setAlpha(oldAlpha);
+    }
+
+    private void drawActionProgress(Canvas canvas, float lineRadius, float lineHalf,
+                                    float reveal, float progressCenterY) {
+        float lineTop = progressCenterY - lineHeight / 2f;
+        float lineBottom = progressCenterY + lineHeight / 2f;
+        float[] extent = progressHorizontalExtent();
+        float fullLeft = extent[0];
+        float fullRight = extent[1];
+        float normalLeft = centerX - lineHalf;
+        float normalRight = centerX + lineHalf;
+        float left = normalLeft + (fullLeft - normalLeft) * reveal;
+        float right = normalRight + (fullRight - normalRight) * reveal;
+        if (right - left < 1f) return;
+        float baseAlpha = 1f - reveal;
+        if (baseAlpha > 0.001f) {
+            boolean canDecrease = value > minValue;
+            boolean canIncrease = value < maxValue;
+            drawTwoToneHorizontalLine(canvas, left, right, lineTop, lineBottom,
+                    lineRadius,
+                    canDecrease ? linePaint : lineDisabledPaint,
+                    canIncrease ? linePaint : lineDisabledPaint, baseAlpha);
+        }
+        rect.set(left, lineTop, right, lineBottom);
+        drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius,
+                progressTrackPaint, reveal);
+        float progress = maxValue > 0
+                ? Math.max(0f, Math.min(1f, value / (float) maxValue)) : 0f;
+        float dotX = left + lineRadius + (right - left - 2f * lineRadius) * progress;
+        if (dotX > left + 0.5f) {
+            int save = canvas.save();
+            canvas.clipRect(left, lineTop - 1f, dotX, lineBottom + 1f);
+            rect.set(left, lineTop, right, lineBottom);
+            drawRoundRectAlpha(canvas, rect, lineRadius, lineRadius, linePaint, reveal);
+            canvas.restoreToCount(save);
+        }
+        float dotRadius = lineRadius * reveal;
+        if (dotRadius > 0.25f) {
+            int alpha = Math.round(255f * reveal);
+            progressDotPaint.setAlpha(alpha);
+            canvas.drawCircle(dotX, progressCenterY, dotRadius, progressDotPaint);
+            float ringWidth = Math.max(dp(1.0f), lineHeight * 0.22f);
+            float innerRadius = dotRadius - ringWidth;
+            if (innerRadius > 0.15f) {
+                int oldFillAlpha = buttonFillPaint.getAlpha();
+                buttonFillPaint.setAlpha(alpha);
+                canvas.drawCircle(dotX, progressCenterY, innerRadius, buttonFillPaint);
+                buttonFillPaint.setAlpha(oldFillAlpha);
+            }
+            progressDotPaint.setAlpha(255);
+        }
+        drawProgressCapsule(canvas, dotX, progressCenterY, reveal);
+    }
+
+    private void drawLeftRightIcon(Canvas canvas, float cx, float cy, float size) {
+        float half = size * 0.42f;
+        float gap = size * 0.08f;
+        float head = size * 0.24f;
+        float leftTip = cx - half;
+        float leftTail = cx - gap;
+        float rightTip = cx + half;
+        float rightTail = cx + gap;
+        canvas.drawLine(leftTail, cy, leftTip, cy, horizontalActionIconPaint);
+        canvas.drawLine(leftTip, cy, leftTip + head, cy - head,
+                horizontalActionIconPaint);
+        canvas.drawLine(leftTip, cy, leftTip + head, cy + head,
+                horizontalActionIconPaint);
+        canvas.drawLine(rightTail, cy, rightTip, cy, horizontalActionIconPaint);
+        canvas.drawLine(rightTip, cy, rightTip - head, cy - head,
+                horizontalActionIconPaint);
+        canvas.drawLine(rightTip, cy, rightTip - head, cy + head,
+                horizontalActionIconPaint);
+    }
+
+    private void drawProgressCapsule(Canvas canvas, float dotX, float progressCenterY,
+                                     float reveal) {
+        if (reveal <= 0.01f || maxValue <= 0) return;
+        int page = Math.max(0, Math.min(maxValue, value));
+        String text = page + "/" + maxValue;
+        float pad = dp(9f);
+        float capsuleHeight = dp(24f);
+        float capsuleWidth = progressCapsuleTextPaint.measureText(text) + pad * 2f;
+        float[] extent = progressHorizontalExtent();
+        float minCx = extent[0] + capsuleWidth / 2f + dp(2f);
+        float maxCx = extent[1] - capsuleWidth / 2f - dp(2f);
+        float capsuleCx = maxCx >= minCx
+                ? Math.max(minCx, Math.min(maxCx, dotX)) : dotX;
+        float capsuleBottom = progressCenterY - lineHeight / 2f - dp(6f);
+        float capsuleTop = capsuleBottom - capsuleHeight;
+        int alpha = Math.round(255f * reveal);
+        progressCapsulePaint.setAlpha(alpha);
+        rect.set(capsuleCx - capsuleWidth / 2f, capsuleTop,
+                capsuleCx + capsuleWidth / 2f, capsuleBottom);
+        canvas.drawRoundRect(rect, capsuleHeight / 2f, capsuleHeight / 2f,
+                progressCapsulePaint);
+        progressCapsuleTextPaint.setAlpha(alpha);
+        Paint.FontMetrics metrics = progressCapsuleTextPaint.getFontMetrics();
+        float baseline = capsuleTop + capsuleHeight / 2f
+                - (metrics.ascent + metrics.descent) / 2f;
+        canvas.drawText(text, capsuleCx, baseline, progressCapsuleTextPaint);
+        progressCapsulePaint.setAlpha(255);
+        progressCapsuleTextPaint.setAlpha(255);
+    }
+
+    private float[] fullWidthBounds() {
+        View root = getRootView();
+        if (root == null) return new float[]{0f, getWidth()};
+        int[] rootLocation = new int[2];
+        int[] ownLocation = new int[2];
+        root.getLocationInWindow(rootLocation);
+        getLocationInWindow(ownLocation);
+        float left = rootLocation[0] - ownLocation[0];
+        float right = rootLocation[0] + root.getWidth() - ownLocation[0];
+        if (right - left < getWidth()) return new float[]{0f, getWidth()};
+        return new float[]{left, right};
+    }
+
+    private float maxActionLift() {
+        // Downward progress mode moves the thumb by at most one circle radius.
+        return buttonSize / 2f;
+    }
+
+    private float[] progressHorizontalExtent() {
+        float[] bounds = fullWidthBounds();
+        float margin = dp(18f);
+        float left = bounds[0] + margin;
+        float right = bounds[1] - margin;
+        if (right - left < getWidth() * 0.5f) {
+            left = bounds[0];
+            right = bounds[1];
+        }
+        return new float[]{left, right};
+    }
+
+    private float[] progressHorizontalTravel() {
+        float[] extent = progressHorizontalExtent();
+        float radius = buttonSize / 2f;
+        float minCenter = extent[0] + radius;
+        float maxCenter = extent[1] - radius;
+        if (maxCenter < minCenter) {
+            minCenter = extent[0];
+            maxCenter = extent[1];
+        }
+        return new float[]{minCenter - centerX, maxCenter - centerX};
+    }
+
+    private long nextProgressRepeatDelay() {
+        float radius = Math.max(1f, buttonSize / 2f);
+        float extra = Math.max(0f, progressDeflectDistance - radius);
+        float span = Math.max(1f, buttonSize);
+        float fraction = Math.max(0f, Math.min(1f, extra / span));
+        return Math.round(420f - 360f * fraction);
+    }
+
+    private void scheduleProgressRepeat() {
+        removeCallbacks(repeatRunnable);
+        postDelayed(repeatRunnable, nextProgressRepeatDelay());
     }
 
     private boolean performStep(int direction) {
@@ -358,18 +639,49 @@ public class IconStepSliderView extends View {
         }
     }
 
-    private void animateThumbToCenter() {
-        cancelReturnAnimation();
-        if (Math.abs(thumbOffset) < 0.5f) {
-            thumbOffset = 0f;
+    private void cancelActionLiftAnimator() {
+        if (actionLiftAnimator != null) {
+            actionLiftAnimator.cancel();
+            actionLiftAnimator = null;
+        }
+    }
+
+    private void animateActionLiftToMax() {
+        float target = maxActionLift();
+        if (actionLift >= target - 0.5f) {
+            actionLift = target;
             invalidate();
             return;
         }
-        ValueAnimator animator = ValueAnimator.ofFloat(thumbOffset, 0f);
+        cancelActionLiftAnimator();
+        actionLiftAnimator = ValueAnimator.ofFloat(actionLift, target);
+        actionLiftAnimator.setDuration(170L);
+        actionLiftAnimator.setInterpolator(new DecelerateInterpolator());
+        actionLiftAnimator.addUpdateListener(animation -> {
+            if (!dragging || !progressArmed || !progressFlipLocked) return;
+            actionLift = (Float) animation.getAnimatedValue();
+            invalidate();
+        });
+        actionLiftAnimator.start();
+    }
+
+    private void animateThumbToCenter() {
+        cancelReturnAnimation();
+        final float startOffset = thumbOffset;
+        final float startLift = actionLift;
+        if (Math.abs(startOffset) < 0.5f && Math.abs(startLift) < 0.5f) {
+            thumbOffset = 0f;
+            actionLift = 0f;
+            invalidate();
+            return;
+        }
+        ValueAnimator animator = ValueAnimator.ofFloat(1f, 0f);
         animator.setDuration(170L);
         animator.setInterpolator(new DecelerateInterpolator());
         animator.addUpdateListener(animation -> {
-            thumbOffset = (Float) animation.getAnimatedValue();
+            float fraction = (Float) animation.getAnimatedValue();
+            thumbOffset = startOffset * fraction;
+            actionLift = startLift * fraction;
             invalidate();
         });
         returnAnimator = animator;
@@ -395,6 +707,13 @@ public class IconStepSliderView extends View {
                 activePointerId = event.getPointerId(0);
                 dragging = true;
                 verticalActionArmed = false;
+                progressArmed = false;
+                progressFlipLocked = false;
+                cancelActionLiftAnimator();
+                gestureMode = GESTURE_NONE;
+                actionLift = 0f;
+                progressDeflectDistance = 0f;
+                progressDotPaint.setAlpha(255);
                 edgeDirection = 0;
                 repeatStepCount = 0;
                 downX = event.getX();
@@ -418,9 +737,10 @@ public class IconStepSliderView extends View {
                 float totalDx = x - downX;
                 float totalDy = y - downY;
                 float valueDelta = vertical ? totalDy : totalDx;
-                float actionDelta = vertical ? -totalDx : -totalDy;
-                if (verticalActionListener != null) {
-                    float actionThreshold = Math.max(dp(10f), buttonSize * 0.25f);
+                float actionThreshold = Math.max(dp(10f), buttonSize * 0.25f);
+
+                if (vertical) {
+                    float actionDelta = -totalDx;
                     if (verticalActionArmed) {
                         if (actionDelta < actionThreshold * 0.35f) {
                             verticalActionArmed = false;
@@ -428,30 +748,173 @@ public class IconStepSliderView extends View {
                         }
                         return true;
                     }
-                    if (actionDelta >= actionThreshold
-                            && actionDelta > Math.abs(valueDelta)) {
+                    if (verticalActionListener != null) {
+                        if (actionDelta >= actionThreshold
+                                && actionDelta > Math.abs(valueDelta)) {
+                            verticalActionArmed = true;
+                            edgeDirection = 0;
+                            repeatStepCount = 0;
+                            removeCallbacks(repeatRunnable);
+                            thumbOffset = 0f;
+                            actionLift = 0f;
+                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                            invalidate();
+                            return true;
+                        }
+                        if (actionDelta >= actionThreshold * 0.5f
+                                && actionDelta >= Math.abs(valueDelta) * 0.8f) {
+                            if (edgeDirection != 0) {
+                                edgeDirection = 0;
+                                repeatStepCount = 0;
+                                removeCallbacks(repeatRunnable);
+                            }
+                            thumbOffset = 0f;
+                            invalidate();
+                            return true;
+                        }
+                    }
+                    thumbOffset = startThumbOffset + valueDelta;
+                    thumbOffset = Math.max(-maxTravel, Math.min(maxTravel, thumbOffset));
+                    float displacement = maxTravel > 0f ? thumbOffset / maxTravel : 0f;
+                    int direction = 0;
+                    if (displacement <= -DIRECTION_THRESHOLD) {
+                        direction = -1;
+                    } else if (displacement >= DIRECTION_THRESHOLD) {
+                        direction = 1;
+                    }
+                    if (direction != edgeDirection) {
+                        edgeDirection = direction;
+                        removeCallbacks(repeatRunnable);
+                        repeatStepCount = 0;
+                        if (direction != 0) {
+                            repeatStepCount = 1;
+                            if (performStep(direction)) scheduleRepeat();
+                        }
+                    }
+                    invalidate();
+                    return true;
+                }
+
+                // Lock the gesture to one axis after the initial movement so
+                // vertical and horizontal drags cannot trigger each other.
+                boolean progressAvailable = verticalActionEnabled
+                        || verticalActionListener != null;
+                if (gestureMode == GESTURE_NONE) {
+                    float decisionSlop = Math.max(dp(4f), actionThreshold * 0.5f);
+                    if (Math.max(Math.abs(totalDx), Math.abs(totalDy)) >= decisionSlop) {
+                        if (Math.abs(totalDx) > Math.abs(totalDy)) {
+                            gestureMode = GESTURE_HORIZONTAL;
+                        } else if (totalDy > 0f) {
+                            gestureMode = progressAvailable
+                                    ? GESTURE_PROGRESS : GESTURE_HORIZONTAL;
+                        } else {
+                            gestureMode = verticalActionListener != null
+                                    ? GESTURE_UP_ACTION : GESTURE_IGNORED;
+                        }
+                    }
+                }
+
+                if (gestureMode == GESTURE_IGNORED) {
+                    thumbOffset = 0f;
+                    actionLift = 0f;
+                    progressArmed = false;
+                    invalidate();
+                    return true;
+                }
+
+                if (gestureMode == GESTURE_UP_ACTION) {
+                    float upDelta = -totalDy;
+                    if (verticalActionArmed) {
+                        if (upDelta < actionThreshold * 0.35f) {
+                            verticalActionArmed = false;
+                            invalidate();
+                        }
+                        return true;
+                    }
+                    if (upDelta >= actionThreshold) {
                         verticalActionArmed = true;
                         edgeDirection = 0;
                         repeatStepCount = 0;
                         removeCallbacks(repeatRunnable);
                         thumbOffset = 0f;
+                        actionLift = 0f;
                         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                         invalidate();
-                        return true;
+                    } else {
+                        thumbOffset = 0f;
+                        actionLift = 0f;
                     }
-                    if (actionDelta >= actionThreshold * 0.5f
-                            && actionDelta >= Math.abs(valueDelta) * 0.8f) {
-                        if (edgeDirection != 0) {
+                    return true;
+                }
+
+                if (gestureMode == GESTURE_PROGRESS) {
+                    float downDelta = totalDy;
+                    if (!progressArmed) {
+                        if (downDelta >= actionThreshold) {
+                            progressArmed = true;
+                            progressFlipLocked = false;
                             edgeDirection = 0;
                             repeatStepCount = 0;
                             removeCallbacks(repeatRunnable);
+                            thumbOffset = 0f;
+                            progressDeflectDistance = 0f;
+                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        } else {
+                            thumbOffset = 0f;
+                            actionLift = 0f;
+                            invalidate();
+                            return true;
                         }
+                    }
+                    if (!progressFlipLocked
+                            && downDelta < actionThreshold * 0.35f) {
+                        progressArmed = false;
+                        actionLift = 0f;
+                        progressDeflectDistance = 0f;
                         thumbOffset = 0f;
+                        edgeDirection = 0;
+                        repeatStepCount = 0;
+                        removeCallbacks(repeatRunnable);
                         invalidate();
                         return true;
                     }
+                    if (!progressFlipLocked) {
+                        actionLift = Math.max(0f, Math.min(maxActionLift(),
+                                downDelta - actionThreshold));
+                    }
+                    progressDeflectDistance = Math.abs(totalDx);
+                    float[] travel = progressHorizontalTravel();
+                    thumbOffset = Math.max(travel[0],
+                            Math.min(travel[1], totalDx));
+                    float radius = Math.max(1f, buttonSize / 2f);
+                    int direction = 0;
+                    if (totalDx <= -radius) {
+                        direction = -1;
+                    } else if (totalDx >= radius) {
+                        direction = 1;
+                    }
+                    if (direction != edgeDirection) {
+                        edgeDirection = direction;
+                        removeCallbacks(repeatRunnable);
+                        repeatStepCount = 0;
+                        if (direction != 0) {
+                            if (!progressFlipLocked) {
+                                progressFlipLocked = true;
+                                animateActionLiftToMax();
+                            }
+                            repeatStepCount = 1;
+                            performStep(direction);
+                            scheduleProgressRepeat();
+                        } else if (!progressFlipLocked) {
+                            actionLift = Math.max(0f, Math.min(maxActionLift(),
+                                    downDelta - actionThreshold));
+                        }
+                    }
+                    invalidate();
+                    return true;
                 }
-                thumbOffset = startThumbOffset + valueDelta;
+
+                thumbOffset = startThumbOffset + totalDx;
                 thumbOffset = Math.max(-maxTravel, Math.min(maxTravel, thumbOffset));
                 float displacement = maxTravel > 0f ? thumbOffset / maxTravel : 0f;
                 int direction = 0;
@@ -466,9 +929,7 @@ public class IconStepSliderView extends View {
                     repeatStepCount = 0;
                     if (direction != 0) {
                         repeatStepCount = 1;
-                        if (performStep(direction)) {
-                            scheduleRepeat();
-                        }
+                        if (performStep(direction)) scheduleRepeat();
                     }
                 }
                 invalidate();
@@ -482,6 +943,11 @@ public class IconStepSliderView extends View {
                         && verticalActionListener != null;
                 dragging = false;
                 verticalActionArmed = false;
+                progressArmed = false;
+                progressFlipLocked = false;
+                cancelActionLiftAnimator();
+                gestureMode = GESTURE_NONE;
+                progressDeflectDistance = 0f;
                 edgeDirection = 0;
                 repeatStepCount = 0;
                 activePointerId = MotionEvent.INVALID_POINTER_ID;
@@ -505,6 +971,7 @@ public class IconStepSliderView extends View {
         }
     }
 
+
     @Override
     public boolean performClick() {
         return super.performClick();
@@ -514,6 +981,7 @@ public class IconStepSliderView extends View {
     protected void onDetachedFromWindow() {
         removeCallbacks(repeatRunnable);
         cancelReturnAnimation();
+        cancelActionLiftAnimator();
         super.onDetachedFromWindow();
     }
 }

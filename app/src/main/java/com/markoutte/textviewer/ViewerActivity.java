@@ -773,6 +773,7 @@ public class ViewerActivity extends Activity {
         pageSlider = findViewById(R.id.viewer_page_slider);
         if (pageSlider != null) {
             pageSlider.setAcceleratingRepeat(true);
+            pageSlider.setVerticalActionGestureEnabled(true);
             pageSlider.setRange(1, 1, 1);
             pageSlider.setOnValueChangeListener(value -> {
                 if (loading || !isPageControlKind() || pageTotalPages <= 0) {

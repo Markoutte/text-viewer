@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/viewer_background"><FrameLayout android:id="@+id/viewer_content_area" android:layout_width="match_parent" android:layout_height="match_parent">
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/viewer_background" android:clipChildren="false" android:clipToPadding="false"><FrameLayout android:id="@+id/viewer_content_area" android:layout_width="match_parent" android:layout_height="match_parent">
 
         <com.markoutte.textviewer.WhitespaceLayout android:id="@+id/viewer_editor_layout" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
 
@@ -76,7 +76,7 @@
 
     </LinearLayout>
 
-    <FrameLayout android:id="@+id/viewer_page_control" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="18dp" android:clickable="true" android:visibility="gone">
+    <FrameLayout android:id="@+id/viewer_page_control" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="18dp" android:clickable="true" android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">
 
         <com.markoutte.textviewer.IconStepSliderView android:id="@+id/viewer_page_slider" android:layout_width="66dp" android:layout_height="44dp" />
     </FrameLayout>
