@@ -5,7 +5,7 @@
 ## Общие соглашения
 
 - Пакет: `com.markoutte.textviewer`.
-- Минимальная версия: Android API 21 (`minSdk 21`), target/compile — 34.
+- Минимальная версия: Android API 30 (`minSdk 30`, Android 11), target/compile — 34.
 - Только Android framework, без сторонних UI-библиотек (кроме bundled native-библиотек OCR/Whisper/Qwen и ONNX Runtime).
 - Размеры задаются в `dp`, шрифты — в `sp`; основной шрифт приложения — sans-serif / `sans-serif-medium`, для редакторов и кода — monospace.
 - Основные цвета берутся из `R.color`:

@@ -192,7 +192,7 @@ pointed elsewhere with `JAVA_HOME`, `ANDROID_JAR`, `AAPT2`, `ZIPALIGN`, `D8_JAR`
 
 ## Notes
 
-- minSdk 21 (Android 5.0), targetSdk 34 (Android 14).
+- minSdk 30 (Android 11), targetSdk 34 (Android 14).
 - The APK is a few MB because the Mermaid and KaTeX engines are bundled for offline use.
 - No AndroidX, no Kotlin and no build-time third-party dependencies.
 - Preview assets: Marked, DOMPurify, Mermaid, KaTeX and highlight.js are bundled locally.

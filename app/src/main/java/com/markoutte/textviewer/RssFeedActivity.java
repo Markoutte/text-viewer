@@ -16,6 +16,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -177,16 +178,22 @@ public class RssFeedActivity extends Activity {
 
     private void enterSelectionMode(long initialId) {
         boolean entering = !selectionMode;
+        AppLog.log("RSS", "selection enter request feed=" + feedId
+                + " entering=" + entering + " initialId=" + initialId
+                + " newRows=" + (newList == null ? -1 : newList.getChildCount())
+                + " favRows=" + (favoritesList == null ? -1 : favoritesList.getChildCount())
+                + " readRows=" + (readList == null ? -1 : readList.getChildCount())
+                + " searchRows=" + (searchList == null ? -1 : searchList.getChildCount()));
         if (entering) {
             selectionMode = true;
             selectedIds.clear();
             cancelSelectionCheckBoxAnimation();
-            animateSelectionEntryCheckBoxes = true;
         }
         if (initialId >= 0) selectedIds.add(initialId);
         updateSelectionUi();
-        loadFeed();
-        animateSelectionEntryCheckBoxes = false;
+        if (entering) {
+            addSelectionCheckBoxesToExistingRows(true);
+        }
     }
 
     private void exitSelectionMode() {
@@ -314,6 +321,67 @@ public class RssFeedActivity extends Activity {
         updateSelectionUi();
     }
 
+    private CheckBox createEntryCheckBox(final long entryId) {
+        final CheckBox checkBox = new CheckBox(this);
+        checkBox.setTag(entryId);
+        checkBox.setChecked(selectedIds.contains(entryId));
+        checkBox.setContentDescription(getString(R.string.comments_select));
+        checkBox.setGravity(Gravity.CENTER);
+        checkBox.setPadding(0, 0, 0, 0);
+        checkBox.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingSelectionCheckBoxes) return;
+            onEntrySelectionChanged(entryId, checked);
+        });
+        return checkBox;
+    }
+
+    private void addSelectionCheckBoxesToExistingRows(boolean animate) {
+        LinearLayout[] lists = {favoritesList, newList, readList, searchList};
+        int added = 0;
+        int rowsSeen = 0;
+        for (LinearLayout list : lists) {
+            if (list == null) continue;
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View row = list.getChildAt(i);
+                if (!(row instanceof ViewGroup)) continue;
+                ViewGroup group = (ViewGroup) row;
+                Object tag = row.getTag();
+                if (!(tag instanceof Long)) continue;
+                rowsSeen++;
+                boolean hasCheckBox = false;
+                View card = null;
+                for (int j = 0; j < group.getChildCount(); j++) {
+                    View child = group.getChildAt(j);
+                    if (child instanceof CheckBox) {
+                        hasCheckBox = true;
+                        break;
+                    }
+                    if (child instanceof ViewGroup && card == null) card = child;
+                }
+                if (hasCheckBox) continue;
+                final CheckBox checkBox = createEntryCheckBox((Long) tag);
+                final View cardView = card;
+                if (animate) {
+                    checkBox.setTranslationX(selectionCheckBoxRestX() - dp(44));
+                    if (cardView != null) cardView.setTranslationX(0f);
+                } else {
+                    checkBox.setTranslationX(selectionCheckBoxRestX());
+                    if (cardView != null) cardView.setTranslationX(selectionCardShift());
+                }
+                FrameLayout.LayoutParams checkParams = new FrameLayout.LayoutParams(
+                        dp(44), dp(44), Gravity.START | Gravity.CENTER_VERTICAL);
+                group.addView(checkBox, checkParams);
+                checkBox.bringToFront();
+                added++;
+                if (animate && cardView != null) {
+                    row.post(() -> animateSelectionCheckBoxIn(checkBox, cardView));
+                }
+            }
+        }
+        AppLog.log("RSS", "selection rows attached checkboxes feed=" + feedId
+                + " rowsSeen=" + rowsSeen + " added=" + added + " animate=" + animate);
+    }
+
     private void cancelSelectionCheckBoxAnimation() {
         ValueAnimator animator = selectionCheckBoxAnimator;
         selectionCheckBoxAnimator = null;
@@ -330,6 +398,10 @@ public class RssFeedActivity extends Activity {
 
     private void animateSelectionCheckBoxIn(final CheckBox box, final View card) {
         if (box == null || card == null) return;
+        Object entryTag = box.getTag();
+        AppLog.log("RSS", "checkbox in start entry=" + entryTag + " feed=" + feedId
+                + " cardW=" + card.getWidth() + " cardH=" + card.getHeight()
+                + " rowW=" + (card.getParent() instanceof View ? ((View) card.getParent()).getWidth() : -1));
         final float finalBoxX = selectionCheckBoxRestX();
         final float cardShift = selectionCardShift();
         final float startBoxX = finalBoxX - dp(44);
@@ -347,10 +419,23 @@ public class RssFeedActivity extends Activity {
             box.setTranslationX(startBoxX + (finalBoxX - startBoxX) * t);
             card.setTranslationX(cardShift * t);
         });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                AppLog.log("RSS", "checkbox in end entry=" + entryTag + " feed=" + feedId
+                        + " boxX=" + box.getTranslationX()
+                        + " cardX=" + card.getTranslationX());
+            }
+        });
         animator.start();
     }
 
     private void animateSelectionCheckBoxesOut(final Runnable endAction) {
+        animateSelectionCheckBoxesOut(java.util.Collections.emptySet(), endAction);
+    }
+
+    private void animateSelectionCheckBoxesOut(final Set<View> skipRows,
+                                               final Runnable endAction) {
         final List<CheckBox> boxes = new ArrayList<>();
         final List<View> cards = new ArrayList<>();
         LinearLayout[] lists = {favoritesList, newList, readList, searchList};
@@ -358,6 +443,7 @@ public class RssFeedActivity extends Activity {
             if (list == null) continue;
             for (int i = 0; i < list.getChildCount(); i++) {
                 View row = list.getChildAt(i);
+                if (skipRows != null && skipRows.contains(row)) continue;
                 if (!(row instanceof ViewGroup)) continue;
                 ViewGroup group = (ViewGroup) row;
                 for (int j = 0; j < group.getChildCount(); j++) {
@@ -376,6 +462,9 @@ public class RssFeedActivity extends Activity {
                 }
             }
         }
+        AppLog.log("RSS", "checkbox out collect feed=" + feedId
+                + " boxes=" + boxes.size() + " cards=" + cards.size()
+                + " skipRows=" + (skipRows == null ? 0 : skipRows.size()));
         if (boxes.isEmpty()) {
             if (endAction != null) endAction.run();
             return;
@@ -403,6 +492,8 @@ public class RssFeedActivity extends Activity {
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
+                AppLog.log("RSS", "checkbox out end feed=" + feedId
+                        + " boxes=" + boxes.size());
                 if (selectionCheckBoxAnimator != animator) return;
                 selectionCheckBoxAnimator = null;
                 if (endAction != null) endAction.run();
@@ -414,6 +505,7 @@ public class RssFeedActivity extends Activity {
 
     private void removeSelectionCheckBoxes() {
         LinearLayout[] lists = {favoritesList, newList, readList, searchList};
+        int removed = 0;
         for (LinearLayout list : lists) {
             if (list == null) continue;
             for (int i = 0; i < list.getChildCount(); i++) {
@@ -424,28 +516,265 @@ public class RssFeedActivity extends Activity {
                     View child = group.getChildAt(j);
                     if (child instanceof CheckBox) {
                         group.removeViewAt(j);
+                        removed++;
                     } else if (child instanceof ViewGroup) {
                         child.setTranslationX(0f);
                     }
                 }
             }
         }
+        AppLog.log("RSS", "selection checkboxes removed feed=" + feedId + " count=" + removed);
     }
 
     private void markSelectedAsRead() {
         if (selectedIds.isEmpty()) return;
+        final List<Long> ids = new ArrayList<>(selectedIds);
+        AppLog.log("RSS", "mark read start feed=" + feedId + " selected=" + ids.size()
+                + " selectionMode=" + selectionMode
+                + " newRows=" + (newList == null ? -1 : newList.getChildCount())
+                + " newH=" + (newList == null ? -1 : newList.getHeight())
+                + " newScroll=" + (newList == null || !(newList.getParent() instanceof ScrollView)
+                ? -1 : ((ScrollView) newList.getParent()).getScrollY()));
+        final List<Long> movingIds = new ArrayList<>();
+        for (Long id : ids) {
+            if (id == null) continue;
+            RssStore.Entry entry = RssStore.getEntry(this, id);
+            if (entry != null && entry.feedId == feedId && !entry.saved && !entry.read) {
+                movingIds.add(id);
+            }
+        }
+        final List<View> flyingRows = new ArrayList<>();
+        if (newList != null) {
+            for (int i = 0; i < newList.getChildCount(); i++) {
+                View row = newList.getChildAt(i);
+                Object tag = row.getTag();
+                if (tag instanceof Long && selectedIds.contains((Long) tag)) {
+                    flyingRows.add(row);
+                }
+            }
+        }
         int count = 0;
-        for (Long id : new ArrayList<>(selectedIds)) {
+        for (Long id : ids) {
             if (id != null) {
                 RssStore.markEntryRead(this, id);
                 count++;
             }
         }
+        final int markedCount = count;
+        AppLog.log("RSS", "mark read prepared feed=" + feedId + " marked=" + markedCount
+                + " moving=" + movingIds.size() + " flyingRows=" + flyingRows.size());
+        for (View row : flyingRows) {
+            Object tag = row.getTag();
+            AppLog.log("RSS", "flying row feed=" + feedId + " entry=" + tag
+                    + " left=" + row.getLeft() + " top=" + row.getTop()
+                    + " w=" + row.getWidth() + " h=" + row.getHeight()
+                    + " tx=" + row.getTranslationX()
+                    + " parentH=" + (row.getParent() instanceof View
+                    ? ((View) row.getParent()).getHeight() : -1));
+        }
         selectionMode = false;
         selectedIds.clear();
         updateSelectionUi();
-        animateSelectionCheckBoxesOut(this::loadFeed);
-        AppLog.log("RSS", "entries marked read count=" + count + " feed=" + feedId);
+        if (flyingRows.isEmpty()) {
+            AppLog.log("RSS", "mark read no flying rows, plain collapse feed=" + feedId);
+            animateSelectionCheckBoxesOut(this::removeSelectionCheckBoxes);
+            finishMarkedRead(markedCount, movingIds);
+            return;
+        }
+        final Set<View> skip = new HashSet<>(flyingRows);
+        animateSelectionCheckBoxesOut(skip, null);
+        final float distance = getResources().getDisplayMetrics().widthPixels + dp(32);
+        AppLog.log("RSS", "fly out start feed=" + feedId + " rows=" + flyingRows.size()
+                + " distance=" + distance + " duration=220");
+        final ValueAnimator flyAnimator = ValueAnimator.ofFloat(0f, 1f);
+        flyAnimator.setDuration(220L);
+        flyAnimator.setInterpolator(new AccelerateInterpolator());
+        flyAnimator.addUpdateListener(animation -> {
+            float t = (Float) animation.getAnimatedValue();
+            for (View row : flyingRows) {
+                row.setTranslationX(distance * t);
+            }
+            if (t >= 0.5f && t < 0.6f) {
+                AppLog.log("RSS", "fly out mid feed=" + feedId + " t=" + t
+                        + " tx=" + (flyingRows.isEmpty() ? 0f
+                        : flyingRows.get(0).getTranslationX()));
+            }
+        });
+        flyAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                AppLog.log("RSS", "fly out end feed=" + feedId + " rows=" + flyingRows.size());
+                finishMarkedReadRemoval(flyingRows, movingIds, markedCount);
+            }
+        });
+        flyAnimator.start();
+    }
+
+    private void finishMarkedReadRemoval(final List<View> flyingRows,
+                                         final List<Long> movingIds, final int count) {
+        if (isFinishing() || isDestroyed()) return;
+        AppLog.log("RSS", "finish removal start feed=" + feedId
+                + " flying=" + flyingRows.size() + " moving=" + movingIds.size()
+                + " newRows=" + (newList == null ? -1 : newList.getChildCount())
+                + " newH=" + (newList == null ? -1 : newList.getHeight()));
+        if (newList != null) {
+            Set<View> flyingSet = new HashSet<>(flyingRows);
+            final java.util.Map<View, Integer> oldTops = new java.util.IdentityHashMap<>();
+            for (int i = 0; i < newList.getChildCount(); i++) {
+                View child = newList.getChildAt(i);
+                if (!flyingSet.contains(child)) oldTops.put(child, child.getTop());
+            }
+            final int oldHeight = newList.getHeight();
+            int minRemovedTop = Integer.MAX_VALUE;
+            for (View row : flyingRows) {
+                if (row.getParent() == newList) {
+                    minRemovedTop = Math.min(minRemovedTop, row.getTop());
+                }
+            }
+            boolean hasRowBelowRemoved = false;
+            for (Integer oldTop : oldTops.values()) {
+                if (oldTop > minRemovedTop) {
+                    hasRowBelowRemoved = true;
+                    break;
+                }
+            }
+            int removed = 0;
+            for (View row : flyingRows) {
+                if (row.getParent() == newList) {
+                    newList.removeView(row);
+                    removed++;
+                }
+            }
+            AppLog.log("RSS", "finish removal rows detached feed=" + feedId
+                    + " removed=" + removed
+                    + " remainingRows=" + newList.getChildCount()
+                    + " oldRows=" + oldTops.size()
+                    + " oldH=" + oldHeight
+                    + " newH=" + newList.getHeight()
+                    + " below=" + hasRowBelowRemoved);
+            boolean hasRows = false;
+            for (int i = 0; i < newList.getChildCount(); i++) {
+                if (newList.getChildAt(i).getTag() instanceof Long) {
+                    hasRows = true;
+                    break;
+                }
+            }
+            if (!hasRows) {
+                newList.removeAllViews();
+                addEmptyView(newList, R.string.rss_entries_empty);
+                AppLog.log("RSS", "finish removal newList empty placeholder feed=" + feedId);
+            } else if (!hasRowBelowRemoved) {
+                AppLog.log("RSS", "row move skipped feed=" + feedId
+                        + " no rows below removed");
+            } else {
+                newList.getViewTreeObserver().addOnPreDrawListener(
+                        new android.view.ViewTreeObserver.OnPreDrawListener() {
+                            int frames = 0;
+
+                            private boolean rowsMoved() {
+                                for (java.util.Map.Entry<View, Integer> item
+                                        : oldTops.entrySet()) {
+                                    View child = item.getKey();
+                                    if (child.getParent() != newList) continue;
+                                    if (child.getTop() != item.getValue()) return true;
+                                }
+                                return false;
+                            }
+
+                            @Override
+                            public boolean onPreDraw() {
+                                if (isFinishing() || isDestroyed()
+                                        || !newList.getViewTreeObserver().isAlive()) {
+                                    return true;
+                                }
+                                frames++;
+                                boolean moved = rowsMoved();
+                                boolean heightChanged = newList.getHeight() != oldHeight;
+                                if (!moved && !heightChanged && frames < 8) {
+                                    AppLog.log("RSS", "row move waiting layout feed=" + feedId
+                                            + " frames=" + frames
+                                            + " h=" + newList.getHeight()
+                                            + " oldH=" + oldHeight);
+                                    return true;
+                                }
+                                newList.getViewTreeObserver().removeOnPreDrawListener(this);
+                                int animated = 0;
+                                for (java.util.Map.Entry<View, Integer> item : oldTops.entrySet()) {
+                                    View child = item.getKey();
+                                    if (child.getParent() != newList) continue;
+                                    int oldTop = item.getValue();
+                                    int newTop = child.getTop();
+                                    int delta = oldTop - newTop;
+                                    if (delta <= 0) continue;
+                                    child.setTranslationY(delta);
+                                    child.animate()
+                                            .translationY(0f)
+                                            .setDuration(220L)
+                                            .setInterpolator(new DecelerateInterpolator())
+                                            .withEndAction(() -> AppLog.log("RSS",
+                                                    "row move end feed=" + feedId
+                                                    + " entry=" + child.getTag()
+                                                    + " top=" + child.getTop()
+                                                    + " ty=" + child.getTranslationY()))
+                                            .start();
+                                    animated++;
+                                    AppLog.log("RSS", "row move start feed=" + feedId
+                                            + " entry=" + child.getTag()
+                                            + " oldTop=" + oldTop + " newTop=" + newTop
+                                            + " delta=" + delta);
+                                }
+                                AppLog.log("RSS", "row move batch feed=" + feedId
+                                        + " animated=" + animated
+                                        + " frames=" + frames
+                                        + " moved=" + moved
+                                        + " newH=" + newList.getHeight());
+                                return true;
+                            }
+                        });
+            }
+            newList.postDelayed(() -> AppLog.log("RSS", "newList layout after animation feed="
+                    + feedId + " rows=" + newList.getChildCount()
+                    + " h=" + newList.getHeight()
+                    + " top=" + newList.getTop()
+                    + " scrollY=" + (newList.getParent() instanceof ScrollView
+                    ? ((ScrollView) newList.getParent()).getScrollY() : -1)), 360L);
+        }
+        removeSelectionCheckBoxes();
+        if (readList != null && !movingIds.isEmpty()) {
+            List<RssStore.Entry> moved = new ArrayList<>();
+            for (Long id : movingIds) {
+                if (id == null) continue;
+                RssStore.Entry entry = RssStore.getEntry(this, id);
+                if (entry != null) moved.add(entry);
+            }
+            moved.sort(RssStore::compareReadOrder);
+            if (!moved.isEmpty()) {
+                for (int i = readList.getChildCount() - 1; i >= 0; i--) {
+                    if (!(readList.getChildAt(i).getTag() instanceof Long)) {
+                        readList.removeViewAt(i);
+                    }
+                }
+                for (int i = moved.size() - 1; i >= 0; i--) {
+                    addEntryCard(readList, moved.get(i), RssEntryActivity.CATEGORY_READ, null);
+                    int last = readList.getChildCount() - 1;
+                    if (last >= 0) {
+                        View child = readList.getChildAt(last);
+                        readList.removeViewAt(last);
+                        readList.addView(child, 0);
+                    }
+                }
+                AppLog.log("RSS", "finish removal readList updated feed=" + feedId
+                        + " added=" + moved.size() + " rows=" + readList.getChildCount());
+            }
+        }
+        finishMarkedRead(count, movingIds);
+    }
+
+    private void finishMarkedRead(final int count, final List<Long> movingIds) {
+        AppLog.log("RSS", "entries marked read count=" + count + " feed=" + feedId
+                + " moved=" + movingIds.size()
+                + " newRows=" + (newList == null ? -1 : newList.getChildCount())
+                + " readRows=" + (readList == null ? -1 : readList.getChildCount()));
         Toast.makeText(this, R.string.rss_marked_read, Toast.LENGTH_SHORT).show();
     }
 
@@ -682,18 +1011,10 @@ public class RssFeedActivity extends Activity {
         FrameLayout rowContainer = new FrameLayout(this);
         rowContainer.setClipChildren(false);
         rowContainer.setClipToPadding(false);
+        rowContainer.setTag(entry.id);
         final CheckBox[] entryCheckBoxRef = new CheckBox[1];
         if (selectionMode) {
-            final CheckBox checkBox = new CheckBox(this);
-            checkBox.setTag(entry.id);
-            checkBox.setChecked(selectedIds.contains(entry.id));
-            checkBox.setContentDescription(getString(R.string.comments_select));
-            checkBox.setGravity(Gravity.CENTER);
-            checkBox.setPadding(0, 0, 0, 0);
-            checkBox.setOnCheckedChangeListener((button, checked) -> {
-                if (updatingSelectionCheckBoxes) return;
-                onEntrySelectionChanged(entry.id, checked);
-            });
+            final CheckBox checkBox = createEntryCheckBox(entry.id);
             if (animateSelectionEntryCheckBoxes) {
                 checkBox.setTranslationX(selectionCheckBoxRestX() - dp(44));
             } else {

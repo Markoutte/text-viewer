@@ -1371,10 +1371,15 @@ public class MainActivity extends NotesActivity {
             new AlertDialog.Builder(this)
                     .setTitle(title)
                     .setItems(new CharSequence[]{
+                            getString(R.string.rss_refresh),
                             getString(R.string.rss_update_summary),
                             getString(R.string.rss_delete)
                     }, (dialog, which) -> {
                         if (which == 0) {
+                            AppLog.log("RSS", "single feed refresh from card feed="
+                                    + feed.id + " title=" + title);
+                            startRssRefresh(feed.id);
+                        } else if (which == 1) {
                             updateSingleRssSummary(feed);
                         } else {
                             confirmDeleteRssFeed(feed, title);
