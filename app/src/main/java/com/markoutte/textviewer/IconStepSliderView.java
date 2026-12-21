@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -96,7 +97,9 @@ public class IconStepSliderView extends View {
     private boolean progressArmed;
     private float actionLift;
     private float progressDeflectDistance;
+    private float normalDeflectDistance;
     private int progressVerticalTopInset;
+    private long repeatScheduledAt;
     private int gestureMode = GESTURE_NONE;
     private boolean progressFlipLocked;
     private ValueAnimator actionLiftAnimator;
@@ -108,8 +111,18 @@ public class IconStepSliderView extends View {
             if (!dragging || edgeDirection == 0) return;
             if (performStep(edgeDirection)) {
                 repeatStepCount++;
-                postDelayed(this, progressArmed && !vertical
-                        ? nextProgressRepeatDelay() : nextRepeatDelay());
+                long delay;
+                if (progressArmed) {
+                    delay = nextProgressRepeatDelay();
+                } else if (verticalActionEnabled) {
+                    delay = nextNormalRepeatDelay();
+                } else {
+                    delay = nextRepeatDelay();
+                }
+                repeatScheduledAt = SystemClock.uptimeMillis() + delay;
+                postDelayed(this, delay);
+            } else {
+                repeatScheduledAt = 0L;
             }
         }
     };
@@ -778,7 +791,24 @@ public class IconStepSliderView extends View {
 
     private void scheduleProgressRepeat() {
         removeCallbacks(repeatRunnable);
-        postDelayed(repeatRunnable, nextProgressRepeatDelay());
+        long delay = nextProgressRepeatDelay();
+        repeatScheduledAt = SystemClock.uptimeMillis() + delay;
+        postDelayed(repeatRunnable, delay);
+    }
+
+    private long nextNormalRepeatDelay() {
+        float threshold = Math.max(1f, maxTravel);
+        float extra = Math.max(0f, normalDeflectDistance - threshold);
+        float span = Math.max(1f, buttonSize * 0.75f);
+        float fraction = Math.max(0f, Math.min(1f, extra / span));
+        return Math.round(420f - 360f * fraction);
+    }
+
+    private void scheduleNormalRepeat() {
+        removeCallbacks(repeatRunnable);
+        long delay = nextNormalRepeatDelay();
+        repeatScheduledAt = SystemClock.uptimeMillis() + delay;
+        postDelayed(repeatRunnable, delay);
     }
 
     private boolean performStep(int direction) {
@@ -804,6 +834,7 @@ public class IconStepSliderView extends View {
 
     private void scheduleRepeat() {
         removeCallbacks(repeatRunnable);
+        repeatScheduledAt = SystemClock.uptimeMillis() + HOLD_DELAY_MS;
         postDelayed(repeatRunnable, HOLD_DELAY_MS);
     }
 
@@ -888,6 +919,7 @@ public class IconStepSliderView extends View {
                 gestureMode = GESTURE_NONE;
                 actionLift = 0f;
                 progressDeflectDistance = 0f;
+                normalDeflectDistance = 0f;
                 progressDotPaint.setAlpha(255);
                 edgeDirection = 0;
                 repeatStepCount = 0;
@@ -896,6 +928,7 @@ public class IconStepSliderView extends View {
                 startThumbOffset = thumbOffset;
                 cancelReturnAnimation();
                 removeCallbacks(repeatRunnable);
+                repeatScheduledAt = 0L;
                 if (dragStateListener != null) dragStateListener.onDragStateChanged(true);
                 invalidate();
                 if (getParent() != null) {
@@ -945,14 +978,15 @@ public class IconStepSliderView extends View {
 
                 if (gestureMode == GESTURE_UP_ACTION) {
                     float upDelta = -actionMotion;
+                    float contentsThreshold = Math.max(dp(10f), buttonSize);
                     if (verticalActionArmed) {
-                        if (upDelta < actionThreshold * 0.35f) {
+                        if (upDelta < contentsThreshold) {
                             verticalActionArmed = false;
                             invalidate();
                         }
                         return true;
                     }
-                    if (upDelta >= actionThreshold) {
+                    if (upDelta >= contentsThreshold) {
                         verticalActionArmed = true;
                         edgeDirection = 0;
                         repeatStepCount = 0;
@@ -1037,14 +1071,23 @@ public class IconStepSliderView extends View {
                     return true;
                 }
 
-                thumbOffset = startThumbOffset + valueMotion;
-                thumbOffset = Math.max(-maxTravel, Math.min(maxTravel, thumbOffset));
-                float displacement = maxTravel > 0f ? thumbOffset / maxTravel : 0f;
+                float rawOffset = startThumbOffset + valueMotion;
+                thumbOffset = Math.max(-maxTravel, Math.min(maxTravel, rawOffset));
+                normalDeflectDistance = Math.abs(rawOffset);
                 int direction = 0;
-                if (displacement <= -DIRECTION_THRESHOLD) {
-                    direction = -1;
-                } else if (displacement >= DIRECTION_THRESHOLD) {
-                    direction = 1;
+                if (verticalActionEnabled) {
+                    if (maxTravel > 0f && rawOffset <= -maxTravel) {
+                        direction = -1;
+                    } else if (maxTravel > 0f && rawOffset >= maxTravel) {
+                        direction = 1;
+                    }
+                } else {
+                    float displacement = maxTravel > 0f ? thumbOffset / maxTravel : 0f;
+                    if (displacement <= -DIRECTION_THRESHOLD) {
+                        direction = -1;
+                    } else if (displacement >= DIRECTION_THRESHOLD) {
+                        direction = 1;
+                    }
                 }
                 if (direction != edgeDirection) {
                     edgeDirection = direction;
@@ -1052,7 +1095,21 @@ public class IconStepSliderView extends View {
                     repeatStepCount = 0;
                     if (direction != 0) {
                         repeatStepCount = 1;
-                        if (performStep(direction)) scheduleRepeat();
+                        if (performStep(direction)) {
+                            if (verticalActionEnabled) {
+                                scheduleNormalRepeat();
+                            } else {
+                                scheduleRepeat();
+                            }
+                        }
+                    }
+                } else if (direction != 0 && verticalActionEnabled) {
+                    // Keep the repeat speed responsive to the current finger
+                    // distance without postponing an already scheduled step.
+                    long now = SystemClock.uptimeMillis();
+                    long delay = nextNormalRepeatDelay();
+                    if (repeatScheduledAt == 0L || now + delay < repeatScheduledAt) {
+                        scheduleNormalRepeat();
                     }
                 }
                 invalidate();
@@ -1071,10 +1128,12 @@ public class IconStepSliderView extends View {
                 cancelActionLiftAnimator();
                 gestureMode = GESTURE_NONE;
                 progressDeflectDistance = 0f;
+                normalDeflectDistance = 0f;
                 edgeDirection = 0;
                 repeatStepCount = 0;
                 activePointerId = MotionEvent.INVALID_POINTER_ID;
                 removeCallbacks(repeatRunnable);
+                repeatScheduledAt = 0L;
                 if (dragStateListener != null) dragStateListener.onDragStateChanged(false);
                 invalidate();
                 if (getParent() != null) {
