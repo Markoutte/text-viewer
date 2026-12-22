@@ -593,6 +593,15 @@ public class NotesActivity extends Activity {
         lastChromeScrollY = scroll == null ? 0 : scroll.getScrollY();
     }
 
+    void onBeforePillNotification() {
+        if (chromeHidden) setChromeHidden(false);
+        if (actionPill != null) {
+            actionPill.animate().cancel();
+            actionPill.setVisibility(View.VISIBLE);
+            actionPill.setAlpha(1f);
+        }
+    }
+
     @Override
     protected void onPause() {
         persistNotesTreeState();

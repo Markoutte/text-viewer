@@ -341,6 +341,9 @@ final class PillNotifications {
         if (hasActiveDisplay()) return;
         Message next = QUEUE.poll();
         if (next == null) return;
+        if (activity instanceof NotesActivity) {
+            ((NotesActivity) activity).onBeforePillNotification();
+        }
         View reusable = findReusablePill(activity);
         log("start next", "len=" + next.text.length() + " duration=" + next.duration
                 + " remaining=" + QUEUE.size()
@@ -357,9 +360,31 @@ final class PillNotifications {
         if (activity == null) return null;
         for (int id : PILL_IDS) {
             View candidate = activity.findViewById(id);
-            if (candidate instanceof LinearLayout && isPillUsable(candidate)) {
+            if (!(candidate instanceof LinearLayout)) continue;
+            if (isPillUsable(candidate)) {
                 return candidate;
             }
+            String name;
+            try {
+                name = activity.getResources().getResourceEntryName(id);
+            } catch (Exception ignored) {
+                name = String.valueOf(id);
+            }
+            Rect visible = new Rect();
+            boolean hasVisible = candidate.getGlobalVisibleRect(visible);
+            int[] loc = new int[2];
+            candidate.getLocationOnScreen(loc);
+            log("reusable reject", "id=" + name
+                    + " vis=" + candidate.getVisibility()
+                    + " alpha=" + fractionInfo(candidate.getAlpha())
+                    + " shown=" + candidate.isShown()
+                    + " size=" + candidate.getWidth() + "x" + candidate.getHeight()
+                    + " pos=" + loc[0] + "," + loc[1]
+                    + " ty=" + Math.round(candidate.getTranslationY())
+                    + " visible=" + hasVisible + " rect="
+                    + visible.left + "," + visible.top + ","
+                    + visible.right + "," + visible.bottom
+                    + " focusedEdit=" + containsFocusedEditText(candidate));
         }
         return null;
     }

@@ -164,6 +164,16 @@ public class MainActivity extends NotesActivity {
     }
 
     @Override
+    void onBeforePillNotification() {
+        showPageChrome(currentPage);
+        if (actionPill != null) {
+            actionPill.animate().cancel();
+            actionPill.setVisibility(View.VISIBLE);
+            actionPill.setAlpha(1f);
+        }
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         AppLog.init(getApplicationContext());
         RecentFiles.ensureHashesAsync(getApplicationContext());
