@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.widget.Toast;
 
 import java.io.File;
 import java.io.InputStream;
@@ -71,7 +70,7 @@ public class SaveNotesExportActivity extends Activity {
         try {
             startActivityForResult(create, REQUEST_SAVE);
         } catch (Exception e) {
-            Toast.makeText(this, failedMessageRes, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, failedMessageRes, PillNotifications.LENGTH_SHORT).show();
             finish();
         }
     }
@@ -106,14 +105,14 @@ public class SaveNotesExportActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (!ok) {
-                    Toast.makeText(this, failedMessageRes,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(this, failedMessageRes,
+                            PillNotifications.LENGTH_SHORT).show();
                     finish();
                     return;
                 }
                 if (!clearNotesAfterSave) {
-                    Toast.makeText(this, savedMessageRes,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(this, savedMessageRes,
+                            PillNotifications.LENGTH_SHORT).show();
                     finish();
                     return;
                 }
@@ -123,19 +122,19 @@ public class SaveNotesExportActivity extends Activity {
                         .setPositiveButton(R.string.notes_clear_action,
                                 (dialog, which) -> {
                                     clearAllNotes();
-                                    Toast.makeText(this, R.string.notes_cleared,
-                                            Toast.LENGTH_SHORT).show();
+                                    PillNotifications.makeText(this, R.string.notes_cleared,
+                                            PillNotifications.LENGTH_SHORT).show();
                                     finish();
                                 })
                         .setNegativeButton(android.R.string.cancel,
                                 (dialog, which) -> {
-                                    Toast.makeText(this, savedMessageRes,
-                                            Toast.LENGTH_SHORT).show();
+                                    PillNotifications.makeText(this, savedMessageRes,
+                                            PillNotifications.LENGTH_SHORT).show();
                                     finish();
                                 })
                         .setOnCancelListener(dialog -> {
-                            Toast.makeText(this, savedMessageRes,
-                                    Toast.LENGTH_SHORT).show();
+                            PillNotifications.makeText(this, savedMessageRes,
+                                    PillNotifications.LENGTH_SHORT).show();
                             finish();
                         })
                         .show();

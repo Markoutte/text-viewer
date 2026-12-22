@@ -55,7 +55,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
@@ -631,8 +630,8 @@ public class NotesActivity extends Activity {
             startAudioRecording();
         } else if (!granted) {
             pendingAutoStartAudio = false;
-            Toast.makeText(this, R.string.comment_audio_permission_denied,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.comment_audio_permission_denied,
+                    PillNotifications.LENGTH_SHORT).show();
         } else {
             pendingAutoStartAudio = false;
         }
@@ -654,16 +653,16 @@ public class NotesActivity extends Activity {
         if (selectedFolder == null || !selectedFolder.isDirectory()) selectedFolder = root;
         File target = NoteStore.createUntitledAudio(this, selectedFolder);
         if (target == null) {
-            Toast.makeText(this, R.string.comment_audio_recording_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.comment_audio_recording_failed,
+                    PillNotifications.LENGTH_SHORT).show();
             return;
         }
         CommentAudioRecorder recorder = new CommentAudioRecorder();
         if (!recorder.start(target)) {
             //noinspection ResultOfMethodCallIgnored
             target.delete();
-            Toast.makeText(this, R.string.comment_audio_recording_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.comment_audio_recording_failed,
+                    PillNotifications.LENGTH_SHORT).show();
             return;
         }
         audioPlayer.stop();
@@ -673,8 +672,8 @@ public class NotesActivity extends Activity {
         audioHandler.removeCallbacks(audioSampler);
         audioHandler.postDelayed(audioSampler, 60L);
         updateAudioRecordButton();
-        Toast.makeText(this, R.string.comment_audio_recording,
-                Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, R.string.comment_audio_recording,
+                PillNotifications.LENGTH_SHORT).show();
     }
 
     private void stopAudioRecording() {
@@ -693,16 +692,16 @@ public class NotesActivity extends Activity {
             if (!waveform.isEmpty()) AudioWaveform.writeSidecar(file, waveform);
             expandedFolders.add(canonical(selectedFolder));
             renderTree();
-            Toast.makeText(this, R.string.notes_audio_saved,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_audio_saved,
+                    PillNotifications.LENGTH_SHORT).show();
         } else {
             recordingSamples.clear();
             if (file != null) {
                 //noinspection ResultOfMethodCallIgnored
                 file.delete();
             }
-            Toast.makeText(this, R.string.comment_audio_recording_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.comment_audio_recording_failed,
+                    PillNotifications.LENGTH_SHORT).show();
             renderTree();
         }
     }
@@ -1350,8 +1349,8 @@ public class NotesActivity extends Activity {
                     String text = input.getText() == null
                             ? "" : input.getText().toString().trim();
                     if (text.isEmpty()) {
-                        Toast.makeText(NotesActivity.this, R.string.reminder_empty,
-                                Toast.LENGTH_SHORT).show();
+                        PillNotifications.makeText(NotesActivity.this, R.string.reminder_empty,
+                                PillNotifications.LENGTH_SHORT).show();
                         return;
                     }
                     String date = String.format(Locale.US, "%04d-%02d-%02d",
@@ -1390,8 +1389,8 @@ public class NotesActivity extends Activity {
         }
         File created = NoteStore.createReminder(this, parent, text, date, time);
         if (created == null) {
-            Toast.makeText(this, R.string.reminder_save_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.reminder_save_failed,
+                    PillNotifications.LENGTH_SHORT).show();
             return false;
         }
         if (editFile != null) {
@@ -1402,8 +1401,8 @@ public class NotesActivity extends Activity {
         expandedFolders.add(canonical(parent));
         renderTree();
         requestNotificationPermissionIfNeeded();
-        Toast.makeText(this, editFile == null ? R.string.reminder_created
-                : R.string.reminder_created, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, editFile == null ? R.string.reminder_created
+                : R.string.reminder_created, PillNotifications.LENGTH_SHORT).show();
         return true;
     }
 
@@ -1421,7 +1420,7 @@ public class NotesActivity extends Activity {
         ReminderScheduler.cancel(this, note);
         File moved = NoteStore.moveToTrash(this, note);
         if (moved != null) {
-            Toast.makeText(this, R.string.reminder_completed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.reminder_completed, PillNotifications.LENGTH_SHORT).show();
         }
         renderTree();
     }
@@ -1623,7 +1622,7 @@ public class NotesActivity extends Activity {
         } catch (Exception e) {
             pendingPhotoTemp = null;
             pendingPhotoFolder = null;
-            Toast.makeText(this, R.string.notes_photo_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_photo_failed, PillNotifications.LENGTH_SHORT).show();
         }
     }
 
@@ -1671,9 +1670,9 @@ public class NotesActivity extends Activity {
         if (saved != null) {
             expandedFolders.add(canonical(folder));
             renderTree();
-            Toast.makeText(this, R.string.notes_photo_saved, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_photo_saved, PillNotifications.LENGTH_SHORT).show();
         } else if (resultCode == RESULT_OK) {
-            Toast.makeText(this, R.string.notes_photo_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_photo_failed, PillNotifications.LENGTH_SHORT).show();
         }
     }
 
@@ -1798,7 +1797,7 @@ public class NotesActivity extends Activity {
         }
         if (!transcribingAudioPaths.add(audio.path)) return;
         if (view != null) view.setTranscribing(true);
-        Toast.makeText(this, R.string.comment_audio_transcribing, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, R.string.comment_audio_transcribing, PillNotifications.LENGTH_SHORT).show();
         LocalWhisper.transcribeAsync(this, audio.path, new LocalWhisper.Callback() {
             @Override
             public void onResult(String text) {
@@ -1809,9 +1808,9 @@ public class NotesActivity extends Activity {
                     if (current != null) current.setTranscribing(false);
                     String transcript = text == null ? "" : text.trim();
                     if (transcript.isEmpty()) {
-                        Toast.makeText(NotesActivity.this,
+                        PillNotifications.makeText(NotesActivity.this,
                                 R.string.comment_audio_transcribe_empty,
-                                Toast.LENGTH_SHORT).show();
+                                PillNotifications.LENGTH_SHORT).show();
                         return;
                     }
                     File folder = audioFile.getParentFile();
@@ -1819,16 +1818,16 @@ public class NotesActivity extends Activity {
                     File created = NoteStore.createNote(NotesActivity.this,
                             folder, transcript);
                     if (created == null) {
-                        Toast.makeText(NotesActivity.this,
-                                R.string.notes_create_failed, Toast.LENGTH_SHORT).show();
+                        PillNotifications.makeText(NotesActivity.this,
+                                R.string.notes_create_failed, PillNotifications.LENGTH_SHORT).show();
                         return;
                     }
                     NoteStore.write(created, transcript + "\n");
                     expandedFolders.add(canonical(folder));
                     renderTree();
-                    Toast.makeText(NotesActivity.this,
+                    PillNotifications.makeText(NotesActivity.this,
                             R.string.notes_transcription_created,
-                            Toast.LENGTH_SHORT).show();
+                            PillNotifications.LENGTH_SHORT).show();
                 });
             }
 
@@ -1843,7 +1842,7 @@ public class NotesActivity extends Activity {
                     if (message != null && !message.trim().isEmpty()) {
                         error += ": " + message;
                     }
-                    Toast.makeText(NotesActivity.this, error, Toast.LENGTH_LONG).show();
+                    PillNotifications.makeText(NotesActivity.this, error, PillNotifications.LENGTH_LONG).show();
                 });
             }
         });
@@ -2034,8 +2033,8 @@ public class NotesActivity extends Activity {
             startActivityForResult(intent, REQUEST_IMPORT_NOTES);
         } catch (Exception e) {
             AppLog.log("NOTES", "import picker failed: " + e);
-            Toast.makeText(this, R.string.notes_import_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_import_failed,
+                    PillNotifications.LENGTH_SHORT).show();
         }
     }
 
@@ -2065,16 +2064,16 @@ public class NotesActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 if (finalResult == null || !finalResult.success) {
                     AppLog.log("NOTES", "import result failed uri=" + uri);
-                    Toast.makeText(this, R.string.notes_import_failed,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(this, R.string.notes_import_failed,
+                            PillNotifications.LENGTH_SHORT).show();
                     return;
                 }
                 AppLog.log("NOTES", "import result files=" + finalResult.files
                         + " folders=" + finalResult.folders
                         + " skipped=" + finalResult.skipped + " uri=" + uri);
                 if (finalResult.total() == 0) {
-                    Toast.makeText(this, R.string.notes_import_empty,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(this, R.string.notes_import_empty,
+                            PillNotifications.LENGTH_SHORT).show();
                     return;
                 }
                 if (searchActive) closeSearch();
@@ -2082,8 +2081,8 @@ public class NotesActivity extends Activity {
                 if (root != null) expandedFolders.add(canonical(root));
                 renderTree();
                 ReminderScheduler.rescheduleAll(this);
-                Toast.makeText(this, getString(R.string.notes_import_done,
-                        finalResult.total()), Toast.LENGTH_SHORT).show();
+                PillNotifications.makeText(this, getString(R.string.notes_import_done,
+                        finalResult.total()), PillNotifications.LENGTH_SHORT).show();
             });
         }, "notes-import").start();
     }
@@ -2126,8 +2125,8 @@ public class NotesActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 exportButton.setEnabled(true);
                 if (!ok || result == null) {
-                    Toast.makeText(this, R.string.notes_export_failed,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(this, R.string.notes_export_failed,
+                            PillNotifications.LENGTH_SHORT).show();
                     return;
                 }
                 shareNotesArchive(result);
@@ -2216,8 +2215,8 @@ public class NotesActivity extends Activity {
             }
             startActivity(chooser);
         } catch (Exception e) {
-            Toast.makeText(this, R.string.notes_export_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_export_failed,
+                    PillNotifications.LENGTH_SHORT).show();
         }
     }
 
@@ -2252,7 +2251,7 @@ public class NotesActivity extends Activity {
         if (selectedFolder == null || !selectedFolder.isDirectory()) selectedFolder = root;
         File created = NoteStore.createUntitledCanvas(this, selectedFolder);
         if (created == null) {
-            Toast.makeText(this, R.string.notes_create_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_create_failed, PillNotifications.LENGTH_SHORT).show();
             return;
         }
         expandedFolders.add(canonical(selectedFolder));
@@ -2277,7 +2276,7 @@ public class NotesActivity extends Activity {
         if (selectedFolder == null || !selectedFolder.isDirectory()) selectedFolder = root;
         File created = NoteStore.createUntitledNote(this, selectedFolder);
         if (created == null) {
-            Toast.makeText(this, R.string.notes_create_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_create_failed, PillNotifications.LENGTH_SHORT).show();
             return;
         }
         expandedFolders.add(canonical(selectedFolder));
@@ -2321,8 +2320,8 @@ public class NotesActivity extends Activity {
                         created = NoteStore.createNote(this, selectedFolder, name);
                     }
                     if (created == null) {
-                        Toast.makeText(this, R.string.notes_create_failed,
-                                Toast.LENGTH_SHORT).show();
+                        PillNotifications.makeText(this, R.string.notes_create_failed,
+                                PillNotifications.LENGTH_SHORT).show();
                         return;
                     }
                     dialog.dismiss();
@@ -2521,8 +2520,8 @@ public class NotesActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (exported == null) {
-                    Toast.makeText(this, R.string.notes_export_note_failed,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(this, R.string.notes_export_note_failed,
+                            PillNotifications.LENGTH_SHORT).show();
                     return;
                 }
                 AppLog.log("NOTES", "note exported file=" + exported.getName());
@@ -2562,8 +2561,8 @@ public class NotesActivity extends Activity {
             }
             startActivity(chooser);
         } catch (Exception e) {
-            Toast.makeText(this, R.string.notes_export_note_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_export_note_failed,
+                    PillNotifications.LENGTH_SHORT).show();
         }
     }
 
@@ -2572,8 +2571,8 @@ public class NotesActivity extends Activity {
         boolean directory = file.isDirectory();
         File restored = NoteStore.restoreFromTrash(this, file);
         if (restored == null) {
-            Toast.makeText(this, R.string.trash_restore_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.trash_restore_failed,
+                    PillNotifications.LENGTH_SHORT).show();
             return;
         }
         if (directory) {
@@ -2583,7 +2582,7 @@ public class NotesActivity extends Activity {
         }
         File parent = restored.getParentFile();
         if (parent != null) expandedFolders.add(canonical(parent));
-        Toast.makeText(this, R.string.trash_restored, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, R.string.trash_restored, PillNotifications.LENGTH_SHORT).show();
         renderTree();
     }
 
@@ -2592,8 +2591,8 @@ public class NotesActivity extends Activity {
         List<File> folders = new ArrayList<>();
         collectMoveFolders(root, file, folders);
         if (folders.isEmpty()) {
-            Toast.makeText(this, R.string.notes_no_other_folders,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_no_other_folders,
+                    PillNotifications.LENGTH_SHORT).show();
             return;
         }
         Collections.sort(folders, (left, right) ->
@@ -2631,8 +2630,8 @@ public class NotesActivity extends Activity {
         File moved = NoteStore.moveToFolder(this, file, destination);
         if (moved == null) {
             if (reminder) ReminderScheduler.schedule(this, file);
-            Toast.makeText(this, R.string.notes_move_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_move_failed,
+                    PillNotifications.LENGTH_SHORT).show();
             return;
         }
         if (directory) {
@@ -2658,7 +2657,7 @@ public class NotesActivity extends Activity {
             ReminderScheduler.schedule(this, moved);
         }
         expandedFolders.add(canonical(destination));
-        Toast.makeText(this, R.string.notes_moved, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, R.string.notes_moved, PillNotifications.LENGTH_SHORT).show();
         renderTree();
     }
 
@@ -2730,8 +2729,8 @@ public class NotesActivity extends Activity {
                         }
                         renderTree();
                     } else {
-                        Toast.makeText(this, R.string.notes_rename_failed,
-                                Toast.LENGTH_SHORT).show();
+                        PillNotifications.makeText(this, R.string.notes_rename_failed,
+                                PillNotifications.LENGTH_SHORT).show();
                     }
                     dialog.dismiss();
                 }));
@@ -2787,16 +2786,16 @@ public class NotesActivity extends Activity {
                         ReminderScheduler.cancel(this, file);
                         NoteStore.delete(file);
                         removed = true;
-                        Toast.makeText(this, R.string.trash_deleted,
-                                Toast.LENGTH_SHORT).show();
+                        PillNotifications.makeText(this, R.string.trash_deleted,
+                                PillNotifications.LENGTH_SHORT).show();
                     } else {
                         if (NoteStore.isReminderFile(file)) {
                             ReminderScheduler.cancel(this, file);
                         }
                         removed = NoteStore.moveToTrash(this, file) != null;
                         if (removed) {
-                            Toast.makeText(this, R.string.notes_moved_to_trash,
-                                    Toast.LENGTH_SHORT).show();
+                            PillNotifications.makeText(this, R.string.notes_moved_to_trash,
+                                    PillNotifications.LENGTH_SHORT).show();
                         }
                     }
                     if (removed && containedSelection) selectedFolder = root;

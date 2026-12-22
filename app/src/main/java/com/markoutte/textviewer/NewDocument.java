@@ -3,7 +3,6 @@ package com.markoutte.textviewer;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.widget.Toast;
 
 import java.io.File;
 import java.io.IOException;
@@ -41,8 +40,8 @@ final class NewDocument {
             file = createTemporaryFile(activity);
         } catch (Exception e) {
             AppLog.log("FILE", "new document create failed: " + e);
-            Toast.makeText(activity, R.string.new_document_create_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(activity, R.string.new_document_create_failed,
+                    PillNotifications.LENGTH_SHORT).show();
             return;
         }
         AppLog.log("FILE", "new document created path=" + file.getAbsolutePath());
@@ -56,8 +55,8 @@ final class NewDocument {
             AppLog.log("FILE", "new document open failed: " + e);
             //noinspection ResultOfMethodCallIgnored
             file.delete();
-            Toast.makeText(activity, R.string.new_document_create_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(activity, R.string.new_document_create_failed,
+                    PillNotifications.LENGTH_SHORT).show();
         }
     }
 

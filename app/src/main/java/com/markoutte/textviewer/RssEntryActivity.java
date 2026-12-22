@@ -23,7 +23,6 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -254,8 +253,8 @@ public class RssEntryActivity extends Activity {
             } catch (Exception failure) {
                 AppLog.log("RSS", "article link open failed url=" + value
                         + " error=" + failure);
-                Toast.makeText(this, R.string.rss_link_open_failed,
-                        Toast.LENGTH_SHORT).show();
+                PillNotifications.makeText(this, R.string.rss_link_open_failed,
+                        PillNotifications.LENGTH_SHORT).show();
             }
             return true;
         }
@@ -312,7 +311,7 @@ public class RssEntryActivity extends Activity {
             text = title;
         }
         if (text.isEmpty()) {
-            Toast.makeText(this, R.string.share_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.share_failed, PillNotifications.LENGTH_SHORT).show();
             return;
         }
         Intent send = new Intent(Intent.ACTION_SEND);
@@ -325,7 +324,7 @@ public class RssEntryActivity extends Activity {
         } catch (Exception failure) {
             AppLog.log("RSS", "entry share failed id=" + entryId
                     + " error=" + failure);
-            Toast.makeText(this, R.string.share_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.share_failed, PillNotifications.LENGTH_SHORT).show();
         }
     }
 
@@ -345,8 +344,8 @@ public class RssEntryActivity extends Activity {
         } catch (Exception failure) {
             AppLog.log("RSS", "internal browser launch failed url=" + value
                     + " error=" + failure);
-            Toast.makeText(this, R.string.rss_link_open_failed,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.rss_link_open_failed,
+                    PillNotifications.LENGTH_SHORT).show();
         }
     }
 
@@ -556,7 +555,7 @@ public class RssEntryActivity extends Activity {
         entry.readAt = System.currentTimeMillis();
         updateMarkReadButton();
         AppLog.log("RSS", "entry marked read id=" + entryId);
-        Toast.makeText(this, R.string.rss_marked_read, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, R.string.rss_marked_read, PillNotifications.LENGTH_SHORT).show();
         if (!navigateEntry(1)) {
             AppLog.log("RSS", "entry marked read no next id=" + entryId);
             finish();
@@ -586,8 +585,8 @@ public class RssEntryActivity extends Activity {
         entry.saved = !entry.saved;
         RssStore.setEntrySaved(this, entry.id, entry.saved);
         updateFavoriteButton();
-        Toast.makeText(this, entry.saved ? R.string.rss_favorite_added
-                : R.string.rss_favorite_removed, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, entry.saved ? R.string.rss_favorite_added
+                : R.string.rss_favorite_removed, PillNotifications.LENGTH_SHORT).show();
         AppLog.log("RSS", "favorite toggled id=" + entry.id + " saved=" + entry.saved);
         if (entry.saved) {
             File htmlFile = RssStore.articleHtmlFile(this, entryId);
@@ -693,7 +692,7 @@ public class RssEntryActivity extends Activity {
         if (entry == null || loadingSummary) return;
         final String text = firstNonEmpty(entry.extractedText, entry.content, entry.summary);
         if (text == null || text.trim().isEmpty()) {
-            Toast.makeText(this, R.string.rss_entry_summary_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.rss_entry_summary_failed, PillNotifications.LENGTH_SHORT).show();
             return;
         }
         if (!QwenModel.isInstalled(this)) {
@@ -705,8 +704,8 @@ public class RssEntryActivity extends Activity {
 
     private void showQwenDownloadDialog() {
         if (QwenModel.isDownloading()) {
-            Toast.makeText(this, getString(R.string.rss_qwen_downloading,
-                    Math.max(0, QwenModel.getPercent())), Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, getString(R.string.rss_qwen_downloading,
+                    Math.max(0, QwenModel.getPercent())), PillNotifications.LENGTH_SHORT).show();
             return;
         }
         new AlertDialog.Builder(this)
@@ -734,13 +733,13 @@ public class RssEntryActivity extends Activity {
             public void onFinished(boolean success) {
                 if (isFinishing() || isDestroyed()) return;
                 if (success) {
-                    Toast.makeText(RssEntryActivity.this, R.string.rss_qwen_downloaded,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(RssEntryActivity.this, R.string.rss_qwen_downloaded,
+                            PillNotifications.LENGTH_SHORT).show();
                     startArticleSummary();
                 } else {
                     summaryBox.setVisibility(android.view.View.GONE);
-                    Toast.makeText(RssEntryActivity.this, R.string.rss_qwen_download_failed,
-                            Toast.LENGTH_LONG).show();
+                    PillNotifications.makeText(RssEntryActivity.this, R.string.rss_qwen_download_failed,
+                            PillNotifications.LENGTH_LONG).show();
                 }
             }
         });
@@ -750,7 +749,7 @@ public class RssEntryActivity extends Activity {
         if (loadingSummary || entry == null) return;
         final String text = firstNonEmpty(entry.extractedText, entry.content, entry.summary);
         if (text == null || text.trim().isEmpty()) {
-            Toast.makeText(this, R.string.rss_entry_summary_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.rss_entry_summary_failed, PillNotifications.LENGTH_SHORT).show();
             return;
         }
         loadingSummary = true;
@@ -783,8 +782,8 @@ public class RssEntryActivity extends Activity {
                     AppLog.log("RSS", "entry summary shown id=" + id);
                 } else {
                     summaryBox.setVisibility(android.view.View.GONE);
-                    Toast.makeText(RssEntryActivity.this,
-                            R.string.rss_entry_summary_failed, Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(RssEntryActivity.this,
+                            R.string.rss_entry_summary_failed, PillNotifications.LENGTH_SHORT).show();
                 }
             });
         }, "rss-entry-summary").start();
@@ -816,7 +815,7 @@ public class RssEntryActivity extends Activity {
         final String link = entry.link == null ? "" : entry.link.trim();
         if (link.isEmpty()) {
             if (fromPull) contentFrame.setRefreshing(false);
-            Toast.makeText(this, R.string.rss_load_text_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.rss_load_text_failed, PillNotifications.LENGTH_SHORT).show();
             return;
         }
         loading = true;
@@ -853,8 +852,8 @@ public class RssEntryActivity extends Activity {
                     showEntryContent();
                     setFullLoadingUi(false);
                     contentFrame.setRefreshing(false);
-                    Toast.makeText(this, R.string.rss_text_loaded,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(this, R.string.rss_text_loaded,
+                            PillNotifications.LENGTH_SHORT).show();
                 } else {
                     String message = getString(R.string.rss_load_text_failed);
                     if (failure != null && !failure.trim().isEmpty()) {
@@ -865,7 +864,7 @@ public class RssEntryActivity extends Activity {
                     showEntryContent();
                     setFullLoadingUi(false);
                     contentFrame.setRefreshing(false);
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                    PillNotifications.makeText(this, message, PillNotifications.LENGTH_LONG).show();
                 }
             });
         }, "rss-article").start();
@@ -1260,6 +1259,7 @@ public class RssEntryActivity extends Activity {
         }
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();
+        ButtonHints.install(dialog);
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);

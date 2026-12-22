@@ -14,7 +14,6 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -589,9 +588,9 @@ final class PdfDocumentCache {
                             .setPositiveButton(R.string.cached_data_clear_all,
                                     (confirm, which) -> {
                                         clearAll(activity);
-                                        Toast.makeText(activity,
+                                        PillNotifications.makeText(activity,
                                                 R.string.cached_data_cleared,
-                                                Toast.LENGTH_SHORT).show();
+                                                PillNotifications.LENGTH_SHORT).show();
                                         populateManager(activity, list, totalView, dialog);
                                     })
                             .setNegativeButton(android.R.string.cancel, null)
@@ -706,8 +705,8 @@ final class PdfDocumentCache {
                     .setMessage(R.string.cached_data_delete_confirm_message)
                     .setPositiveButton(R.string.cached_data_delete, (confirm, which) -> {
                         delete(activity, entry);
-                        Toast.makeText(activity, R.string.cached_data_deleted,
-                                Toast.LENGTH_SHORT).show();
+                        PillNotifications.makeText(activity, R.string.cached_data_deleted,
+                                PillNotifications.LENGTH_SHORT).show();
                         populateManager(activity, list, totalView, dialog);
                     })
                     .setNegativeButton(android.R.string.cancel, null)

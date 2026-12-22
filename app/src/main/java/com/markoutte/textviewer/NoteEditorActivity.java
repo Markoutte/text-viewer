@@ -24,7 +24,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -67,7 +66,7 @@ public class NoteEditorActivity extends Activity {
         noteFile = path == null ? null : new File(path);
         if (noteFile == null || !NoteStore.isInside(root, noteFile)
                 || !NoteStore.isNoteFile(noteFile)) {
-            Toast.makeText(this, R.string.notes_open_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_open_failed, PillNotifications.LENGTH_SHORT).show();
             finish();
             return;
         }
@@ -397,8 +396,8 @@ public class NoteEditorActivity extends Activity {
                 if (clipboard != null) {
                     clipboard.setPrimaryClip(ClipData.newPlainText(
                             getString(R.string.note_copied), text == null ? "" : text));
-                    Toast.makeText(NoteEditorActivity.this, R.string.note_copied,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(NoteEditorActivity.this, R.string.note_copied,
+                            PillNotifications.LENGTH_SHORT).show();
                 }
             });
         }

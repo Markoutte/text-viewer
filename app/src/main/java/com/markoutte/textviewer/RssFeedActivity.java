@@ -26,7 +26,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -775,7 +774,7 @@ public class RssFeedActivity extends Activity {
                 + " moved=" + movingIds.size()
                 + " newRows=" + (newList == null ? -1 : newList.getChildCount())
                 + " readRows=" + (readList == null ? -1 : readList.getChildCount()));
-        Toast.makeText(this, R.string.rss_marked_read, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, R.string.rss_marked_read, PillNotifications.LENGTH_SHORT).show();
     }
 
     @Override
@@ -821,7 +820,7 @@ public class RssFeedActivity extends Activity {
         setScrollsRefreshing(true);
         AppLog.log("RSS", "single feed refresh start feed=" + feedId
                 + " source=pull");
-        Toast.makeText(this, R.string.rss_refreshing, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, R.string.rss_refreshing, PillNotifications.LENGTH_SHORT).show();
         RssFetcher.refreshFeed(this, feedId, new RssFetcher.RefreshListener() {
             @Override
             public void onProgress(int done, int total) {
@@ -833,8 +832,8 @@ public class RssFeedActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 setScrollsRefreshing(false);
                 AppLog.log("RSS", "single feed refresh cancelled feed=" + feedId);
-                Toast.makeText(RssFeedActivity.this, R.string.rss_refresh_cancelled,
-                        Toast.LENGTH_SHORT).show();
+                PillNotifications.makeText(RssFeedActivity.this, R.string.rss_refresh_cancelled,
+                        PillNotifications.LENGTH_SHORT).show();
             }
 
             @Override
@@ -848,7 +847,7 @@ public class RssFeedActivity extends Activity {
                 String message = failed > 0
                         ? getString(R.string.rss_refresh_done_failed, added, failed)
                         : getString(R.string.rss_refresh_done, added);
-                Toast.makeText(RssFeedActivity.this, message, Toast.LENGTH_SHORT).show();
+                PillNotifications.makeText(RssFeedActivity.this, message, PillNotifications.LENGTH_SHORT).show();
             }
         });
     }

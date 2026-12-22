@@ -199,8 +199,8 @@ final class QwenModel {
         //noinspection ResultOfMethodCallIgnored
         temp.delete();
         AppLog.log("RSS", "qwen model deleted path=" + file);
-        android.widget.Toast.makeText(context.getApplicationContext(),
-                R.string.whisper_models_deleted, android.widget.Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(context.getApplicationContext(),
+                R.string.whisper_models_deleted, PillNotifications.LENGTH_SHORT).show();
         WhisperModels.notifyModelsChanged();
         return true;
     }

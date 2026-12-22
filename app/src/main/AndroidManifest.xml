@@ -21,6 +21,7 @@
     </queries>
 
     <application
+        android:name=".EspApplication"
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:largeHeap="true"

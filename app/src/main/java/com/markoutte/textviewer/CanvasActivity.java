@@ -20,7 +20,6 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
-import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -60,7 +59,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         noteFile = path == null ? null : new File(path);
         if (noteFile == null || !NoteStore.isInside(notesRoot, noteFile)
                 || !NoteStore.isCanvasFile(noteFile)) {
-            Toast.makeText(this, R.string.notes_open_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.notes_open_failed, PillNotifications.LENGTH_SHORT).show();
             finish();
             return;
         }
@@ -356,7 +355,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     private void exportSvg() {
         String svg = canvas.buildSvg();
         if (svg == null || svg.isEmpty()) {
-            Toast.makeText(this, R.string.canvas_save_svg_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.canvas_save_svg_failed, PillNotifications.LENGTH_SHORT).show();
             return;
         }
         pendingSvg = svg;
@@ -371,7 +370,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
             startActivityForResult(create, REQUEST_SAVE_SVG);
         } catch (Exception e) {
             pendingSvg = null;
-            Toast.makeText(this, R.string.canvas_save_svg_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.canvas_save_svg_failed, PillNotifications.LENGTH_SHORT).show();
         }
     }
 
@@ -395,8 +394,8 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         } catch (Exception ignored) {
             // Report below.
         }
-        Toast.makeText(this, success ? R.string.canvas_save_svg_success
-                : R.string.canvas_save_svg_failed, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, success ? R.string.canvas_save_svg_success
+                : R.string.canvas_save_svg_failed, PillNotifications.LENGTH_SHORT).show();
     }
 
     private void scheduleSave() {

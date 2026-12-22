@@ -18,7 +18,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.File;
 import java.text.DateFormat;
@@ -657,7 +656,7 @@ final class CommentStore {
         } else {
             AppLog.log("COMMENTS", "launch unavailable docKey=" + documentKey
                     + " id=" + commentId);
-            Toast.makeText(activity, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(activity, R.string.location_unavailable, PillNotifications.LENGTH_SHORT).show();
             return;
         }
         try {
@@ -665,7 +664,7 @@ final class CommentStore {
             AppLog.log("COMMENTS", "launch started id=" + commentId);
         } catch (Exception failure) {
             AppLog.log("COMMENTS", "launch failed id=" + commentId + " error=" + failure);
-            Toast.makeText(activity, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(activity, R.string.location_unavailable, PillNotifications.LENGTH_SHORT).show();
         }
     }
 }

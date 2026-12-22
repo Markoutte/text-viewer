@@ -19,7 +19,6 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -312,8 +311,8 @@ final class AppLog {
                     clipboard.setPrimaryClip(ClipData.newPlainText(
                             activity.getString(R.string.event_log_title),
                             contentForCopy[0]));
-                    Toast.makeText(activity, R.string.event_log_copied,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(activity, R.string.event_log_copied,
+                            PillNotifications.LENGTH_SHORT).show();
                 }
             } catch (Throwable ignored) {
                 // Clipboard may be unavailable.
@@ -335,8 +334,8 @@ final class AppLog {
             String empty = activity.getString(R.string.event_log_empty);
             contentForCopy[0] = empty;
             textView.setText(empty);
-            Toast.makeText(activity, R.string.event_log_cleared,
-                    Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(activity, R.string.event_log_cleared,
+                    PillNotifications.LENGTH_SHORT).show();
         });
         closeButton.setOnClickListener(v -> dialog.dismiss());
         enabledCheck.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -345,6 +344,7 @@ final class AppLog {
         });
 
         dialog.show();
+        ButtonHints.install(dialog);
         Window window = dialog.getWindow();
         if (window != null) {
             WindowManager.LayoutParams params = window.getAttributes();

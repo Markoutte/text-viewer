@@ -87,7 +87,6 @@ import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -820,9 +819,7 @@ public class ViewerActivity extends Activity {
                 getWindow().setDecorFitsSystemWindows(false);
             }
             getWindow().addFlags(
-                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                            | android.view.WindowManager.LayoutParams
-                            .FLAG_LAYOUT_IN_SCREEN);
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
             android.view.WindowManager.LayoutParams windowParams =
                     getWindow().getAttributes();
             windowParams.layoutInDisplayCutoutMode =
@@ -1197,8 +1194,8 @@ public class ViewerActivity extends Activity {
                     restoredSourceHash = savedInstanceState.getByteArray("draft_source_hash");
                     restoredConflict = savedInstanceState.getBoolean("draft_conflict");
                 } catch (IOException e) {
-                    Toast.makeText(this, getString(R.string.save_failed, e.getMessage()),
-                            Toast.LENGTH_LONG).show();
+                    PillNotifications.makeText(this, getString(R.string.save_failed, e.getMessage()),
+                            PillNotifications.LENGTH_LONG).show();
                 }
             }
         }
@@ -1359,8 +1356,8 @@ public class ViewerActivity extends Activity {
         if (granted && action != null) {
             action.run();
         } else {
-            Toast.makeText(this, R.string.comment_audio_permission_denied,
-                    Toast.LENGTH_LONG).show();
+            PillNotifications.makeText(this, R.string.comment_audio_permission_denied,
+                    PillNotifications.LENGTH_LONG).show();
         }
     }
 
@@ -1943,7 +1940,7 @@ public class ViewerActivity extends Activity {
         }
         AppLog.log("VIEWER", "openLocation unavailable document=" + document
                 + " folder=" + folder + " folderUri=" + folderUri + " uri=" + uri);
-        Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, R.string.location_unavailable, PillNotifications.LENGTH_SHORT).show();
     }
 
     private static Uri parentDocumentUri(Uri documentUri) {
@@ -3310,7 +3307,7 @@ public class ViewerActivity extends Activity {
             if (restoredDraft != null && restoredSourceHash != null
                     && !Arrays.equals(restoredSourceHash, sha256(result.originalBytes))) {
                 restoredConflict = true;
-                Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+                PillNotifications.makeText(this, R.string.save_conflict, PillNotifications.LENGTH_LONG).show();
             }
             if (result.isBinary()) {
                 savedEditorText = null;
@@ -3324,8 +3321,8 @@ public class ViewerActivity extends Activity {
                         restoredDraft = null;
                         restoredSourceHash = null;
                         restoredConflict = false;
-                        Toast.makeText(this, R.string.draft_restore_failed,
-                                Toast.LENGTH_LONG).show();
+                        PillNotifications.makeText(this, R.string.draft_restore_failed,
+                                PillNotifications.LENGTH_LONG).show();
                     }
                 } else {
                     draftBytes = result.data.clone();
@@ -7359,9 +7356,9 @@ public class ViewerActivity extends Activity {
                 }
                 if (view == null || !transcribingAudios.add(audio)) return;
                 view.setTranscribing(true);
-                Toast.makeText(ViewerActivity.this,
+                PillNotifications.makeText(ViewerActivity.this,
                         R.string.comment_audio_transcribing,
-                        Toast.LENGTH_SHORT).show();
+                        PillNotifications.LENGTH_SHORT).show();
                 LocalWhisper.transcribeAsync(ViewerActivity.this, audio.path,
                         new LocalWhisper.Callback() {
                             @Override
@@ -7377,9 +7374,9 @@ public class ViewerActivity extends Activity {
                                 }
                                 String transcript = text == null ? "" : text.trim();
                                 if (transcript.isEmpty()) {
-                                    Toast.makeText(ViewerActivity.this,
+                                    PillNotifications.makeText(ViewerActivity.this,
                                             R.string.comment_audio_transcribe_empty,
-                                            Toast.LENGTH_SHORT).show();
+                                            PillNotifications.LENGTH_SHORT).show();
                                     return;
                                 }
                                 Editable editable = input.getText();
@@ -7404,8 +7401,8 @@ public class ViewerActivity extends Activity {
                                 if (message != null && !message.trim().isEmpty()) {
                                     error += ": " + message;
                                 }
-                                Toast.makeText(ViewerActivity.this, error,
-                                        Toast.LENGTH_LONG).show();
+                                PillNotifications.makeText(ViewerActivity.this, error,
+                                        PillNotifications.LENGTH_LONG).show();
                             }
                         });
             }
@@ -7565,14 +7562,14 @@ public class ViewerActivity extends Activity {
                     recordingSamples.clear();
                     audioHandler.postDelayed(samplerRef[0], 70L);
                 } else {
-                    Toast.makeText(ViewerActivity.this,
+                    PillNotifications.makeText(ViewerActivity.this,
                             R.string.comment_audio_recording_failed,
-                            Toast.LENGTH_SHORT).show();
+                            PillNotifications.LENGTH_SHORT).show();
                 }
             } catch (Exception e) {
-                Toast.makeText(ViewerActivity.this,
+                PillNotifications.makeText(ViewerActivity.this,
                         R.string.comment_audio_recording_failed,
-                        Toast.LENGTH_SHORT).show();
+                        PillNotifications.LENGTH_SHORT).show();
             }
         };
 
@@ -7598,9 +7595,9 @@ public class ViewerActivity extends Activity {
                     expandButton.performClick();
                 }
             } else {
-                Toast.makeText(ViewerActivity.this,
+                PillNotifications.makeText(ViewerActivity.this,
                         R.string.comment_audio_recording_failed,
-                        Toast.LENGTH_SHORT).show();
+                        PillNotifications.LENGTH_SHORT).show();
             }
         };
 
@@ -7749,6 +7746,7 @@ public class ViewerActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         dialog.show();
+        ButtonHints.install(dialog);
         prepareCommentEditorAppear(dialog, dialogRoot, content);
         Window window = dialog.getWindow();
         if (window != null) {
@@ -7965,6 +7963,7 @@ public class ViewerActivity extends Activity {
             }
         });
         dialog.show();
+        ButtonHints.install(dialog);
     }
 
     boolean removeCommentById(long commentId) {
@@ -8504,8 +8503,8 @@ public class ViewerActivity extends Activity {
         previewLoaded = false;
         updateEditorControls();
         renderContent(false);
-        Toast.makeText(this, R.string.external_resources_allowed,
-                Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, R.string.external_resources_allowed,
+                PillNotifications.LENGTH_SHORT).show();
     }
 
     private boolean refreshDraftPreview() {
@@ -8581,8 +8580,8 @@ public class ViewerActivity extends Activity {
             List<PdfTextExtractor.OutlineItem> outline = pdfSession == null
                     ? Collections.emptyList() : pdfSession.getOutline();
             if (outline.isEmpty()) {
-                Toast.makeText(this, R.string.markdown_no_headings,
-                        Toast.LENGTH_SHORT).show();
+                PillNotifications.makeText(this, R.string.markdown_no_headings,
+                        PillNotifications.LENGTH_SHORT).show();
                 return;
             }
             List<HeadingNode> roots = buildPdfHeadingTree(outline);
@@ -8627,8 +8626,8 @@ public class ViewerActivity extends Activity {
                 headings = parseMarkdownHeadings(value);
             }
             if (headings.isEmpty()) {
-                Toast.makeText(this, R.string.markdown_no_headings,
-                        Toast.LENGTH_SHORT).show();
+                PillNotifications.makeText(this, R.string.markdown_no_headings,
+                        PillNotifications.LENGTH_SHORT).show();
                 return;
             }
             List<HeadingNode> roots = buildHeadingTree(headings);
@@ -8821,6 +8820,7 @@ public class ViewerActivity extends Activity {
         }
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();
+        ButtonHints.install(dialog);
         if (window != null) {
             int width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(32),
                     dp(520));
@@ -9445,7 +9445,7 @@ public class ViewerActivity extends Activity {
             return;
         }
         if (!editing && !loadedEditable) {
-            Toast.makeText(this, R.string.edit_unavailable, Toast.LENGTH_LONG).show();
+            PillNotifications.makeText(this, R.string.edit_unavailable, PillNotifications.LENGTH_LONG).show();
             return;
         }
         if (!editing) ensureEditorInitialized();
@@ -11000,7 +11000,7 @@ public class ViewerActivity extends Activity {
                 return;
             }
         }
-        Toast.makeText(this, R.string.link_not_available, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(this, R.string.link_not_available, PillNotifications.LENGTH_SHORT).show();
     }
 
     private static File resolveRelativeLinkFile(File baseDir, String relativePath) {
@@ -12324,7 +12324,7 @@ public class ViewerActivity extends Activity {
         if (savedEditorText != null) ensureEditorInitialized();
         File temporaryDocument = saveAs ? null : temporaryNewDocumentFile();
         if (restoredConflict && !saveAs) {
-            Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+            PillNotifications.makeText(this, R.string.save_conflict, PillNotifications.LENGTH_LONG).show();
             notifyTodoInteractionFinished();
             return;
         }
@@ -12338,7 +12338,7 @@ public class ViewerActivity extends Activity {
                 startActivityForResult(create, REQUEST_SAVE_AS);
             } catch (android.content.ActivityNotFoundException e) {
                 pendingSaveAsAction = null;
-                Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show();
+                PillNotifications.makeText(this, R.string.no_file_picker, PillNotifications.LENGTH_LONG).show();
             }
             return;
         }
@@ -12394,7 +12394,7 @@ public class ViewerActivity extends Activity {
                 : localTarget != null && openedLocalFile != null
                 && localTarget.getAbsolutePath().equals(openedLocalFile.getAbsolutePath());
         if (restoredConflict && targetIsSource) {
-            Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+            PillNotifications.makeText(this, R.string.save_conflict, PillNotifications.LENGTH_LONG).show();
             return;
         }
         if (!loaded.isBinary()) ensureEditorInitialized();
@@ -12486,11 +12486,11 @@ public class ViewerActivity extends Activity {
                 if (destroyed) return;
                 saving = false;
                 if (finalConflict) {
-                    Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
+                    PillNotifications.makeText(this, R.string.save_conflict, PillNotifications.LENGTH_LONG).show();
                     notifyTodoInteractionFinished();
                 } else if (finalFailure != null) {
-                    Toast.makeText(this, getString(R.string.save_failed, finalFailure.getMessage()),
-                            Toast.LENGTH_LONG).show();
+                    PillNotifications.makeText(this, getString(R.string.save_failed, finalFailure.getMessage()),
+                            PillNotifications.LENGTH_LONG).show();
                     notifyTodoInteractionFinished();
                 } else {
                     final boolean changedSinceSnapshot = original.isBinary()
@@ -13013,6 +13013,7 @@ public class ViewerActivity extends Activity {
             if (!destroyed && !isFinishing()) showHeader();
         });
         dialog.show();
+        ButtonHints.install(dialog);
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -13301,7 +13302,7 @@ public class ViewerActivity extends Activity {
         if (failure != null) {
             ocrQueuedPages.remove(page);
             ocrDonePages.add(page);
-            Toast.makeText(this, R.string.ocr_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.ocr_failed, PillNotifications.LENGTH_SHORT).show();
             if (ocrQueuedPages.isEmpty()) {
                 if (progress != null) progress.hideIndicator();
             } else {
@@ -13327,7 +13328,7 @@ public class ViewerActivity extends Activity {
             ocrUiApply = 1;
             showOcrProgressUi();
             if (targetKind == Kind.IMAGE && lineCount == 0) {
-                Toast.makeText(this, R.string.ocr_no_text, Toast.LENGTH_SHORT).show();
+                PillNotifications.makeText(this, R.string.ocr_no_text, PillNotifications.LENGTH_SHORT).show();
             }
         }
         ocrQueuedPages.remove(page);
@@ -13386,6 +13387,7 @@ public class ViewerActivity extends Activity {
     private void showViewerMenu(View anchor) {
         boolean previewActive = isPreviewActive() || isHexEditing();
         PopupMenu popup = new PopupMenu(this, anchor);
+        popup.setGravity(Gravity.END);
         popup.getMenuInflater().inflate(R.menu.menu_viewer, popup.getMenu());
         popup.getMenu().findItem(R.id.action_find)
                 .setVisible(loaded != null && !loading
@@ -13549,7 +13551,7 @@ public class ViewerActivity extends Activity {
         try {
             startActivity(Intent.createChooser(send, getString(R.string.share)));
         } catch (Exception e) {
-            Toast.makeText(this, R.string.share_failed, Toast.LENGTH_SHORT).show();
+            PillNotifications.makeText(this, R.string.share_failed, PillNotifications.LENGTH_SHORT).show();
         }
     }
 
@@ -15459,8 +15461,8 @@ public class ViewerActivity extends Activity {
             outState.putByteArray("draft_source_hash", sha256(loaded.originalBytes));
             outState.putBoolean("draft_conflict", restoredConflict);
         } catch (IOException e) {
-            Toast.makeText(this, getString(R.string.save_failed, e.getMessage()),
-                    Toast.LENGTH_LONG).show();
+            PillNotifications.makeText(this, getString(R.string.save_failed, e.getMessage()),
+                    PillNotifications.LENGTH_LONG).show();
         }
     }
 

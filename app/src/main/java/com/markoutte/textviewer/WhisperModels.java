@@ -22,7 +22,6 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -481,10 +480,10 @@ final class WhisperModels {
 
                             @Override
                             public void onFinished(boolean success) {
-                                Toast.makeText(activity,
+                                PillNotifications.makeText(activity,
                                         success ? R.string.qwen_model_downloaded
                                                 : R.string.rss_qwen_download_failed,
-                                        Toast.LENGTH_SHORT).show();
+                                        PillNotifications.LENGTH_SHORT).show();
                             }
                         }));
                 actions.addView(download);
@@ -717,9 +716,9 @@ final class WhisperModels {
         DOWNLOADS.put(model.id, state);
         startDownloadService(appContext);
         notifyModelsChanged();
-        MAIN_HANDLER.post(() -> Toast.makeText(appContext,
+        MAIN_HANDLER.post(() -> PillNotifications.makeText(appContext,
                 R.string.whisper_models_downloading_background,
-                Toast.LENGTH_SHORT).show());
+                PillNotifications.LENGTH_SHORT).show());
         AppLog.log("WHISPER", "download start model=" + model.id + " url=" + model.url);
         showDownloadNotification(appContext, model, 0, false, false);
         new Thread(() -> {
@@ -918,10 +917,10 @@ final class WhisperModels {
                     if (failure != null && !failure.trim().isEmpty()) {
                         message += ": " + failure;
                     }
-                    Toast.makeText(appContext, message, Toast.LENGTH_LONG).show();
+                    PillNotifications.makeText(appContext, message, PillNotifications.LENGTH_LONG).show();
                 } else if (callback == null) {
-                    Toast.makeText(appContext, R.string.whisper_models_downloaded,
-                            Toast.LENGTH_SHORT).show();
+                    PillNotifications.makeText(appContext, R.string.whisper_models_downloaded,
+                            PillNotifications.LENGTH_SHORT).show();
                 }
                 if (callback != null) callback.onFinished(ok);
             });
@@ -1023,8 +1022,8 @@ final class WhisperModels {
             }
             prefs(context).edit().putString(KEY_DEFAULT, replacement.id).apply();
         }
-        Toast.makeText(context.getApplicationContext(),
-                R.string.whisper_models_deleted, Toast.LENGTH_SHORT).show();
+        PillNotifications.makeText(context.getApplicationContext(),
+                R.string.whisper_models_deleted, PillNotifications.LENGTH_SHORT).show();
         notifyModelsChanged();
         return true;
     }
