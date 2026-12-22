@@ -5,7 +5,7 @@
 
             <com.markoutte.textviewer.WrapHorizontalScrollView android:id="@+id/viewer_editor_hscroll" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true" android:scrollbars="horizontal">
 
-                <EditText android:id="@+id/viewer_editor" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/viewer_background" android:fontFamily="monospace" android:gravity="top|start" android:inputType="textMultiLine|textNoSuggestions" android:saveEnabled="false" android:textColor="@color/text_primary" android:textSize="15sp" android:paddingStart="24dp" android:paddingTop="0dp" android:paddingEnd="24dp" android:paddingBottom="24dp" />
+                <com.markoutte.textviewer.MarkdownEditText android:id="@+id/viewer_editor" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/viewer_background" android:fontFamily="monospace" android:gravity="top|start" android:inputType="textMultiLine|textNoSuggestions" android:saveEnabled="false" android:textColor="@color/text_primary" android:textSize="15sp" android:paddingStart="24dp" android:paddingTop="0dp" android:paddingEnd="24dp" android:paddingBottom="24dp" />
             </com.markoutte.textviewer.WrapHorizontalScrollView>
         </com.markoutte.textviewer.WhitespaceLayout>
 
@@ -39,6 +39,13 @@
         </LinearLayout>
 
     </FrameLayout>
+
+    <LinearLayout android:id="@+id/viewer_markdown_toolbar" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:background="@color/viewer_background" android:orientation="vertical" android:visibility="gone">
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/divider" />
+        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
+            <LinearLayout android:id="@+id/viewer_markdown_format_bar" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="6dp" android:paddingTop="4dp" android:paddingEnd="6dp" android:paddingBottom="4dp" />
+        </HorizontalScrollView>
+    </LinearLayout>
 
 
 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top" android:orientation="vertical"><LinearLayout android:id="@+id/viewer_header" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="8dp" android:paddingTop="8dp" android:paddingEnd="8dp" android:paddingBottom="4dp" android:background="@color/viewer_background">

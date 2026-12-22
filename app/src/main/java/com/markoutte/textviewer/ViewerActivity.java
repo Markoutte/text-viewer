@@ -36,6 +36,7 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.Layout;
+import android.text.Selection;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -490,6 +491,10 @@ public class ViewerActivity extends Activity {
     private byte[] draftBytes;
     private RelatedImages relatedImages;
     private boolean editing;
+    private View markdownToolbar;
+    private IconStepSliderView markdownHeadingControl;
+    private boolean markdownToolbarShown;
+    private int baseEditorPaddingBottom;
     private boolean saving;
     private Runnable pendingSaveAsAction;
     private boolean loading;
@@ -948,6 +953,13 @@ public class ViewerActivity extends Activity {
         });
         editor = findViewById(R.id.viewer_editor);
         editorLayout = findViewById(R.id.viewer_editor_layout);
+        if (editor instanceof MarkdownEditText) {
+            ((MarkdownEditText) editor).setOnEnterListener(
+                    this::handleMarkdownEditorEnter);
+        }
+        baseEditorPaddingBottom = editor.getPaddingBottom();
+        markdownToolbar = findViewById(R.id.viewer_markdown_toolbar);
+        buildMarkdownFormatBar(findViewById(R.id.viewer_markdown_format_bar));
         baseContentPaddingLeft = contentView.getPaddingLeft();
         baseContentPaddingTop = contentView.getPaddingTop();
         baseContentPaddingRight = contentView.getPaddingRight();
@@ -4804,8 +4816,10 @@ public class ViewerActivity extends Activity {
                     : (headerView != null ? headerView.getHeight() : 0);
             if (header <= 0) header = dp(56);
             int editorTop = header + dp(8);
+            int editorBottom = baseEditorPaddingBottom
+                    + (markdownToolbarShown ? dp(52) : 0);
             editor.setPaddingRelative(editor.getPaddingStart(), editorTop,
-                    editor.getPaddingEnd(), editor.getPaddingBottom());
+                    editor.getPaddingEnd(), editorBottom);
         }
     }
 
@@ -7790,11 +7804,225 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private void buildMarkdownFormatBar(LinearLayout bar) {
+        if (bar == null) return;
+        addMarkdownFormatButton(bar, R.drawable.ic_format_bold, R.string.note_bold,
+                () -> applyMarkdownInline("**"));
+        addMarkdownFormatButton(bar, R.drawable.ic_format_italic, R.string.note_italic,
+                () -> applyMarkdownInline("*"));
+        addMarkdownHeadingControl(bar);
+        addMarkdownFormatButton(bar, R.drawable.ic_format_bullet_list,
+                R.string.note_bullet_list, () -> applyMarkdownLineStyle("bullet"));
+        addMarkdownFormatButton(bar, R.drawable.ic_format_numbered_list,
+                R.string.note_numbered_list, () -> applyMarkdownLineStyle("numbered"));
+        addMarkdownFormatButton(bar, R.drawable.ic_format_quote, R.string.note_quote,
+                () -> applyMarkdownLineStyle("quote"));
+        addMarkdownFormatButton(bar, R.drawable.ic_format_code, R.string.note_code,
+                this::applyMarkdownCodeBlock);
+        addMarkdownFormatButton(bar, R.drawable.ic_format_todo, R.string.note_todo,
+                () -> applyMarkdownLineStyle("todo"));
+        addMarkdownFormatButton(bar, R.drawable.ic_format_table, R.string.note_table,
+                this::applyMarkdownTable);
+        addMarkdownFormatButton(bar, R.drawable.ic_format_link, R.string.note_link,
+                this::showMarkdownLinkDialog);
+    }
+
+    private void addMarkdownHeadingControl(LinearLayout bar) {
+        IconStepSliderView control = new IconStepSliderView(this);
+        control.setRange(0, 6, 1);
+        control.setValue(0);
+        control.setAcceleratingRepeat(true);
+        control.setOnValueChangeListener(level -> {
+            updateMarkdownHeadingControl(level);
+            applyMarkdownHeading(level);
+        });
+        bar.addView(control, new LinearLayout.LayoutParams(dp(54), dp(40)));
+        markdownHeadingControl = control;
+        updateMarkdownHeadingControl(0);
+    }
+
+    private void updateMarkdownHeadingControl(int level) {
+        if (markdownHeadingControl == null) return;
+        level = Math.max(0, Math.min(6, level));
+        markdownHeadingControl.setValue(level);
+        markdownHeadingControl.setTextLabel(level == 0 ? "P" : "H" + level);
+        markdownHeadingControl.setContentDescription(level == 0
+                ? getString(R.string.note_paragraph)
+                : getString(R.string.note_heading_level, level));
+    }
+
+    private void addMarkdownFormatButton(LinearLayout bar, int iconRes,
+                                         int descriptionRes, Runnable action) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(iconRes);
+        button.setColorFilter(color(R.color.text_primary));
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int padding = dp(9);
+        button.setPadding(padding, padding, padding, padding);
+        button.setContentDescription(getString(descriptionRes));
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless,
+                ripple, true)) {
+            button.setBackgroundResource(ripple.resourceId);
+        }
+        button.setFocusable(false);
+        button.setClickable(true);
+        button.setOnClickListener(v -> action.run());
+        bar.addView(button, new LinearLayout.LayoutParams(dp(42), dp(40)));
+    }
+
+    private boolean canFormatMarkdownSource() {
+        return !destroyed && loaded != null && kind == Kind.MARKDOWN
+                && showsTextEditor() && !saving && !loading;
+    }
+
+    private int[] markdownSelection(Editable text) {
+        int length = text.length();
+        int start = editor.getSelectionStart();
+        int end = editor.getSelectionEnd();
+        if (start < 0) start = length;
+        if (end < 0) end = length;
+        start = Math.max(0, Math.min(length, start));
+        end = Math.max(0, Math.min(length, end));
+        if (start > end) {
+            int swap = start;
+            start = end;
+            end = swap;
+        }
+        return new int[]{start, end};
+    }
+
+    private void applyMarkdownEdit(MarkdownSourceFormatter.Edit edit) {
+        if (edit == null || !canFormatMarkdownSource()) return;
+        ensureEditorInitialized();
+        Editable text = editor.getText();
+        int length = text.length();
+        int replaceStart = Math.max(0, Math.min(length, edit.replaceStart));
+        int replaceEnd = Math.max(replaceStart, Math.min(length, edit.replaceEnd));
+        text.replace(replaceStart, replaceEnd, edit.replacement);
+        int newLength = text.length();
+        int selectionStart = Math.max(0, Math.min(newLength, edit.selectionStart));
+        int selectionEnd = Math.max(0, Math.min(newLength, edit.selectionEnd));
+        Selection.setSelection(text, selectionStart, selectionEnd);
+        if (!editor.hasFocus()) editor.requestFocus();
+        syncMarkdownHeadingControlFromCursor();
+    }
+
+    private void applyMarkdownInline(String marker) {
+        if (!canFormatMarkdownSource()) return;
+        Editable text = editor.getText();
+        int[] selection = markdownSelection(text);
+        applyMarkdownEdit(MarkdownSourceFormatter.inline(
+                text.toString(), selection[0], selection[1], marker));
+    }
+
+    private boolean handleMarkdownEditorEnter() {
+        if (!canFormatMarkdownSource() || editor == null) return false;
+        Editable text = editor.getText();
+        if (text == null) return false;
+        int start = editor.getSelectionStart();
+        int end = editor.getSelectionEnd();
+        if (start < 0 || end < 0 || start != end) return false;
+        MarkdownSourceFormatter.Edit edit =
+                MarkdownSourceFormatter.enterTaskLine(text.toString(), start);
+        if (edit == null) return false;
+        applyMarkdownEdit(edit);
+        return true;
+    }
+
+    private void applyMarkdownHeading(int level) {
+        if (!canFormatMarkdownSource()) return;
+        Editable text = editor.getText();
+        int[] selection = markdownSelection(text);
+        applyMarkdownEdit(MarkdownSourceFormatter.heading(
+                text.toString(), selection[0], selection[1], level));
+    }
+
+    private void applyMarkdownLineStyle(String kind) {
+        if (!canFormatMarkdownSource()) return;
+        Editable text = editor.getText();
+        int[] selection = markdownSelection(text);
+        applyMarkdownEdit(MarkdownSourceFormatter.lineStyle(
+                text.toString(), selection[0], selection[1], kind));
+    }
+
+    private void applyMarkdownCodeBlock() {
+        if (!canFormatMarkdownSource()) return;
+        Editable text = editor.getText();
+        int[] selection = markdownSelection(text);
+        applyMarkdownEdit(MarkdownSourceFormatter.codeBlock(
+                text.toString(), selection[0], selection[1]));
+    }
+
+    private void applyMarkdownTable() {
+        if (!canFormatMarkdownSource()) return;
+        Editable text = editor.getText();
+        int[] selection = markdownSelection(text);
+        applyMarkdownEdit(MarkdownSourceFormatter.table(
+                text.toString(), selection[0], selection[1]));
+    }
+
+    private void showMarkdownLinkDialog() {
+        if (!canFormatMarkdownSource()) return;
+        Editable text = editor.getText();
+        final int[] selection = markdownSelection(text);
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setHint("https://");
+        FrameLayout wrapper = new FrameLayout(this);
+        int pad = dp(20);
+        wrapper.setPadding(pad, dp(6), pad, 0);
+        wrapper.addView(input, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.note_link)
+                .setView(wrapper)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    String url = input.getText() == null
+                            ? "" : input.getText().toString().trim();
+                    if (url.isEmpty() || !canFormatMarkdownSource()) return;
+                    Editable current = editor.getText();
+                    applyMarkdownEdit(MarkdownSourceFormatter.link(
+                            current.toString(), selection[0], selection[1], url));
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void syncMarkdownHeadingControlFromCursor() {
+        if (!markdownToolbarShown || markdownHeadingControl == null
+                || editor == null || editor.getText() == null) {
+            return;
+        }
+        int offset = editor.getSelectionStart();
+        if (offset < 0) offset = 0;
+        int level = MarkdownSourceFormatter.headingLevelAt(
+                editor.getText().toString(), offset);
+        updateMarkdownHeadingControl(level);
+    }
+
     private void updateEditorControls() {
         boolean dirty = isDirty();
         boolean canUndoNow = canUndo();
         boolean canRedoNow = canRedo();
         boolean showReload = documentChangeDetected && loaded != null && !loading;
+        boolean showMarkdownToolbar = loaded != null && !loading
+                && kind == Kind.MARKDOWN && showsTextEditor();
+        if (showMarkdownToolbar != markdownToolbarShown) {
+            markdownToolbarShown = showMarkdownToolbar;
+            if (markdownToolbar != null) {
+                markdownToolbar.setVisibility(
+                        showMarkdownToolbar ? View.VISIBLE : View.GONE);
+            }
+            if (bubbleContainer != null) {
+                bubbleContainer.setTranslationY(showMarkdownToolbar ? -dp(49) : 0f);
+            }
+            if (showMarkdownToolbar) syncMarkdownHeadingControlFromCursor();
+            applyTextReadingMetrics();
+        }
         if (bubbleContainer != null) {
             boolean showBubble = loaded != null && !loading
                     && (dirty || canUndoNow || canRedoNow || showReload);
@@ -8921,6 +9149,9 @@ public class ViewerActivity extends Activity {
                 }
                 editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
                 editorDragStarted = false;
+                if (markdownToolbarShown) {
+                    v.post(ViewerActivity.this::syncMarkdownHeadingControlFromCursor);
+                }
                 return false;
             }
             if (action == MotionEvent.ACTION_CANCEL) {
@@ -14062,10 +14293,17 @@ public class ViewerActivity extends Activity {
             }
         }
         if (bubbleContainer != null && bubbleContainer.getVisibility() == View.VISIBLE) {
-            if (x >= bubbleContainer.getLeft() && x <= bubbleContainer.getRight()
-                    && y >= bubbleContainer.getTop() && y <= bubbleContainer.getBottom()) {
+            float left = bubbleContainer.getLeft() + bubbleContainer.getTranslationX();
+            float top = bubbleContainer.getTop() + bubbleContainer.getTranslationY();
+            float right = left + bubbleContainer.getWidth();
+            float bottom = top + bubbleContainer.getHeight();
+            if (x >= left && x <= right && y >= top && y <= bottom) {
                 return false;
             }
+        }
+        if (markdownToolbar != null && markdownToolbar.getVisibility() == View.VISIBLE) {
+            float top = markdownToolbar.getTop() + markdownToolbar.getTranslationY();
+            if (y >= top) return false;
         }
         if (headerOverlay != null) {
             float headerBottom = headerOverlay.getHeight() - headerCollapseOffset;
