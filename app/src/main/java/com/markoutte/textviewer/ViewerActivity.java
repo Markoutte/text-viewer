@@ -455,6 +455,22 @@ public class ViewerActivity extends Activity {
     private EditText todoPillSearchInput;
     private boolean todoPillSearchActive;
     private boolean todoPillSearchUpdating;
+    private ValueAnimator todoPillWidthAnimator;
+    private WindowInsetsAnimation.Callback todoPillImeCallback;
+    private ValueAnimator todoPillImeFallbackAnimator;
+    private int todoPillImeBaselineHeight;
+    private float todoPillImeAnimatedHeight;
+    private float todoPillImeTargetHeight;
+    private boolean todoPillImeTracking;
+    private boolean todoPillImeGotProgress;
+    private long todoPillImeAnimStartMs;
+    private long todoPillWidthAnimStartMs;
+    private int todoPillImeSamples;
+    private int todoPillWidthSamples;
+    private final Runnable todoPillImeStopRunnable = () -> {
+        if (!todoPillSearchActive) finishTodoPillImeTracking();
+    };
+    private int todoPillCollapsedWidth;
     private String todoPillFilter = "open";
     private String todoPillSort = "file";
     private String todoPillQuery = "";
@@ -882,6 +898,7 @@ public class ViewerActivity extends Activity {
                 if ((right - left) != (oldRight - oldLeft)
                         || (bottom - top) != (oldBottom - oldTop)) {
                     updatePageControlOrientation();
+                    onTodoPillRootLayoutChanged();
                     if (kind == Kind.EPUB && webView != null) {
                         webView.postDelayed(
                                 ViewerActivity.this::refreshEpubPageControlFromView, 140L);
@@ -9723,18 +9740,352 @@ public class ViewerActivity extends Activity {
                         + JSONObject.quote(todoPillQuery) + ");", null);
     }
 
+    private float todoPillLayoutIme() {
+        if (screenRoot == null || todoPillImeBaselineHeight <= 0) return 0f;
+        return Math.max(0f, todoPillImeBaselineHeight - screenRoot.getHeight());
+    }
+
+    private void applyTodoPillImeTranslation() {
+        if (todoPill == null || !todoPillImeTracking) return;
+        todoPill.setTranslationY(todoPillLayoutIme() - todoPillImeAnimatedHeight);
+    }
+
+    private void cancelTodoPillImeFallback() {
+        ValueAnimator animator = todoPillImeFallbackAnimator;
+        todoPillImeFallbackAnimator = null;
+        if (animator != null) animator.cancel();
+    }
+
+    private void startTodoPillImeFallback(final float target) {
+        cancelTodoPillImeFallback();
+        final float from = todoPillImeAnimatedHeight;
+        AppLog.log("TODO", "search ime fallback start from=" + Math.round(from)
+                + " to=" + Math.round(target)
+                + " active=" + todoPillSearchActive
+                + " rootH=" + (screenRoot != null ? screenRoot.getHeight() : 0)
+                + " baseline=" + todoPillImeBaselineHeight);
+        if (Math.abs(target - from) < 1f) {
+            todoPillImeAnimatedHeight = target;
+            applyTodoPillImeTranslation();
+            if (!todoPillSearchActive) finishTodoPillImeTracking();
+            return;
+        }
+        // Compensate the layout resize in the very same frame before the first
+        // animator tick, otherwise the pill flashes at the new position.
+        applyTodoPillImeTranslation();
+        final ValueAnimator animator = ValueAnimator.ofFloat(from, target);
+        animator.setDuration(260L);
+        animator.setInterpolator(
+                new android.view.animation.PathInterpolator(0.2f, 0.2f, 0f, 1f));
+        animator.addUpdateListener(a -> {
+            if (todoPillImeFallbackAnimator != a) return;
+            todoPillImeAnimatedHeight = (Float) a.getAnimatedValue();
+            applyTodoPillImeTranslation();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (todoPillImeFallbackAnimator != animation) return;
+                todoPillImeFallbackAnimator = null;
+                todoPillImeAnimatedHeight = target;
+                applyTodoPillImeTranslation();
+                AppLog.log("TODO", "search ime fallback end animated="
+                        + Math.round(todoPillImeAnimatedHeight)
+                        + " trans=" + Math.round(todoPill != null
+                        ? todoPill.getTranslationY() : 0f));
+                if (!todoPillSearchActive) finishTodoPillImeTracking();
+            }
+        });
+        todoPillImeFallbackAnimator = animator;
+        animator.start();
+    }
+
+    private void onTodoPillRootLayoutChanged() {
+        if (!todoPillImeTracking || screenRoot == null) return;
+        float layoutIme = todoPillLayoutIme();
+        AppLog.log("TODO", "search layout rootH=" + screenRoot.getHeight()
+                + " layoutIme=" + Math.round(layoutIme)
+                + " animated=" + Math.round(todoPillImeAnimatedHeight)
+                + " trans=" + Math.round(todoPill != null
+                ? todoPill.getTranslationY() : 0f)
+                + " active=" + todoPillSearchActive
+                + " progress=" + todoPillImeGotProgress);
+        if (todoPillSearchActive) {
+            if (layoutIme <= 2f && todoPillImeAnimatedHeight > dp(80)) {
+                // Back (or another keyboard dismiss) hid the IME while the
+                // search field was still open: cancel the search together
+                // with the keyboard.
+                AppLog.log("TODO", "search ime hidden while active, close"
+                        + " animated=" + Math.round(todoPillImeAnimatedHeight));
+                closeTodoPillSearch();
+                if (todoPillImeTracking) {
+                    if (!todoPillImeGotProgress) {
+                        startTodoPillImeFallback(0f);
+                    } else {
+                        applyTodoPillImeTranslation();
+                    }
+                }
+                return;
+            }
+            if (todoPillImeGotProgress) {
+                if (layoutIme >= todoPillImeAnimatedHeight - 0.5f) {
+                    todoPillImeAnimatedHeight = layoutIme;
+                    todoPillImeTargetHeight = Math.max(todoPillImeTargetHeight, layoutIme);
+                }
+                applyTodoPillImeTranslation();
+            } else if (Math.abs(layoutIme - todoPillImeAnimatedHeight) > 1f) {
+                // Keyboard shown, hidden or resized while search stays active.
+                startTodoPillImeFallback(layoutIme);
+            } else {
+                applyTodoPillImeTranslation();
+            }
+        } else if (!todoPillImeGotProgress && todoPillImeAnimatedHeight > 1f
+                && layoutIme < todoPillImeAnimatedHeight - 1f) {
+            startTodoPillImeFallback(0f);
+        } else {
+            applyTodoPillImeTranslation();
+        }
+    }
+
+    private void finishTodoPillImeTracking() {
+        if (todoPillImeTracking) {
+            AppLog.log("TODO", "search ime tracking finish animated="
+                    + Math.round(todoPillImeAnimatedHeight)
+                    + " trans=" + Math.round(todoPill != null
+                    ? todoPill.getTranslationY() : 0f)
+                    + " rootH=" + (screenRoot != null ? screenRoot.getHeight() : 0));
+        }
+        cancelTodoPillImeFallback();
+        todoPillImeTracking = false;
+        todoPillImeGotProgress = false;
+        todoPillImeAnimatedHeight = 0f;
+        todoPillImeTargetHeight = 0f;
+        todoPillImeBaselineHeight = 0;
+        if (todoPill != null) {
+            todoPill.removeCallbacks(todoPillImeStopRunnable);
+            todoPill.setTranslationY(0f);
+        }
+        if (screenRoot != null) {
+            screenRoot.setWindowInsetsAnimationCallback(null);
+        }
+    }
+
+    private void startTodoPillImeTracking() {
+        if (screenRoot == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        finishTodoPillImeTracking();
+        todoPillImeBaselineHeight = screenRoot.getHeight();
+        todoPillImeAnimStartMs = SystemClock.uptimeMillis();
+        todoPillImeSamples = 0;
+        AppLog.log("TODO", "search ime tracking start rootH=" + todoPillImeBaselineHeight
+                + " overlayW=" + (todoPillOverlay != null
+                ? todoPillOverlay.getWidth() : 0)
+                + " pillW=" + (todoPill != null ? todoPill.getWidth() : 0));
+        todoPillImeAnimatedHeight = 0f;
+        todoPillImeTargetHeight = 0f;
+        todoPillImeTracking = true;
+        todoPillImeGotProgress = false;
+        if (todoPillImeCallback == null) {
+            todoPillImeCallback = new WindowInsetsAnimation.Callback(
+                    WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                @Override
+                public WindowInsetsAnimation.Bounds onStart(
+                        WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
+                    if (todoPillImeTracking
+                            && (animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                        todoPillImeAnimStartMs = SystemClock.uptimeMillis();
+                        todoPillImeSamples = 0;
+                        AppLog.log("TODO", "search ime anim start duration="
+                                + animation.getDurationMillis() + "ms"
+                                + " rootH=" + (screenRoot != null
+                                ? screenRoot.getHeight() : 0)
+                                + " layoutIme=" + Math.round(todoPillLayoutIme())
+                                + " animated=" + Math.round(todoPillImeAnimatedHeight)
+                                + " trans=" + Math.round(todoPill != null
+                                ? todoPill.getTranslationY() : 0f)
+                                + " frac=" + String.format(Locale.US, "%.3f",
+                                animation.getFraction())
+                                + " interp=" + String.format(Locale.US, "%.3f",
+                                animation.getInterpolatedFraction()));
+                    }
+                    return bounds;
+                }
+
+                @Override
+                public WindowInsets onProgress(WindowInsets insets,
+                                               List<WindowInsetsAnimation> runningAnimations) {
+                    if (!todoPillImeTracking) return insets;
+                    WindowInsetsAnimation imeAnim = null;
+                    for (WindowInsetsAnimation animation : runningAnimations) {
+                        if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                            imeAnim = animation;
+                            break;
+                        }
+                    }
+                    if (imeAnim != null) {
+                        todoPillImeGotProgress = true;
+                        cancelTodoPillImeFallback();
+                        todoPillImeAnimatedHeight = insets.getInsets(
+                                WindowInsets.Type.ime()).bottom;
+                        todoPillImeTargetHeight = Math.max(todoPillImeTargetHeight,
+                                todoPillImeAnimatedHeight);
+                        applyTodoPillImeTranslation();
+                        if (todoPillImeSamples < 100) {
+                            long elapsed = Math.max(0L,
+                                    SystemClock.uptimeMillis() - todoPillImeAnimStartMs);
+                            AppLog.log("TODO", "search ime progress t=" + elapsed + "ms"
+                                    + " frac=" + String.format(Locale.US, "%.3f",
+                                    imeAnim.getFraction())
+                                    + " interp=" + String.format(Locale.US, "%.3f",
+                                    imeAnim.getInterpolatedFraction())
+                                    + " ime=" + Math.round(todoPillImeAnimatedHeight)
+                                    + " layoutIme=" + Math.round(todoPillLayoutIme())
+                                    + " trans=" + Math.round(todoPill != null
+                                    ? todoPill.getTranslationY() : 0f)
+                                    + " rootH=" + (screenRoot != null
+                                    ? screenRoot.getHeight() : 0));
+                        }
+                        todoPillImeSamples++;
+                    }
+                    return insets;
+                }
+
+                @Override
+                public void onEnd(WindowInsetsAnimation animation) {
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
+                    if (!todoPillImeTracking) return;
+                    long elapsed = Math.max(0L,
+                            SystemClock.uptimeMillis() - todoPillImeAnimStartMs);
+                    AppLog.log("TODO", "search ime anim end t=" + elapsed + "ms"
+                            + " samples=" + todoPillImeSamples
+                            + " active=" + todoPillSearchActive
+                            + " ime=" + Math.round(todoPillImeAnimatedHeight)
+                            + " layoutIme=" + Math.round(todoPillLayoutIme())
+                            + " trans=" + Math.round(todoPill != null
+                            ? todoPill.getTranslationY() : 0f)
+                            + " rootH=" + (screenRoot != null
+                            ? screenRoot.getHeight() : 0));
+                    if (!todoPillSearchActive) {
+                        todoPillImeAnimatedHeight = 0f;
+                        applyTodoPillImeTranslation();
+                        finishTodoPillImeTracking();
+                    } else {
+                        applyTodoPillImeTranslation();
+                    }
+                }
+            };
+        }
+        screenRoot.setWindowInsetsAnimationCallback(todoPillImeCallback);
+        if (todoPill != null) todoPill.setTranslationY(0f);
+    }
+
+    private void cancelTodoPillWidthAnimation() {
+        ValueAnimator animator = todoPillWidthAnimator;
+        todoPillWidthAnimator = null;
+        if (animator != null) {
+            AppLog.log("TODO", "search width anim cancel w="
+                    + (todoPill != null ? todoPill.getWidth() : 0));
+            animator.cancel();
+        }
+    }
+
+    private void animateTodoPillWidth(int from, int to, final boolean opening,
+                                      final Runnable endAction) {
+        if (todoPill == null) return;
+        cancelTodoPillWidthAnimation();
+        FrameLayout.LayoutParams params =
+                (FrameLayout.LayoutParams) todoPill.getLayoutParams();
+        params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        params.leftMargin = 0;
+        params.rightMargin = 0;
+        params.width = from;
+        todoPill.setLayoutParams(params);
+        todoPillWidthAnimStartMs = SystemClock.uptimeMillis();
+        todoPillWidthSamples = 0;
+        AppLog.log("TODO", "search width anim start open=" + opening
+                + " from=" + from + " to=" + to
+                + " rootH=" + (screenRoot != null ? screenRoot.getHeight() : 0)
+                + " trans=" + Math.round(todoPill.getTranslationY()));
+        if (from == to) {
+            params.width = opening ? to : ViewGroup.LayoutParams.WRAP_CONTENT;
+            todoPill.setLayoutParams(params);
+            AppLog.log("TODO", "search width anim immediate width=" + to);
+            if (endAction != null) endAction.run();
+            return;
+        }
+        final ValueAnimator animator = ValueAnimator.ofInt(from, to);
+        animator.setDuration(300L);
+        animator.setInterpolator(
+                new android.view.animation.PathInterpolator(0.2f, 0.2f, 0f, 1f));
+        animator.addUpdateListener(animation -> {
+            if (todoPillWidthAnimator != animation) return;
+            int value = (Integer) animation.getAnimatedValue();
+            FrameLayout.LayoutParams lp =
+                    (FrameLayout.LayoutParams) todoPill.getLayoutParams();
+            lp.width = value;
+            todoPill.setLayoutParams(lp);
+            float fraction = to == from ? 1f
+                    : Math.max(0f, Math.min(1f,
+                    (value - from) / (float) (to - from)));
+            if (todoPillWidthSamples < 100) {
+                long elapsed = Math.max(0L,
+                        SystemClock.uptimeMillis() - todoPillWidthAnimStartMs);
+                AppLog.log("TODO", "search width anim t=" + elapsed + "ms"
+                        + " w=" + value + " frac="
+                        + String.format(Locale.US, "%.3f", fraction)
+                        + " trans=" + Math.round(todoPill.getTranslationY())
+                        + " rootH=" + (screenRoot != null
+                        ? screenRoot.getHeight() : 0));
+            }
+            todoPillWidthSamples++;
+            if (!opening) {
+                if (todoPillSearchInput != null) {
+                    todoPillSearchInput.setAlpha(1f - fraction);
+                    todoPillSearchInput.setTranslationX(dp(16) * fraction);
+                }
+                if (todoPillFilterButton != null) todoPillFilterButton.setAlpha(fraction);
+                if (todoPillSortButton != null) todoPillSortButton.setAlpha(fraction);
+                if (todoPillAddButton != null) todoPillAddButton.setAlpha(fraction);
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (todoPillWidthAnimator != animator) return;
+                todoPillWidthAnimator = null;
+                FrameLayout.LayoutParams lp =
+                        (FrameLayout.LayoutParams) todoPill.getLayoutParams();
+                lp.width = opening ? to : ViewGroup.LayoutParams.WRAP_CONTENT;
+                todoPill.setLayoutParams(lp);
+                long elapsed = Math.max(0L,
+                        SystemClock.uptimeMillis() - todoPillWidthAnimStartMs);
+                AppLog.log("TODO", "search width anim end open=" + opening
+                        + " t=" + elapsed + "ms w=" + todoPill.getWidth()
+                        + " samples=" + todoPillWidthSamples
+                        + " trans=" + Math.round(todoPill.getTranslationY())
+                        + " rootH=" + (screenRoot != null
+                        ? screenRoot.getHeight() : 0));
+                if (endAction != null) endAction.run();
+            }
+        });
+        todoPillWidthAnimator = animator;
+        animator.start();
+    }
+
+    private int todoPillTargetWidth() {
+        int overlayWidth = todoPillOverlay != null ? todoPillOverlay.getWidth() : 0;
+        if (overlayWidth <= 0) {
+            overlayWidth = getResources().getDisplayMetrics().widthPixels;
+        }
+        return Math.max(dp(160), overlayWidth - dp(16));
+    }
+
     private void openTodoPillSearch() {
         if (todoPillSearchActive || todoPill == null || todoPillSearchInput == null) return;
         todoPillSearchActive = true;
-        PillAnimation.animate(todoPill, true, () -> {
-            if (!todoPillSearchActive || todoPillSearchInput == null) return;
-            todoPillSearchInput.requestFocus();
-            InputMethodManager imm = (InputMethodManager) getSystemService(
-                    INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.showSoftInput(todoPillSearchInput, InputMethodManager.SHOW_IMPLICIT);
-            }
-        }, null);
+        int currentWidth = todoPill.getWidth() > 0 ? todoPill.getWidth()
+                : todoPill.getMeasuredWidth();
+        if (currentWidth <= 0) currentWidth = dp(168);
+        todoPillCollapsedWidth = currentWidth;
         if (todoPillFilterButton != null) todoPillFilterButton.setVisibility(View.GONE);
         if (todoPillSortButton != null) todoPillSortButton.setVisibility(View.GONE);
         if (todoPillAddButton != null) todoPillAddButton.setVisibility(View.GONE);
@@ -9743,23 +10094,42 @@ public class ViewerActivity extends Activity {
         todoPillSearchInput.setSelection(todoPillSearchInput.length());
         todoPillSearchUpdating = false;
         todoPillSearchInput.setVisibility(View.VISIBLE);
+        todoPillSearchInput.setAlpha(1f);
+        todoPillSearchInput.setTranslationX(0f);
         if (todoPillSearchButton != null) {
             todoPillSearchButton.setImageResource(R.drawable.ic_close);
             todoPillSearchButton.setContentDescription(getString(R.string.search_close));
             todoPillSearchButton.setPadding(dp(12), dp(12), dp(12), dp(12));
         }
-        FrameLayout.LayoutParams params =
-                (FrameLayout.LayoutParams) todoPill.getLayoutParams();
-        params.width = ViewGroup.LayoutParams.MATCH_PARENT;
-        params.leftMargin = dp(8);
-        params.rightMargin = dp(8);
-        todoPill.setLayoutParams(params);
-        todoPill.setPadding(dp(6), dp(6), dp(6), dp(6));
+        final int targetWidth = todoPillTargetWidth();
+        AppLog.log("TODO", "search open currentW=" + currentWidth
+                + " targetW=" + targetWidth
+                + " rootH=" + (screenRoot != null ? screenRoot.getHeight() : 0)
+                + " overlayW=" + (todoPillOverlay != null
+                ? todoPillOverlay.getWidth() : 0)
+                + " collapsedW=" + todoPillCollapsedWidth);
+        startTodoPillImeTracking();
+        animateTodoPillWidth(currentWidth, targetWidth, true, null);
+        boolean focused = todoPillSearchInput.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(
+                INPUT_METHOD_SERVICE);
+        boolean shown = imm != null
+                && imm.showSoftInput(todoPillSearchInput,
+                InputMethodManager.SHOW_IMPLICIT);
+        AppLog.log("TODO", "search open keyboard request focused=" + focused
+                + " requested=" + shown);
     }
 
     private void closeTodoPillSearch() {
         if (!todoPillSearchActive) return;
         todoPillSearchActive = false;
+        AppLog.log("TODO", "search close w=" + (todoPill != null
+                ? todoPill.getWidth() : 0)
+                + " rootH=" + (screenRoot != null ? screenRoot.getHeight() : 0)
+                + " ime=" + Math.round(todoPillImeAnimatedHeight)
+                + " trans=" + Math.round(todoPill != null
+                ? todoPill.getTranslationY() : 0f));
+        cancelTodoPillWidthAnimation();
         if (todoPillSearchInput != null) {
             todoPillSearchUpdating = true;
             todoPillSearchInput.setText("");
@@ -9769,8 +10139,10 @@ public class ViewerActivity extends Activity {
             if (imm != null) {
                 imm.hideSoftInputFromWindow(todoPillSearchInput.getWindowToken(), 0);
             }
+            AppLog.log("TODO", "search close keyboard hide requested");
             todoPillSearchInput.clearFocus();
-            todoPillSearchInput.setVisibility(View.GONE);
+            todoPillSearchInput.setAlpha(1f);
+            todoPillSearchInput.setTranslationX(0f);
         }
         if (!todoPillQuery.isEmpty()) {
             todoPillQuery = "";
@@ -9780,16 +10152,18 @@ public class ViewerActivity extends Activity {
             }
         }
         if (todoPill != null) {
-            PillAnimation.animate(todoPill, false, null, null);
             if (todoPillFilterButton != null) {
                 todoPillFilterButton.setVisibility(View.VISIBLE);
+                todoPillFilterButton.setAlpha(0f);
             }
             if (todoPillSortButton != null) {
                 todoPillSortButton.setVisibility(View.VISIBLE);
+                todoPillSortButton.setAlpha(0f);
             }
             if (todoPillAddButton != null) {
                 todoPillAddButton.setVisibility(loadedEditable
                         ? View.VISIBLE : View.GONE);
+                todoPillAddButton.setAlpha(0f);
             }
             if (todoPillSearchButton != null) {
                 todoPillSearchButton.setImageResource(R.drawable.ic_search);
@@ -9797,13 +10171,22 @@ public class ViewerActivity extends Activity {
                         getString(R.string.todo_pill_search_hint));
                 todoPillSearchButton.setPadding(dp(12), dp(12), dp(12), dp(12));
             }
-            FrameLayout.LayoutParams params =
-                    (FrameLayout.LayoutParams) todoPill.getLayoutParams();
-            params.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-            params.leftMargin = 0;
-            params.rightMargin = 0;
-            todoPill.setLayoutParams(params);
-            todoPill.setPadding(dp(6), dp(6), dp(6), dp(6));
+            int currentWidth = todoPill.getWidth() > 0 ? todoPill.getWidth()
+                    : todoPill.getMeasuredWidth();
+            int targetWidth = todoPillCollapsedWidth > 0
+                    ? todoPillCollapsedWidth : dp(168);
+            animateTodoPillWidth(currentWidth, targetWidth, false, () -> {
+                if (todoPillSearchInput != null) {
+                    todoPillSearchInput.setVisibility(View.GONE);
+                    todoPillSearchInput.setAlpha(1f);
+                    todoPillSearchInput.setTranslationX(0f);
+                }
+                if (todoPillFilterButton != null) todoPillFilterButton.setAlpha(1f);
+                if (todoPillSortButton != null) todoPillSortButton.setAlpha(1f);
+                if (todoPillAddButton != null) todoPillAddButton.setAlpha(1f);
+            });
+            todoPill.removeCallbacks(todoPillImeStopRunnable);
+            todoPill.postDelayed(todoPillImeStopRunnable, 450L);
         }
     }
 
@@ -11452,6 +11835,10 @@ public class ViewerActivity extends Activity {
         if (transitionAnimating) return;
         if (imagePreviewWebView != null) {
             closeImagePreview();
+            return;
+        }
+        if (todoPillSearchActive) {
+            closeTodoPillSearch();
             return;
         }
         if (isSearchVisible()) {
