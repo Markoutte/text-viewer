@@ -15,6 +15,7 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -63,6 +64,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.view.WindowInsetsController;
 import android.view.VelocityTracker;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
@@ -606,6 +608,26 @@ public class ViewerActivity extends Activity {
     private final Runnable documentWatchRunnable = this::checkDocumentForChanges;
     private int headerFullHeight;
     private boolean headerHidden;
+    private boolean statusBarHidden;
+    private int systemBarBottomInset;
+    private int imeBottomInset;
+    private int loggedInsetLeft = Integer.MIN_VALUE;
+    private int loggedInsetTop = Integer.MIN_VALUE;
+    private int loggedInsetRight = Integer.MIN_VALUE;
+    private int loggedInsetBottom = Integer.MIN_VALUE;
+    private int loggedInsetIme = Integer.MIN_VALUE;
+    private int insetLeft;
+    private int insetTop;
+    private int insetRight;
+    private int insetBottom;
+    private int insetIme;
+    private int appliedPadLeft = -1;
+    private int appliedPadTop = -1;
+    private int appliedPadRight = -1;
+    private int appliedPadBottom = -1;
+    private boolean loggedStatusVisible;
+    private long statusBarChangeAt;
+
     private boolean suppressHeaderDuringPositionRestore;
     private boolean suppressHeaderDuringFontSettings;
     private int headerCollapseOffset;
@@ -780,14 +802,82 @@ public class ViewerActivity extends Activity {
         AppLog.log("UI", "ViewerActivity.onCreate");
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
+        if (getWindow() != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                getWindow().setDecorFitsSystemWindows(false);
+            }
+            getWindow().addFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                            | android.view.WindowManager.LayoutParams
+                            .FLAG_LAYOUT_IN_SCREEN);
+            android.view.WindowManager.LayoutParams windowParams =
+                    getWindow().getAttributes();
+            windowParams.layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams
+                            .LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            getWindow().setAttributes(windowParams);
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        }
         setContentView(R.layout.activity_viewer);
         if (getWindow() != null) {
-            getWindow().setStatusBarColor(color(R.color.viewer_background));
-            getWindow().setNavigationBarColor(color(R.color.viewer_background));
+            AppLog.log("VIEW", "fullscreen edge-to-edge windowFlags=0x"
+                    + Integer.toHexString(getWindow().getAttributes().flags));
+            enforceFullscreenStatusBar();
         }
         ViewGroup contentParent = findViewById(android.R.id.content);
         if (contentParent != null && contentParent.getChildCount() > 0) {
             screenRoot = contentParent.getChildAt(0);
+        }
+        if (screenRoot != null) {
+            screenRoot.post(this::updateStatusBarVisibility);
+        }
+        if (screenRoot != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            screenRoot.setOnApplyWindowInsetsListener((v, insets) -> {
+                Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
+                Insets navBars = insets.getInsets(WindowInsets.Type.navigationBars());
+                Insets statusBars = insets.getInsets(WindowInsets.Type.statusBars());
+                int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                boolean statusVisible = insets.isVisible(WindowInsets.Type.statusBars());
+                systemBarBottomInset = Math.max(cutout.bottom, navBars.bottom);
+                imeBottomInset = imeBottom;
+                insetLeft = Math.max(cutout.left, navBars.left);
+                insetTop = statusVisible ? Math.max(statusBars.top, cutout.top) : 0;
+                insetRight = Math.max(cutout.right, navBars.right);
+                insetBottom = Math.max(cutout.bottom, navBars.bottom);
+                insetIme = imeBottom;
+                applyRootInsetsPadding(v);
+                if (cutout.left != loggedInsetLeft || cutout.top != loggedInsetTop
+                        || cutout.right != loggedInsetRight
+                        || systemBarBottomInset != loggedInsetBottom
+                        || imeBottom != loggedInsetIme
+                        || statusVisible != loggedStatusVisible) {
+                    loggedInsetLeft = cutout.left;
+                    loggedInsetTop = cutout.top;
+                    loggedInsetRight = cutout.right;
+                    loggedInsetBottom = systemBarBottomInset;
+                    loggedInsetIme = imeBottom;
+                    loggedStatusVisible = statusVisible;
+                    int[] location = new int[2];
+                    v.getLocationOnScreen(location);
+                    AppLog.log("VIEW", "insets fullscreen cutout="
+                            + cutout.left + "," + cutout.top + ","
+                            + cutout.right + "," + cutout.bottom
+                            + " status=" + statusBars.left + ","
+                            + statusBars.top + "," + statusBars.right + ","
+                            + statusBars.bottom
+                            + " nav=" + navBars.left + "," + navBars.top + ","
+                            + navBars.right + "," + navBars.bottom
+                            + " ime=" + imeBottom
+                            + " pad=" + v.getPaddingLeft() + "," + v.getPaddingTop()
+                            + "," + v.getPaddingRight() + "," + v.getPaddingBottom()
+                            + " root=" + v.getWidth() + "x" + v.getHeight()
+                            + " at=" + location[0] + "," + location[1]
+                            + " statusVisible=" + statusVisible);
+                }
+                return insets;
+            });
+            screenRoot.requestApplyInsets();
         }
 
         titleView = findViewById(R.id.viewer_title);
@@ -819,6 +909,15 @@ public class ViewerActivity extends Activity {
         externalWarningButton.setOnClickListener(v -> showExternalResourcesDialog());
         bubbleContainer = findViewById(R.id.viewer_bubble);
         todoPillOverlay = findViewById(R.id.viewer_todo_pill_overlay);
+        if (todoPillOverlay != null) {
+            todoPillOverlay.addOnLayoutChangeListener((v, left, top, right, bottom,
+                    oldLeft, oldTop, oldRight, oldBottom) -> {
+                if ((right - left) != (oldRight - oldLeft)
+                        || (bottom - top) != (oldBottom - oldTop)) {
+                    onTodoPillRootLayoutChanged();
+                }
+            });
+        }
         todoPill = findViewById(R.id.viewer_todo_pill);
         todoPillFilterButton = findViewById(R.id.viewer_todo_pill_filter);
         todoPillSortButton = findViewById(R.id.viewer_todo_pill_sort);
@@ -900,8 +999,47 @@ public class ViewerActivity extends Activity {
         if (screenRoot != null) {
             screenRoot.addOnLayoutChangeListener((v, left, top, right, bottom,
                                                   oldLeft, oldTop, oldRight, oldBottom) -> {
-                if ((right - left) != (oldRight - oldLeft)
-                        || (bottom - top) != (oldBottom - oldTop)) {
+                if (left != oldLeft || top != oldTop || right != oldRight
+                        || bottom != oldBottom) {
+                    int[] rootAt = new int[2];
+                    v.getLocationOnScreen(rootAt);
+                    int[] parentAt = new int[2];
+                    View parentView = v.getParent() instanceof View
+                            ? (View) v.getParent() : null;
+                    if (parentView != null) parentView.getLocationOnScreen(parentAt);
+                    int[] contentAt = new int[2];
+                    if (contentArea != null) contentArea.getLocationOnScreen(contentAt);
+                    int[] decorAt = new int[2];
+                    View decorView = getWindow() != null
+                            ? getWindow().getDecorView() : null;
+                    if (decorView != null) decorView.getLocationOnScreen(decorAt);
+                    Rect visibleFrame = new Rect();
+                    v.getWindowVisibleDisplayFrame(visibleFrame);
+                    WindowInsets rootInsets = v.getRootWindowInsets();
+                    boolean statusVisible = rootInsets != null
+                            && rootInsets.isVisible(WindowInsets.Type.statusBars());
+                    AppLog.log("VIEW", "layout root=" + v.getWidth() + "x" + v.getHeight()
+                            + " at=" + rootAt[0] + "," + rootAt[1]
+                            + " bounds=" + left + "," + top + "," + right + "," + bottom
+                            + " pad=" + v.getPaddingLeft() + "," + v.getPaddingTop()
+                            + "," + v.getPaddingRight() + "," + v.getPaddingBottom()
+                            + " parent=" + (parentView == null ? "null"
+                            : parentView.getWidth() + "x" + parentView.getHeight()
+                            + " at=" + parentAt[0] + "," + parentAt[1]
+                            + " pad=" + parentView.getPaddingLeft() + ","
+                            + parentView.getPaddingTop() + ","
+                            + parentView.getPaddingRight() + ","
+                            + parentView.getPaddingBottom())
+                            + " content=" + (contentArea == null ? "null"
+                            : contentArea.getWidth() + "x" + contentArea.getHeight()
+                            + " at=" + contentAt[0] + "," + contentAt[1])
+                            + " decor=" + (decorView == null ? "null"
+                            : decorView.getWidth() + "x" + decorView.getHeight()
+                            + " at=" + decorAt[0] + "," + decorAt[1])
+                            + " visible=" + visibleFrame.left + "," + visibleFrame.top
+                            + "," + visibleFrame.right + "," + visibleFrame.bottom
+                            + " statusVisible=" + statusVisible);
+                    applyRootInsetsPadding(v);
                     updatePageControlOrientation();
                     onTodoPillRootLayoutChanged();
                     if (kind == Kind.EPUB && webView != null) {
@@ -1223,6 +1361,7 @@ public class ViewerActivity extends Activity {
         hadStorageAccess = access;
         reloadCommentsFromStore();
         scheduleDocumentWatch(400L);
+        updateStatusBarVisibility();
     }
 
     private void reloadCommentsFromStore() {
@@ -9976,8 +10115,7 @@ public class ViewerActivity extends Activity {
     }
 
     private float todoPillLayoutIme() {
-        if (screenRoot == null || todoPillImeBaselineHeight <= 0) return 0f;
-        return Math.max(0f, todoPillImeBaselineHeight - screenRoot.getHeight());
+        return Math.max(0f, imeBottomInset - systemBarBottomInset);
     }
 
     private void applyTodoPillImeTranslation() {
@@ -14296,8 +14434,12 @@ public class ViewerActivity extends Activity {
             }
         }
         if (bubbleContainer != null && bubbleContainer.getVisibility() == View.VISIBLE) {
-            float left = bubbleContainer.getLeft() + bubbleContainer.getTranslationX();
-            float top = bubbleContainer.getTop() + bubbleContainer.getTranslationY();
+            int originX = contentArea != null ? contentArea.getLeft() : 0;
+            int originY = contentArea != null ? contentArea.getTop() : 0;
+            float left = originX + bubbleContainer.getLeft()
+                    + bubbleContainer.getTranslationX();
+            float top = originY + bubbleContainer.getTop()
+                    + bubbleContainer.getTranslationY();
             float right = left + bubbleContainer.getWidth();
             float bottom = top + bubbleContainer.getHeight();
             if (x >= left && x <= right && y >= top && y <= bottom) {
@@ -14309,7 +14451,8 @@ public class ViewerActivity extends Activity {
             if (y >= top) return false;
         }
         if (headerOverlay != null) {
-            float headerBottom = headerOverlay.getHeight() - headerCollapseOffset;
+            float headerBottom = headerOverlay.getTop()
+                    + headerOverlay.getHeight() - headerCollapseOffset;
             if (headerBottom > 0f && y < headerBottom) return false;
         }
         boolean documentVisible = (webView != null && webView.getVisibility() == View.VISIBLE)
@@ -14382,6 +14525,82 @@ public class ViewerActivity extends Activity {
         return verticalScroll != null ? verticalScroll.getScrollY() : 0;
     }
 
+    private void applyRootInsetsPadding(View root) {
+        if (root == null) return;
+        int padLeft = insetLeft;
+        int padTop = insetTop;
+        int padRight = insetRight;
+        int padBottom = Math.max(insetBottom, insetIme);
+        if (padTop > 0) {
+            int[] location = new int[2];
+            root.getLocationOnScreen(location);
+            if (location[1] >= padTop - 2) {
+                padTop = 0;
+            }
+        }
+        if (padLeft != appliedPadLeft || padTop != appliedPadTop
+                || padRight != appliedPadRight || padBottom != appliedPadBottom) {
+            appliedPadLeft = padLeft;
+            appliedPadTop = padTop;
+            appliedPadRight = padRight;
+            appliedPadBottom = padBottom;
+            root.setPadding(padLeft, padTop, padRight, padBottom);
+            int[] location = new int[2];
+            root.getLocationOnScreen(location);
+            AppLog.log("VIEW", "root pad=" + padLeft + "," + padTop + ","
+                    + padRight + "," + padBottom
+                    + " root=" + root.getWidth() + "x" + root.getHeight()
+                    + " at=" + location[0] + "," + location[1]
+                    + " insets=" + insetLeft + "," + insetTop + ","
+                    + insetRight + "," + insetBottom
+                    + " ime=" + insetIme);
+        }
+    }
+
+    private boolean canAutoHideStatusBar() {
+        return loaded != null && !loading && !editing;
+    }
+
+    private void updateStatusBarVisibility() {
+        boolean hide = headerHidden && canAutoHideStatusBar();
+        setStatusBarHidden(hide);
+    }
+
+    private void setStatusBarHidden(boolean hidden) {
+        if (statusBarHidden == hidden) return;
+        statusBarHidden = hidden;
+        statusBarChangeAt = SystemClock.uptimeMillis();
+        applyStatusBarVisibility(hidden);
+    }
+
+    private void enforceFullscreenStatusBar() {
+        statusBarHidden = true;
+        statusBarChangeAt = SystemClock.uptimeMillis();
+        applyStatusBarVisibility(true);
+    }
+
+    private void applyStatusBarVisibility(boolean hidden) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        Window window = getWindow();
+        if (window == null) return;
+        WindowInsetsController controller = window.getInsetsController();
+        if (controller == null) {
+            AppLog.log("VIEW", "status bar controller=null hidden=" + hidden);
+            return;
+        }
+        controller.setSystemBarsBehavior(
+                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if (hidden) {
+            controller.hide(WindowInsets.Type.statusBars());
+        } else {
+            controller.show(WindowInsets.Type.statusBars());
+        }
+        AppLog.log("VIEW", "status bar hidden=" + hidden
+                + " headerHidden=" + headerHidden
+                + " offset=" + headerCollapseOffset + "/" + headerFullHeight
+                + " editing=" + editing + " loading=" + loading);
+    }
+
     private void applyHeaderTranslation(int offset) {
         if (headerView == null) return;
         if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
@@ -14400,11 +14619,24 @@ public class ViewerActivity extends Activity {
         if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
         if (headerFullHeight <= 0) return;
         applyHeaderTranslation(offset);
+        boolean wasHidden = headerHidden;
         headerHidden = headerCollapseOffset >= headerFullHeight;
+        if (wasHidden != headerHidden) {
+            AppLog.log("VIEW", "header hidden=" + headerHidden
+                    + " offset=" + headerCollapseOffset + "/" + headerFullHeight);
+        }
+        updateStatusBarVisibility();
     }
 
     private void handleDocumentScroll(int scrollY) {
         if (destroyed || loaded == null || pinching || pdfPinchActive) {
+            return;
+        }
+        if (statusBarChangeAt > 0
+                && SystemClock.uptimeMillis() - statusBarChangeAt < 320L) {
+            lastScrollY = scrollY;
+            scrollDownAmount = 0;
+            scrollUpAmount = 0;
             return;
         }
         if (kind == Kind.IMAGE || imagePreviewWebView != null) {
@@ -14462,6 +14694,7 @@ public class ViewerActivity extends Activity {
         ensureHeaderFullHeight();
         applyHeaderTranslation(headerFullHeight);
         headerHidden = true;
+        updateStatusBarVisibility();
         suppressHeaderDuringPositionRestore = true;
         lastScrollY = -1;
         scrollDownAmount = 0;
@@ -14604,7 +14837,10 @@ public class ViewerActivity extends Activity {
             return;
         }
         int full = ensureHeaderFullHeight();
+        boolean wasHidden = headerHidden;
         headerHidden = true;
+        if (!wasHidden) AppLog.log("VIEW", "header hide request offset=" + full);
+        updateStatusBarVisibility();
         animateHeaderOffset(full);
     }
 
@@ -14613,7 +14849,11 @@ public class ViewerActivity extends Activity {
             return;
         }
         ensureHeaderFullHeight();
+        boolean wasHidden = headerHidden;
         headerHidden = false;
+        if (wasHidden) AppLog.log("VIEW", "header show request offset="
+                + headerCollapseOffset);
+        updateStatusBarVisibility();
         animateHeaderOffset(0);
     }
 
@@ -14642,6 +14882,7 @@ public class ViewerActivity extends Activity {
                 headerAnimator = null;
                 applyHeaderTranslation(target);
                 headerHidden = target >= full;
+                updateStatusBarVisibility();
                 lastScrollY = currentVisibleScrollY();
                 scrollDownAmount = 0;
                 scrollUpAmount = 0;
@@ -14672,6 +14913,8 @@ public class ViewerActivity extends Activity {
             headerView.setVisibility(View.VISIBLE);
         }
         if (headerOverlay != null) headerOverlay.setTranslationY(0f);
+        AppLog.log("VIEW", "header reset");
+        updateStatusBarVisibility();
         updatePageControlForHeader();
         lastScrollY = -1;
         scrollDownAmount = 0;
@@ -14680,6 +14923,13 @@ public class ViewerActivity extends Activity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        AppLog.log("VIEW", "window focus=" + hasFocus);
+        if (hasFocus) updateStatusBarVisibility();
     }
 
     @Override
