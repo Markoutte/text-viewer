@@ -467,4 +467,18 @@
     <string name="ocr_task_apply">Применение текстового слоя</string>
     <string name="todo_pick_date">Выбрать дату</string>
     <string name="todo_clear_date">Очистить</string>
+    <string name="todo_pill_filter">Фильтр задач</string>
+    <string name="todo_pill_sort">Сортировать задачи</string>
+    <string name="todo_pill_add">Добавить задачу</string>
+    <string name="todo_pill_search_hint">Поиск задач</string>
+    <string name="todo_filter_open">Открытые</string>
+    <string name="todo_filter_all">Все</string>
+    <string name="todo_filter_today">На сегодня</string>
+    <string name="todo_filter_done">Выполнено</string>
+    <string name="todo_sort_file">Порядок файла</string>
+    <string name="todo_sort_priority">Приоритет</string>
+    <string name="todo_sort_due">Срок</string>
+    <string name="todo_sort_newest">Сначала новые</string>
+    <string name="todo_sort_oldest">Сначала старые</string>
+    <string name="todo_sort_alpha">А → Я</string>
 </resources>

@@ -115,6 +115,7 @@
         "Type a context name": "Введите название контекста",
         "Type a tag value": "Введите значение тега",
         "Remind": "Напоминание",
+        "Sort": "Сортировка",
         "Recurrence": "Повтор",
 
         "Other": "Другое",
@@ -299,6 +300,7 @@
         "Type a context name": "输入上下文名称",
         "Type a tag value": "输入标签值",
         "Remind": "提醒",
+        "Sort": "排序",
         "Recurrence": "重复",
 
         "Other": "其他",

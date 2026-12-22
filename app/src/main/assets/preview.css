@@ -279,7 +279,7 @@ kbd {
 /* ---- todo.txt ---- */
 
 body.mode-todo {
-    padding: 64px 14px 48px;
+    padding: 64px 14px 112px;
 }
 
 .todo-summary {
@@ -308,6 +308,7 @@ body.mode-todo {
     flex: 1 1 140px;
     min-width: 0;
 }
+
 
 .todo-list {
     list-style: none;

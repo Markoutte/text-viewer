@@ -76,6 +76,22 @@
 
     </LinearLayout>
 
+    <FrameLayout android:id="@+id/viewer_todo_pill_overlay" android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">
+
+        <LinearLayout android:id="@+id/viewer_todo_pill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="30dp" android:background="@drawable/bubble_background" android:elevation="8dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="6dp" android:paddingTop="6dp" android:paddingEnd="6dp" android:paddingBottom="6dp">
+
+            <ImageButton android:id="@+id/viewer_todo_pill_filter" android:layout_width="48dp" android:layout_height="48dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/todo_pill_filter" android:padding="12dp" android:scaleType="fitCenter" android:src="@drawable/ic_filter" android:tint="@color/accent" />
+
+            <ImageButton android:id="@+id/viewer_todo_pill_sort" android:layout_width="48dp" android:layout_height="48dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/todo_pill_sort" android:padding="12dp" android:scaleType="fitCenter" android:src="@drawable/ic_sort" android:tint="@color/accent" />
+
+            <ImageButton android:id="@+id/viewer_todo_pill_add" android:layout_width="48dp" android:layout_height="48dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/todo_pill_add" android:padding="12dp" android:scaleType="fitCenter" android:src="@drawable/ic_add" android:tint="@color/accent" />
+
+            <EditText android:id="@+id/viewer_todo_pill_search_input" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:background="@null" android:hint="@string/todo_pill_search_hint" android:imeOptions="actionSearch" android:importantForAutofill="no" android:inputType="text|textNoSuggestions" android:maxLines="1" android:paddingStart="12dp" android:paddingEnd="6dp" android:singleLine="true" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" android:textSize="15sp" android:visibility="gone" />
+
+            <ImageButton android:id="@+id/viewer_todo_pill_search" android:layout_width="48dp" android:layout_height="48dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/todo_pill_search_hint" android:padding="12dp" android:scaleType="fitCenter" android:src="@drawable/ic_search" android:tint="@color/accent" />
+        </LinearLayout>
+    </FrameLayout>
+
     <FrameLayout android:id="@+id/viewer_page_control" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="18dp" android:clickable="true" android:clipChildren="false" android:clipToPadding="false" android:visibility="gone">
 
         <com.markoutte.textviewer.IconStepSliderView android:id="@+id/viewer_page_slider" android:layout_width="66dp" android:layout_height="44dp" />

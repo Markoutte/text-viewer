@@ -1769,36 +1769,38 @@
         return node;
     }
 
-    var toolbar = el('div', 'todo-toolbar');
-    toolbar.appendChild(select([
-        ['open', tr('Open')], ['all', tr('All')], ['today', tr('Due today')], ['done', tr('Done')]
-    ], state.filter, function (value) {
-        state.filter = value;
-    }));
-    toolbar.appendChild(select([
-        ['file', tr('File order')], ['priority', tr('Priority')], ['due', tr('Due date')],
-        ['newest', tr('Newest')], ['oldest', tr('Oldest')], ['alpha', tr('A → Z')]
-    ], state.sort, function (value) {
-        state.sort = value;
-    }));
-    var search = el('input', 'todo-search');
-    search.type = 'search';
-    search.placeholder = tr('Search tasks');
-    search.addEventListener('input', function () {
-        state.query = search.value.trim().toLowerCase();
+    window.todoSetFilter = function (value) {
+        var next = String(value || 'open');
+        if (['open', 'all', 'today', 'done'].indexOf(next) < 0) next = 'open';
+        state.filter = next;
         render();
-    });
-    toolbar.appendChild(search);
-    if (editable) {
-        toolbar.appendChild(button(tr('+ Add task'), 'primary todo-add-button', function () {
-            openTodoComposer(null);
-        }));
-    }
+        return state.filter;
+    };
+
+    window.todoSetSort = function (value) {
+        var next = String(value || 'file');
+        if (['file', 'priority', 'due', 'newest', 'oldest', 'alpha'].indexOf(next) < 0) {
+            next = 'file';
+        }
+        state.sort = next;
+        render();
+        return state.sort;
+    };
+
+    window.todoSetSearch = function (value) {
+        state.query = String(value == null ? '' : value).trim().toLowerCase();
+        render();
+        return state.query;
+    };
+
+    window.todoOpenComposer = function () {
+        openTodoComposer(null);
+    };
 
     root.appendChild(summaryNode);
-    root.appendChild(toolbar);
     root.appendChild(list);
     root.appendChild(empty);
+    root.appendChild(pillWrap);
     render();
 
     window.todoApplySource = function (nextSource) {

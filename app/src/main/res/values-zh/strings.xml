@@ -467,4 +467,18 @@
     <string name="ocr_task_apply">应用文本层</string>
     <string name="todo_pick_date">选择日期</string>
     <string name="todo_clear_date">清除</string>
+    <string name="todo_pill_filter">筛选任务</string>
+    <string name="todo_pill_sort">排序任务</string>
+    <string name="todo_pill_add">添加任务</string>
+    <string name="todo_pill_search_hint">搜索任务</string>
+    <string name="todo_filter_open">未完成</string>
+    <string name="todo_filter_all">全部</string>
+    <string name="todo_filter_today">今天到期</string>
+    <string name="todo_filter_done">已完成</string>
+    <string name="todo_sort_file">文件顺序</string>
+    <string name="todo_sort_priority">优先级</string>
+    <string name="todo_sort_due">截止日期</string>
+    <string name="todo_sort_newest">最新</string>
+    <string name="todo_sort_oldest">最旧</string>
+    <string name="todo_sort_alpha">A → Z</string>
 </resources>

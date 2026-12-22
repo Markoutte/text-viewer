@@ -944,47 +944,7 @@ public class NotesActivity extends Activity {
     }
 
     private void animatePillChange(boolean opening, Runnable onStart, Runnable onEnd) {
-        if (actionPill == null || !(actionPill.getParent() instanceof ViewGroup)) {
-            if (onStart != null) onStart.run();
-            if (onEnd != null) onEnd.run();
-            return;
-        }
-        PathInterpolator interpolator = opening
-                ? new PathInterpolator(0.2f, 0.2f, 0f, 1f)
-                : new PathInterpolator(0.3f, 0f, 0.1f, 1f);
-        TransitionSet transition = new TransitionSet()
-                .setOrdering(TransitionSet.ORDERING_TOGETHER)
-                .setDuration(300L)
-                .setInterpolator(interpolator);
-        transition.addTransition(new Fade(Fade.OUT));
-        transition.addTransition(new ChangeBounds());
-        transition.addTransition(new Fade(Fade.IN));
-        if (onStart != null || onEnd != null) {
-            transition.addListener(new Transition.TransitionListener() {
-                @Override
-                public void onTransitionStart(Transition t) {
-                    if (onStart != null) onStart.run();
-                }
-
-                @Override
-                public void onTransitionEnd(Transition t) {
-                    if (onEnd != null) onEnd.run();
-                }
-
-                @Override
-                public void onTransitionCancel(Transition t) {
-                }
-
-                @Override
-                public void onTransitionPause(Transition t) {
-                }
-
-                @Override
-                public void onTransitionResume(Transition t) {
-                }
-            });
-        }
-        TransitionManager.beginDelayedTransition((ViewGroup) actionPill.getParent(), transition);
+        PillAnimation.animate(actionPill, opening, onStart, onEnd);
     }
 
     private void openSearch() {

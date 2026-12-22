@@ -446,6 +446,18 @@ public class ViewerActivity extends Activity {
     private boolean searchRefreshPreserve;
     private boolean searchTruncated;
     private boolean todoSubpageOpen;
+    private View todoPillOverlay;
+    private LinearLayout todoPill;
+    private ImageButton todoPillFilterButton;
+    private ImageButton todoPillSortButton;
+    private ImageButton todoPillAddButton;
+    private ImageButton todoPillSearchButton;
+    private EditText todoPillSearchInput;
+    private boolean todoPillSearchActive;
+    private boolean todoPillSearchUpdating;
+    private String todoPillFilter = "open";
+    private String todoPillSort = "file";
+    private String todoPillQuery = "";
     private int searchCurrentIndex = -1;
     private String searchQuery = "";
     private final List<int[]> searchMatches = new ArrayList<>();
@@ -785,6 +797,55 @@ public class ViewerActivity extends Activity {
         externalWarningButton = findViewById(R.id.viewer_external_warning);
         externalWarningButton.setOnClickListener(v -> showExternalResourcesDialog());
         bubbleContainer = findViewById(R.id.viewer_bubble);
+        todoPillOverlay = findViewById(R.id.viewer_todo_pill_overlay);
+        todoPill = findViewById(R.id.viewer_todo_pill);
+        todoPillFilterButton = findViewById(R.id.viewer_todo_pill_filter);
+        todoPillSortButton = findViewById(R.id.viewer_todo_pill_sort);
+        todoPillAddButton = findViewById(R.id.viewer_todo_pill_add);
+        todoPillSearchButton = findViewById(R.id.viewer_todo_pill_search);
+        todoPillSearchInput = findViewById(R.id.viewer_todo_pill_search_input);
+        if (todoPillFilterButton != null) {
+            todoPillFilterButton.setOnClickListener(v -> showTodoPillFilterMenu());
+        }
+        if (todoPillSortButton != null) {
+            todoPillSortButton.setOnClickListener(v -> showTodoPillSortMenu());
+        }
+        if (todoPillAddButton != null) {
+            todoPillAddButton.setOnClickListener(v -> {
+                if (webView != null) {
+                    webView.evaluateJavascript(
+                            "window.todoOpenComposer && window.todoOpenComposer()", null);
+                }
+            });
+        }
+        if (todoPillSearchButton != null) {
+            todoPillSearchButton.setOnClickListener(v -> {
+                if (todoPillSearchActive) closeTodoPillSearch();
+                else openTodoPillSearch();
+            });
+        }
+        if (todoPillSearchInput != null) {
+            todoPillSearchInput.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    if (todoPillSearchUpdating) return;
+                    todoPillQuery = s == null ? "" : s.toString().trim();
+                    if (webView != null) {
+                        webView.evaluateJavascript("window.todoSetSearch && "
+                                + "window.todoSetSearch("
+                                + JSONObject.quote(todoPillQuery) + ")", null);
+                    }
+                }
+            });
+        }
         pageControl = findViewById(R.id.viewer_page_control);
         pageSlider = findViewById(R.id.viewer_page_slider);
         if (pageSlider != null) {
@@ -2061,6 +2122,7 @@ public class ViewerActivity extends Activity {
             closeSearch();
         }
         todoSubpageOpen = false;
+        updateTodoPillVisibility();
         updateEditorControls();
         progress.showIndicator();
         showInitialProcessingTasks();
@@ -3809,6 +3871,7 @@ public class ViewerActivity extends Activity {
             editorLayout.setVisibility(View.VISIBLE);
             updateCommentOverlays();
             updateHeader();
+            updateTodoPillVisibility();
             return;
         }
         editorLayout.setVisibility(View.GONE);
@@ -3941,6 +4004,7 @@ public class ViewerActivity extends Activity {
         }
         updateCommentOverlays();
         updateHeader();
+        updateTodoPillVisibility();
     }
 
     private boolean isNetworkAllowed() {
@@ -4412,6 +4476,7 @@ public class ViewerActivity extends Activity {
         language = SyntaxHighlighter.Language.PLAIN;
         resetHeader();
         updateHeader();
+        updateTodoPillVisibility();
     }
 
     private void applyFontSize() {
@@ -9539,6 +9604,252 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private interface TodoPillOptionListener {
+        void onSelected(String value);
+    }
+
+    private void showTodoPillOptionsDialog(int titleRes, final String[] values,
+                                           String[] labels, int[] icons, String current,
+                                           final TodoPillOptionListener listener) {
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(8), dp(6), dp(8), dp(8));
+        int ripple = 0;
+        android.util.TypedValue rippleValue = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
+                rippleValue, true)) {
+            ripple = rippleValue.resourceId;
+        }
+        final AlertDialog[] dialogHolder = new AlertDialog[1];
+        for (int i = 0; i < values.length; i++) {
+            final String value = values[i];
+            boolean selected = value.equals(current);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(48));
+            row.setPadding(dp(12), dp(8), dp(12), dp(8));
+            if (ripple != 0) row.setBackgroundResource(ripple);
+
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(icons[i]);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setColorFilter(color(selected ? R.color.accent : R.color.text_secondary));
+            row.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+
+            TextView label = new TextView(this);
+            label.setText(labels[i]);
+            label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f);
+            label.setTextColor(color(selected ? R.color.accent : R.color.text_primary));
+            label.setTypeface(Typeface.create(selected
+                    ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            labelParams.leftMargin = dp(14);
+            row.addView(label, labelParams);
+
+            row.setOnClickListener(v -> {
+                if (dialogHolder[0] != null) dialogHolder[0].dismiss();
+                if (listener != null) listener.onSelected(value);
+            });
+            list.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(titleRes)
+                .setView(scroll)
+                .create();
+        dialogHolder[0] = dialog;
+        dialog.show();
+    }
+
+    private void showTodoPillFilterMenu() {
+        final String[] values = {"open", "all", "today", "done"};
+        int[] labels = {R.string.todo_filter_open, R.string.todo_filter_all,
+                R.string.todo_filter_today, R.string.todo_filter_done};
+        int[] icons = {R.drawable.ic_circle_outline, R.drawable.ic_format_bullet_list,
+                R.drawable.ic_reminder, R.drawable.ic_canvas_done};
+        String[] labelStrings = new String[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            labelStrings[i] = getString(labels[i]);
+        }
+        showTodoPillOptionsDialog(R.string.todo_pill_filter, values, labelStrings, icons,
+                todoPillFilter, selected -> {
+                    todoPillFilter = selected;
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "window.todoSetFilter && window.todoSetFilter("
+                                        + JSONObject.quote(todoPillFilter) + ")", null);
+                    }
+                    AppLog.log("TODO", "pill filter=" + todoPillFilter);
+                });
+    }
+
+    private void showTodoPillSortMenu() {
+        final String[] values = {"file", "priority", "due", "newest", "oldest", "alpha"};
+        int[] labels = {R.string.todo_sort_file, R.string.todo_sort_priority,
+                R.string.todo_sort_due, R.string.todo_sort_newest,
+                R.string.todo_sort_oldest, R.string.todo_sort_alpha};
+        int[] icons = {R.drawable.ic_format_bullet_list, R.drawable.ic_flag,
+                R.drawable.ic_calendar, R.drawable.ic_chevron_down,
+                R.drawable.ic_chevron_up, R.drawable.ic_sort_alpha};
+        String[] labelStrings = new String[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            labelStrings[i] = getString(labels[i]);
+        }
+        showTodoPillOptionsDialog(R.string.todo_pill_sort, values, labelStrings, icons,
+                todoPillSort, selected -> {
+                    todoPillSort = selected;
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "window.todoSetSort && window.todoSetSort("
+                                        + JSONObject.quote(todoPillSort) + ")", null);
+                    }
+                    AppLog.log("TODO", "pill sort=" + todoPillSort);
+                });
+    }
+
+    private void applyTodoPillStateToWeb() {
+        if (webView == null) return;
+        webView.evaluateJavascript(
+                "window.todoSetFilter && window.todoSetFilter("
+                        + JSONObject.quote(todoPillFilter) + ");"
+                        + "window.todoSetSort && window.todoSetSort("
+                        + JSONObject.quote(todoPillSort) + ");"
+                        + "window.todoSetSearch && window.todoSetSearch("
+                        + JSONObject.quote(todoPillQuery) + ");", null);
+    }
+
+    private void openTodoPillSearch() {
+        if (todoPillSearchActive || todoPill == null || todoPillSearchInput == null) return;
+        todoPillSearchActive = true;
+        PillAnimation.animate(todoPill, true, () -> {
+            if (!todoPillSearchActive || todoPillSearchInput == null) return;
+            todoPillSearchInput.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(
+                    INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(todoPillSearchInput, InputMethodManager.SHOW_IMPLICIT);
+            }
+        }, null);
+        if (todoPillFilterButton != null) todoPillFilterButton.setVisibility(View.GONE);
+        if (todoPillSortButton != null) todoPillSortButton.setVisibility(View.GONE);
+        if (todoPillAddButton != null) todoPillAddButton.setVisibility(View.GONE);
+        todoPillSearchUpdating = true;
+        todoPillSearchInput.setText(todoPillQuery);
+        todoPillSearchInput.setSelection(todoPillSearchInput.length());
+        todoPillSearchUpdating = false;
+        todoPillSearchInput.setVisibility(View.VISIBLE);
+        if (todoPillSearchButton != null) {
+            todoPillSearchButton.setImageResource(R.drawable.ic_close);
+            todoPillSearchButton.setContentDescription(getString(R.string.search_close));
+            todoPillSearchButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+        }
+        FrameLayout.LayoutParams params =
+                (FrameLayout.LayoutParams) todoPill.getLayoutParams();
+        params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        params.leftMargin = dp(8);
+        params.rightMargin = dp(8);
+        todoPill.setLayoutParams(params);
+        todoPill.setPadding(dp(6), dp(6), dp(6), dp(6));
+    }
+
+    private void closeTodoPillSearch() {
+        if (!todoPillSearchActive) return;
+        todoPillSearchActive = false;
+        if (todoPillSearchInput != null) {
+            todoPillSearchUpdating = true;
+            todoPillSearchInput.setText("");
+            todoPillSearchUpdating = false;
+            InputMethodManager imm = (InputMethodManager) getSystemService(
+                    INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(todoPillSearchInput.getWindowToken(), 0);
+            }
+            todoPillSearchInput.clearFocus();
+            todoPillSearchInput.setVisibility(View.GONE);
+        }
+        if (!todoPillQuery.isEmpty()) {
+            todoPillQuery = "";
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "window.todoSetSearch && window.todoSetSearch('')", null);
+            }
+        }
+        if (todoPill != null) {
+            PillAnimation.animate(todoPill, false, null, null);
+            if (todoPillFilterButton != null) {
+                todoPillFilterButton.setVisibility(View.VISIBLE);
+            }
+            if (todoPillSortButton != null) {
+                todoPillSortButton.setVisibility(View.VISIBLE);
+            }
+            if (todoPillAddButton != null) {
+                todoPillAddButton.setVisibility(loadedEditable
+                        ? View.VISIBLE : View.GONE);
+            }
+            if (todoPillSearchButton != null) {
+                todoPillSearchButton.setImageResource(R.drawable.ic_search);
+                todoPillSearchButton.setContentDescription(
+                        getString(R.string.todo_pill_search_hint));
+                todoPillSearchButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+            }
+            FrameLayout.LayoutParams params =
+                    (FrameLayout.LayoutParams) todoPill.getLayoutParams();
+            params.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            params.leftMargin = 0;
+            params.rightMargin = 0;
+            todoPill.setLayoutParams(params);
+            todoPill.setPadding(dp(6), dp(6), dp(6), dp(6));
+        }
+    }
+
+    private void updateTodoPillVisibility() {
+        if (todoPillOverlay == null) return;
+        boolean show = kind == Kind.TODO && isPreviewActive() && webView != null
+                && webView.getVisibility() == View.VISIBLE && !todoSubpageOpen && !loading;
+        if (!show) {
+            todoPillOverlay.setVisibility(View.GONE);
+            if (todoPillSearchActive) closeTodoPillSearch();
+            return;
+        }
+        todoPillOverlay.setVisibility(View.VISIBLE);
+        if (todoPillSearchActive) {
+            if (todoPillFilterButton != null) todoPillFilterButton.setVisibility(View.GONE);
+            if (todoPillSortButton != null) todoPillSortButton.setVisibility(View.GONE);
+            if (todoPillAddButton != null) todoPillAddButton.setVisibility(View.GONE);
+            if (todoPillSearchInput != null) {
+                todoPillSearchInput.setVisibility(View.VISIBLE);
+            }
+            if (todoPillSearchButton != null) {
+                todoPillSearchButton.setImageResource(R.drawable.ic_close);
+                todoPillSearchButton.setContentDescription(getString(R.string.search_close));
+            }
+        } else {
+            if (todoPillFilterButton != null) {
+                todoPillFilterButton.setVisibility(View.VISIBLE);
+            }
+            if (todoPillSortButton != null) {
+                todoPillSortButton.setVisibility(View.VISIBLE);
+            }
+            if (todoPillAddButton != null) {
+                todoPillAddButton.setVisibility(loadedEditable
+                        ? View.VISIBLE : View.GONE);
+            }
+            if (todoPillSearchInput != null) {
+                todoPillSearchInput.setVisibility(View.GONE);
+            }
+            if (todoPillSearchButton != null) {
+                todoPillSearchButton.setImageResource(R.drawable.ic_search);
+                todoPillSearchButton.setContentDescription(
+                        getString(R.string.todo_pill_search_hint));
+            }
+        }
+    }
+
     public final class TodoEditorBridge {
         @JavascriptInterface
         public void update(String text) {
@@ -9547,7 +9858,10 @@ public class ViewerActivity extends Activity {
 
         @JavascriptInterface
         public void page(boolean open) {
-            runOnUiThread(() -> todoSubpageOpen = open);
+            runOnUiThread(() -> {
+                todoSubpageOpen = open;
+                updateTodoPillVisibility();
+            });
         }
 
         @JavascriptInterface
@@ -12807,6 +13121,10 @@ public class ViewerActivity extends Activity {
                 if (webView != view) return;
                 AppLog.log("WEB", "onPageFinished kind=" + kind);
                 previewPageReady = true;
+                if (kind == Kind.TODO) {
+                    applyTodoPillStateToWeb();
+                    updateTodoPillVisibility();
+                }
                 if (kind == Kind.EPUB && view instanceof ObservableWebView) {
                     final ObservableWebView target = (ObservableWebView) view;
                     final int epubGeneration = restoreScrollGeneration;
