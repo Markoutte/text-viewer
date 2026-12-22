@@ -1669,12 +1669,12 @@
             var rawViewportHeight = visualHeight && innerHeight
                 ? Math.min(visualHeight, innerHeight)
                 : (visualHeight || innerHeight);
-            var viewportHeight = rawViewportHeight;
-            // Ignore transient visualViewport collapses during IME animation.
-            if (visualHeight && innerHeight && innerHeight >= 240
-                    && visualHeight < innerHeight * 0.4) {
-                viewportHeight = innerHeight;
-            }
+            // innerHeight updates with adjustResize; visualViewport can report
+            // transient collapsed values while the IME animates, so use the
+            // larger stable layout height for fitting the dialog.
+            var viewportHeight = visualHeight && innerHeight
+                ? Math.max(visualHeight, innerHeight)
+                : rawViewportHeight;
             var topInset = composerTopInset(viewportHeight);
             composerLog('fit start', 'viewport=' + Math.round(viewportHeight)
                 + ' rawViewport=' + Math.round(rawViewportHeight)
