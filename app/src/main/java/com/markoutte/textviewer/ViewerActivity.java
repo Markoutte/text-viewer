@@ -12747,9 +12747,11 @@ public class ViewerActivity extends Activity {
                 if (destroyed) return;
                 saving = false;
                 if (finalConflict) {
+                    updateEditorControls();
                     PillNotifications.makeText(this, R.string.save_conflict, PillNotifications.LENGTH_LONG).show();
                     notifyTodoInteractionFinished();
                 } else if (finalFailure != null) {
+                    updateEditorControls();
                     PillNotifications.makeText(this, getString(R.string.save_failed, finalFailure.getMessage()),
                             PillNotifications.LENGTH_LONG).show();
                     notifyTodoInteractionFinished();
@@ -12816,10 +12818,10 @@ public class ViewerActivity extends Activity {
                         notifyTodoInteractionFinished();
                         return;
                     }
+                    updateEditorControls();
                     notifyTodoInteractionFinished();
                     if (onSaved != null) onSaved.run();
                 }
-                updateEditorControls();
             });
         }, "document-save").start();
     }

@@ -85,13 +85,14 @@ final class PillNotifications {
     private static Activity reusedPillActivity;
     private static TextView reusedPillText;
     private static View[] reusedOriginalChildren;
-    private static int[] reusedOriginalVisibilities;
+    private static LinearLayout reusedOriginalHolder;
     private static int reusedOriginalWidth;
     private static int reusedOriginalHeight;
     private static int reusedOriginalParamWidth;
     private static int reusedOriginalParamHeight;
     private static boolean reusedOriginalClipChildren;
     private static boolean reusedOriginalClipToPadding;
+    private static View.OnLayoutChangeListener reusedLayoutListener;
 
     private static Activity resumedActivity;
     private static CharSequence pendingMessage;
@@ -115,6 +116,64 @@ final class PillNotifications {
                 + " y=" + Math.round(view.getY())
                 + " ty=" + Math.round(view.getTranslationY())
                 + " alpha=" + String.format(java.util.Locale.US, "%.2f", view.getAlpha());
+    }
+
+    private static String paramsInfo(View view) {
+        ViewGroup.LayoutParams params = view == null ? null : view.getLayoutParams();
+        return params == null ? "null" : params.width + "x" + params.height;
+    }
+
+    private static String fractionInfo(float fraction) {
+        return String.format(java.util.Locale.US, "%.3f", fraction);
+    }
+
+    private static String childrenInfo(ViewGroup group) {
+        if (group == null) return "null";
+        StringBuilder result = new StringBuilder();
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child == null) continue;
+            if (result.length() > 0) result.append(' ');
+            result.append(i).append("=vis").append(child.getVisibility())
+                    .append("/a").append(String.format(java.util.Locale.US, "%.2f",
+                            child.getAlpha()));
+        }
+        return result.toString();
+    }
+
+    private static int[] measureRestoredPillSize(Activity activity, LinearLayout pill) {
+        int width = pill.getWidth();
+        int height = pill.getHeight();
+        ViewGroup.LayoutParams params = pill.getLayoutParams();
+        if (params == null) return new int[]{width, height};
+        boolean wrapWidth = params.width == ViewGroup.LayoutParams.WRAP_CONTENT;
+        boolean wrapHeight = params.height == ViewGroup.LayoutParams.WRAP_CONTENT;
+        if (!wrapWidth && !wrapHeight) return new int[]{width, height};
+        int parentWidth = 0;
+        int parentHeight = 0;
+        ViewParent parent = pill.getParent();
+        if (parent instanceof View) {
+            parentWidth = ((View) parent).getWidth();
+            parentHeight = ((View) parent).getHeight();
+        }
+        if (parentWidth <= 0) {
+            parentWidth = activity.getResources().getDisplayMetrics().widthPixels;
+        }
+        if (parentHeight <= 0) {
+            parentHeight = activity.getResources().getDisplayMetrics().heightPixels;
+        }
+        int widthSpec = wrapWidth
+                ? View.MeasureSpec.makeMeasureSpec(parentWidth, View.MeasureSpec.AT_MOST)
+                : View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY);
+        int heightSpec = wrapHeight
+                ? View.MeasureSpec.makeMeasureSpec(parentHeight, View.MeasureSpec.AT_MOST)
+                : View.MeasureSpec.makeMeasureSpec(params.height, View.MeasureSpec.EXACTLY);
+        pill.measure(widthSpec, heightSpec);
+        int measuredWidth = pill.getMeasuredWidth();
+        int measuredHeight = pill.getMeasuredHeight();
+        if (measuredWidth > 0) width = measuredWidth;
+        if (measuredHeight > 0) height = measuredHeight;
+        return new int[]{width, height};
     }
 
     static Request makeText(Context context, int messageRes, int duration) {
@@ -339,26 +398,31 @@ final class PillNotifications {
             createAndShowOverlay(activity, message);
             return;
         }
+        int[] restoredSize = measureRestoredPillSize(activity, pill);
         int childCount = pill.getChildCount();
         View[] children = new View[childCount];
-        int[] visibilities = new int[childCount];
         for (int i = 0; i < childCount; i++) {
-            View child = pill.getChildAt(i);
-            children[i] = child;
-            visibilities[i] = child.getVisibility();
-            child.setVisibility(View.GONE);
+            children[i] = pill.getChildAt(i);
+        }
+        LinearLayout holder = new LinearLayout(activity);
+        holder.setOrientation(pill.getOrientation());
+        holder.setVisibility(View.GONE);
+        for (View child : children) {
+            pill.removeView(child);
+            if (child != null) holder.addView(child);
         }
         reusedPill = pill;
         reusedPillActivity = activity;
         reusedOriginalChildren = children;
-        reusedOriginalVisibilities = visibilities;
-        reusedOriginalWidth = oldWidth;
-        reusedOriginalHeight = oldHeight;
+        reusedOriginalHolder = holder;
+        reusedOriginalWidth = restoredSize[0];
+        reusedOriginalHeight = restoredSize[1];
         reusedOriginalParamWidth = params.width;
         reusedOriginalParamHeight = params.height;
         reusedOriginalClipChildren = pill.getClipChildren();
         reusedOriginalClipToPadding = pill.getClipToPadding();
-        log("reused capture", "pill=" + viewInfo(pill) + " params="
+        log("reused capture", "pill=" + viewInfo(pill) + " restored="
+                + restoredSize[0] + "x" + restoredSize[1] + " params="
                 + params.width + "x" + params.height + " children=" + childCount
                 + " textLen=" + message.text.length());
 
@@ -367,9 +431,20 @@ final class PillNotifications {
         reusedPillText = text;
         pill.setClipChildren(true);
         pill.setClipToPadding(false);
+        pill.addView(holder, new LinearLayout.LayoutParams(0, 0));
         pill.addView(text, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        final TextView traceText = text;
+        final View.OnLayoutChangeListener layoutListener =
+                (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                        log("reused layout", "rect=" + left + "," + top + "-"
+                                + right + "," + bottom + " old=" + oldLeft + ","
+                                + oldTop + "-" + oldRight + "," + oldBottom
+                                + " pill=" + viewInfo(v) + " params=" + paramsInfo(v)
+                                + " text=" + viewInfo(traceText));
+        reusedLayoutListener = layoutListener;
+        pill.addOnLayoutChangeListener(layoutListener);
         params.width = oldWidth;
         params.height = oldHeight;
         pill.setLayoutParams(params);
@@ -407,6 +482,8 @@ final class PillNotifications {
         params.width = fromWidth;
         params.height = fromHeight;
         pill.setLayoutParams(params);
+        final long startedAt = SystemClock.uptimeMillis();
+        final int[] frame = {0};
         sizeAnimator = ValueAnimator.ofFloat(0f, 1f);
         sizeAnimator.setDuration(RESIZE_DURATION_MS);
         sizeAnimator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
@@ -416,11 +493,19 @@ final class PillNotifications {
             int width = Math.round(fromWidth + (targetWidth - fromWidth) * fraction);
             int height = Math.round(fromHeight + (targetHeight - fromHeight) * fraction);
             ViewGroup.LayoutParams current = pill.getLayoutParams();
+            boolean changed = false;
             if (current != null && (current.width != width || current.height != height)) {
                 current.width = width;
                 current.height = height;
                 pill.setLayoutParams(current);
+                changed = true;
             }
+            frame[0]++;
+            log("reused size frame", "frame=" + frame[0] + " t="
+                    + (SystemClock.uptimeMillis() - startedAt) + " f="
+                    + fractionInfo(fraction) + " req=" + width + "x" + height
+                    + " changed=" + changed + " pill=" + viewInfo(pill)
+                    + " params=" + paramsInfo(pill) + " text=" + viewInfo(text));
         });
         sizeAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -433,7 +518,8 @@ final class PillNotifications {
                     current.height = targetHeight;
                     pill.setLayoutParams(current);
                 }
-                log("reused size end", "target=" + targetWidth + "x" + targetHeight
+                log("reused size end", "frames=" + frame[0] + " target="
+                        + targetWidth + "x" + targetHeight
                         + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
                 if (revealText) showReusedTextIn(text, targetHeight, expectedGeneration, duration);
             }
@@ -454,14 +540,25 @@ final class PillNotifications {
         text.animate().cancel();
         text.setAlpha(0f);
         text.setTranslationY(offset);
+        log("reused text in start", "offset=" + offset
+                + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
+        final long startedAt = SystemClock.uptimeMillis();
+        final int[] frame = {0};
         text.animate()
                 .translationY(0f)
                 .alpha(1f)
                 .setDuration(CONTENT_IN_DURATION_MS)
                 .setInterpolator(new DecelerateInterpolator())
+                .setUpdateListener(animation -> {
+                    frame[0]++;
+                    log("reused text in frame", "frame=" + frame[0] + " t="
+                            + (SystemClock.uptimeMillis() - startedAt) + " f="
+                            + fractionInfo(animation.getAnimatedFraction())
+                            + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
+                })
                 .withEndAction(() -> {
-                    log("reused text in end", "pill=" + viewInfo(pill)
-                            + " text=" + viewInfo(text));
+                    log("reused text in end", "frames=" + frame[0]
+                            + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
                     if (expectedGeneration == generation) {
                         scheduleHide(duration, expectedGeneration);
                     }
@@ -489,14 +586,24 @@ final class PillNotifications {
         log("reused hide start", "queue=" + QUEUE.size()
                 + " offset=" + offset + " pill=" + viewInfo(pill)
                 + " text=" + viewInfo(text));
+        final long startedAt = SystemClock.uptimeMillis();
+        final int[] frame = {0};
         text.animate()
                 .translationY(offset)
                 .alpha(0f)
                 .setDuration(CONTENT_OUT_DURATION_MS)
                 .setInterpolator(new AccelerateInterpolator())
+                .setUpdateListener(animation -> {
+                    frame[0]++;
+                    log("reused text out frame", "frame=" + frame[0] + " t="
+                            + (SystemClock.uptimeMillis() - startedAt) + " f="
+                            + fractionInfo(animation.getAnimatedFraction())
+                            + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
+                })
                 .withEndAction(() -> {
                     if (myGeneration != generation || reusedPill != pill) return;
-                    log("reused text out end", "queue=" + QUEUE.size()
+                    log("reused text out end", "frames=" + frame[0]
+                            + " queue=" + QUEUE.size()
                             + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
                     if (!QUEUE.isEmpty()) {
                         Message next = QUEUE.poll();
@@ -539,6 +646,8 @@ final class PillNotifications {
             return;
         }
         cancelSizeAnimatorOnly();
+        final long startedAt = SystemClock.uptimeMillis();
+        final int[] frame = {0};
         sizeAnimator = ValueAnimator.ofFloat(0f, 1f);
         sizeAnimator.setDuration(RESIZE_DURATION_MS);
         sizeAnimator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
@@ -548,17 +657,27 @@ final class PillNotifications {
             int width = Math.round(fromWidth + (targetWidth - fromWidth) * fraction);
             int height = Math.round(fromHeight + (targetHeight - fromHeight) * fraction);
             ViewGroup.LayoutParams params = pill.getLayoutParams();
+            boolean changed = false;
             if (params != null && (params.width != width || params.height != height)) {
                 params.width = width;
                 params.height = height;
                 pill.setLayoutParams(params);
+                changed = true;
             }
+            frame[0]++;
+            log("reused rollback frame", "frame=" + frame[0] + " t="
+                    + (SystemClock.uptimeMillis() - startedAt) + " f="
+                    + fractionInfo(fraction) + " req=" + width + "x" + height
+                    + " changed=" + changed + " pill=" + viewInfo(pill)
+                    + " params=" + paramsInfo(pill) + " text=" + viewInfo(text));
         });
         sizeAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
                 sizeAnimator = null;
                 if (expectedGeneration != generation || reusedPill != pill) return;
+                log("reused rollback end", "frames=" + frame[0]
+                        + " pill=" + viewInfo(pill));
                 finishReusedPillRestore(activity);
             }
         });
@@ -592,14 +711,8 @@ final class PillNotifications {
         text.measure(
                 View.MeasureSpec.makeMeasureSpec(restoreWidth, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(restoreHeight, View.MeasureSpec.EXACTLY));
-        int availableWidth = Math.max(1, baseWidth - paddingH);
-        int availableHeight = Math.max(1, baseHeight - paddingV);
-        if (textWidth <= availableWidth && textHeight <= availableHeight) {
-            return new int[]{baseWidth, baseHeight};
-        }
-        int targetWidth = Math.max(baseWidth,
-                Math.min(maxWidth, textWidth + paddingH));
-        int targetHeight = Math.max(baseHeight, textHeight + paddingV);
+        int targetWidth = Math.max(1, Math.min(maxWidth, textWidth + paddingH));
+        int targetHeight = Math.max(1, textHeight + paddingV);
         return new int[]{targetWidth, targetHeight};
     }
 
@@ -642,7 +755,7 @@ final class PillNotifications {
         LinearLayout pill = reusedPill;
         TextView text = reusedPillText;
         View[] children = reusedOriginalChildren;
-        int[] visibilities = reusedOriginalVisibilities;
+        LinearLayout holder = reusedOriginalHolder;
         int paramWidth = reusedOriginalParamWidth;
         int paramHeight = reusedOriginalParamHeight;
         boolean clipChildren = reusedOriginalClipChildren;
@@ -651,25 +764,32 @@ final class PillNotifications {
         reusedPillActivity = null;
         reusedPillText = null;
         reusedOriginalChildren = null;
-        reusedOriginalVisibilities = null;
+        reusedOriginalHolder = null;
         reusedOriginalWidth = 0;
         reusedOriginalHeight = 0;
         reusedOriginalParamWidth = 0;
         reusedOriginalParamHeight = 0;
+        View.OnLayoutChangeListener layoutListener = reusedLayoutListener;
+        reusedLayoutListener = null;
         if (pill == null) return;
         log("restore reused", "pill=" + viewInfo(pill) + " params="
-                + paramWidth + "x" + paramHeight);
+                + paramWidth + "x" + paramHeight + " children=" + childrenInfo(pill));
         pill.animate().cancel();
         if (text != null) {
             text.animate().cancel();
             if (text.getParent() == pill) pill.removeView(text);
         }
+        if (holder != null) {
+            for (int i = holder.getChildCount() - 1; i >= 0; i--) {
+                holder.removeViewAt(i);
+            }
+            if (holder.getParent() == pill) pill.removeView(holder);
+        }
         if (children != null) {
             for (int i = 0; i < children.length; i++) {
                 View child = children[i];
-                if (child != null && child.getParent() == pill) {
-                    child.setVisibility(visibilities != null && i < visibilities.length
-                            ? visibilities[i] : View.VISIBLE);
+                if (child != null && child.getParent() == null) {
+                    pill.addView(child, Math.min(i, pill.getChildCount()));
                 }
             }
         }
@@ -682,6 +802,16 @@ final class PillNotifications {
         pill.setClipChildren(clipChildren);
         pill.setClipToPadding(clipToPadding);
         pill.requestLayout();
+        MAIN.postDelayed(() -> {
+            if (pill.getParent() != null) {
+                log("restored layout", "pill=" + viewInfo(pill)
+                        + " params=" + paramsInfo(pill)
+                        + " children=" + childrenInfo(pill));
+            }
+            if (layoutListener != null) {
+                pill.removeOnLayoutChangeListener(layoutListener);
+            }
+        }, 120L);
     }
 
     private static void createAndShowOverlay(Activity activity, Message message) {
