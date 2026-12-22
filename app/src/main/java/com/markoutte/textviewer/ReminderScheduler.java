@@ -18,7 +18,10 @@ final class ReminderScheduler {
             "com.markoutte.textviewer.action.REMINDER_REMIND";
     static final String ACTION_COMPLETE =
             "com.markoutte.textviewer.action.REMINDER_COMPLETE";
+    static final String ACTION_SNOOZE =
+            "com.markoutte.textviewer.action.REMINDER_SNOOZE";
     static final String EXTRA_PATH = "reminder_path";
+    private static final long SNOOZE_DELAY_MS = 20L * 60L * 1000L;
 
     private ReminderScheduler() {
     }
@@ -98,6 +101,35 @@ final class ReminderScheduler {
                 || manager.canScheduleExactAlarms()));
     }
 
+    static void snooze(Context context, File file) {
+        if (context == null || file == null) return;
+        Reminder reminder = Reminder.parse(file);
+        if (reminder == null || !file.isFile() || NoteStore.isInTrash(context, file)) return;
+        cancel(context, file);
+        java.util.Calendar target = java.util.Calendar.getInstance();
+        target.setTimeInMillis(System.currentTimeMillis() + SNOOZE_DELAY_MS);
+        if (target.get(java.util.Calendar.SECOND) > 0
+                || target.get(java.util.Calendar.MILLISECOND) > 0) {
+            target.add(java.util.Calendar.MINUTE, 1);
+        }
+        String date = new java.text.SimpleDateFormat("yyyy-MM-dd",
+                java.util.Locale.US).format(target.getTime());
+        String time = new java.text.SimpleDateFormat("HH:mm",
+                java.util.Locale.US).format(target.getTime());
+        if (!NoteStore.write(file, Reminder.content(reminder.text, date, time))) {
+            AppLog.log("NOTES", "reminder snooze save failed path="
+                    + file.getAbsolutePath());
+            return;
+        }
+        File scheduledFile = NoteStore.renameTo(file, reminder.text);
+        if (scheduledFile == null || !scheduledFile.isFile()) scheduledFile = file;
+        schedule(context, scheduledFile);
+        Reminder updated = Reminder.parse(scheduledFile);
+        AppLog.log("NOTES", "reminder snoozed path=" + scheduledFile.getAbsolutePath()
+                + " until=" + date + " " + time
+                + " at=" + (updated == null ? 0L : Reminder.alarmMillis(updated)));
+    }
+
     static void cancel(Context context, File file) {
         if (context == null || file == null) return;
         cancelAlarm(context, file);
@@ -173,6 +205,13 @@ final class ReminderScheduler {
                 requestCode(file) + 1, completeIntent,
                 flags(PendingIntent.FLAG_UPDATE_CURRENT));
 
+        Intent snoozeIntent = new Intent(context, ReminderReceiver.class);
+        snoozeIntent.setAction(ACTION_SNOOZE);
+        snoozeIntent.putExtra(EXTRA_PATH, file.getAbsolutePath());
+        PendingIntent snoozePending = PendingIntent.getBroadcast(context,
+                requestCode(file) + 2, snoozeIntent,
+                flags(PendingIntent.FLAG_UPDATE_CURRENT));
+
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(context, CHANNEL_ID)
                 : new Notification.Builder(context);
@@ -188,7 +227,11 @@ final class ReminderScheduler {
                 .addAction(new Notification.Action.Builder(
                         R.drawable.ic_canvas_done,
                         context.getString(R.string.reminder_complete),
-                        completePending).build());
+                        completePending).build())
+                .addAction(new Notification.Action.Builder(
+                        R.drawable.ic_reminder,
+                        context.getString(R.string.reminder_snooze_20),
+                        snoozePending).build());
         manager.notify(notificationId, builder.build());
         AppLog.log("NOTES", "reminder notification shown path=" + file.getAbsolutePath()
                 + " id=" + notificationId);

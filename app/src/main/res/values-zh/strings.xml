@@ -354,6 +354,7 @@
     <string name="reminder_clear_time">清除时间</string>
     <string name="reminder_due">时间：%1$s</string>
     <string name="reminder_complete">完成</string>
+    <string name="reminder_snooze_20">延后 20 分钟</string>
     <string name="reminder_completed">提醒已移至回收站</string>
     <string name="reminder_created">提醒已创建</string>
     <string name="reminder_save_failed">无法保存提醒</string>

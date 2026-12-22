@@ -354,6 +354,7 @@
     <string name="reminder_clear_time">Убрать время</string>
     <string name="reminder_due">Когда: %1$s</string>
     <string name="reminder_complete">Завершить</string>
+    <string name="reminder_snooze_20">Отложить на 20 минут</string>
     <string name="reminder_completed">Напоминание перемещено в корзину</string>
     <string name="reminder_created">Напоминание создано</string>
     <string name="reminder_save_failed">Не удалось сохранить напоминание</string>

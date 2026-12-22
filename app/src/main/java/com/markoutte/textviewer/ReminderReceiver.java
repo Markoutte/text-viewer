@@ -20,6 +20,12 @@ public class ReminderReceiver extends BroadcastReceiver {
             if (file.isFile()) NoteStore.moveToTrash(context, file);
             return;
         }
+        if (ReminderScheduler.ACTION_SNOOZE.equals(action)) {
+            AppLog.log("NOTES", "reminder snooze action path=" + path
+                    + " at=" + System.currentTimeMillis());
+            ReminderScheduler.snooze(context, file);
+            return;
+        }
         if (ReminderScheduler.ACTION_REMIND.equals(action)) {
             AppLog.log("NOTES", "reminder fire path=" + path + " action=" + action
                     + " at=" + System.currentTimeMillis());

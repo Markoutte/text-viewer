@@ -35,6 +35,7 @@ final class DrumDateTimePicker extends View {
     private final int touchSlop;
 
     private int activeColumn = -1;
+    private int dragFeedbackIndex = -1;
     private boolean dateOnly;
     private float dragStartY;
     private float dragStartPosition;
@@ -140,6 +141,7 @@ final class DrumDateTimePicker extends View {
         cancelSnap();
         cancelFling();
         activeColumn = -1;
+        dragFeedbackIndex = -1;
         requestLayout();
         invalidate();
     }
@@ -253,9 +255,14 @@ final class DrumDateTimePicker extends View {
         int index = Math.max(0, Math.min(max, Math.round(positions[column])));
         if (selected[column] != index) {
             selected[column] = index;
+            performSelectionHaptic();
             if (column == 0 || column == 1) rebuildDayColumn(true);
             else if (column == 3 || column == 4) syncOtherTimeColumn(column, index);
         }
+    }
+
+    private void performSelectionHaptic() {
+        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
     }
 
     private int daysInCurrentMonth() {
@@ -390,6 +397,8 @@ final class DrumDateTimePicker extends View {
                 int column = columnAt(event.getX());
                 if (column < 0) return false;
                 activeColumn = column;
+                dragFeedbackIndex = Math.max(0, Math.min(maxForColumn(column),
+                        Math.round(positions[column])));
                 dragStartY = event.getY();
                 dragStartPosition = positions[column];
                 downX = event.getX();
@@ -416,6 +425,12 @@ final class DrumDateTimePicker extends View {
                 float position = dragStartPosition + delta / rowHeight;
                 int max = maxForColumn(activeColumn);
                 positions[activeColumn] = Math.max(0f, Math.min(max, position));
+                int feedbackIndex = Math.max(0, Math.min(max,
+                        Math.round(positions[activeColumn])));
+                if (feedbackIndex != dragFeedbackIndex) {
+                    dragFeedbackIndex = feedbackIndex;
+                    performSelectionHaptic();
+                }
                 invalidate();
                 return true;
             }
@@ -424,6 +439,7 @@ final class DrumDateTimePicker extends View {
                 if (activeColumn < 0) return false;
                 int column = activeColumn;
                 activeColumn = -1;
+                dragFeedbackIndex = -1;
                 float velocityY = 0f;
                 if (velocityTracker != null) {
                     velocityTracker.addMovement(event);

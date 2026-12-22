@@ -354,6 +354,7 @@
     <string name="reminder_clear_time">Clear time</string>
     <string name="reminder_due">When: %1$s</string>
     <string name="reminder_complete">Complete</string>
+    <string name="reminder_snooze_20">Snooze 20 min</string>
     <string name="reminder_completed">Reminder moved to trash</string>
     <string name="reminder_created">Reminder created</string>
     <string name="reminder_save_failed">Could not save reminder</string>
