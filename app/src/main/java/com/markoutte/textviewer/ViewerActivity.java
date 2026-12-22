@@ -838,7 +838,7 @@ public class ViewerActivity extends Activity {
                 ? (View) headerView.getParent() : headerView;
         baseHeaderPaddingTop = headerView != null ? headerView.getPaddingTop() : 0;
         if (screenRoot != null) {
-            screenRoot.post(this::enforceFullscreenStatusBar);
+            screenRoot.post(this::updateStatusBarVisibility);
         }
         if (screenRoot != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             screenRoot.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -1378,7 +1378,7 @@ public class ViewerActivity extends Activity {
         hadStorageAccess = access;
         reloadCommentsFromStore();
         scheduleDocumentWatch(400L);
-        enforceFullscreenStatusBar();
+        updateStatusBarVisibility();
     }
 
     private void reloadCommentsFromStore() {
@@ -14559,14 +14559,26 @@ public class ViewerActivity extends Activity {
     }
 
     private void updateStatusBarVisibility() {
-        if (!statusBarHidden) enforceFullscreenStatusBar();
+        int full = headerFullHeight > 0 ? headerFullHeight : measureHeaderFullHeight();
+        float progress = full <= 0 ? 1f
+                : 1f - headerCollapseOffset / (float) full;
+        progress = Math.max(0f, Math.min(1f, progress));
+        boolean show = progress >= 0.2f;
+        setStatusBarHidden(!show);
+    }
+
+    private void setStatusBarHidden(boolean hidden) {
+        if (statusBarHidden == hidden) return;
+        statusBarHidden = hidden;
+        applyStatusBarVisibility(hidden);
+        AppLog.log("VIEW", "status bar hidden=" + hidden
+                + " headerOffset=" + headerCollapseOffset + "/" + headerFullHeight);
     }
 
     private void enforceFullscreenStatusBar() {
-        boolean changed = !statusBarHidden;
         statusBarHidden = true;
         applyStatusBarVisibility(true);
-        if (changed) AppLog.log("VIEW", "fullscreen status bar hidden=true");
+        AppLog.log("VIEW", "fullscreen status bar hidden=true");
     }
 
     private void applyStatusBarVisibility(boolean hidden) {
@@ -14665,6 +14677,7 @@ public class ViewerActivity extends Activity {
         headerView.setAlpha(1f);
         headerView.setVisibility(View.VISIBLE);
         updateHeaderIconAlphaForOffset();
+        updateStatusBarVisibility();
         updatePageControlForHeader();
     }
 
@@ -14981,7 +14994,7 @@ public class ViewerActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         AppLog.log("VIEW", "window focus=" + hasFocus);
-        if (hasFocus) enforceFullscreenStatusBar();
+        if (hasFocus) updateStatusBarVisibility();
     }
 
     @Override
