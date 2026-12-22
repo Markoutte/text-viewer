@@ -207,7 +207,7 @@
                         android:contentDescription="@string/rss_add"
                         android:padding="10dp"
                         android:scaleType="fitCenter"
-                        android:src="@drawable/ic_note_add"
+                        android:src="@drawable/ic_add"
                         android:tint="@color/accent" />
 
                     <ImageButton
@@ -218,7 +218,7 @@
                         android:contentDescription="@string/rss_import"
                         android:padding="10dp"
                         android:scaleType="fitCenter"
-                        android:src="@drawable/ic_download"
+                        android:src="@drawable/ic_import"
                         android:tint="@color/accent" />
 
                     <ImageButton
@@ -308,7 +308,7 @@
                         android:contentDescription="@string/comments_export"
                         android:padding="10dp"
                         android:scaleType="fitCenter"
-                        android:src="@drawable/ic_share"
+                        android:src="@drawable/ic_export"
                         android:tint="@color/accent" />
                 </LinearLayout>
 

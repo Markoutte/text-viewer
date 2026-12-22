@@ -102,7 +102,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                 v -> showColorDialog());
         colorButton.setColorFilter(currentColor);
         topBar.addView(colorButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        ImageButton exportButton = makeButton(R.drawable.ic_save, R.string.canvas_save_svg,
+        ImageButton exportButton = makeButton(R.drawable.ic_export, R.string.canvas_save_svg,
                 v -> exportSvg());
         exportButton.setColorFilter(color(R.color.text_secondary));
         topBar.addView(exportButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
