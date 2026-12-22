@@ -599,6 +599,12 @@ public class ViewerActivity extends Activity {
     private float legacyTouchDownX;
     private float legacyTouchDownY;
     private long legacyTouchDownTime;
+    private boolean toolbarTapCandidate;
+    private float toolbarTapDownX;
+    private float toolbarTapDownY;
+    private long toolbarTapDownTime;
+    private volatile Runnable pendingToolbarTapToggle;
+    private volatile int toolbarTapGeneration;
     private Handler documentWatchHandler;
     private boolean activityResumed;
     private boolean documentCheckRunning;
@@ -4411,6 +4417,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void openMarkdownImagePreview(String src, String title) {
+        cancelPendingToolbarTapToggle();
         if (loaded == null || loading || kind != Kind.MARKDOWN || !isPreviewActive()) {
             return;
         }
@@ -9991,16 +9998,19 @@ public class ViewerActivity extends Activity {
     public final class PreviewLinksBridge {
         @JavascriptInterface
         public void openLink(String href) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> openMarkdownLink(href));
         }
 
         @JavascriptInterface
         public void open(String href) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> openMarkdownLink(href));
         }
 
         @JavascriptInterface
         public void openImage(String src, String title) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> openMarkdownImagePreview(src, title));
         }
     }
@@ -10008,6 +10018,7 @@ public class ViewerActivity extends Activity {
     public final class MarkdownTasksBridge {
         @JavascriptInterface
         public void toggle(int line, boolean checked) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> toggleMarkdownTask(line, checked));
         }
     }
@@ -10626,11 +10637,13 @@ public class ViewerActivity extends Activity {
     public final class TodoEditorBridge {
         @JavascriptInterface
         public void update(String text) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> updateTodoText(text));
         }
 
         @JavascriptInterface
         public void page(boolean open) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> {
                 todoSubpageOpen = open;
                 updateTodoPillVisibility();
@@ -10639,16 +10652,19 @@ public class ViewerActivity extends Activity {
 
         @JavascriptInterface
         public void cardMenu(int line, boolean completed, String dueDate) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> showTodoCardMenu(line, completed, dueDate));
         }
 
         @JavascriptInterface
         public void pickDate(String key, String current) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> showTodoDatePicker(key, current));
         }
 
         @JavascriptInterface
         public void focusInput() {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(ViewerActivity.this::focusTodoComposerInput);
         }
 
@@ -10670,6 +10686,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void focusTodoComposerInput() {
+        cancelPendingToolbarTapToggle();
         if (destroyed || isFinishing() || webView == null) return;
         if (getWindow() != null) {
             getWindow().setSoftInputMode(
@@ -10700,6 +10717,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void showTodoCardMenu(final int line, boolean completed, final String dueDate) {
+        cancelPendingToolbarTapToggle();
         if (destroyed || isFinishing()) return;
         final String[] actions = {
                 getString(R.string.edit),
@@ -10732,6 +10750,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void showTodoDatePicker(final String key, final String current) {
+        cancelPendingToolbarTapToggle();
         showTodoDateDialog(current, date -> sendTodoDatePicked(key, date));
     }
 
@@ -10827,6 +10846,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void updateTodoText(String text) {
+        cancelPendingToolbarTapToggle();
         if (loaded == null || kind != Kind.TODO || savedEditorText == null
                 || loading || !isPreviewActive() || text == null) {
             if (!saving) notifyTodoInteractionFinished();
@@ -10870,6 +10890,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void toggleMarkdownTask(int line, boolean checked) {
+        cancelPendingToolbarTapToggle();
         if (loaded == null || kind != Kind.MARKDOWN || savedEditorText == null
                 || loading || !isPreviewActive()) {
             return;
@@ -10901,6 +10922,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void openMarkdownLink(String href) {
+        cancelPendingToolbarTapToggle();
         if (href == null) {
             return;
         }
@@ -14467,6 +14489,16 @@ public class ViewerActivity extends Activity {
             float top = markdownToolbar.getTop() + markdownToolbar.getTranslationY();
             if (y >= top) return false;
         }
+        if (todoPill != null && todoPillOverlay != null
+                && todoPillOverlay.getVisibility() == View.VISIBLE) {
+            int[] pillAt = new int[2];
+            todoPill.getLocationOnScreen(pillAt);
+            float left = pillAt[0] - rootLocation[0] + todoPill.getTranslationX();
+            float top = pillAt[1] - rootLocation[1] + todoPill.getTranslationY();
+            float right = left + todoPill.getWidth();
+            float bottom = top + todoPill.getHeight();
+            if (x >= left && x <= right && y >= top && y <= bottom) return false;
+        }
         if (headerOverlay != null) {
             float headerBottom = headerOverlay.getTop()
                     + headerOverlay.getHeight() - headerCollapseOffset;
@@ -15012,6 +15044,56 @@ public class ViewerActivity extends Activity {
                 && SystemClock.uptimeMillis() - lastUserGestureTime <= LEGACY_GESTURE_WINDOW_MS;
     }
 
+    private boolean canToggleToolbarByTap() {
+        return loaded != null && !loading && !saving
+                && !showsTextEditor() && !isHexEditing();
+    }
+
+    private void cancelPendingToolbarTapToggle() {
+        final Runnable pending = pendingToolbarTapToggle;
+        pendingToolbarTapToggle = null;
+        toolbarTapGeneration++;
+        if (pending == null) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            if (contentArea != null) contentArea.removeCallbacks(pending);
+            if (screenRoot != null) screenRoot.removeCallbacks(pending);
+        } else {
+            runOnUiThread(() -> {
+                if (contentArea != null) contentArea.removeCallbacks(pending);
+                if (screenRoot != null) screenRoot.removeCallbacks(pending);
+            });
+        }
+    }
+
+    private void scheduleToolbarTapToggle() {
+        cancelPendingToolbarTapToggle();
+        final int generation = toolbarTapGeneration;
+        Runnable action = () -> {
+            if (generation != toolbarTapGeneration) return;
+            pendingToolbarTapToggle = null;
+            if (destroyed || isFinishing() || !canToggleToolbarByTap()) return;
+            if (webView != null && webView.shouldSuppressBackgroundClick()) return;
+            if (imagePreviewWebView != null
+                    && imagePreviewWebView.shouldSuppressBackgroundClick()) return;
+            if (pdfTextSelectionActive) return;
+            int full = headerFullHeight > 0
+                    ? headerFullHeight : ensureHeaderFullHeight();
+            if (full <= 0) return;
+            if (headerCollapseOffset <= 0) {
+                hideHeader();
+            } else if (headerCollapseOffset >= full) {
+                showHeader();
+            } else {
+                float visibleFraction = 1f - headerCollapseOffset / (float) full;
+                if (visibleFraction >= (1f / 10f)) hideHeader();
+                else showHeader();
+            }
+        };
+        pendingToolbarTapToggle = action;
+        View target = contentArea != null ? contentArea : screenRoot;
+        if (target != null) target.postDelayed(action, 180L);
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         int touchAction = event.getActionMasked();
@@ -15040,6 +15122,26 @@ public class ViewerActivity extends Activity {
                 transitionSwallowTouch = false;
             }
             return true;
+        }
+        if (touchAction == MotionEvent.ACTION_DOWN) {
+            cancelPendingToolbarTapToggle();
+            toolbarTapCandidate = event.getPointerCount() == 1
+                    && canToggleToolbarByTap()
+                    && isTouchOnDocumentArea(event);
+            if (toolbarTapCandidate) {
+                toolbarTapDownX = event.getX();
+                toolbarTapDownY = event.getY();
+                toolbarTapDownTime = SystemClock.uptimeMillis();
+            }
+        } else if (toolbarTapCandidate && touchAction == MotionEvent.ACTION_MOVE) {
+            int tapSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+            if (event.getPointerCount() > 1
+                    || Math.abs(event.getX() - toolbarTapDownX) > tapSlop
+                    || Math.abs(event.getY() - toolbarTapDownY) > tapSlop) {
+                toolbarTapCandidate = false;
+            }
+        } else if (touchAction == MotionEvent.ACTION_POINTER_DOWN) {
+            toolbarTapCandidate = false;
         }
         if (touchAction == MotionEvent.ACTION_DOWN) {
             nativeDocumentTouchTracking = isTouchOnDocumentArea(event);
@@ -15081,6 +15183,15 @@ public class ViewerActivity extends Activity {
                 // automatic redirect while the page is idle.
                 lastUserGestureTime = now;
             }
+            if (toolbarTapCandidate
+                    && now - toolbarTapDownTime <= 350L
+                    && Math.abs(event.getX() - toolbarTapDownX) <= slop
+                    && Math.abs(event.getY() - toolbarTapDownY) <= slop) {
+                scheduleToolbarTapToggle();
+            }
+            toolbarTapCandidate = false;
+        } else if (touchAction == MotionEvent.ACTION_CANCEL) {
+            toolbarTapCandidate = false;
         }
         if (event.getPointerCount() > 0) {
             // Detector coordinates are window-local; remember the window offset
