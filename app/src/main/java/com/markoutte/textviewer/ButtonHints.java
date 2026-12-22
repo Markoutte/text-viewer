@@ -10,16 +10,22 @@ import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.TextUtils;
 import android.util.TypedValue;
+import android.view.ActionMode;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.MotionEvent;
+import android.view.SearchEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.KeyboardShortcutGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -29,20 +35,19 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 
 /** Shows a control's accessibility description in a centered overlay when it is long-pressed. */
 final class ButtonHints {
 
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Set<View> HOOKED_VIEWS =
             Collections.newSetFromMap(new WeakHashMap<>());
     private static final Set<ViewGroup> HOOKED_GROUPS =
             Collections.newSetFromMap(new WeakHashMap<>());
 
     private static Dialog activeDialog;
-    private static Runnable activeDismissRunnable;
 
     private static final View.OnLongClickListener SHOW_DESCRIPTION = view -> {
         if (!view.isEnabled() || !view.isClickable()) return false;
@@ -64,6 +69,7 @@ final class ButtonHints {
         if (activity == null) return;
         Window window = activity.getWindow();
         if (window == null) return;
+        wrapWindowCallback(window);
         install(window.getDecorView());
     }
 
@@ -71,6 +77,7 @@ final class ButtonHints {
         if (dialog == null) return;
         Window window = dialog.getWindow();
         if (window == null) return;
+        wrapWindowCallback(window);
         install(window.getDecorView());
     }
 
@@ -80,10 +87,6 @@ final class ButtonHints {
     }
 
     static void dismissHint() {
-        if (activeDismissRunnable != null) {
-            MAIN.removeCallbacks(activeDismissRunnable);
-            activeDismissRunnable = null;
-        }
         Dialog dialog = activeDialog;
         activeDialog = null;
         if (dialog != null) {
@@ -92,6 +95,170 @@ final class ButtonHints {
             } catch (Exception ignored) {
                 // The owning activity may already be gone.
             }
+        }
+    }
+
+    private static boolean isHintVisible() {
+        return activeDialog != null && activeDialog.isShowing();
+    }
+
+    private static void wrapWindowCallback(Window window) {
+        if (window == null) return;
+        Window.Callback callback = window.getCallback();
+        if (callback == null || callback instanceof TouchBlockingCallback) return;
+        window.setCallback(new TouchBlockingCallback(callback));
+    }
+
+    private static final class TouchBlockingCallback implements Window.Callback {
+        private final Window.Callback delegate;
+        private boolean swallowingTouch;
+
+        TouchBlockingCallback(Window.Callback delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent event) {
+            if (isHintVisible()) {
+                int action = event.getActionMasked();
+                if (!swallowingTouch) {
+                    swallowingTouch = true;
+                    if (action != MotionEvent.ACTION_DOWN) {
+                        MotionEvent cancel = MotionEvent.obtain(event);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        delegate.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                    }
+                }
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    swallowingTouch = false;
+                    dismissHint();
+                }
+                return true;
+            }
+            if (swallowingTouch) swallowingTouch = false;
+            return delegate.dispatchTouchEvent(event);
+        }
+
+        @Override
+        public boolean dispatchKeyEvent(KeyEvent event) {
+            return delegate.dispatchKeyEvent(event);
+        }
+
+        @Override
+        public boolean dispatchKeyShortcutEvent(KeyEvent event) {
+            return delegate.dispatchKeyShortcutEvent(event);
+        }
+
+        @Override
+        public boolean dispatchTrackballEvent(MotionEvent event) {
+            return delegate.dispatchTrackballEvent(event);
+        }
+
+        @Override
+        public boolean dispatchGenericMotionEvent(MotionEvent event) {
+            return delegate.dispatchGenericMotionEvent(event);
+        }
+
+        @Override
+        public boolean dispatchPopulateAccessibilityEvent(AccessibilityEvent event) {
+            return delegate.dispatchPopulateAccessibilityEvent(event);
+        }
+
+        @Override
+        public View onCreatePanelView(int featureId) {
+            return delegate.onCreatePanelView(featureId);
+        }
+
+        @Override
+        public boolean onCreatePanelMenu(int featureId, Menu menu) {
+            return delegate.onCreatePanelMenu(featureId, menu);
+        }
+
+        @Override
+        public boolean onPreparePanel(int featureId, View view, Menu menu) {
+            return delegate.onPreparePanel(featureId, view, menu);
+        }
+
+        @Override
+        public boolean onMenuOpened(int featureId, Menu menu) {
+            return delegate.onMenuOpened(featureId, menu);
+        }
+
+        @Override
+        public boolean onMenuItemSelected(int featureId, MenuItem item) {
+            return delegate.onMenuItemSelected(featureId, item);
+        }
+
+        @Override
+        public void onWindowAttributesChanged(WindowManager.LayoutParams attrs) {
+            delegate.onWindowAttributesChanged(attrs);
+        }
+
+        @Override
+        public void onContentChanged() {
+            delegate.onContentChanged();
+        }
+
+        @Override
+        public void onWindowFocusChanged(boolean hasFocus) {
+            delegate.onWindowFocusChanged(hasFocus);
+        }
+
+        @Override
+        public void onAttachedToWindow() {
+            delegate.onAttachedToWindow();
+        }
+
+        @Override
+        public void onDetachedFromWindow() {
+            delegate.onDetachedFromWindow();
+        }
+
+        @Override
+        public void onPanelClosed(int featureId, Menu menu) {
+            delegate.onPanelClosed(featureId, menu);
+        }
+
+        @Override
+        public boolean onSearchRequested() {
+            return delegate.onSearchRequested();
+        }
+
+        @Override
+        public boolean onSearchRequested(SearchEvent searchEvent) {
+            return delegate.onSearchRequested(searchEvent);
+        }
+
+        @Override
+        public ActionMode onWindowStartingActionMode(ActionMode.Callback callback) {
+            return delegate.onWindowStartingActionMode(callback);
+        }
+
+        @Override
+        public ActionMode onWindowStartingActionMode(ActionMode.Callback callback, int type) {
+            return delegate.onWindowStartingActionMode(callback, type);
+        }
+
+        @Override
+        public void onActionModeStarted(ActionMode mode) {
+            delegate.onActionModeStarted(mode);
+        }
+
+        @Override
+        public void onActionModeFinished(ActionMode mode) {
+            delegate.onActionModeFinished(mode);
+        }
+
+        @Override
+        public void onProvideKeyboardShortcuts(List<KeyboardShortcutGroup> data,
+                                                Menu menu, int deviceId) {
+            delegate.onProvideKeyboardShortcuts(data, menu, deviceId);
+        }
+
+        @Override
+        public void onPointerCaptureChanged(boolean hasCapture) {
+            delegate.onPointerCaptureChanged(hasCapture);
         }
     }
 
@@ -157,8 +324,6 @@ final class ButtonHints {
         boolean dark = ThemeUtil.isNight(activity);
 
         FrameLayout root = new FrameLayout(activity);
-        root.setClickable(true);
-        root.setOnTouchListener((v, event) -> true);
 
         LinearLayout group = new LinearLayout(activity);
         group.setOrientation(LinearLayout.VERTICAL);
@@ -243,7 +408,10 @@ final class ButtonHints {
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
             WindowManager.LayoutParams params = window.getAttributes();
             params.width = WindowManager.LayoutParams.MATCH_PARENT;
             params.height = WindowManager.LayoutParams.MATCH_PARENT;
@@ -254,13 +422,7 @@ final class ButtonHints {
                     WindowManager.LayoutParams.MATCH_PARENT);
         }
         dialog.setOnDismissListener(d -> {
-            if (activeDialog == d) {
-                activeDialog = null;
-                if (activeDismissRunnable != null) {
-                    MAIN.removeCallbacks(activeDismissRunnable);
-                    activeDismissRunnable = null;
-                }
-            }
+            if (activeDialog == d) activeDialog = null;
         });
         activeDialog = dialog;
         dialog.show();
@@ -272,10 +434,6 @@ final class ButtonHints {
         group.setScaleX(0.92f);
         group.setScaleY(0.92f);
         group.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(130L).start();
-
-        int duration = 1600 + Math.min(1400, description.length() * 35);
-        activeDismissRunnable = ButtonHints::dismissHint;
-        MAIN.postDelayed(activeDismissRunnable, duration);
     }
 
     private static Bitmap captureButton(View view) {
