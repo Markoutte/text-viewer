@@ -231,6 +231,7 @@ public class ViewerActivity extends Activity {
         boolean previewPageReady;
         boolean previewCommentsReady;
         boolean previewCommentsScriptReady;
+        int webTopFreeSpacePx;
         RelatedImages relatedImages;
     }
 
@@ -616,6 +617,7 @@ public class ViewerActivity extends Activity {
     private int headerFullHeight;
     private boolean headerHidden;
     private boolean statusBarHidden;
+    private int webDocumentTopFreeSpacePx;
     private int systemBarBottomInset;
     private int imeBottomInset;
     private int loggedInsetLeft = Integer.MIN_VALUE;
@@ -1280,6 +1282,7 @@ public class ViewerActivity extends Activity {
         headerView.post(() -> {
             headerFullHeight = headerView.getHeight();
             applyTextReadingMetrics();
+            applyWebHeaderHeightVariable(true);
         });
         contentView.addOnLayoutChangeListener((view, left, top, right, bottom,
                                                oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -2326,6 +2329,7 @@ public class ViewerActivity extends Activity {
         }
         editorLayout.setVisibility(View.GONE);
         previewLoaded = false;
+        webDocumentTopFreeSpacePx = 0;
         banner.setVisibility(View.GONE);
         titleView.setText(displayName != null ? displayName : getString(R.string.app_name));
         subtitleView.setText(R.string.loading);
@@ -4131,11 +4135,13 @@ public class ViewerActivity extends Activity {
             webView.setVisibility(View.VISIBLE);
             applyWebTextZoom();
             applyWebFontSettings();
+            if (previewLoaded) applyWebHeaderHeightVariable(true);
             if (!previewLoaded) {
                 previewLoaded = true;
                 previewPageReady = false;
                 previewCommentsReady = false;
                 previewCommentsScriptReady = false;
+                webDocumentTopFreeSpacePx = 0;
                 webView.removeJavascriptInterface("HexEditor");
                 if (isHexEditing()) {
                     webView.addJavascriptInterface(new HexEditorBridge(), "HexEditor");
@@ -4172,6 +4178,7 @@ public class ViewerActivity extends Activity {
                 } else if (htmlPage) {
                     html = previewHtml != null ? previewHtml
                             : (previewText != null ? previewText : loaded.text);
+                    if (kind != Kind.HTML) html = withWebHeaderHeightStyle(html);
                     if (kind == Kind.EPUB) {
                         AppLog.log("EPUB", "loadData htmlLen=" + html.length()
                                 + " base=" + HTML_BASE_URL + " resetScroll=" + resetScroll);
@@ -4179,7 +4186,7 @@ public class ViewerActivity extends Activity {
                     webView.loadDataWithBaseURL(HTML_BASE_URL, html, "text/html",
                             "UTF-8", null);
                 } else {
-                    html = previewHtml;
+                    html = withWebHeaderHeightStyle(previewHtml);
                     baseUrl = isPreviewActive() && kind == Kind.PDF
                             ? PDF_PREVIEW_BASE_URL : "file:///android_asset/";
                     webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
@@ -11351,6 +11358,7 @@ public class ViewerActivity extends Activity {
             cached.previewPageReady = true;
             cached.previewCommentsReady = previewCommentsReady;
             cached.previewCommentsScriptReady = previewCommentsScriptReady;
+            cached.webTopFreeSpacePx = webDocumentTopFreeSpacePx;
             cached.relatedImages = relatedImages;
         }
         CachedDocument old = documentCache.put(key, cached);
@@ -11478,6 +11486,7 @@ public class ViewerActivity extends Activity {
         allowExternalResources = isExternalResourcesPersisted();
         pendingCachedRestore = cached;
         pendingCachedEditingMode = cached.editing;
+        webDocumentTopFreeSpacePx = cached.webTopFreeSpacePx;
         resetHeader();
         bind(cached.result, cached.language, cached.highlighted, cached.kind,
                 cached.html, cached.editable, false, cached.pdfSession,
@@ -14106,6 +14115,7 @@ public class ViewerActivity extends Activity {
                 }
                 applyWebInstantScrollFlag();
                 applyWebFontSettings();
+                applyWebHeaderHeightVariable(true);
                 if (kind != Kind.PDF) progress.hideIndicator();
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
                         || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2
@@ -14734,6 +14744,37 @@ public class ViewerActivity extends Activity {
         headerCollapseOffset = Math.max(0, Math.min(headerFullHeight, newOffset));
         applyHeaderTranslation(headerCollapseOffset);
         headerHidden = headerCollapseOffset >= headerFullHeight;
+        applyWebHeaderHeightVariable(true);
+    }
+
+    private String currentHeaderHeightCssValue() {
+        int full = headerFullHeight > 0 ? headerFullHeight : ensureHeaderFullHeight();
+        float density = getResources().getDisplayMetrics().density;
+        double css = density > 0f ? full / (double) density : 56d;
+        return String.format(java.util.Locale.US, "%.2f", css);
+    }
+
+    private String withWebHeaderHeightStyle(String html) {
+        if (html == null) return null;
+        int headEnd = html.indexOf("</head>");
+        if (headEnd < 0) return html;
+        return html.substring(0, headEnd)
+                + "<style id=\"app-viewer-header-height\">:root{--viewer-header-height:"
+                + currentHeaderHeightCssValue() + "px;}</style>"
+                + html.substring(headEnd);
+    }
+
+    private void applyWebHeaderHeightVariable(boolean refreshFreeSpace) {
+        if (webView == null) return;
+        String value = currentHeaderHeightCssValue() + "px";
+        String script = "(function(){var r=document.documentElement;if(!r)return;"
+                + "r.style.setProperty('--viewer-header-height',"
+                + JSONObject.quote(value) + ");})()";
+        webView.evaluateJavascript(script, ignored -> {
+            if (refreshFreeSpace && !destroyed && webView != null) {
+                updateWebDocumentTopFreeSpace();
+            }
+        });
     }
 
     private void updateHeaderVisibleCssHeight() {
@@ -14747,7 +14788,8 @@ public class ViewerActivity extends Activity {
         if (headerView == null) return;
         if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
         if (headerFullHeight <= 0) return;
-        headerCollapseOffset = Math.max(0, Math.min(headerFullHeight, offset));
+        int limit = headerCollapseLimit();
+        headerCollapseOffset = Math.max(0, Math.min(limit, offset));
         View overlay = headerOverlay != null ? headerOverlay : headerView;
         overlay.setTranslationY(-headerCollapseOffset);
         if (overlay != headerView) headerView.setTranslationY(0f);
@@ -14846,7 +14888,7 @@ public class ViewerActivity extends Activity {
         }
         ensureHeaderFullHeight();
         applyHeaderTranslation(headerFullHeight);
-        headerHidden = true;
+        headerHidden = headerCollapseOffset >= headerFullHeight;
         updateStatusBarVisibility();
         suppressHeaderDuringPositionRestore = true;
         lastScrollY = -1;
@@ -14996,9 +15038,18 @@ public class ViewerActivity extends Activity {
             return;
         }
         int full = ensureHeaderFullHeight();
+        int limit = Math.min(full, headerCollapseLimit());
+        if (limit <= headerCollapseOffset) {
+            if (!headerHidden) AppLog.log("VIEW", "header hide limited offset="
+                    + headerCollapseOffset + " limit=" + limit
+                    + " free=" + currentDocumentTopFreeSpacePx());
+            return;
+        }
         boolean wasHidden = headerHidden;
         headerHidden = true;
-        if (!wasHidden) AppLog.log("VIEW", "header hide request offset=" + full);
+        if (!wasHidden) AppLog.log("VIEW", "header hide request offset=" + full
+                + (limit < full ? " limited=" + limit
+                + " free=" + currentDocumentTopFreeSpacePx() : ""));
         updateStatusBarVisibility();
         animateHeaderOffset(full);
     }
@@ -15019,7 +15070,8 @@ public class ViewerActivity extends Activity {
     private void animateHeaderOffset(final int targetOffset) {
         if (headerView == null) return;
         int full = ensureHeaderFullHeight();
-        final int target = Math.max(0, Math.min(full, targetOffset));
+        int limit = Math.min(full, headerCollapseLimit());
+        final int target = Math.max(0, Math.min(limit, targetOffset));
         if (headerAnimator != null) {
             headerAnimator.cancel();
             headerAnimator = null;
@@ -15116,6 +15168,72 @@ public class ViewerActivity extends Activity {
         return kind == Kind.TODO || kind == Kind.HEX;
     }
 
+    private boolean isContinuousPreviewScrollKind() {
+        if (loaded == null || loading || editing || isHexEditing()
+                || imagePreviewWebView != null) {
+            return false;
+        }
+        switch (kind) {
+            case TEXT:
+                return true;
+            case MARKDOWN:
+            case HTML:
+            case PDF:
+            case FB2:
+            case EPUB:
+            case DOCX:
+            case RTF:
+            case CSV:
+            case COMIC:
+                return isPreviewActive();
+            default:
+                return false;
+        }
+    }
+
+    private int currentDocumentTopFreeSpacePx() {
+        if (kind == Kind.TEXT) {
+            int scrollY = verticalScroll != null ? verticalScroll.getScrollY() : 0;
+            return Math.max(0, baseContentPaddingTop - scrollY);
+        }
+        if (webView != null && webView.getVisibility() == View.VISIBLE) {
+            return Math.max(0, webDocumentTopFreeSpacePx - webView.getScrollY());
+        }
+        return 0;
+    }
+
+    private int headerCollapseLimit() {
+        int full = headerFullHeight > 0 ? headerFullHeight : ensureHeaderFullHeight();
+        if (full <= 0) return 0;
+        if (!isContinuousPreviewScrollKind()) return full;
+        if (currentVisibleScrollY() <= dp(2)) return 0;
+        int freeSpace = currentDocumentTopFreeSpacePx();
+        return Math.max(0, Math.min(full, full - freeSpace));
+    }
+
+    private void updateWebDocumentTopFreeSpace() {
+        if (webView == null) return;
+        String script = "(function(){try{var b=document.body;if(!b)return '0';"
+                + "var cs=getComputedStyle(b);var pt=parseFloat(cs.paddingTop)||0;"
+                + "var dpr=window.devicePixelRatio||1;return String(pt*dpr);}"
+                + "catch(e){return '0';}})()";
+        webView.evaluateJavascript(script, value -> {
+            if (destroyed || webView == null) return;
+            String decoded = decodeEvaluateString(value);
+            if (decoded == null && value != null) {
+                decoded = value.replace("\"", "").trim();
+            }
+            int px = 0;
+            try {
+                if (decoded != null) px = Math.max(0, Math.round(Float.parseFloat(decoded)));
+            } catch (Exception ignored) {
+                px = 0;
+            }
+            webDocumentTopFreeSpacePx = px;
+            AppLog.log("VIEW", "web top free space px=" + px + " kind=" + kind);
+        });
+    }
+
     private boolean canToggleToolbarByTap() {
         return loaded != null && !loading && !saving
                 && !isToolbarAlwaysVisibleKind()
@@ -15153,9 +15271,10 @@ public class ViewerActivity extends Activity {
             int full = headerFullHeight > 0
                     ? headerFullHeight : ensureHeaderFullHeight();
             if (full <= 0) return;
+            int limit = Math.min(full, headerCollapseLimit());
             if (headerCollapseOffset <= 0) {
                 hideHeader();
-            } else if (headerCollapseOffset >= full) {
+            } else if (headerCollapseOffset >= full || limit <= headerCollapseOffset) {
                 showHeader();
             } else {
                 float visibleFraction = 1f - headerCollapseOffset / (float) full;

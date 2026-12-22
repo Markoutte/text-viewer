@@ -15,6 +15,7 @@
     --link: #2f6feb;
     --quote: #85858c;
     --table-head: #fafafa;
+    --viewer-header-height: 56px;
 }
 
 html[data-theme="dark"] {
@@ -52,7 +53,7 @@ body {
 }
 
 body.mode-markdown {
-    padding-top: 64px;
+    padding-top: calc(var(--viewer-header-height, 56px) + 8px);
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -279,7 +280,7 @@ kbd {
 /* ---- todo.txt ---- */
 
 body.mode-todo {
-    padding: 64px 14px 112px;
+    padding: calc(var(--viewer-header-height, 56px) + 8px) 14px 112px;
     overflow-x: hidden;
     -webkit-user-select: none;
     user-select: none;
@@ -1179,7 +1180,7 @@ html[data-theme="dark"] .image-stage img {
 /* ---- PDF pages ---- */
 
 body.mode-pdf {
-    padding: 64px 0 48px;
+    padding: calc(var(--viewer-header-height, 56px) + 8px) 0 48px;
     text-align: center;
     overflow-x: hidden;
 }
@@ -1231,7 +1232,7 @@ body.mode-pdf {
 /* ---- CSV table + chart ---- */
 
 body.mode-csv {
-    padding: 8px 14px 48px;
+    padding: calc(var(--viewer-header-height, 56px) + 8px) 14px 48px;
 }
 
 #csv-root {
@@ -1911,7 +1912,7 @@ html[data-theme="dark"] .bx { color: #ef9a9a; }
 
 /* FictionBook 2 preview */
 body.mode-fb2 {
-    padding: 72px 24px 48px;
+    padding: calc(var(--viewer-header-height, 56px) + 16px) 24px 48px;
 }
 
 body.mode-fb2 #content {
@@ -2046,7 +2047,7 @@ body.mode-fb2 #content {
 
 /* EPUB preview */
 body.mode-epub {
-    padding: 72px 24px 48px;
+    padding: calc(var(--viewer-header-height, 56px) + 16px) 24px 48px;
 }
 
 body.mode-epub #content {
@@ -2126,7 +2127,7 @@ body.mode-epub #content pre {
 
 /* DOCX preview */
 body.mode-docx {
-    padding: 72px 24px 48px;
+    padding: calc(var(--viewer-header-height, 56px) + 16px) 24px 48px;
 }
 
 body.mode-docx #content {
@@ -2181,7 +2182,7 @@ body.mode-docx hr.docx-page-break {
 /* ---- RTF ---- */
 
 body.mode-rtf {
-    padding: 72px 24px 48px;
+    padding: calc(var(--viewer-header-height, 56px) + 16px) 24px 48px;
 }
 
 body.mode-rtf #content {
