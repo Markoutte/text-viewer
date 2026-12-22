@@ -92,6 +92,7 @@ final class PillNotifications {
     private static int reusedOriginalParamHeight;
     private static boolean reusedOriginalClipChildren;
     private static boolean reusedOriginalClipToPadding;
+    private static float reusedOriginalTranslationY;
     private static View.OnLayoutChangeListener reusedLayoutListener;
 
     private static Activity resumedActivity;
@@ -421,6 +422,7 @@ final class PillNotifications {
         reusedOriginalParamHeight = params.height;
         reusedOriginalClipChildren = pill.getClipChildren();
         reusedOriginalClipToPadding = pill.getClipToPadding();
+        reusedOriginalTranslationY = pill.getTranslationY();
         log("reused capture", "pill=" + viewInfo(pill) + " restored="
                 + restoredSize[0] + "x" + restoredSize[1] + " params="
                 + params.width + "x" + params.height + " children=" + childCount
@@ -473,6 +475,7 @@ final class PillNotifications {
                 + " to=" + targetWidth + "x" + targetHeight
                 + " reveal=" + revealText + " pill=" + viewInfo(pill)
                 + " text=" + viewInfo(text));
+        pill.setTranslationY(reusedPillCenterTranslation(fromHeight));
         if (fromWidth == targetWidth && fromHeight == targetHeight) {
             if (revealText) showReusedTextIn(text, targetHeight, expectedGeneration, duration);
             return;
@@ -500,6 +503,7 @@ final class PillNotifications {
                 pill.setLayoutParams(current);
                 changed = true;
             }
+            pill.setTranslationY(reusedPillCenterTranslation(height));
             frame[0]++;
             log("reused size frame", "frame=" + frame[0] + " t="
                     + (SystemClock.uptimeMillis() - startedAt) + " f="
@@ -518,6 +522,7 @@ final class PillNotifications {
                     current.height = targetHeight;
                     pill.setLayoutParams(current);
                 }
+                pill.setTranslationY(reusedPillCenterTranslation(targetHeight));
                 log("reused size end", "frames=" + frame[0] + " target="
                         + targetWidth + "x" + targetHeight
                         + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
@@ -642,6 +647,7 @@ final class PillNotifications {
                 + " to=" + targetWidth + "x" + targetHeight
                 + " pill=" + viewInfo(pill));
         if (fromWidth == targetWidth && fromHeight == targetHeight) {
+            pill.setTranslationY(reusedOriginalTranslationY);
             finishReusedPillRestore(activity);
             return;
         }
@@ -664,6 +670,7 @@ final class PillNotifications {
                 pill.setLayoutParams(params);
                 changed = true;
             }
+            pill.setTranslationY(reusedPillCenterTranslation(height));
             frame[0]++;
             log("reused rollback frame", "frame=" + frame[0] + " t="
                     + (SystemClock.uptimeMillis() - startedAt) + " f="
@@ -676,12 +683,24 @@ final class PillNotifications {
             public void onAnimationEnd(Animator animation) {
                 sizeAnimator = null;
                 if (expectedGeneration != generation || reusedPill != pill) return;
+                ViewGroup.LayoutParams params = pill.getLayoutParams();
+                if (params != null) {
+                    params.width = targetWidth;
+                    params.height = targetHeight;
+                    pill.setLayoutParams(params);
+                }
+                pill.setTranslationY(reusedOriginalTranslationY);
                 log("reused rollback end", "frames=" + frame[0]
                         + " pill=" + viewInfo(pill));
                 finishReusedPillRestore(activity);
             }
         });
         sizeAnimator.start();
+    }
+
+    private static float reusedPillCenterTranslation(int height) {
+        return reusedOriginalTranslationY
+                + (height - reusedOriginalHeight) / 2f;
     }
 
     private static void finishReusedPillRestore(Activity activity) {
@@ -760,6 +779,7 @@ final class PillNotifications {
         int paramHeight = reusedOriginalParamHeight;
         boolean clipChildren = reusedOriginalClipChildren;
         boolean clipToPadding = reusedOriginalClipToPadding;
+        float originalTranslationY = reusedOriginalTranslationY;
         reusedPill = null;
         reusedPillActivity = null;
         reusedPillText = null;
@@ -769,6 +789,7 @@ final class PillNotifications {
         reusedOriginalHeight = 0;
         reusedOriginalParamWidth = 0;
         reusedOriginalParamHeight = 0;
+        reusedOriginalTranslationY = 0f;
         View.OnLayoutChangeListener layoutListener = reusedLayoutListener;
         reusedLayoutListener = null;
         if (pill == null) return;
@@ -799,6 +820,7 @@ final class PillNotifications {
             params.height = paramHeight;
             pill.setLayoutParams(params);
         }
+        pill.setTranslationY(originalTranslationY);
         pill.setClipChildren(clipChildren);
         pill.setClipToPadding(clipToPadding);
         pill.requestLayout();
@@ -971,6 +993,7 @@ final class PillNotifications {
             showOverlayTextIn(container, text, expectedGeneration, duration, targetHeight);
             return;
         }
+        final float baseTranslationY = container.getTranslationY();
         ViewGroup.LayoutParams raw = container.getLayoutParams();
         final FrameLayout.LayoutParams params = raw instanceof FrameLayout.LayoutParams
                 ? (FrameLayout.LayoutParams) raw
@@ -993,6 +1016,7 @@ final class PillNotifications {
                 current.height = height;
                 container.setLayoutParams(current);
             }
+            container.setTranslationY(baseTranslationY + (height - fromHeight) / 2f);
         });
         sizeAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -1005,6 +1029,8 @@ final class PillNotifications {
                     current.height = targetHeight;
                     container.setLayoutParams(current);
                 }
+                container.setTranslationY(baseTranslationY
+                        + (targetHeight - fromHeight) / 2f);
                 showOverlayTextIn(container, text, expectedGeneration, duration, targetHeight);
             }
         });
