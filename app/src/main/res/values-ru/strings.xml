@@ -4,6 +4,7 @@
 
     <string name="new_document">Новый документ</string>
     <string name="new_document_default_name">Новый документ.txt</string>
+    <string name="new_document_create_failed">Не удалось создать новый документ</string>
     <string name="open_file">Открыть файл</string>
     <string name="home_hint">Текст, Markdown, CSV, todo.txt, изображения и бинарные файлы</string>
     <string name="app_info">Версия %1$s (%2$d)\nСборка: %3$s</string>
@@ -159,7 +160,13 @@
     <string name="color_screen">Цветной экран</string>
     <string name="open_palette">Открыть палитру</string>
     <string name="recent_copy_no_path">Путь не сохранён, это копия</string>
+    <string name="recent_temp_internal">Временный файл во внутреннем хранилище</string>
     <string name="recent_title">Недавние документы</string>
+    <string name="storage_phone">Память телефона</string>
+    <string name="storage_phone_profile">Память телефона (пользователь %1$d)</string>
+    <string name="storage_removable">Съёмный накопитель</string>
+    <string name="storage_sd_card">SD-карта</string>
+    <string name="storage_usb">USB-накопитель</string>
     <string name="open_folder">Открыть папку</string>
     <string name="no_recent_files">Нет недавних файлов</string>
     <string name="recent_pin">Закрепить</string>

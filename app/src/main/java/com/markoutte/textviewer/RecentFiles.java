@@ -68,11 +68,17 @@ final class RecentFiles {
                 entry.pinned = item.optBoolean("pinned", false);
                 if (entry.uri == null && entry.localPath == null
                         && entry.cachePath == null) continue;
-                if (entry.folder == null || entry.folder.isEmpty()
+                File entryLocalFile = entry.localPath == null
+                        ? null : new File(entry.localPath);
+                File entryCacheFile = entry.cachePath == null
+                        ? null : new File(entry.cachePath);
+                if (NewDocument.isTemporaryFile(context, entryLocalFile)
+                        || NewDocument.isTemporaryFile(context, entryCacheFile)) {
+                    entry.folder = context.getString(R.string.recent_temp_internal);
+                } else if (entry.folder == null || entry.folder.isEmpty()
                         || isAppPrivatePath(context, entry.folder)) {
                     Uri parsedUri = entry.uri == null ? null : Uri.parse(entry.uri);
-                    File localFile = entry.localPath == null ? null : new File(entry.localPath);
-                    entry.folder = resolveFolder(context, parsedUri, localFile);
+                    entry.folder = resolveFolder(context, parsedUri, entryLocalFile);
                     if (entry.folder.isEmpty() && (entry.cachePath != null
                             || isAppPrivatePath(context, entry.localPath))) {
                         entry.folder = context.getString(R.string.recent_copy_no_path);
@@ -307,7 +313,12 @@ final class RecentFiles {
             entry.folder = resolveFolder(context, uri, localFile);
         }
         if (entry.folder == null) entry.folder = "";
-        if (entry.folder.isEmpty() && (cachePath != null
+        File recordedLocal = localPath == null ? null : new File(localPath);
+        File recordedCache = cachePath == null ? null : new File(cachePath);
+        if (NewDocument.isTemporaryFile(context, recordedLocal)
+                || NewDocument.isTemporaryFile(context, recordedCache)) {
+            entry.folder = context.getString(R.string.recent_temp_internal);
+        } else if (entry.folder.isEmpty() && (cachePath != null
                 || isAppPrivatePath(context, localPath))) {
             entry.folder = context.getString(R.string.recent_copy_no_path);
         }
@@ -420,6 +431,38 @@ final class RecentFiles {
         save(context, entries);
     }
 
+    static synchronized void removeByLocalPath(Context context, File file) {
+        if (context == null || file == null) return;
+        String path;
+        try {
+            path = file.getCanonicalPath();
+        } catch (Exception ignored) {
+            path = file.getAbsolutePath();
+        }
+        List<Entry> entries = load(context);
+        boolean changed = false;
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            Entry entry = entries.get(i);
+            if (entry == null) continue;
+            String local = entry.localPath;
+            String cache = entry.cachePath;
+            try {
+                if (local != null) local = new File(local).getCanonicalPath();
+                if (cache != null) cache = new File(cache).getCanonicalPath();
+            } catch (Exception ignored) {
+                // Compare raw paths as a fallback.
+            }
+            if (path.equals(local) || path.equals(cache)) {
+                entries.remove(i);
+                changed = true;
+            }
+        }
+        if (changed) {
+            AppLog.log("RECENT", "removed temp entry path=" + path);
+            save(context, entries);
+        }
+    }
+
     static synchronized void remove(Context context, Entry target) {
         if (context == null || target == null) return;
         String targetKey = keyFor(target);
@@ -510,6 +553,13 @@ final class RecentFiles {
         if (file == null && uri != null) {
             try {
                 file = Util.documentFile(context, uri);
+            } catch (Exception ignored) {
+                file = null;
+            }
+        }
+        if (file == null && uri != null) {
+            try {
+                file = Util.documentPathHint(uri);
             } catch (Exception ignored) {
                 file = null;
             }

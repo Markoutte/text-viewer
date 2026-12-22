@@ -16,6 +16,8 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -254,7 +256,7 @@ public class MainActivity extends NotesActivity {
         View openFolder = findViewById(R.id.recent_open_folder);
         openFolder.setOnClickListener(v -> pickFile());
         View newDocument = findViewById(R.id.recent_new_document);
-        newDocument.setOnClickListener(v -> NewDocument.startPicker(this));
+        newDocument.setOnClickListener(v -> NewDocument.startNew(this));
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
         pageHeaders = new View[]{recentToolbar, notesToolbarContainer,
@@ -1087,7 +1089,14 @@ public class MainActivity extends NotesActivity {
 
             if (entry.folder != null && !entry.folder.isEmpty()) {
                 TextView folderView = new TextView(this);
-                folderView.setText(entry.folder);
+                String folderLabel = formatRecentFolder(entry.folder);
+                if (entry.folder.equals(getString(R.string.recent_copy_no_path))) {
+                    long copySize = recentCopySize(entry);
+                    if (copySize >= 0) {
+                        folderLabel = folderLabel + " · " + Util.formatBytes(copySize);
+                    }
+                }
+                folderView.setText(folderLabel);
                 folderView.setTextColor(secondary);
                 folderView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
                 folderView.setMaxLines(1);
@@ -1131,6 +1140,7 @@ public class MainActivity extends NotesActivity {
                 return true;
             }
             if (item.getItemId() == 2) {
+                deleteRecentCopyFiles(entry);
                 RecentFiles.remove(this, entry);
                 refreshRecentFiles();
                 return true;
@@ -1138,6 +1148,209 @@ public class MainActivity extends NotesActivity {
             return false;
         });
         popup.show();
+    }
+
+    private void deleteRecentCopyFiles(RecentFiles.Entry entry) {
+        if (entry == null) return;
+        for (String path : new String[]{entry.localPath, entry.cachePath}) {
+            if (path == null || path.trim().isEmpty()) continue;
+            File file = new File(path);
+            if (!file.isFile()) continue;
+            boolean temporary = NewDocument.isTemporaryFile(this, file);
+            boolean sharedCopy = isSharedDocumentCopy(file);
+            if (!temporary && !sharedCopy) continue;
+            boolean deleted = file.delete();
+            AppLog.log("RECENT", "remove copy file path=" + path
+                    + " temporary=" + temporary + " sharedCopy=" + sharedCopy
+                    + " deleted=" + deleted);
+            if (deleted && sharedCopy) deleteEmptyCopyDirectory(file.getParentFile());
+        }
+    }
+
+    private boolean isSharedDocumentCopy(File file) {
+        if (file == null) return false;
+        try {
+            File root = new File(getFilesDir(), "shared-docs").getCanonicalFile();
+            String path = file.getCanonicalPath();
+            return path.startsWith(root.getPath() + File.separator);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void deleteEmptyCopyDirectory(File dir) {
+        if (dir == null) return;
+        try {
+            File root = new File(getFilesDir(), "shared-docs").getCanonicalFile();
+            File current = dir.getCanonicalFile();
+            while (!current.equals(root)
+                    && current.getPath().startsWith(root.getPath() + File.separator)) {
+                String[] children = current.list();
+                if (children != null && children.length > 0) break;
+                if (!current.delete()) break;
+                current = current.getParentFile();
+                if (current == null) break;
+                current = current.getCanonicalFile();
+            }
+        } catch (Exception ignored) {
+            // Empty directory cleanup is best effort.
+        }
+    }
+
+    private String formatRecentFolder(String folder) {
+        if (folder == null) return "";
+        String path = folder.trim();
+        if (path.isEmpty()) return "";
+
+        String phoneRoot = "/storage/emulated/0";
+        String formatted = replacePathPrefix(path, phoneRoot, getString(R.string.storage_phone));
+        if (formatted != null) return formatted;
+
+        String emulatedRoot = "/storage/emulated/";
+        if (path.startsWith(emulatedRoot)) {
+            int slash = path.indexOf('/', emulatedRoot.length());
+            String userId = slash < 0 ? path.substring(emulatedRoot.length())
+                    : path.substring(emulatedRoot.length(), slash);
+            if (userId.matches("\\d+")) {
+                String label = "0".equals(userId)
+                        ? getString(R.string.storage_phone)
+                        : getString(R.string.storage_phone_profile,
+                        Integer.parseInt(userId));
+                return slash < 0 ? label : label + path.substring(slash);
+            }
+        }
+
+        for (String alias : new String[]{"/sdcard", "/mnt/sdcard",
+                "/storage/self/primary", "/mnt/shell/emulated/0",
+                "/data/media/0"}) {
+            formatted = replacePathPrefix(path, alias, getString(R.string.storage_phone));
+            if (formatted != null) return formatted;
+        }
+
+        for (String prefix : new String[]{"/mnt/shell/emulated/",
+                "/data/media/", "/mnt/user/"}) {
+            if (!path.startsWith(prefix)) continue;
+            int slash = path.indexOf('/', prefix.length());
+            String tail = slash < 0 ? path.substring(prefix.length())
+                    : path.substring(prefix.length(), slash);
+            if (!tail.matches("\\d+")) continue;
+            // For /mnt/user/<id>/... keep the remainder after user id if present.
+            String label = "0".equals(tail)
+                    ? getString(R.string.storage_phone)
+                    : getString(R.string.storage_phone_profile, Integer.parseInt(tail));
+            if (prefix.equals("/mnt/user/")) {
+                int next = path.indexOf('/', prefix.length() + tail.length() + 1);
+                if (next < 0) return label;
+                String rest = path.substring(next);
+                return label + rest;
+            }
+            return slash < 0 ? label : label + path.substring(slash);
+        }
+
+        // System FUSE aliases: /mnt/runtime/<mode>/emulated/<user>/...
+        // and /mnt/pass_through/<user>/emulated/<user>/...
+        if (path.startsWith("/mnt/runtime/") || path.startsWith("/mnt/pass_through/")) {
+            int emulated = path.indexOf("/emulated/");
+            if (emulated >= 0) {
+                String after = path.substring(emulated + "/emulated/".length());
+                int slash = after.indexOf('/');
+                String userId = slash < 0 ? after : after.substring(0, slash);
+                if (userId.matches("\\d+")) {
+                    String label = "0".equals(userId)
+                            ? getString(R.string.storage_phone)
+                            : getString(R.string.storage_phone_profile,
+                            Integer.parseInt(userId));
+                    return slash < 0 ? label : label + after.substring(slash);
+                }
+            }
+        }
+
+        // Samsung legacy presentation of primary storage.
+        if (path.startsWith("/device_storage/")) {
+            String after = path.substring("/device_storage/".length());
+            int slash = after.indexOf('/');
+            String userId = slash < 0 ? after : after.substring(0, slash);
+            if (userId.matches("\\d+")) {
+                String label = "0".equals(userId)
+                        ? getString(R.string.storage_phone)
+                        : getString(R.string.storage_phone_profile,
+                        Integer.parseInt(userId));
+                return slash < 0 ? label : label + after.substring(slash);
+            }
+        }
+
+        // Removable volumes: /storage/<UUID>/..., /mnt/media_rw/<UUID>/...,
+        // /mnt/expand/<UUID>/...
+        for (String prefix : new String[]{"/storage/", "/mnt/media_rw/",
+                "/mnt/expand/"}) {
+            if (!path.startsWith(prefix)) continue;
+            int slash = path.indexOf('/', prefix.length());
+            String volume = slash < 0 ? path.substring(prefix.length())
+                    : path.substring(prefix.length(), slash);
+            if (!volume.matches("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) continue;
+            String label = removableVolumeName(volume);
+            return slash < 0 ? label : label + path.substring(slash);
+        }
+
+        for (String alias : new String[]{"/mnt/extSdCard", "/storage/extSdCard",
+                "/storage/sdcard1"}) {
+            formatted = replacePathPrefix(path, alias,
+                    getString(R.string.storage_sd_card));
+            if (formatted != null) return formatted;
+        }
+        for (String alias : new String[]{"/storage/usbdisk", "/storage/usbotg",
+                "/mnt/usbdisk", "/mnt/usbotg"}) {
+            formatted = replacePathPrefix(path, alias,
+                    getString(R.string.storage_usb));
+            if (formatted != null) return formatted;
+        }
+        return path;
+    }
+
+    private static String replacePathPrefix(String path, String prefix, String label) {
+        if (!path.equals(prefix) && !path.startsWith(prefix + "/")) return null;
+        if (path.length() == prefix.length()) return label;
+        String rest = path.substring(prefix.length());
+        if ("/".equals(rest)) return label;
+        return label + rest;
+    }
+
+    private String removableVolumeName(String uuid) {
+        try {
+            StorageManager manager = (StorageManager) getSystemService(
+                    Context.STORAGE_SERVICE);
+            if (manager != null) {
+                for (StorageVolume volume : manager.getStorageVolumes()) {
+                    if (volume == null) continue;
+                    String volumeUuid = volume.getUuid();
+                    if (volumeUuid != null && volumeUuid.equalsIgnoreCase(uuid)) {
+                        String description = volume.getDescription(this);
+                        if (description != null && !description.trim().isEmpty()) {
+                            return description.trim();
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Fall back to a generic removable-storage label.
+        }
+        return getString(R.string.storage_removable);
+    }
+
+    private long recentCopySize(RecentFiles.Entry entry) {
+        if (entry == null) return -1L;
+        if (entry.cachePath != null) {
+            File cache = new File(entry.cachePath);
+            if (cache.isFile()) return cache.length();
+        }
+        if (entry.localPath != null) {
+            File local = new File(entry.localPath);
+            if (local.isFile() && (NewDocument.isTemporaryFile(this, local)
+                    || isSharedDocumentCopy(local))) {
+                return local.length();
+            }
+        }
+        return -1L;
     }
 
     private void openRecent(RecentFiles.Entry entry) {
@@ -1869,10 +2082,6 @@ public class MainActivity extends NotesActivity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) {
-            return;
-        }
-        if (requestCode == NewDocument.REQUEST_CODE) {
-            NewDocument.openCreated(this, data);
             return;
         }
         if (requestCode == REQUEST_IMPORT_OPML) {

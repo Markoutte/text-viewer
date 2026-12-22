@@ -162,6 +162,48 @@ final class Util {
         return null;
     }
 
+    /** Best-effort local filesystem path derived from a document URI, even if unreadable. */
+    static File documentPathHint(Uri uri) {
+        if (uri == null) return null;
+        try {
+            String path = uri.getPath();
+            if (path != null) {
+                File fromPath = fileFromUriPath(Uri.decode(path));
+                if (fromPath != null) return fromPath;
+            }
+        } catch (Exception ignored) {
+            // Fall through to document id parsing.
+        }
+        try {
+            String docId = DocumentsContract.getDocumentId(uri);
+            File fromId = pathFromDocumentId(docId);
+            if (fromId != null) return fromId;
+        } catch (Exception ignored) {
+            // Not a DocumentsProvider URI.
+        }
+        try {
+            String decoded = Uri.decode(uri.toString());
+            int document = decoded.indexOf("/document/");
+            if (document >= 0) {
+                String docId = decoded.substring(document + "/document/".length());
+                int query = docId.indexOf('?');
+                if (query >= 0) docId = docId.substring(0, query);
+                int slash = docId.indexOf('/');
+                if (slash >= 0 && docId.substring(0, slash).contains(":")) {
+                    // Some providers put the tree id before the actual document id.
+                    String candidate = docId.substring(slash + 1);
+                    File fromId = pathFromDocumentId(candidate);
+                    if (fromId != null) return fromId;
+                }
+                File fromId = pathFromDocumentId(docId);
+                if (fromId != null) return fromId;
+            }
+        } catch (Exception ignored) {
+            // No usable path hint.
+        }
+        return null;
+    }
+
     static boolean isAllowedStorageFile(File file) {
         if (file == null) return false;
         String canonical = canonicalPath(file);

@@ -1,58 +1,83 @@
 package com.markoutte.textviewer;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
-import android.net.Uri;
+import android.widget.Toast;
 
-/** Shared helper for creating a new text document through the system picker. */
+import java.io.File;
+import java.io.IOException;
+
+/** Creates a temporary in-app text document that can later be saved elsewhere. */
 final class NewDocument {
 
-    static final int REQUEST_CODE = 4001;
+    private static final String TEMP_DIR = "new-documents";
 
     private NewDocument() {
     }
 
-    static void startPicker(Activity activity) {
-        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        create.addCategory(Intent.CATEGORY_OPENABLE);
-        // Wildcard MIME prevents the system picker from forcing a .txt suffix
-        // when the user chooses another extension such as .md.
-        create.setType("*/*");
-        create.putExtra(Intent.EXTRA_TITLE,
-                activity.getString(R.string.new_document_default_name));
-        create.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+    static File temporaryDirectory(Context context) {
+        return new File(context.getFilesDir(), TEMP_DIR);
+    }
+
+    static boolean isTemporaryFile(Context context, File file) {
+        if (context == null || file == null) return false;
         try {
-            activity.startActivityForResult(create, REQUEST_CODE);
-        } catch (Exception e) {
-            new AlertDialog.Builder(activity)
-                    .setMessage(R.string.no_file_picker)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show();
+            File root = temporaryDirectory(context).getCanonicalFile();
+            String path = file.getCanonicalPath();
+            return path.startsWith(root.getPath() + File.separator);
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
-    static void openCreated(Activity activity, Intent data) {
-        if (data == null) return;
-        Uri uri = data.getData();
-        if (uri == null) return;
-        int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
-                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        if (flags != 0) {
-            try {
-                activity.getContentResolver().takePersistableUriPermission(uri, flags);
-            } catch (Exception ignored) {
-                // Not every provider grants persistable permissions; the temporary grant still works.
-            }
+    static void startNew(Activity activity) {
+        if (activity == null) return;
+        File file;
+        try {
+            file = createTemporaryFile(activity);
+        } catch (Exception e) {
+            AppLog.log("FILE", "new document create failed: " + e);
+            Toast.makeText(activity, R.string.new_document_create_failed,
+                    Toast.LENGTH_SHORT).show();
+            return;
         }
-        String name = Util.queryDisplayName(activity, uri);
+        AppLog.log("FILE", "new document created path=" + file.getAbsolutePath());
         Intent intent = new Intent(activity, ViewerActivity.class);
         intent.setAction(Intent.ACTION_VIEW);
-        intent.setDataAndType(uri, Util.guessMimeType(activity, uri, name));
-        intent.addFlags(flags);
+        intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, file.getAbsolutePath());
         intent.putExtra(ViewerActivity.EXTRA_START_EDITING, true);
-        activity.startActivity(intent);
+        try {
+            activity.startActivity(intent);
+        } catch (Exception e) {
+            AppLog.log("FILE", "new document open failed: " + e);
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+            Toast.makeText(activity, R.string.new_document_create_failed,
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static File createTemporaryFile(Context context) throws IOException {
+        File dir = temporaryDirectory(context);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("Could not create temporary documents directory");
+        }
+        String name = context.getString(R.string.new_document_default_name);
+        if (name == null || name.trim().isEmpty()) name = "New document.txt";
+        name = name.trim();
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        File target = new File(dir, name);
+        int index = 2;
+        while (!target.createNewFile()) {
+            target = new File(dir, base + " (" + index + ")" + ext);
+            index++;
+            if (index > 10000) {
+                throw new IOException("Could not create a unique temporary document");
+            }
+        }
+        return target;
     }
 }

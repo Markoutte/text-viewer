@@ -190,7 +190,7 @@ public class ViewerActivity extends Activity {
     private static final int EPUB_MAX_BYTES = 32 * 1024 * 1024;
     private static final int DOCX_MAX_BYTES = 32 * 1024 * 1024;
     private static final int HEX_MAX_BYTES = 1024 * 1024;
-    private static final long RECENT_COPY_MAX_BYTES = 200L * 1024L * 1024L;
+    private static final long RECENT_COPY_MAX_BYTES = 500L * 1024L * 1024L;
     private static final int MAX_SEARCH_MATCHES = 2000;
     private static final int REQUEST_SAVE_AS = 2002;
     private static final int REQUEST_RECORD_AUDIO = 2004;
@@ -1023,7 +1023,10 @@ public class ViewerActivity extends Activity {
         applyWhitespace();
         applyLineNumbers();
 
-        headerView.post(() -> headerFullHeight = headerView.getHeight());
+        headerView.post(() -> {
+            headerFullHeight = headerView.getHeight();
+            applyTextReadingMetrics();
+        });
         contentView.addOnLayoutChangeListener((view, left, top, right, bottom,
                                                oldLeft, oldTop, oldRight, oldBottom) -> {
             if (zoomAnchorValid) {
@@ -1229,6 +1232,9 @@ public class ViewerActivity extends Activity {
                 if ((appPrivate || hasStorageAccess) && exists && allowed) {
                     openedLocalFile = localFile;
                     displayName = localFile.getName();
+                    if (NewDocument.isTemporaryFile(this, localFile)) {
+                        pendingStartEditing = true;
+                    }
                     allowExternalResources = isExternalResourcesPersisted();
                     loadFile();
                     return;
@@ -3125,17 +3131,20 @@ public class ViewerActivity extends Activity {
             saveCurrentDocumentMode();
         }
         if (startEditing && editing && showsTextEditor()) {
-            editor.postDelayed(() -> {
-                if (destroyed || !showsTextEditor()) return;
-                editor.requestFocus();
-                android.view.inputmethod.InputMethodManager imm =
-                        (android.view.inputmethod.InputMethodManager)
-                                getSystemService(Context.INPUT_METHOD_SERVICE);
-                if (imm != null) {
-                    imm.showSoftInput(editor,
-                            android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
-                }
-            }, 150L);
+            if (getWindow() != null) {
+                getWindow().setSoftInputMode(
+                        android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                                | android.view.WindowManager.LayoutParams
+                                .SOFT_INPUT_STATE_VISIBLE);
+            }
+            editor.post(() -> {
+                requestEditorKeyboard();
+                editor.postDelayed(() -> {
+                    if (!destroyed && showsTextEditor() && !isImeVisible()) {
+                        requestEditorKeyboard();
+                    }
+                }, 180L);
+            });
         }
         if (keepPreview && result.isBinary() && isHexEditing() && webView != null) {
             webView.evaluateJavascript(
@@ -4709,6 +4718,14 @@ public class ViewerActivity extends Activity {
                     customMargin ? customHorizontal : baseContentPaddingRight,
                     baseContentPaddingBottom);
         }
+        if (editor != null) {
+            int header = headerFullHeight > 0 ? headerFullHeight
+                    : (headerView != null ? headerView.getHeight() : 0);
+            if (header <= 0) header = dp(56);
+            int editorTop = header + dp(8);
+            editor.setPaddingRelative(editor.getPaddingStart(), editorTop,
+                    editor.getPaddingEnd(), editor.getPaddingBottom());
+        }
     }
 
     private boolean isReadingPreviewKind() {
@@ -5167,6 +5184,27 @@ public class ViewerActivity extends Activity {
     private void applyLineNumbers() {
         whitespaceLayout.setShowLineNumbers(showLineNumbers);
         editorLayout.setShowLineNumbers(showLineNumbers);
+    }
+
+    private boolean isImeVisible() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || getWindow() == null) {
+            return false;
+        }
+        View decor = getWindow().getDecorView();
+        WindowInsets insets = decor == null ? null : decor.getRootWindowInsets();
+        return insets != null && insets.isVisible(WindowInsets.Type.ime());
+    }
+
+    private void requestEditorKeyboard() {
+        if (destroyed || isFinishing() || editor == null || !showsTextEditor()) return;
+        editor.requestFocus();
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager)
+                        getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.showSoftInput(editor,
+                    android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        }
     }
 
     private boolean isDirty() {
@@ -10946,12 +10984,13 @@ public class ViewerActivity extends Activity {
     private void save(boolean saveAs) {
         if (saving || (savedEditorText == null && draftBytes == null)) return;
         if (savedEditorText != null) ensureEditorInitialized();
+        File temporaryDocument = saveAs ? null : temporaryNewDocumentFile();
         if (restoredConflict && !saveAs) {
             Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
             notifyTodoInteractionFinished();
             return;
         }
-        if (saveAs || !canWriteDocument(uri)) {
+        if (saveAs || (!canWriteDocument(uri) && temporaryDocument == null)) {
             Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             create.addCategory(Intent.CATEGORY_OPENABLE);
             create.setType("application/octet-stream");
@@ -10963,7 +11002,16 @@ public class ViewerActivity extends Activity {
             }
             return;
         }
-        writeDocument(uri, false);
+        if (temporaryDocument != null) {
+            writeDocument(null, temporaryDocument, false);
+        } else {
+            writeDocument(uri, null, false);
+        }
+    }
+
+    private File temporaryNewDocumentFile() {
+        File file = openedLocalFile != null ? openedLocalFile : resolvedDocumentFile;
+        return file != null && NewDocument.isTemporaryFile(this, file) ? file : null;
     }
 
     private static byte[] readAll(InputStream input, int limit) throws IOException {
@@ -10999,9 +11047,13 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void writeDocument(Uri target, boolean saveAs) {
+    private void writeDocument(Uri target, File localTarget, boolean saveAs) {
         if (saving || loaded == null || loaded.originalBytes == null) return;
-        if (restoredConflict && target.equals(uri)) {
+        boolean targetIsSource = target != null
+                ? target.equals(uri)
+                : localTarget != null && openedLocalFile != null
+                && localTarget.getAbsolutePath().equals(openedLocalFile.getAbsolutePath());
+        if (restoredConflict && targetIsSource) {
             Toast.makeText(this, R.string.save_conflict, Toast.LENGTH_LONG).show();
             return;
         }
@@ -11016,7 +11068,9 @@ public class ViewerActivity extends Activity {
         final TextLoader.Result original = loaded;
         final Uri source = uri;
         final File directTarget;
-        if (target.equals(source) && StorageAccess.hasWriteAccess(this)) {
+        if (localTarget != null && NewDocument.isTemporaryFile(this, localTarget)) {
+            directTarget = localTarget;
+        } else if (targetIsSource && target != null && StorageAccess.hasWriteAccess(this)) {
             File candidate = currentDocumentFile();
             directTarget = candidate != null && candidate.isFile() && candidate.canWrite()
                     && Util.isAllowedStorageFile(candidate) ? candidate : null;
@@ -11038,13 +11092,15 @@ public class ViewerActivity extends Activity {
                 if (!original.isBinary() && bytes.length > TextLoader.MAX_BYTES) {
                     throw new IOException("Text file exceeds the editing limit");
                 }
-                if (target.equals(source)) {
-                    try (InputStream input = getContentResolver().openInputStream(source)) {
-                        if (input == null || !matches(input, original.originalBytes)) {
-                            conflict = true;
+                if (targetIsSource) {
+                    if (target != null) {
+                        try (InputStream input = getContentResolver().openInputStream(source)) {
+                            if (input == null || !matches(input, original.originalBytes)) {
+                                conflict = true;
+                            }
+                        } catch (Exception readError) {
+                            if (directTarget == null) throw readError;
                         }
-                    } catch (Exception readError) {
-                        if (directTarget == null) throw readError;
                     }
                     if (!conflict && directTarget != null
                             && !Util.fileContentEquals(directTarget, original.originalBytes)) {
@@ -11053,7 +11109,7 @@ public class ViewerActivity extends Activity {
                 }
                 if (!conflict) {
                     boolean wrote = false;
-                    if (checkUriPermission(target, Process.myPid(), Process.myUid(),
+                    if (target != null && checkUriPermission(target, Process.myPid(), Process.myUid(),
                             Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                             == PackageManager.PERMISSION_GRANTED) {
                         try (OutputStream output = getContentResolver()
@@ -11101,7 +11157,9 @@ public class ViewerActivity extends Activity {
                             ? !Arrays.equals(draftBytes, binaryDraft)
                             : editorInitialized && draft != null
                                     && !draft.equals(editor.getText().toString());
+                    File replacedTemporary = null;
                     if (saveAs) {
+                        replacedTemporary = temporaryNewDocumentFile();
                         uri = target;
                         openedLocalFile = null;
                         resolvedDocumentFile = null;
@@ -11133,6 +11191,15 @@ public class ViewerActivity extends Activity {
                     if (!keepPreview) {
                         restoreScrollState(scrollState);
                     }
+                    if (replacedTemporary != null) {
+                        RecentFiles.removeByLocalPath(this, replacedTemporary);
+                        if (replacedTemporary.isFile()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            replacedTemporary.delete();
+                        }
+                        AppLog.log("FILE", "temp document deleted after save as path="
+                                + replacedTemporary);
+                    }
                     if (changedSinceSnapshot) {
                         // A preview action changed the draft while this save was in
                         // flight. Keep that newer state and persist it next instead of
@@ -11140,7 +11207,8 @@ public class ViewerActivity extends Activity {
                         refreshDraftPreview();
                         if (!keepPreview) renderContent(false);
                         updateEditorControls();
-                        if (canWriteDocument(uri) && !restoredConflict) {
+                        if ((canWriteDocument(uri) || temporaryNewDocumentFile() != null)
+                                && !restoredConflict) {
                             save(false);
                             return;
                         }
@@ -11251,9 +11319,7 @@ public class ViewerActivity extends Activity {
             } catch (SecurityException e) {
                 android.util.Log.w("ViewerActivity", "Save-as grant is temporary", e);
             }
-            writeDocument(selected, true);
-        } else if (requestCode == NewDocument.REQUEST_CODE) {
-            NewDocument.openCreated(this, data);
+            writeDocument(selected, null, true);
         }
     }
 
@@ -12031,7 +12097,7 @@ public class ViewerActivity extends Activity {
 
     private boolean handleMenuAction(int id) {
         if (id == R.id.action_new_document) {
-            NewDocument.startPicker(this);
+            NewDocument.startNew(this);
             return true;
         }
         if (id == R.id.action_find) {

@@ -4,6 +4,7 @@
 
     <string name="new_document">新建文档</string>
     <string name="new_document_default_name">新建文档.txt</string>
+    <string name="new_document_create_failed">无法新建文档</string>
     <string name="open_file">打开文件</string>
     <string name="home_hint">文本、Markdown、CSV、todo.txt、图片和二进制文件</string>
     <string name="app_info">版本 %1$s (%2$d)\n构建于 %3$s</string>
@@ -159,7 +160,13 @@
     <string name="color_screen">纯色屏幕</string>
     <string name="open_palette">打开调色板</string>
     <string name="recent_copy_no_path">路径未保存，这是副本</string>
+    <string name="recent_temp_internal">内部存储中的临时文件</string>
     <string name="recent_title">最近文档</string>
+    <string name="storage_phone">手机存储</string>
+    <string name="storage_phone_profile">手机存储（用户 %1$d）</string>
+    <string name="storage_removable">可移动存储</string>
+    <string name="storage_sd_card">SD 卡</string>
+    <string name="storage_usb">USB 存储</string>
     <string name="open_folder">打开文件夹</string>
     <string name="no_recent_files">暂无最近文件</string>
     <string name="recent_pin">固定</string>
