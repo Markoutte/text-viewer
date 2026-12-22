@@ -267,6 +267,9 @@
     <string name="notes_export_saved">压缩包已保存</string>
     <string name="notes_export_chooser">发送压缩包</string>
     <string name="notes_export_failed">无法导出笔记</string>
+    <string name="notes_export_note">导出笔记</string>
+    <string name="notes_export_note_saved">笔记已保存</string>
+    <string name="notes_export_note_failed">无法导出笔记</string>
     <string name="notes_search_hint">搜索笔记</string>
     <string name="notes_search_empty">没有找到匹配的笔记</string>
     <string name="notes_empty">还没有笔记。请使用下方按钮创建文件夹或笔记。</string>

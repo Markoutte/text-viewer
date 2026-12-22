@@ -267,6 +267,9 @@
     <string name="notes_export_saved">Archive saved</string>
     <string name="notes_export_chooser">Send archive</string>
     <string name="notes_export_failed">Could not export notes</string>
+    <string name="notes_export_note">Export note</string>
+    <string name="notes_export_note_saved">Note saved</string>
+    <string name="notes_export_note_failed">Could not export note</string>
     <string name="notes_search_hint">Search notes</string>
     <string name="notes_search_empty">No matching notes</string>
     <string name="notes_empty">No notes yet. Use the buttons below to create a folder or note.</string>

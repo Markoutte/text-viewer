@@ -65,9 +65,14 @@ public class NotesExportProvider extends ContentProvider {
     public String getType(Uri uri) {
         try {
             File file = resolveFile(uri);
-            if (file.getName().toLowerCase(Locale.US).endsWith(".md")) {
+            String name = file.getName().toLowerCase(Locale.US);
+            if (name.endsWith(".md") || name.endsWith(".note")) {
                 return "text/markdown";
             }
+            if (name.endsWith(".svg")) return "image/svg+xml";
+            if (name.endsWith(".m4a")) return "audio/mp4";
+            if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
+            if (name.endsWith(".txt")) return "text/plain";
         } catch (FileNotFoundException ignored) {
             // Fall through to the default MIME type.
         }

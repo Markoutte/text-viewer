@@ -267,6 +267,9 @@
     <string name="notes_export_saved">Архив сохранён</string>
     <string name="notes_export_chooser">Отправить архив</string>
     <string name="notes_export_failed">Не удалось экспортировать заметки</string>
+    <string name="notes_export_note">Экспортировать заметку</string>
+    <string name="notes_export_note_saved">Заметка сохранена</string>
+    <string name="notes_export_note_failed">Не удалось экспортировать заметку</string>
     <string name="notes_search_hint">Поиск заметок</string>
     <string name="notes_search_empty">Подходящих заметок нет</string>
     <string name="notes_empty">Заметок пока нет. Создайте папку или заметку кнопками внизу.</string>

@@ -1866,19 +1866,18 @@ public class NotesActivity extends Activity {
     }
 
     private void addCanvasRow(final File note) {
-        LinearLayout card = new LinearLayout(this);
+        LinearLayout card = new SquareCardLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setFocusable(true);
         card.setBackgroundResource(R.drawable.note_card_background);
-        card.setMinimumHeight(dp(168));
         card.setPadding(dp(8), dp(8), dp(8), dp(8));
 
         InfiniteCanvasView preview = new InfiniteCanvasView(this);
         preview.setPreviewMode(true);
         preview.restoreFromSvg(NoteStore.read(note));
         card.addView(preview, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(152)));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         card.setOnClickListener(v -> {
             if (trashMode) showItemMenu(note);
@@ -1892,6 +1891,25 @@ public class NotesActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardParams.bottomMargin = dp(8);
         tree.addView(card, cardParams);
+    }
+
+    /** Full-width drawing card whose height matches its width. */
+    private static final class SquareCardLayout extends LinearLayout {
+        SquareCardLayout(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int widthMode = MeasureSpec.getMode(widthMeasureSpec);
+            if (widthMode == MeasureSpec.UNSPECIFIED) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                return;
+            }
+            int side = MeasureSpec.getSize(widthMeasureSpec);
+            super.onMeasure(widthMeasureSpec,
+                    MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY));
+        }
     }
 
     private static final class NotePreview {
@@ -2328,49 +2346,225 @@ public class NotesActivity extends Activity {
         input.requestFocus();
     }
 
+    private static final class CardMenuItem {
+        final int labelRes;
+        final int iconRes;
+        final int colorRes;
+        final Runnable action;
+
+        CardMenuItem(int labelRes, int iconRes, int colorRes, Runnable action) {
+            this.labelRes = labelRes;
+            this.iconRes = iconRes;
+            this.colorRes = colorRes;
+            this.action = action;
+        }
+    }
+
     private void showItemMenu(final File file) {
+        if (file == null) return;
+        final List<CardMenuItem> actions = new ArrayList<>();
         if (NoteStore.isInTrash(this, file)) {
-            String[] actions = {
-                    getString(R.string.trash_restore),
-                    getString(R.string.trash_delete_forever)
-            };
-            new AlertDialog.Builder(this)
-                    .setItems(actions, (dialog, which) -> {
-                        if (which == 0) restoreFromTrash(file);
-                        else confirmDelete(file);
-                    })
-                    .show();
-            return;
+            actions.add(new CardMenuItem(R.string.trash_restore, R.drawable.ic_undo,
+                    R.color.accent, () -> restoreFromTrash(file)));
+            if (!file.isDirectory() && NoteStore.isNoteLikeFile(file)) {
+                actions.add(new CardMenuItem(R.string.notes_export_note,
+                        R.drawable.ic_export, R.color.accent, () -> exportNote(file)));
+            }
+            actions.add(new CardMenuItem(R.string.trash_delete_forever,
+                    R.drawable.ic_delete, R.color.danger, () -> confirmDelete(file)));
+        } else if (NoteStore.isReminderFile(file)) {
+            actions.add(new CardMenuItem(R.string.reminder_edit_title,
+                    R.drawable.ic_reminder, R.color.text_secondary,
+                    () -> showReminderDialog(file)));
+            actions.add(new CardMenuItem(R.string.notes_rename, R.drawable.ic_edit,
+                    R.color.text_secondary, () -> promptRename(file)));
+            actions.add(new CardMenuItem(R.string.notes_move, R.drawable.ic_folder,
+                    R.color.text_secondary, () -> promptMove(file)));
+            actions.add(new CardMenuItem(R.string.notes_export_note,
+                    R.drawable.ic_export, R.color.accent, () -> exportNote(file)));
+            actions.add(new CardMenuItem(R.string.notes_delete, R.drawable.ic_delete,
+                    R.color.danger, () -> confirmDelete(file)));
+        } else {
+            actions.add(new CardMenuItem(R.string.notes_rename, R.drawable.ic_edit,
+                    R.color.text_secondary, () -> promptRename(file)));
+            actions.add(new CardMenuItem(R.string.notes_move, R.drawable.ic_folder,
+                    R.color.text_secondary, () -> promptMove(file)));
+            if (!file.isDirectory() && NoteStore.isNoteLikeFile(file)) {
+                actions.add(new CardMenuItem(R.string.notes_export_note,
+                        R.drawable.ic_export, R.color.accent, () -> exportNote(file)));
+            }
+            actions.add(new CardMenuItem(R.string.notes_delete, R.drawable.ic_delete,
+                    R.color.danger, () -> confirmDelete(file)));
         }
-        if (NoteStore.isReminderFile(file)) {
-            String[] actions = {
-                    getString(R.string.reminder_edit_title),
-                    getString(R.string.notes_rename),
-                    getString(R.string.notes_move),
-                    getString(R.string.notes_delete)
-            };
-            new AlertDialog.Builder(this)
-                    .setItems(actions, (dialog, which) -> {
-                        if (which == 0) showReminderDialog(file);
-                        else if (which == 1) promptRename(file);
-                        else if (which == 2) promptMove(file);
-                        else confirmDelete(file);
-                    })
-                    .show();
-            return;
-        }
-        String[] actions = {
-                getString(R.string.notes_rename),
-                getString(R.string.notes_move),
-                getString(R.string.notes_delete)
+        showCardMenu(actions);
+    }
+
+    private void showCardMenu(final List<CardMenuItem> actions) {
+        if (actions == null || actions.isEmpty()) return;
+        final CardMenuItem[] items = actions.toArray(new CardMenuItem[0]);
+        android.widget.BaseAdapter adapter = new android.widget.BaseAdapter() {
+            @Override
+            public int getCount() {
+                return items.length;
+            }
+
+            @Override
+            public Object getItem(int position) {
+                return items[position];
+            }
+
+            @Override
+            public long getItemId(int position) {
+                return position;
+            }
+
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                CardMenuItem item = items[position];
+                LinearLayout row = new LinearLayout(NotesActivity.this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinimumHeight(dp(52));
+                row.setPadding(dp(20), dp(12), dp(20), dp(12));
+                TypedValue ripple = new TypedValue();
+                if (getTheme().resolveAttribute(
+                        android.R.attr.selectableItemBackground, ripple, true)) {
+                    row.setBackgroundResource(ripple.resourceId);
+                }
+                ImageView icon = new ImageView(NotesActivity.this);
+                icon.setImageResource(item.iconRes);
+                icon.setColorFilter(color(item.colorRes));
+                row.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+                TextView label = new TextView(NotesActivity.this);
+                label.setText(item.labelRes);
+                label.setTextColor(color(item.colorRes == R.color.danger
+                        ? R.color.danger : R.color.text_primary));
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+                LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                labelParams.leftMargin = dp(16);
+                row.addView(label, labelParams);
+                return row;
+            }
         };
         new AlertDialog.Builder(this)
-                .setItems(actions, (dialog, which) -> {
-                    if (which == 0) promptRename(file);
-                    else if (which == 1) promptMove(file);
-                    else confirmDelete(file);
-                })
+                .setAdapter(adapter, (dialog, which) -> items[which].action.run())
                 .show();
+    }
+
+    private static String noteExportExtension(File note) {
+        if (NoteStore.isCanvasFile(note)) return NoteStore.SVG_EXTENSION;
+        if (NoteStore.isAudioFile(note)) return NoteStore.AUDIO_EXTENSION;
+        if (NoteStore.isImageFile(note)) return NoteStore.IMAGE_EXTENSION;
+        if (NoteStore.isReminderFile(note)) return Reminder.EXTENSION;
+        return NoteStore.EXTENSION;
+    }
+
+    private static String noteExportMimeType(File note) {
+        if (NoteStore.isCanvasFile(note)) return "image/svg+xml";
+        if (NoteStore.isAudioFile(note)) return "audio/mp4";
+        if (NoteStore.isImageFile(note)) return "image/jpeg";
+        if (NoteStore.isReminderFile(note)) return "text/plain";
+        return "text/markdown";
+    }
+
+    private static String sanitizeExportName(String raw) {
+        String name = raw == null ? "" : raw.trim();
+        name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", "_").trim();
+        while (name.endsWith(".")) name = name.substring(0, name.length() - 1).trim();
+        if (name.length() > 120) name = name.substring(0, 120).trim();
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) return "Note";
+        return name;
+    }
+
+    private void exportNote(final File note) {
+        if (note == null || !note.isFile() || !NoteStore.isNoteLikeFile(note)) return;
+        final String extension = noteExportExtension(note);
+        final String mimeType = noteExportMimeType(note);
+        new Thread(() -> {
+            File result = null;
+            try {
+                File exportDir = new File(getCacheDir(), "notes_export");
+                if (!exportDir.isDirectory() && !exportDir.mkdirs()) {
+                    throw new IOException("Could not create export directory");
+                }
+                File[] oldFiles = exportDir.listFiles();
+                if (oldFiles != null) {
+                    for (File old : oldFiles) {
+                        if (old.isFile()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            old.delete();
+                        }
+                    }
+                }
+                String base = sanitizeExportName(NoteStore.displayName(note));
+                String fileName = base + extension;
+                File exported = new File(exportDir, fileName);
+                int suffix = 2;
+                while (exported.exists()) {
+                    fileName = base + " (" + suffix + ")" + extension;
+                    exported = new File(exportDir, fileName);
+                    suffix++;
+                }
+                try (FileInputStream in = new FileInputStream(note);
+                     FileOutputStream out = new FileOutputStream(exported)) {
+                    byte[] buffer = new byte[16384];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                    out.flush();
+                }
+                if (exported.isFile()) result = exported;
+            } catch (Exception e) {
+                AppLog.log("NOTES", "note export failed: " + e);
+            }
+            final File exported = result;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (exported == null) {
+                    Toast.makeText(this, R.string.notes_export_note_failed,
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                AppLog.log("NOTES", "note exported file=" + exported.getName());
+                shareExportedNote(exported, mimeType);
+            });
+        }, "note-export").start();
+    }
+
+    private void shareExportedNote(File exported, String mimeType) {
+        Uri uri = NotesExportProvider.uriForFile(exported);
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType(mimeType);
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.putExtra(Intent.EXTRA_SUBJECT, exported.getName());
+        send.putExtra(Intent.EXTRA_TITLE, exported.getName());
+        send.setClipData(ClipData.newUri(getContentResolver(), exported.getName(), uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent save = new Intent(this, SaveNotesExportActivity.class);
+        save.setData(uri);
+        save.putExtra(Intent.EXTRA_TITLE, exported.getName());
+        save.putExtra(SaveNotesExportActivity.EXTRA_MIME_TYPE, mimeType);
+        save.putExtra(SaveNotesExportActivity.EXTRA_SAVED_MESSAGE_RES,
+                R.string.notes_export_note_saved);
+        save.putExtra(SaveNotesExportActivity.EXTRA_FAILED_MESSAGE_RES,
+                R.string.notes_export_note_failed);
+        try {
+            Intent chooser = Intent.createChooser(send,
+                    getString(R.string.notes_export_note));
+            if (Build.VERSION.SDK_INT >= 34) {
+                addSaveChooserAction(chooser, save, R.string.notes_export_save,
+                        R.drawable.ic_save, 7004);
+            } else {
+                LabeledIntent labeledSave = new LabeledIntent(save, getPackageName(),
+                        R.string.notes_export_save, R.drawable.ic_save);
+                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS,
+                        new Intent[]{labeledSave});
+            }
+            startActivity(chooser);
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.notes_export_note_failed,
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void restoreFromTrash(final File file) {
