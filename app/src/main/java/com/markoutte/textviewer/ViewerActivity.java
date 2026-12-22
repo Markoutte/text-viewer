@@ -626,11 +626,15 @@ public class ViewerActivity extends Activity {
     private int appliedPadRight = -1;
     private int appliedPadBottom = -1;
     private boolean loggedStatusVisible;
-    private long statusBarChangeAt;
+
 
     private boolean suppressHeaderDuringPositionRestore;
     private boolean suppressHeaderDuringFontSettings;
     private int headerCollapseOffset;
+    private int baseHeaderPaddingTop;
+    private int headerTrayInset;
+    private final List<View> headerIconViews = new ArrayList<>();
+    private float headerIconAlpha = 1f;
     private final Runnable endHeaderRestoreRunnable = () -> {
         suppressHeaderDuringPositionRestore = false;
         lastScrollY = -1;
@@ -829,20 +833,31 @@ public class ViewerActivity extends Activity {
         if (contentParent != null && contentParent.getChildCount() > 0) {
             screenRoot = contentParent.getChildAt(0);
         }
+        headerView = findViewById(R.id.viewer_header);
+        headerOverlay = headerView != null && headerView.getParent() instanceof View
+                ? (View) headerView.getParent() : headerView;
+        baseHeaderPaddingTop = headerView != null ? headerView.getPaddingTop() : 0;
         if (screenRoot != null) {
-            screenRoot.post(this::updateStatusBarVisibility);
+            screenRoot.post(this::enforceFullscreenStatusBar);
         }
         if (screenRoot != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             screenRoot.setOnApplyWindowInsetsListener((v, insets) -> {
                 Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
                 Insets navBars = insets.getInsets(WindowInsets.Type.navigationBars());
                 Insets statusBars = insets.getInsets(WindowInsets.Type.statusBars());
+                Insets stableStatus = insets.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.statusBars());
                 int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
                 boolean statusVisible = insets.isVisible(WindowInsets.Type.statusBars());
+                int trayInset = Math.max(
+                        Math.max(statusBars.top, stableStatus.top), cutout.top);
+                if (trayInset > headerTrayInset) {
+                    applyHeaderTrayInset(trayInset);
+                }
                 systemBarBottomInset = Math.max(cutout.bottom, navBars.bottom);
                 imeBottomInset = imeBottom;
                 insetLeft = Math.max(cutout.left, navBars.left);
-                insetTop = statusVisible ? Math.max(statusBars.top, cutout.top) : 0;
+                insetTop = 0;
                 insetRight = Math.max(cutout.right, navBars.right);
                 insetBottom = Math.max(cutout.bottom, navBars.bottom);
                 insetIme = imeBottom;
@@ -866,6 +881,9 @@ public class ViewerActivity extends Activity {
                             + " status=" + statusBars.left + ","
                             + statusBars.top + "," + statusBars.right + ","
                             + statusBars.bottom
+                            + " statusStable=" + stableStatus.left + ","
+                            + stableStatus.top + "," + stableStatus.right + ","
+                            + stableStatus.bottom
                             + " nav=" + navBars.left + "," + navBars.top + ","
                             + navBars.right + "," + navBars.bottom
                             + " ime=" + imeBottom
@@ -885,9 +903,6 @@ public class ViewerActivity extends Activity {
         titleView.setFocusable(true);
         titleView.setOnClickListener(v -> scrollDocumentToTop());
         subtitleView = findViewById(R.id.viewer_subtitle);
-        headerView = findViewById(R.id.viewer_header);
-        headerOverlay = headerView != null && headerView.getParent() instanceof View
-                ? (View) headerView.getParent() : headerView;
         contentView = findViewById(R.id.viewer_text);
         whitespaceLayout = findViewById(R.id.viewer_text_layout);
         contentView.setSaveEnabled(false);
@@ -1183,7 +1198,9 @@ public class ViewerActivity extends Activity {
                     savedInstanceState.getString("comment_editor_state"));
         }
         cleanupStaleDrafts();
-        findViewById(R.id.viewer_back).setOnClickListener(v -> onBackPressed());
+        View backButton = findViewById(R.id.viewer_back);
+        backButton.setOnClickListener(v -> onBackPressed());
+        bindHeaderIconViews(backButton);
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         migrateFontSettingsIfNeeded(prefs);
@@ -1361,7 +1378,7 @@ public class ViewerActivity extends Activity {
         hadStorageAccess = access;
         reloadCommentsFromStore();
         scheduleDocumentWatch(400L);
-        updateStatusBarVisibility();
+        enforceFullscreenStatusBar();
     }
 
     private void reloadCommentsFromStore() {
@@ -14528,16 +14545,9 @@ public class ViewerActivity extends Activity {
     private void applyRootInsetsPadding(View root) {
         if (root == null) return;
         int padLeft = insetLeft;
-        int padTop = insetTop;
+        int padTop = 0;
         int padRight = insetRight;
         int padBottom = Math.max(insetBottom, insetIme);
-        if (padTop > 0) {
-            int[] location = new int[2];
-            root.getLocationOnScreen(location);
-            if (location[1] >= padTop - 2) {
-                padTop = 0;
-            }
-        }
         if (padLeft != appliedPadLeft || padTop != appliedPadTop
                 || padRight != appliedPadRight || padBottom != appliedPadBottom) {
             appliedPadLeft = padLeft;
@@ -14545,38 +14555,18 @@ public class ViewerActivity extends Activity {
             appliedPadRight = padRight;
             appliedPadBottom = padBottom;
             root.setPadding(padLeft, padTop, padRight, padBottom);
-            int[] location = new int[2];
-            root.getLocationOnScreen(location);
-            AppLog.log("VIEW", "root pad=" + padLeft + "," + padTop + ","
-                    + padRight + "," + padBottom
-                    + " root=" + root.getWidth() + "x" + root.getHeight()
-                    + " at=" + location[0] + "," + location[1]
-                    + " insets=" + insetLeft + "," + insetTop + ","
-                    + insetRight + "," + insetBottom
-                    + " ime=" + insetIme);
         }
     }
 
-    private boolean canAutoHideStatusBar() {
-        return loaded != null && !loading && !editing;
-    }
-
     private void updateStatusBarVisibility() {
-        boolean hide = headerHidden && canAutoHideStatusBar();
-        setStatusBarHidden(hide);
-    }
-
-    private void setStatusBarHidden(boolean hidden) {
-        if (statusBarHidden == hidden) return;
-        statusBarHidden = hidden;
-        statusBarChangeAt = SystemClock.uptimeMillis();
-        applyStatusBarVisibility(hidden);
+        if (!statusBarHidden) enforceFullscreenStatusBar();
     }
 
     private void enforceFullscreenStatusBar() {
+        boolean changed = !statusBarHidden;
         statusBarHidden = true;
-        statusBarChangeAt = SystemClock.uptimeMillis();
         applyStatusBarVisibility(true);
+        if (changed) AppLog.log("VIEW", "fullscreen status bar hidden=true");
     }
 
     private void applyStatusBarVisibility(boolean hidden) {
@@ -14595,10 +14585,73 @@ public class ViewerActivity extends Activity {
         } else {
             controller.show(WindowInsets.Type.statusBars());
         }
-        AppLog.log("VIEW", "status bar hidden=" + hidden
-                + " headerHidden=" + headerHidden
-                + " offset=" + headerCollapseOffset + "/" + headerFullHeight
-                + " editing=" + editing + " loading=" + loading);
+    }
+
+    private void bindHeaderIconViews(View backButton) {
+        headerIconViews.clear();
+        if (backButton != null) headerIconViews.add(backButton);
+        if (externalWarningButton != null) headerIconViews.add(externalWarningButton);
+        if (headingButton != null) headerIconViews.add(headingButton);
+        if (overflowButton != null) headerIconViews.add(overflowButton);
+    }
+
+    private void applyHeaderIconAlpha(float alpha) {
+        headerIconAlpha = alpha;
+        for (View view : headerIconViews) {
+            if (view != null) view.setAlpha(alpha);
+        }
+    }
+
+    private void updateHeaderIconAlphaForOffset() {
+        if (headerIconViews.isEmpty()) return;
+        int full = headerFullHeight > 0 ? headerFullHeight : ensureHeaderFullHeight();
+        float alpha;
+        if (full <= 0) {
+            alpha = 1f;
+        } else {
+            float progress = 1f - headerCollapseOffset / (float) full;
+            progress = Math.max(0f, Math.min(1f, progress));
+            float start = 0.85f;
+            float t = (progress - start) / (1f - start);
+            alpha = Math.max(0f, Math.min(1f, t));
+        }
+        applyHeaderIconAlpha(alpha);
+        boolean clickable = alpha >= 0.5f;
+        for (View view : headerIconViews) {
+            if (view != null) view.setClickable(clickable);
+        }
+    }
+
+    private void applyHeaderTrayInset(int inset) {
+        if (headerView == null) return;
+        inset = Math.max(0, inset);
+        if (inset == headerTrayInset) return;
+        int oldTray = headerTrayInset;
+        int oldFull = headerFullHeight > 0 ? headerFullHeight : measureHeaderFullHeight();
+        boolean wasHidden = headerHidden;
+        int oldOffset = headerCollapseOffset;
+        float progress = oldFull > 0
+                ? Math.max(0f, Math.min(1f, oldOffset / (float) oldFull)) : 0f;
+        headerTrayInset = inset;
+        headerView.setPaddingRelative(headerView.getPaddingStart(),
+                baseHeaderPaddingTop + inset, headerView.getPaddingEnd(),
+                headerView.getPaddingBottom());
+        int newFull;
+        if (oldFull > 0) {
+            newFull = oldFull + (inset - oldTray);
+        } else {
+            newFull = measureHeaderFullHeight();
+        }
+        headerFullHeight = Math.max(1, newFull);
+        int newOffset;
+        if (wasHidden) {
+            newOffset = headerFullHeight;
+        } else {
+            newOffset = Math.round(headerFullHeight * progress);
+        }
+        headerCollapseOffset = Math.max(0, Math.min(headerFullHeight, newOffset));
+        applyHeaderTranslation(headerCollapseOffset);
+        headerHidden = headerCollapseOffset >= headerFullHeight;
     }
 
     private void applyHeaderTranslation(int offset) {
@@ -14611,6 +14664,7 @@ public class ViewerActivity extends Activity {
         if (overlay != headerView) headerView.setTranslationY(0f);
         headerView.setAlpha(1f);
         headerView.setVisibility(View.VISIBLE);
+        updateHeaderIconAlphaForOffset();
         updatePageControlForHeader();
     }
 
@@ -14630,13 +14684,6 @@ public class ViewerActivity extends Activity {
 
     private void handleDocumentScroll(int scrollY) {
         if (destroyed || loaded == null || pinching || pdfPinchActive) {
-            return;
-        }
-        if (statusBarChangeAt > 0
-                && SystemClock.uptimeMillis() - statusBarChangeAt < 320L) {
-            lastScrollY = scrollY;
-            scrollDownAmount = 0;
-            scrollUpAmount = 0;
             return;
         }
         if (kind == Kind.IMAGE || imagePreviewWebView != null) {
@@ -14913,6 +14960,11 @@ public class ViewerActivity extends Activity {
             headerView.setVisibility(View.VISIBLE);
         }
         if (headerOverlay != null) headerOverlay.setTranslationY(0f);
+        for (View view : headerIconViews) {
+            if (view != null) view.setClickable(true);
+        }
+        applyHeaderIconAlpha(1f);
+        applyRootInsetsPadding(screenRoot);
         AppLog.log("VIEW", "header reset");
         updateStatusBarVisibility();
         updatePageControlForHeader();
@@ -14929,7 +14981,7 @@ public class ViewerActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         AppLog.log("VIEW", "window focus=" + hasFocus);
-        if (hasFocus) updateStatusBarVisibility();
+        if (hasFocus) enforceFullscreenStatusBar();
     }
 
     @Override
