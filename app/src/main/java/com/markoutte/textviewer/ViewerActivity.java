@@ -439,6 +439,11 @@ public class ViewerActivity extends Activity {
     private View bubbleContainer;
     private ImageButton undoButton;
     private ImageButton redoButton;
+    private static final long BUBBLE_ICON_ANIM_MS = 180L;
+    private final HashMap<View, ValueAnimator> bubbleIconAnimators = new HashMap<>();
+    private final HashMap<View, Boolean> bubbleIconAnimatorTargets = new HashMap<>();
+    private final HashMap<View, Integer> bubbleIconFullWidths = new HashMap<>();
+    private final Handler bubbleIconHandler = new Handler(Looper.getMainLooper());
     private View searchBar;
     private EditText searchInput;
     private TextView searchCount;
@@ -1088,8 +1093,7 @@ public class ViewerActivity extends Activity {
         redoButton.setOnClickListener(v -> applyTextOrHexHistory(false));
         saveButton = findViewById(R.id.viewer_save);
         saveButton.setOnClickListener(v -> save(false, () ->
-                PillNotifications.makeText(this, R.string.save_success,
-                        PillNotifications.LENGTH_SHORT).show()));
+                runAfterBubbleIconAnimations(this::showSavedNotification)));
         reloadButton = findViewById(R.id.viewer_reload);
         reloadButton.setOnClickListener(v -> requestReload());
         documentWatchHandler = new Handler(Looper.getMainLooper());
@@ -8231,6 +8235,177 @@ public class ViewerActivity extends Activity {
         updateMarkdownHeadingControl(level);
     }
 
+    private void showSavedNotification() {
+        if (destroyed) return;
+        PillNotifications.makeText(this, R.string.save_success,
+                PillNotifications.LENGTH_SHORT).show();
+    }
+
+    private boolean hasRunningBubbleIconAnimations() {
+        for (ValueAnimator animator : bubbleIconAnimators.values()) {
+            if (animator != null && animator.isRunning()) return true;
+        }
+        return false;
+    }
+
+    private void runAfterBubbleIconAnimations(final Runnable action) {
+        if (!hasRunningBubbleIconAnimations()) {
+            action.run();
+            return;
+        }
+        bubbleIconHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (destroyed) return;
+                if (!hasRunningBubbleIconAnimations()) {
+                    action.run();
+                } else {
+                    bubbleIconHandler.postDelayed(this, 16L);
+                }
+            }
+        }, 16L);
+    }
+
+    private int bubbleIconFullWidth(View button) {
+        Integer cached = bubbleIconFullWidths.get(button);
+        if (cached != null && cached > 0) return cached;
+        ViewGroup.LayoutParams params = button.getLayoutParams();
+        int width = params != null && params.width > 0 ? params.width : 0;
+        if (width <= 0 && button.getWidth() > 0) width = button.getWidth();
+        if (width <= 0 && button.getMeasuredWidth() > 0) {
+            width = button.getMeasuredWidth();
+        }
+        if (width <= 0) width = dp(44);
+        bubbleIconFullWidths.put(button, width);
+        return width;
+    }
+
+    private void cancelBubbleIconAnimation(View button, boolean resetWidth) {
+        bubbleIconAnimatorTargets.remove(button);
+        ValueAnimator animator = bubbleIconAnimators.remove(button);
+        if (animator == null) return;
+        animator.cancel();
+        if (resetWidth) {
+            ViewGroup.LayoutParams params = button.getLayoutParams();
+            int fullWidth = bubbleIconFullWidth(button);
+            if (params != null && params.width != fullWidth) {
+                params.width = fullWidth;
+                button.setLayoutParams(params);
+            }
+        }
+    }
+
+    private void updateBubbleIcon(final ImageButton button, final boolean visible,
+                                  final boolean enabled, final float visibleAlpha,
+                                  final boolean animate) {
+        if (button == null) return;
+        button.setEnabled(enabled);
+        final int fullWidth = bubbleIconFullWidth(button);
+        final boolean isVisible = button.getVisibility() == View.VISIBLE;
+        ValueAnimator running = bubbleIconAnimators.get(button);
+        Boolean runningTarget = bubbleIconAnimatorTargets.get(button);
+        if (!animate) {
+            cancelBubbleIconAnimation(button, false);
+            ViewGroup.LayoutParams params = button.getLayoutParams();
+            if (params != null) {
+                params.width = fullWidth;
+                button.setLayoutParams(params);
+            }
+            button.setVisibility(visible ? View.VISIBLE : View.GONE);
+            button.setAlpha(visible ? visibleAlpha : 0f);
+            return;
+        }
+        if (running != null && runningTarget != null && runningTarget == visible) {
+            return;
+        }
+        if (running == null && isVisible == visible) {
+            if (visible) {
+                ViewGroup.LayoutParams params = button.getLayoutParams();
+                if (params != null && params.width != fullWidth) {
+                    params.width = fullWidth;
+                    button.setLayoutParams(params);
+                }
+                button.setAlpha(visibleAlpha);
+            } else {
+                ViewGroup.LayoutParams params = button.getLayoutParams();
+                if (params != null && params.width != fullWidth) {
+                    params.width = fullWidth;
+                    button.setLayoutParams(params);
+                }
+                button.setAlpha(visibleAlpha);
+            }
+            return;
+        }
+        ViewGroup.LayoutParams params = button.getLayoutParams();
+        if (params == null) return;
+        int startWidth = params.width > 0 ? params.width : (isVisible ? fullWidth : 0);
+        float startAlpha = button.getAlpha();
+        if (!isVisible && visible) {
+            startWidth = 0;
+            startAlpha = 0f;
+            button.setVisibility(View.VISIBLE);
+            params.width = 0;
+            button.setLayoutParams(params);
+            button.setAlpha(0f);
+        }
+        cancelBubbleIconAnimation(button, false);
+        final int endWidth = visible ? fullWidth : 0;
+        final float endAlpha = visible ? visibleAlpha : 0f;
+        final int fromWidth = startWidth;
+        final float fromAlpha = startAlpha;
+        if (fromWidth == endWidth && Math.abs(fromAlpha - endAlpha) < 0.01f) {
+            ViewGroup.LayoutParams current = button.getLayoutParams();
+            if (current != null) {
+                current.width = fullWidth;
+                button.setLayoutParams(current);
+            }
+            button.setVisibility(visible ? View.VISIBLE : View.GONE);
+            button.setAlpha(visibleAlpha);
+            return;
+        }
+        final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(BUBBLE_ICON_ANIM_MS);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            float fraction = (Float) animation.getAnimatedValue();
+            int width = Math.round(fromWidth + (endWidth - fromWidth) * fraction);
+            float alpha = fromAlpha + (endAlpha - fromAlpha) * fraction;
+            ViewGroup.LayoutParams current = button.getLayoutParams();
+            if (current != null && current.width != width) {
+                current.width = width;
+                button.setLayoutParams(current);
+            }
+            button.setAlpha(alpha);
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            private boolean canceled;
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                canceled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (bubbleIconAnimators.get(button) == animator) {
+                    bubbleIconAnimators.remove(button);
+                    bubbleIconAnimatorTargets.remove(button);
+                }
+                if (canceled) return;
+                ViewGroup.LayoutParams current = button.getLayoutParams();
+                if (current != null) {
+                    current.width = fullWidth;
+                    button.setLayoutParams(current);
+                }
+                button.setVisibility(visible ? View.VISIBLE : View.GONE);
+                button.setAlpha(visibleAlpha);
+            }
+        });
+        bubbleIconAnimators.put(button, animator);
+        bubbleIconAnimatorTargets.put(button, visible);
+        animator.start();
+    }
+
     private void updateEditorControls() {
         boolean dirty = isDirty();
         boolean canUndoNow = canUndo();
@@ -8250,30 +8425,23 @@ public class ViewerActivity extends Activity {
             if (showMarkdownToolbar) syncMarkdownHeadingControlFromCursor();
             applyTextReadingMetrics();
         }
+        boolean wasBubbleVisible = bubbleContainer != null
+                && bubbleContainer.getVisibility() == View.VISIBLE;
+        boolean showBubble = loaded != null && !loading && !isPreviewActive()
+                && (dirty || canUndoNow || canRedoNow || showReload);
+        boolean animateBubbleIcons = wasBubbleVisible && showBubble && !destroyed
+                && bubbleContainer != null && bubbleContainer.isAttachedToWindow();
         if (bubbleContainer != null) {
-            boolean showBubble = loaded != null && !loading && !isPreviewActive()
-                    && (dirty || canUndoNow || canRedoNow || showReload);
             bubbleContainer.setVisibility(showBubble ? View.VISIBLE : View.GONE);
         }
-        if (saveButton != null) {
-            saveButton.setVisibility(dirty ? View.VISIBLE : View.GONE);
-            saveButton.setEnabled(!saving && !loading);
-        }
-        if (reloadButton != null) {
-            reloadButton.setVisibility(showReload ? View.VISIBLE : View.GONE);
-            reloadButton.setEnabled(showReload && !saving && !loading);
-            reloadButton.setAlpha(showReload && !saving && !loading ? 1f : 0.35f);
-        }
-        if (undoButton != null) {
-            undoButton.setVisibility(canUndoNow ? View.VISIBLE : View.GONE);
-            undoButton.setEnabled(canUndoNow && !saving && !loading);
-            undoButton.setAlpha(canUndoNow ? 1f : 0.35f);
-        }
-        if (redoButton != null) {
-            redoButton.setVisibility(canRedoNow ? View.VISIBLE : View.GONE);
-            redoButton.setEnabled(canRedoNow && !saving && !loading);
-            redoButton.setAlpha(canRedoNow ? 1f : 0.35f);
-        }
+        updateBubbleIcon(saveButton, dirty, !saving && !loading, 1f,
+                animateBubbleIcons);
+        updateBubbleIcon(reloadButton, showReload, showReload && !saving && !loading,
+                showReload && !saving && !loading ? 1f : 0.35f, animateBubbleIcons);
+        updateBubbleIcon(undoButton, canUndoNow, canUndoNow && !saving && !loading,
+                canUndoNow ? 1f : 0.35f, animateBubbleIcons);
+        updateBubbleIcon(redoButton, canRedoNow, canRedoNow && !saving && !loading,
+                canRedoNow ? 1f : 0.35f, animateBubbleIcons);
         editor.setEnabled(!saving && !loading);
         if (webView != null) {
             webView.setSelectionCommentsEnabled(canCommentInPreview());
@@ -15773,6 +15941,12 @@ public class ViewerActivity extends Activity {
         if (documentWatchHandler != null) {
             documentWatchHandler.removeCallbacks(documentWatchRunnable);
             documentWatchHandler = null;
+        bubbleIconHandler.removeCallbacksAndMessages(null);
+        for (ValueAnimator animator : bubbleIconAnimators.values()) {
+            if (animator != null) animator.cancel();
+        }
+        bubbleIconAnimators.clear();
+        bubbleIconAnimatorTargets.clear();
         }
         cancelPendingSearch();
         if (relatedImages != null) {
