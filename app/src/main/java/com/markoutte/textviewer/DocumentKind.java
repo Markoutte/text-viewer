@@ -127,6 +127,11 @@ final class DocumentKind {
                 || lower.endsWith(".xhtml");
     }
 
+    /** Rich Text Format documents are converted into an HTML reading preview. */
+    static boolean isRtfName(String name) {
+        return name != null && name.toLowerCase(Locale.US).endsWith(".rtf");
+    }
+
     /** In-app notes use the .note extension but contain Markdown. */
     static boolean isNoteName(String name) {
         return name != null && name.toLowerCase(Locale.US).endsWith(".note");

@@ -132,6 +132,15 @@ final class PreviewHtml {
         return html.toString();
     }
 
+    static String rtf(String contentHtml, boolean dark) {
+        StringBuilder html = new StringBuilder(contentHtml.length() + 2048);
+        head(html, dark, "mode-rtf");
+        html.append(contentHtml)
+                .append("<script src=\"fb2.js\"></script>")
+                .append("</body></html>");
+        return html.toString();
+    }
+
     static String epub(String contentHtml, java.util.List<String> cssLinks, boolean dark) {
         StringBuilder html = new StringBuilder(contentHtml.length() + 2048);
         head(html, dark, "mode-epub");

@@ -159,6 +159,10 @@
                 <data android:mimeType="application/x-yaml" />
                 <data android:mimeType="application/yaml" />
                 <data android:mimeType="application/x-markdown" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="application/x-rtf" />
+                <data android:mimeType="text/rtf" />
+                <data android:mimeType="text/richtext" />
                 <data android:mimeType="text/vnd.graphviz" />
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="application/epub+zip" />
@@ -200,6 +204,7 @@
                 <data android:pathPattern=".*\\.docx" />
                 <data android:pathPattern=".*\\.fb2" />
                 <data android:pathPattern=".*\\.epub" />
+                <data android:pathPattern=".*\\.rtf" />
                 <data android:pathPattern=".*\\.cbz" />
                 <data android:pathPattern=".*\\.dot" />
                 <data android:pathPattern=".*\\.gv" />

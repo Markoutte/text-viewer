@@ -299,7 +299,7 @@
     <string name="about_features_title">功能</string>
     <string name="about_features">• 文本阅读：语法高亮、自动换行和搜索\n• Markdown 笔记编辑：标题、列表、任务、表格、代码块和引用\n• 笔记文件夹、搜索和压缩包导入导出\n• 绘制和编辑 SVG 图形\n• 语音笔记：录制、播放和转写为文本\n• 相机照片笔记\n• 文档脚注和评论，包括语音评论\n• 最近文档和快速打开文件\n• 浅色/深色主题、纯色屏幕和事件日志</string>
     <string name="about_files_title">支持的文件</string>
-    <string name="about_files">• 文本和代码：TXT、MD、Markdown、JSON、XML、HTML、CSS、JS/TS、Java、Kotlin、Python、C/C++、Go、Rust、PHP、SQL、YAML、INI、TOML、Shell 等\n• 文档：PDF、EPUB、FB2、DOCX\n• 表格：CSV、TSV、TAB\n• 图形：DOT、GV\n• 图片：PNG、JPG/JPEG、GIF、WebP、BMP、ICO、SVG\n• 任务列表：todo.txt、*.todo.txt、*.todotxt、*.todo\n• 应用笔记文件夹：Markdown、SVG、M4A、JPG\n• 其他文件：HEX 查看和编辑</string>
+    <string name="about_files">• 文本和代码：TXT、MD、Markdown、JSON、XML、HTML、CSS、JS/TS、Java、Kotlin、Python、C/C++、Go、Rust、PHP、SQL、YAML、INI、TOML、Shell 等\n• 文档：PDF、EPUB、FB2、DOCX、RTF\n• 表格：CSV、TSV、TAB\n• 图形：DOT、GV\n• 图片：PNG、JPG/JPEG、GIF、WebP、BMP、ICO、SVG\n• 任务列表：todo.txt、*.todo.txt、*.todotxt、*.todo\n• 应用笔记文件夹：Markdown、SVG、M4A、JPG\n• 其他文件：HEX 查看和编辑</string>
     <string name="comments_search_hint">搜索脚注</string>
     <string name="comments_search_empty">没有找到匹配的脚注</string>
     <string name="comments_select">选择</string>

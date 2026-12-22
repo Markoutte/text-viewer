@@ -210,7 +210,7 @@ public class ViewerActivity extends Activity {
     private static final long MAX_WATCH_HASH_BYTES = TextLoader.MAX_BYTES;
     private static final Set<String> ACTIVE_DRAFTS = Collections.synchronizedSet(new HashSet<>());
 
-    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV, FB2, EPUB, DOCX, COMIC }
+    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV, FB2, EPUB, DOCX, RTF, COMIC }
 
     private static final class CachedDocument {
         TextLoader.Result result;
@@ -2565,6 +2565,7 @@ public class ViewerActivity extends Activity {
                 || lower.equals("done.txt") || lower.endsWith(".todotxt")
                 || lower.endsWith(".todo") || lower.endsWith(".fb2")
                 || lower.endsWith(".epub") || lower.endsWith(".docx")
+                || lower.endsWith(".rtf")
                 || lower.endsWith(".cbz")
                 || DocumentKind.isRasterImageName(name)
                 || DocumentKind.isPdfName(name);
@@ -2805,6 +2806,18 @@ public class ViewerActivity extends Activity {
                             Fb2Parser.toHtml(result.text, darkTheme), false);
                 } catch (Exception ignored) {
                     // Fall through to plain text for malformed FB2.
+                }
+            }
+            if (DocumentKind.isRtfName(name) && !result.truncated) {
+                try {
+                    byte[] raw = result.originalBytes != null
+                            ? result.originalBytes
+                            : result.text.getBytes(StandardCharsets.ISO_8859_1);
+                    String content = RtfParser.parseContent(raw);
+                    return new Prepared(result, Kind.RTF,
+                            PreviewHtml.rtf(content, darkTheme), false);
+                } catch (Exception ignored) {
+                    // Fall through to plain text for malformed RTF.
                 }
             }
             if (!allowPreview || result.text.length() > SyntaxHighlighter.MAX_HIGHLIGHT_CHARS) {
@@ -4146,7 +4159,8 @@ public class ViewerActivity extends Activity {
                 }
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
                         || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2
-                        || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.COMIC)) {
+                        || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.RTF
+                        || kind == Kind.COMIC)) {
                     webView.addJavascriptInterface(new PreviewCommentsBridge(), "PreviewComments");
                 }
                 String html;
@@ -4997,7 +5011,8 @@ public class ViewerActivity extends Activity {
 
     private boolean isReadingPreviewKind() {
         return kind == Kind.MARKDOWN || kind == Kind.TODO || kind == Kind.HTML
-                || kind == Kind.FB2 || kind == Kind.EPUB || kind == Kind.DOCX;
+                || kind == Kind.FB2 || kind == Kind.EPUB || kind == Kind.DOCX
+                || kind == Kind.RTF;
     }
 
     private String cssFontFamily() {
@@ -5556,7 +5571,7 @@ public class ViewerActivity extends Activity {
         if (kind == Kind.PDF || kind == Kind.COMIC || kind == Kind.IMAGE) return true;
         return !loaded.isBinary()
                 && (kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.FB2
-                || kind == Kind.EPUB || kind == Kind.DOCX);
+                || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.RTF);
     }
 
     private String loadPreviewCommentsScript() {
@@ -5741,7 +5756,7 @@ public class ViewerActivity extends Activity {
             return;
         }
         if (kind != Kind.MARKDOWN && kind != Kind.HTML && kind != Kind.FB2
-                && kind != Kind.EPUB && kind != Kind.DOCX) return;
+                && kind != Kind.EPUB && kind != Kind.DOCX && kind != Kind.RTF) return;
         String json = buildPreviewCommentsJson();
         String quoted = JSONObject.quote(json);
         StringBuilder applyCall = new StringBuilder();
@@ -5852,7 +5867,8 @@ public class ViewerActivity extends Activity {
                 + " pendingBefore=" + pendingCommentId);
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
                 || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB
-                || kind == Kind.DOCX || kind == Kind.COMIC) && preview) {
+                || kind == Kind.DOCX || kind == Kind.RTF || kind == Kind.COMIC)
+                && preview) {
             if (previewCommentsReady && webView != null) {
                 String script = "window.__appOpenComment && window.__appOpenComment("
                         + comment.id + ")";
@@ -5889,7 +5905,8 @@ public class ViewerActivity extends Activity {
                 + " editing=" + showsTextEditor());
         if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
                 || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB
-                || kind == Kind.DOCX || kind == Kind.COMIC) && isPreviewActive()) {
+                || kind == Kind.DOCX || kind == Kind.RTF || kind == Kind.COMIC)
+                && isPreviewActive()) {
             if (previewCommentsReady) {
                 DocumentComment target = findCommentById(pendingCommentId);
                 AppLog.log("COMMENTS", "maybeOpenPending target found="
@@ -8237,7 +8254,7 @@ public class ViewerActivity extends Activity {
         if (headingButton != null) {
             boolean showHeadings = loaded != null && !loading
                     && (kind == Kind.MARKDOWN || kind == Kind.FB2
-                    || kind == Kind.DOCX)
+                    || kind == Kind.DOCX || kind == Kind.RTF)
                     && isPreviewActive() && imagePreviewWebView == null;
             headingButton.setVisibility(showHeadings ? View.VISIBLE : View.GONE);
             headingButton.setEnabled(showHeadings && !saving);
@@ -8568,7 +8585,7 @@ public class ViewerActivity extends Activity {
             return;
         }
         if (kind != Kind.MARKDOWN && kind != Kind.FB2 && kind != Kind.EPUB
-                && kind != Kind.DOCX) {
+                && kind != Kind.DOCX && kind != Kind.RTF) {
             return;
         }
         String script = "(function(){"
@@ -8590,7 +8607,7 @@ public class ViewerActivity extends Activity {
                 + "})()";
         webView.evaluateJavascript(script, value -> {
             if (destroyed || (kind != Kind.MARKDOWN && kind != Kind.FB2
-                    && kind != Kind.EPUB && kind != Kind.DOCX)
+                    && kind != Kind.EPUB && kind != Kind.DOCX && kind != Kind.RTF)
                     || !isPreviewActive()) return;
             List<String[]> headings = Collections.emptyList();
             String currentId = "";
@@ -12810,6 +12827,7 @@ public class ViewerActivity extends Activity {
             case FB2:
             case EPUB:
             case DOCX:
+            case RTF:
                 return true;
             default:
                 return false;
@@ -14091,7 +14109,8 @@ public class ViewerActivity extends Activity {
                 if (kind != Kind.PDF) progress.hideIndicator();
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
                         || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2
-                        || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.COMIC)
+                        || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.RTF
+                        || kind == Kind.COMIC)
                         && imagePreviewWebView == null) {
                     previewCommentsReady = true;
                     previewCommentsScriptReady = false;
