@@ -62,7 +62,8 @@ final class ReminderScheduler {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                     && !manager.canScheduleExactAlarms()) {
                 try {
-                    manager.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAt, pending),
+                    PendingIntent showPending = alarmShowPendingIntent(context, file);
+                    manager.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAt, showPending),
                             pending);
                     scheduled = true;
                 } catch (SecurityException ignoredExact) {
@@ -142,6 +143,21 @@ final class ReminderScheduler {
         NotificationManager manager = (NotificationManager)
                 context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
+        int notificationId = notificationId(file);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                for (android.service.notification.StatusBarNotification active
+                        : manager.getActiveNotifications()) {
+                    if (active != null && active.getId() == notificationId) {
+                        AppLog.log("NOTES", "reminder notification duplicate skipped path="
+                                + file.getAbsolutePath() + " id=" + notificationId);
+                        return;
+                    }
+                }
+            } catch (Throwable ignored) {
+                // Best effort duplicate check.
+            }
+        }
 
         Intent openIntent = new Intent(context, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -173,7 +189,9 @@ final class ReminderScheduler {
                         R.drawable.ic_canvas_done,
                         context.getString(R.string.reminder_complete),
                         completePending).build());
-        manager.notify(notificationId(file), builder.build());
+        manager.notify(notificationId, builder.build());
+        AppLog.log("NOTES", "reminder notification shown path=" + file.getAbsolutePath()
+                + " id=" + notificationId);
     }
 
     static void ensureChannel(Context context) {
@@ -193,6 +211,14 @@ final class ReminderScheduler {
         intent.setAction(ACTION_REMIND);
         intent.putExtra(EXTRA_PATH, path);
         return PendingIntent.getBroadcast(context, requestCode(file), intent,
+                flags(PendingIntent.FLAG_UPDATE_CURRENT));
+    }
+
+    private static PendingIntent alarmShowPendingIntent(Context context, File file) {
+        Intent intent = new Intent(context, MainActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(context, requestCode(file), intent,
                 flags(PendingIntent.FLAG_UPDATE_CURRENT));
     }
 

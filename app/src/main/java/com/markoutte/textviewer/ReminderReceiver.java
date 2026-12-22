@@ -21,6 +21,8 @@ public class ReminderReceiver extends BroadcastReceiver {
             return;
         }
         if (ReminderScheduler.ACTION_REMIND.equals(action)) {
+            AppLog.log("NOTES", "reminder fire path=" + path + " action=" + action
+                    + " at=" + System.currentTimeMillis());
             ReminderScheduler.showNotification(context, file);
         }
     }
