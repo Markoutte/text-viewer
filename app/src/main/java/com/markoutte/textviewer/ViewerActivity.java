@@ -4412,7 +4412,9 @@ public class ViewerActivity extends Activity {
             long shownSize = result.totalSize > 0 ? result.totalSize : result.bytesRead;
             subtitle.append(Util.formatBytes(shownSize)).append(" · ")
                     .append(binaryLabel);
-            if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
+            if (isDirty() && !isPreviewActive()) {
+                subtitle.append(" · ").append(getString(R.string.unsaved));
+            }
         } else {
             subtitle.append(result.lines).append(' ')
                     .append(getString(result.lines == 1 ? R.string.line : R.string.lines));
@@ -4430,7 +4432,9 @@ public class ViewerActivity extends Activity {
             if (result.note != null) {
                 subtitle.append(" · ").append(result.note);
             }
-            if (isDirty()) subtitle.append(" · ").append(getString(R.string.unsaved));
+            if (isDirty() && !isPreviewActive()) {
+                subtitle.append(" · ").append(getString(R.string.unsaved));
+            }
         }
         if (loading || !canToggleMode()) {
             return subtitle.toString();
@@ -8024,7 +8028,7 @@ public class ViewerActivity extends Activity {
             applyTextReadingMetrics();
         }
         if (bubbleContainer != null) {
-            boolean showBubble = loaded != null && !loading
+            boolean showBubble = loaded != null && !loading && !isPreviewActive()
                     && (dirty || canUndoNow || canRedoNow || showReload);
             bubbleContainer.setVisibility(showBubble ? View.VISIBLE : View.GONE);
         }
@@ -12330,7 +12334,6 @@ public class ViewerActivity extends Activity {
                         return;
                     }
                     notifyTodoInteractionFinished();
-                    Toast.makeText(this, R.string.save_success, Toast.LENGTH_SHORT).show();
                     if (onSaved != null) onSaved.run();
                 }
                 updateEditorControls();
