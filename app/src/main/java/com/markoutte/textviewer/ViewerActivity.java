@@ -4988,6 +4988,9 @@ public class ViewerActivity extends Activity {
                 ? Math.max(1.0f, lineSpacingPercent / 100f) : 1f;
         boolean customMargin = pageMarginDp > 0;
         int customHorizontal = customMargin ? dp(pageMarginDp) : 0;
+        int header = headerFullHeight > 0 ? headerFullHeight
+                : (headerView != null ? headerView.getHeight() : 0);
+        if (header <= 0) header = dp(56);
         if (contentView != null) {
             if (customLineSpacing) {
                 contentView.setLineSpacing(0f, multiplier);
@@ -4997,14 +5000,11 @@ public class ViewerActivity extends Activity {
             }
             contentView.setPadding(
                     customMargin ? customHorizontal : baseContentPaddingLeft,
-                    baseContentPaddingTop,
+                    header + baseContentPaddingTop,
                     customMargin ? customHorizontal : baseContentPaddingRight,
                     baseContentPaddingBottom);
         }
         if (editor != null) {
-            int header = headerFullHeight > 0 ? headerFullHeight
-                    : (headerView != null ? headerView.getHeight() : 0);
-            if (header <= 0) header = dp(56);
             int editorTop = header + dp(8);
             int editorBottom = baseEditorPaddingBottom
                     + (markdownToolbarShown ? dp(52) : 0);
@@ -14746,6 +14746,7 @@ public class ViewerActivity extends Activity {
         headerCollapseOffset = Math.max(0, Math.min(headerFullHeight, newOffset));
         applyHeaderTranslation(headerCollapseOffset);
         headerHidden = headerCollapseOffset >= headerFullHeight;
+        applyTextReadingMetrics();
         applyWebHeaderHeightVariable(true);
     }
 
@@ -15196,7 +15197,9 @@ public class ViewerActivity extends Activity {
     private int currentDocumentTopFreeSpacePx() {
         if (kind == Kind.TEXT) {
             int scrollY = verticalScroll != null ? verticalScroll.getScrollY() : 0;
-            return Math.max(0, baseContentPaddingTop - scrollY);
+            int contentTop = contentView != null
+                    ? contentView.getPaddingTop() : baseContentPaddingTop;
+            return Math.max(0, contentTop - scrollY);
         }
         if (webView != null && webView.getVisibility() == View.VISIBLE) {
             return Math.max(0, webDocumentTopFreeSpacePx - webView.getScrollY());
