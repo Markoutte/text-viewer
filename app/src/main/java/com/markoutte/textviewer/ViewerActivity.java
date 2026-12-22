@@ -604,6 +604,7 @@ public class ViewerActivity extends Activity {
     private float toolbarTapDownY;
     private long toolbarTapDownTime;
     private volatile Runnable pendingToolbarTapToggle;
+    private volatile double headerVisibleCssHeight = 64d;
     private volatile int toolbarTapGeneration;
     private Handler documentWatchHandler;
     private boolean activityResumed;
@@ -10636,6 +10637,11 @@ public class ViewerActivity extends Activity {
 
     public final class TodoEditorBridge {
         @JavascriptInterface
+        public double headerHeightCss() {
+            return headerVisibleCssHeight;
+        }
+
+        @JavascriptInterface
         public void update(String text) {
             cancelPendingToolbarTapToggle();
             runOnUiThread(() -> updateTodoText(text));
@@ -14698,6 +14704,13 @@ public class ViewerActivity extends Activity {
         headerHidden = headerCollapseOffset >= headerFullHeight;
     }
 
+    private void updateHeaderVisibleCssHeight() {
+        int full = headerFullHeight > 0 ? headerFullHeight : measureHeaderFullHeight();
+        int visiblePx = Math.max(0, full - headerCollapseOffset);
+        float density = getResources().getDisplayMetrics().density;
+        headerVisibleCssHeight = density > 0f ? visiblePx / (double) density : 0d;
+    }
+
     private void applyHeaderTranslation(int offset) {
         if (headerView == null) return;
         if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
@@ -14709,6 +14722,7 @@ public class ViewerActivity extends Activity {
         headerView.setAlpha(1f);
         headerView.setVisibility(View.VISIBLE);
         updateHeaderIconAlphaForOffset();
+        updateHeaderVisibleCssHeight();
         updateStatusBarVisibility();
         updatePageControlForHeader();
     }
@@ -15010,6 +15024,7 @@ public class ViewerActivity extends Activity {
         }
         applyHeaderIconAlpha(1f);
         applyRootInsetsPadding(screenRoot);
+        updateHeaderVisibleCssHeight();
         AppLog.log("VIEW", "header reset");
         updateStatusBarVisibility();
         updatePageControlForHeader();

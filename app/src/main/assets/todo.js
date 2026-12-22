@@ -1355,7 +1355,6 @@
                 preview.hidden = true;
                 return;
             }
-            preview.hidden = false;
             if (task.completed) {
                 preview.appendChild(el('span', 'todo-quick-preview-done', 'x'));
             }
@@ -1364,9 +1363,6 @@
                     'todo-priority todo-priority-'
                     + (task.priority <= 'C' ? task.priority : 'x'),
                     task.priority));
-            }
-            if (task.text) {
-                preview.appendChild(el('span', 'todo-quick-preview-text', task.text));
             }
             task.meta.forEach(function (token) {
                 var kind = token.charAt(0) === '+' ? 'project'
@@ -1383,6 +1379,7 @@
                 }
                 preview.appendChild(chip);
             });
+            preview.hidden = preview.childNodes.length === 0;
         }
 
         quickState.update = function (autoDate) {
@@ -1533,6 +1530,20 @@
             return body.scrollHeight > body.clientHeight + 1
                 || card.scrollHeight > card.clientHeight + 1;
         }
+        function composerTopInset(viewportHeight) {
+            var headerCss = 54;
+            try {
+                if (window.TodoEditor
+                        && typeof window.TodoEditor.headerHeightCss === 'function') {
+                    var measured = parseFloat(window.TodoEditor.headerHeightCss());
+                    if (!isNaN(measured) && measured >= 0) headerCss = measured;
+                }
+            } catch (error) { /* keep default */ }
+            var inset = Math.max(16, Math.round(headerCss + 10));
+            var maxInset = Math.max(16, viewportHeight - 176);
+            return Math.min(inset, maxInset);
+        }
+
         function applyComposerFit() {
             if (!document.body.contains(card)) return;
             var visualHeight = window.visualViewport && window.visualViewport.height;
@@ -1541,7 +1552,10 @@
             var viewportHeight = visualHeight && innerHeight
                 ? Math.min(visualHeight, innerHeight)
                 : (visualHeight || innerHeight);
-            card.style.maxHeight = Math.max(160, viewportHeight - 80) + 'px';
+            var topInset = composerTopInset(viewportHeight);
+            overlay.style.paddingTop = topInset + 'px';
+            card.style.maxHeight = Math.max(160,
+                viewportHeight - topInset - 16) + 'px';
             card.classList.remove('todo-composer-input-2', 'todo-composer-input-1',
                 'todo-composer-hide-helpers');
             void body.offsetHeight;
