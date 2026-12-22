@@ -41,6 +41,7 @@
     var state = { filter: 'open', sort: 'file', query: '' };
     var todoPress = null;
     var todoDrag = null;
+    var todoCompleting = false;
     var suppressTodoClicksUntil = 0;
 
     var pageHost = null;
@@ -550,13 +551,17 @@
         return chip;
     }
 
-    function sendChange() {
+    function persistTodoSource() {
         source = lines.join('\n');
-        rebuildEntries();
         if (editable && window.TodoEditor && window.TodoEditor.update) {
             root.classList.add('todo-busy');
             window.TodoEditor.update(source);
         }
+    }
+
+    function sendChange() {
+        persistTodoSource();
+        rebuildEntries();
         render();
     }
 
@@ -579,8 +584,77 @@
         }
     }
 
-    function toggleCompleted(entry) {
-        if (!editable) return;
+    function findRowForEntry(entry) {
+        if (!entry) return null;
+        for (var i = 0; i < list.children.length; i++) {
+            var child = list.children[i];
+            if (child._todoEntry === entry) return child;
+        }
+        return null;
+    }
+
+    function animateCompletedRemoval(row) {
+        todoCompleting = true;
+        list.classList.add('todo-list-animating');
+        var rect = row.getBoundingClientRect();
+        var remaining = [];
+        for (var i = 0; i < list.children.length; i++) {
+            var child = list.children[i];
+            if (child !== row && child._todoEntry) {
+                remaining.push({
+                    card: child,
+                    oldTop: child.getBoundingClientRect().top
+                });
+            }
+        }
+        var distance = Math.max(window.innerWidth, document.documentElement.clientWidth,
+            rect.left + rect.width) - rect.left + 28;
+        row.style.transition = 'transform 220ms cubic-bezier(0.4, 0, 1, 1), '
+            + 'opacity 220ms ease';
+        row.style.transform = 'translateX(' + distance + 'px)';
+        row.style.opacity = '0';
+        row.style.pointerEvents = 'none';
+
+        window.setTimeout(function () {
+            if (row.parentNode === list) list.removeChild(row);
+            remaining = remaining.filter(function (item) {
+                return item.card.parentNode === list;
+            });
+            remaining.forEach(function (item) {
+                item.newTop = item.card.getBoundingClientRect().top;
+            });
+            var moving = [];
+            remaining.forEach(function (item) {
+                var delta = item.oldTop - item.newTop;
+                if (delta > 0.5) {
+                    item.card.style.transition = 'none';
+                    item.card.style.transform = 'translateY(' + delta + 'px)';
+                    moving.push(item);
+                }
+            });
+            if (!moving.length) {
+                list.classList.remove('todo-list-animating');
+                todoCompleting = false;
+                rebuildEntries();
+                render();
+                return;
+            }
+            void list.offsetHeight;
+            moving.forEach(function (item) {
+                item.card.style.transition = 'transform 220ms cubic-bezier(0, 0, 0.2, 1)';
+                item.card.style.transform = 'translateY(0)';
+            });
+            window.setTimeout(function () {
+                list.classList.remove('todo-list-animating');
+                todoCompleting = false;
+                rebuildEntries();
+                render();
+            }, 230);
+        }, 230);
+    }
+
+    function toggleCompleted(entry, row) {
+        if (!editable || todoCompleting) return;
         var task = parseTask(lines[entry.line]);
         if (!task) return;
         if (task.completed) {
@@ -590,7 +664,18 @@
             task.completed = true;
             task.completionDate = today();
         }
-        lines[entry.line] = serializeTask(task);
+        var nextRaw = serializeTask(task);
+        var probe = { line: entry.line, raw: nextRaw, task: task };
+        var hides = !matches(probe);
+        lines[entry.line] = nextRaw;
+        if (hides) {
+            var targetRow = row && row.parentNode === list ? row : findRowForEntry(entry);
+            if (targetRow) {
+                persistTodoSource();
+                animateCompletedRemoval(targetRow);
+                return;
+            }
+        }
         sendChange();
     }
 
@@ -1736,7 +1821,7 @@
             check.title = task.completed ? tr('Mark as open') : tr('Mark as done');
             check.setAttribute('aria-label', check.title);
             check.addEventListener('click', function () {
-                toggleCompleted(entry);
+                toggleCompleted(entry, row);
             });
         }
         var body = el('div', 'todo-body');
@@ -2105,7 +2190,7 @@
         if (action === 'edit') {
             openTodoComposer(entry);
         } else if (action === 'toggle') {
-            toggleCompleted(entry);
+            toggleCompleted(entry, findRowForEntry(entry));
         } else if (action === 'delete') {
             deleteTask(line);
         } else if (action === 'due') {

@@ -280,6 +280,7 @@ kbd {
 
 body.mode-todo {
     padding: 64px 14px 112px;
+    overflow-x: hidden;
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
@@ -324,6 +325,10 @@ body.mode-todo textarea {
     list-style: none;
     margin: 0;
     padding: 0;
+}
+
+.todo-list.todo-list-animating {
+    pointer-events: none;
 }
 
 .todo-item {
