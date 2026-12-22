@@ -1,74 +1,91 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
+        android:icon="@drawable/ic_note_add"
         android:id="@+id/action_new_document"
         android:showAsAction="never"
         android:title="@string/new_document" />
     <item
+        android:icon="@drawable/ic_search"
         android:id="@+id/action_find"
         android:showAsAction="never"
         android:title="@string/menu_find" />
     <item
+        android:icon="@drawable/ic_wrap_text"
         android:id="@+id/action_wrap"
         android:checkable="true"
         android:showAsAction="never"
         android:title="@string/menu_wrap" />
     <item
+        android:icon="@drawable/ic_pilcrow"
         android:id="@+id/action_whitespace"
         android:checkable="true"
         android:showAsAction="never"
         android:title="@string/menu_whitespace" />
     <item
+        android:icon="@drawable/ic_format_numbered_list"
         android:id="@+id/action_line_numbers"
         android:checkable="true"
         android:showAsAction="never"
         android:title="@string/menu_line_numbers" />
     <item
+        android:icon="@drawable/ic_format_code"
         android:id="@+id/action_syntax"
         android:checkable="true"
         android:showAsAction="never"
         android:title="@string/menu_syntax" />
     <item
+        android:icon="@drawable/ic_transcribe"
         android:id="@+id/action_ocr"
         android:showAsAction="never"
         android:title="@string/menu_ocr" />
     <item
+        android:icon="@drawable/ic_font_settings"
         android:id="@+id/action_font_settings"
         android:showAsAction="never"
         android:title="@string/font_settings_title" />
     <item
+        android:icon="@drawable/ic_download"
         android:id="@+id/action_cached_data"
         android:showAsAction="never"
         android:title="@string/menu_cached_data" />
     <item
+        android:icon="@drawable/ic_external_warning"
         android:id="@+id/action_external_resources"
         android:showAsAction="never"
         android:title="@string/menu_external_resources" />
     <item
+        android:icon="@drawable/ic_folder"
         android:id="@+id/action_storage_access"
         android:showAsAction="never"
         android:title="@string/menu_storage_access" />
     <item
+        android:icon="@drawable/ic_save"
         android:id="@+id/action_save"
         android:showAsAction="never"
         android:title="@string/save" />
     <item
+        android:icon="@drawable/ic_copy"
         android:id="@+id/action_save_as"
         android:showAsAction="never"
         android:title="@string/save_as" />
     <item
+        android:icon="@drawable/ic_reload"
         android:id="@+id/action_reload"
         android:showAsAction="never"
         android:title="@string/menu_reload" />
     <item
+        android:icon="@drawable/ic_folder"
         android:id="@+id/action_location"
         android:showAsAction="never"
         android:title="@string/menu_open_location" />
     <item
+        android:icon="@drawable/ic_notebook"
         android:id="@+id/action_all_comments"
         android:showAsAction="never"
         android:title="@string/menu_footnotes" />
     <item
+        android:icon="@drawable/ic_share"
         android:id="@+id/action_share"
         android:showAsAction="ifRoom"
         android:title="@string/menu_share" />

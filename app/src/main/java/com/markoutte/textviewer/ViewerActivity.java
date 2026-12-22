@@ -10762,25 +10762,24 @@ public class ViewerActivity extends Activity {
     private void showTodoCardMenu(final int line, boolean completed, final String dueDate) {
         cancelPendingToolbarTapToggle();
         if (destroyed || isFinishing()) return;
-        final String[] actions = {
-                getString(R.string.edit),
+        List<IconMenu.Item> actions = new ArrayList<>();
+        actions.add(new IconMenu.Item(getString(R.string.edit), R.drawable.ic_edit,
+                R.color.text_secondary,
+                () -> sendTodoCardMenuAction(line, "edit", null)));
+        actions.add(new IconMenu.Item(
                 getString(completed ? R.string.todo_card_restore
                         : R.string.todo_card_complete),
-                getString(R.string.todo_card_move_day),
-                getString(R.string.notes_delete)
-        };
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setItems(actions, (dialog, which) -> {
-            if (which == 2) {
-                showTodoDateDialog(dueDate, date ->
-                        sendTodoCardMenuAction(line, "due", date));
-                return;
-            }
-            final String action = which == 0 ? "edit"
-                    : which == 1 ? "toggle" : "delete";
-            sendTodoCardMenuAction(line, action, null);
-        });
-        builder.show();
+                completed ? R.drawable.ic_undo : R.drawable.ic_canvas_done,
+                R.color.accent,
+                () -> sendTodoCardMenuAction(line, "toggle", null)));
+        actions.add(new IconMenu.Item(getString(R.string.todo_card_move_day),
+                R.drawable.ic_calendar, R.color.text_secondary,
+                () -> showTodoDateDialog(dueDate, date ->
+                        sendTodoCardMenuAction(line, "due", date))));
+        actions.add(new IconMenu.Item(getString(R.string.notes_delete),
+                R.drawable.ic_delete, R.color.danger,
+                () -> sendTodoCardMenuAction(line, "delete", null)));
+        IconMenu.showActions(this, null, actions);
     }
 
     private void sendTodoCardMenuAction(int line, String action, String value) {
@@ -13084,17 +13083,20 @@ public class ViewerActivity extends Activity {
                 break;
             }
         }
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.ocr_language_title)
-                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                    PaddleOcr.Language chosen = languages[which];
-                    getSharedPreferences(PREFS, MODE_PRIVATE)
-                            .edit().putString(KEY_OCR_LANGUAGE, chosen.code).apply();
-                    dialog.dismiss();
-                    startOcr(chosen);
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        List<IconMenu.Item> choices = new ArrayList<>();
+        for (int i = 0; i < languages.length; i++) {
+            final PaddleOcr.Language chosen = languages[i];
+            choices.add(new IconMenu.Item(labels[i],
+                    i == 0 ? R.drawable.ic_ai : R.drawable.ic_canvas_text,
+                    R.color.text_secondary,
+                    () -> {
+                        getSharedPreferences(PREFS, MODE_PRIVATE)
+                                .edit().putString(KEY_OCR_LANGUAGE, chosen.code).apply();
+                        startOcr(chosen);
+                    }));
+        }
+        IconMenu.showChoices(this, getString(R.string.ocr_language_title),
+                choices, checked);
     }
 
     private void startOcr(PaddleOcr.Language language) {
@@ -13388,6 +13390,7 @@ public class ViewerActivity extends Activity {
         boolean previewActive = isPreviewActive() || isHexEditing();
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.setGravity(Gravity.END);
+        popup.setForceShowIcon(true);
         popup.getMenuInflater().inflate(R.menu.menu_viewer, popup.getMenu());
         popup.getMenu().findItem(R.id.action_find)
                 .setVisible(loaded != null && !loading

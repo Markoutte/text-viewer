@@ -26,7 +26,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Infinite drawing notes screen with backgrounds, drawing tools, shapes and text objects. */
@@ -274,14 +276,19 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         for (int i = 0; i < values.length; i++) {
             if (values[i] == canvas.getBackgroundType()) selected = i;
         }
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.canvas_background)
-                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
-                    canvas.setBackground(values[which]);
-                    dialog.dismiss();
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        int[] icons = {
+                R.drawable.ic_circle_outline,
+                R.drawable.ic_format_bullet_list,
+                R.drawable.ic_format_table
+        };
+        List<IconMenu.Item> choices = new ArrayList<>();
+        for (int i = 0; i < values.length; i++) {
+            final InfiniteCanvasView.Background chosen = values[i];
+            choices.add(new IconMenu.Item(labels[i], icons[i],
+                    R.color.text_secondary, () -> canvas.setBackground(chosen)));
+        }
+        IconMenu.showChoices(this, getString(R.string.canvas_background),
+                choices, selected);
     }
 
     private void showShapeDialog() {
@@ -301,15 +308,23 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         for (int i = 0; i < values.length; i++) {
             if (values[i] == canvas.getShapeKind()) selected = i;
         }
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.canvas_shapes)
-                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
-                    canvas.setShapeKind(values[which]);
-                    selectTool(InfiniteCanvasView.Tool.SHAPE);
-                    dialog.dismiss();
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        int[] icons = {
+                R.drawable.ic_shape_line,
+                R.drawable.ic_shape_rectangle,
+                R.drawable.ic_shape_ellipse,
+                R.drawable.ic_shape_arrow
+        };
+        List<IconMenu.Item> choices = new ArrayList<>();
+        for (int i = 0; i < values.length; i++) {
+            final InfiniteCanvasView.ShapeKind chosen = values[i];
+            choices.add(new IconMenu.Item(labels[i], icons[i],
+                    R.color.text_secondary, () -> {
+                        canvas.setShapeKind(chosen);
+                        selectTool(InfiniteCanvasView.Tool.SHAPE);
+                    }));
+        }
+        IconMenu.showChoices(this, getString(R.string.canvas_shapes),
+                choices, selected);
     }
 
     private void showColorDialog() {

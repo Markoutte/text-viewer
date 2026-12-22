@@ -2597,13 +2597,14 @@ public class NotesActivity extends Activity {
         }
         Collections.sort(folders, (left, right) ->
                 folderPath(left).compareToIgnoreCase(folderPath(right)));
-        final String[] labels = new String[folders.size()];
-        for (int i = 0; i < folders.size(); i++) labels[i] = folderPath(folders.get(i));
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.notes_move_to)
-                .setItems(labels, (dialog, which) -> moveItemToFolder(file, folders.get(which)))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        List<IconMenu.Item> actions = new ArrayList<>();
+        for (File folder : folders) {
+            actions.add(new IconMenu.Item(folderPath(folder),
+                    R.drawable.ic_folder, R.color.text_secondary,
+                    () -> moveItemToFolder(file, folder)));
+        }
+        IconMenu.showActionsWithCancel(this, getString(R.string.notes_move_to),
+                actions);
     }
 
     private void collectMoveFolders(File dir, File source, List<File> out) {

@@ -1129,9 +1129,12 @@ public class MainActivity extends NotesActivity {
     private void showRecentItemMenu(View anchor, RecentFiles.Entry entry) {
         if (anchor == null || entry == null) return;
         PopupMenu popup = new PopupMenu(this, anchor);
+        popup.setForceShowIcon(true);
         popup.getMenu().add(0, 1, 0,
-                getString(entry.pinned ? R.string.recent_unpin : R.string.recent_pin));
-        popup.getMenu().add(0, 2, 1, getString(R.string.recent_remove));
+                getString(entry.pinned ? R.string.recent_unpin : R.string.recent_pin))
+                .setIcon(entry.pinned ? R.drawable.ic_pin_off : R.drawable.ic_pin);
+        popup.getMenu().add(0, 2, 1, getString(R.string.recent_remove))
+                .setIcon(R.drawable.ic_close);
         popup.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) {
                 RecentFiles.setPinned(this, entry, !entry.pinned);
@@ -1636,25 +1639,20 @@ public class MainActivity extends NotesActivity {
             startActivity(intent);
         });
         card.setOnLongClickListener(v -> {
-            new AlertDialog.Builder(this)
-                    .setTitle(title)
-                    .setItems(new CharSequence[]{
-                            getString(R.string.rss_refresh),
-                            getString(R.string.rss_update_summary),
-                            getString(R.string.rss_delete)
-                    }, (dialog, which) -> {
-                        if (which == 0) {
-                            AppLog.log("RSS", "single feed refresh from card feed="
-                                    + feed.id + " title=" + title);
-                            startRssRefresh(feed.id);
-                        } else if (which == 1) {
-                            updateSingleRssSummary(feed);
-                        } else {
-                            confirmDeleteRssFeed(feed, title);
-                        }
-                    })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+            List<IconMenu.Item> actions = new ArrayList<>();
+            actions.add(new IconMenu.Item(getString(R.string.rss_refresh),
+                    R.drawable.ic_reload, R.color.text_secondary, () -> {
+                        AppLog.log("RSS", "single feed refresh from card feed="
+                                + feed.id + " title=" + title);
+                        startRssRefresh(feed.id);
+                    }));
+            actions.add(new IconMenu.Item(getString(R.string.rss_update_summary),
+                    R.drawable.ic_summary, R.color.text_secondary,
+                    () -> updateSingleRssSummary(feed)));
+            actions.add(new IconMenu.Item(getString(R.string.rss_delete),
+                    R.drawable.ic_delete, R.color.danger,
+                    () -> confirmDeleteRssFeed(feed, title)));
+            IconMenu.showActionsWithCancel(this, title, actions);
             return true;
         });
         return card;
@@ -1755,14 +1753,18 @@ public class MainActivity extends NotesActivity {
         if (currentMode < RssSummarizer.MODE_NONE || currentMode > RssSummarizer.MODE_SMART) {
             currentMode = RssSummarizer.MODE_NONE;
         }
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.rss_summary_option)
-                .setSingleChoiceItems(items, currentMode, (dialog, which) -> {
-                    dialog.dismiss();
-                    applyRssSummaryMode(which);
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        List<IconMenu.Item> choices = new ArrayList<>();
+        choices.add(new IconMenu.Item(items[0], R.drawable.ic_close,
+                R.color.text_secondary,
+                () -> applyRssSummaryMode(RssSummarizer.MODE_NONE)));
+        choices.add(new IconMenu.Item(items[1], R.drawable.ic_note,
+                R.color.text_secondary,
+                () -> applyRssSummaryMode(RssSummarizer.MODE_SHORT)));
+        choices.add(new IconMenu.Item(items[2], R.drawable.ic_ai,
+                R.color.accent,
+                () -> applyRssSummaryMode(RssSummarizer.MODE_SMART)));
+        IconMenu.showChoices(this, getString(R.string.rss_summary_option),
+                choices, currentMode);
     }
 
     private void applyRssSummaryMode(int mode) {
