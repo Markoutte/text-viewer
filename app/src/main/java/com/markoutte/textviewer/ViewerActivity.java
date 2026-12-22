@@ -4051,6 +4051,10 @@ public class ViewerActivity extends Activity {
         if (loaded == null) {
             return;
         }
+        if (isToolbarAlwaysVisibleKind() && (headerHidden || headerCollapseOffset != 0)) {
+            resetHeader();
+            resetScroll = false;
+        }
         zoomAnchorValid = false;
         previewAnchorValid = false;
         updateEditorControls();
@@ -5986,6 +5990,7 @@ public class ViewerActivity extends Activity {
 
         @JavascriptInterface
         public void edit(String idText) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> {
                 try {
                     long id = Long.parseLong(idText);
@@ -6007,6 +6012,7 @@ public class ViewerActivity extends Activity {
 
         @JavascriptInterface
         public void playAudio(String idText) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> {
                 if (destroyed) return;
                 try {
@@ -6036,11 +6042,13 @@ public class ViewerActivity extends Activity {
 
         @JavascriptInterface
         public void stopAudio() {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> audioPlayer.stop());
         }
 
         @JavascriptInterface
         public void deleteComment(String idText) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> {
                 if (destroyed) return;
                 try {
@@ -6063,6 +6071,7 @@ public class ViewerActivity extends Activity {
 
         @JavascriptInterface
         public void addImage(String xText, String yText) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> {
                 if (loaded == null || kind != Kind.IMAGE || !isPreviewActive()
                         || loading || imagePreviewWebView != null) {
@@ -6085,6 +6094,7 @@ public class ViewerActivity extends Activity {
 
         @JavascriptInterface
         public void addPdf(String pageText, String xText, String yText) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> {
                 if (loaded == null || kind != Kind.PDF || !isPreviewActive() || loading) return;
                 if (webView != null && webView.shouldSuppressBackgroundClick()) return;
@@ -6105,6 +6115,7 @@ public class ViewerActivity extends Activity {
 
         @JavascriptInterface
         public void addComic(String pageText, String xText, String yText) {
+            cancelPendingToolbarTapToggle();
             runOnUiThread(() -> {
                 if (loaded == null || kind != Kind.COMIC || !isPreviewActive() || loading) {
                     return;
@@ -6913,6 +6924,7 @@ public class ViewerActivity extends Activity {
                                          final String quote, final int occurrence,
                                          final String existing, final int anchorPage,
                                          final float anchorX, final float anchorY) {
+        cancelPendingToolbarTapToggle();
         audioPlayer.stop();
         final DocumentComment editingComment =
                 editIndex >= 0 && editIndex < comments.size() ? comments.get(editIndex) : null;
@@ -7745,6 +7757,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void openCommentEditorForComment(final DocumentComment comment) {
+        cancelPendingToolbarTapToggle();
         if (comment == null) return;
         int index = comments.indexOf(comment);
         if (index < 0) return;
@@ -14745,6 +14758,15 @@ public class ViewerActivity extends Activity {
         if (destroyed || loaded == null || pinching || pdfPinchActive) {
             return;
         }
+        if (isToolbarAlwaysVisibleKind()) {
+            if (headerHidden || headerCollapseOffset != 0 || headerAnimator != null) {
+                resetHeader();
+            }
+            lastScrollY = scrollY;
+            scrollDownAmount = 0;
+            scrollUpAmount = 0;
+            return;
+        }
         if (kind == Kind.IMAGE || imagePreviewWebView != null) {
             if (headerHidden || headerCollapseOffset != 0 || headerAnimator != null) {
                 resetHeader();
@@ -14788,6 +14810,12 @@ public class ViewerActivity extends Activity {
 
     private void hideHeaderInstantlyForPositionRestore(int timeoutMs) {
         if (kind == Kind.IMAGE || imagePreviewWebView != null) {
+            resetHeader();
+            suppressHeaderDuringPositionRestore = false;
+            if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
+            return;
+        }
+        if (isToolbarAlwaysVisibleKind()) {
             resetHeader();
             suppressHeaderDuringPositionRestore = false;
             if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
@@ -14939,6 +14967,12 @@ public class ViewerActivity extends Activity {
     }
 
     private void hideHeader() {
+        if (isToolbarAlwaysVisibleKind()) {
+            if (headerHidden || headerCollapseOffset != 0 || headerAnimator != null) {
+                resetHeader();
+            }
+            return;
+        }
         if (headerHidden && headerCollapseOffset >= ensureHeaderFullHeight()) {
             return;
         }
@@ -15059,8 +15093,13 @@ public class ViewerActivity extends Activity {
                 && SystemClock.uptimeMillis() - lastUserGestureTime <= LEGACY_GESTURE_WINDOW_MS;
     }
 
+    private boolean isToolbarAlwaysVisibleKind() {
+        return kind == Kind.TODO || kind == Kind.HEX;
+    }
+
     private boolean canToggleToolbarByTap() {
         return loaded != null && !loading && !saving
+                && !isToolbarAlwaysVisibleKind()
                 && !showsTextEditor() && !isHexEditing();
     }
 
@@ -15091,6 +15130,7 @@ public class ViewerActivity extends Activity {
             if (imagePreviewWebView != null
                     && imagePreviewWebView.shouldSuppressBackgroundClick()) return;
             if (pdfTextSelectionActive) return;
+            if (activeCommentEditor != null) return;
             int full = headerFullHeight > 0
                     ? headerFullHeight : ensureHeaderFullHeight();
             if (full <= 0) return;
