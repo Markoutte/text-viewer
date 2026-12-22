@@ -9868,6 +9868,53 @@ public class ViewerActivity extends Activity {
         public void pickDate(String key, String current) {
             runOnUiThread(() -> showTodoDatePicker(key, current));
         }
+
+        @JavascriptInterface
+        public void focusInput() {
+            runOnUiThread(ViewerActivity.this::focusTodoComposerInput);
+        }
+
+        @JavascriptInterface
+        public void hideInput() {
+            runOnUiThread(() -> {
+                if (destroyed || webView == null) return;
+                try {
+                    InputMethodManager imm = (InputMethodManager) getSystemService(
+                            INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        imm.hideSoftInputFromWindow(webView.getWindowToken(), 0);
+                    }
+                } catch (Exception ignored) {
+                    // Hiding the keyboard is best effort.
+                }
+            });
+        }
+    }
+
+    private void focusTodoComposerInput() {
+        if (destroyed || isFinishing() || webView == null) return;
+        if (getWindow() != null) {
+            getWindow().setSoftInputMode(
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                            | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        Runnable attempt = () -> {
+            if (destroyed || isFinishing() || webView == null) return;
+            webView.evaluateJavascript(
+                    "window.todoFocusComposer && window.todoFocusComposer()", null);
+            webView.requestFocus();
+            try {
+                InputMethodManager imm = (InputMethodManager) getSystemService(
+                        INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT);
+                }
+            } catch (Exception ignored) {
+                // Showing the keyboard is best effort.
+            }
+        };
+        webView.post(attempt);
+        webView.postDelayed(attempt, 140L);
     }
 
     private void showTodoDatePicker(final String key, final String current) {

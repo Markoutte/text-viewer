@@ -56,6 +56,14 @@
         if (callback) callback(key, date);
     };
 
+    window.todoFocusComposer = function () {
+        if (!activeComposer || !activeComposer.input) return false;
+        if (document.activeElement !== activeComposer.input) {
+            activeComposer.input.focus();
+        }
+        return true;
+    };
+
     function today() {
         return formatISODate(new Date());
     }
@@ -1131,8 +1139,14 @@
         quickDatePending = false;
         quickDateCallback = null;
         quickLastDateToken = '';
+        if (composer.cleanup) {
+            try { composer.cleanup(); } catch (error) { /* ignore */ }
+        }
         if (composer.overlay && composer.overlay.parentNode) {
             composer.overlay.parentNode.removeChild(composer.overlay);
+        }
+        if (window.TodoEditor && typeof window.TodoEditor.hideInput === 'function') {
+            try { window.TodoEditor.hideInput(); } catch (error) { /* ignore */ }
         }
         notifyPageState();
     }
@@ -1431,6 +1445,46 @@
         actions.appendChild(button(tr(editing ? 'Save' : 'Add'), 'primary', saveComposer));
         body.appendChild(actions);
 
+        var fitPending = false;
+        function composerOverflow() {
+            return body.scrollHeight > body.clientHeight + 1
+                || card.scrollHeight > card.clientHeight + 1;
+        }
+        function applyComposerFit() {
+            if (!document.body.contains(card)) return;
+            var visualHeight = window.visualViewport && window.visualViewport.height;
+            var innerHeight = window.innerHeight
+                || document.documentElement.clientHeight || 0;
+            var viewportHeight = visualHeight && innerHeight
+                ? Math.min(visualHeight, innerHeight)
+                : (visualHeight || innerHeight);
+            card.style.maxHeight = Math.max(160, viewportHeight - 80) + 'px';
+            card.classList.remove('todo-composer-input-2', 'todo-composer-input-1',
+                'todo-composer-hide-helpers');
+            void body.offsetHeight;
+            if (!composerOverflow()) return;
+            card.classList.add('todo-composer-input-2');
+            if (!composerOverflow()) return;
+            card.classList.add('todo-composer-input-1');
+            if (!composerOverflow()) return;
+            card.classList.add('todo-composer-hide-helpers');
+        }
+        function scheduleComposerFit() {
+            if (fitPending) return;
+            fitPending = true;
+            var schedule = window.requestAnimationFrame
+                || function (callback) { window.setTimeout(callback, 16); };
+            schedule(function () {
+                fitPending = false;
+                applyComposerFit();
+            });
+        }
+        var visualViewport = window.visualViewport;
+        if (visualViewport && visualViewport.addEventListener) {
+            visualViewport.addEventListener('resize', scheduleComposerFit);
+        }
+        window.addEventListener('resize', scheduleComposerFit);
+
         var dragStartY = null;
         var dragDistance = 0;
         function dragStart(event) {
@@ -1466,16 +1520,26 @@
 
         activeComposer = {
             overlay: overlay,
-            input: input
+            input: input,
+            cleanup: function () {
+                if (visualViewport && visualViewport.removeEventListener) {
+                    visualViewport.removeEventListener('resize', scheduleComposerFit);
+                }
+                window.removeEventListener('resize', scheduleComposerFit);
+            }
         };
         document.body.appendChild(overlay);
         updatePreview();
         renderSuggestions([], -1);
+        scheduleComposerFit();
         notifyPageState();
         window.setTimeout(function () {
             if (!activeComposer || !document.body.contains(input)) return;
             input.focus();
             input.setSelectionRange(input.value.length, input.value.length);
+            if (window.TodoEditor && typeof window.TodoEditor.focusInput === 'function') {
+                try { window.TodoEditor.focusInput(); } catch (error) { /* ignore */ }
+            }
         }, 0);
     }
 
