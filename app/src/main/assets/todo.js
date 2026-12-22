@@ -22,12 +22,26 @@
     var WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
         .map(function (name) { return tr(name); });
 
+    function isTodoTextInput(target) {
+        return !!(target && target.closest
+            && target.closest('input, textarea'));
+    }
+    document.addEventListener('selectstart', function (event) {
+        if (!isTodoTextInput(event.target)) event.preventDefault();
+    }, true);
+    document.addEventListener('contextmenu', function (event) {
+        if (!isTodoTextInput(event.target)) event.preventDefault();
+    }, true);
+
     var root = document.getElementById('todo');
     var editable = root.getAttribute('data-editable') === 'true';
     var source = document.getElementById('todo-source').value;
     var lines = source.split('\n');
     var entries = [];
     var state = { filter: 'open', sort: 'file', query: '' };
+    var todoPress = null;
+    var todoDrag = null;
+    var suppressTodoClicksUntil = 0;
 
     var pageHost = null;
     var pageStack = [];
@@ -265,6 +279,25 @@
         });
     }
 
+    function sortGroupKey(entry, sort) {
+        var task = entry && entry.task ? entry.task : null;
+        if (!task) return 'none';
+        if (sort === 'priority') {
+            return 'p:' + priorityRank(task);
+        }
+        if (sort === 'due') {
+            return 'd:' + (dueDate(task) || '9999-99-99')
+                + ':' + priorityRank(task);
+        }
+        if (sort === 'newest' || sort === 'oldest') {
+            return 'c:' + (task.creationDate || '');
+        }
+        if (sort === 'alpha') {
+            return 'a:' + String(task.text || '').toLowerCase();
+        }
+        return 'file';
+    }
+
     function matches(entry) {
         var task = entry.task;
         if (state.filter === 'open' && task.completed) return false;
@@ -491,35 +524,17 @@
     };
 
     function dateChip(label, value, entry, dateKind) {
-        var chip = el('span',
-            'todo-chip todo-date-chip' + (editable ? ' todo-clickable' : ''));
+        var chip = el('span', 'todo-chip todo-date-chip');
         chip.appendChild(el('span', 'todo-date-label', label));
         chip.appendChild(el('span', 'todo-date-value', value));
-        if (editable) {
-            chip.title = tr('Change date');
-            chip.setAttribute('role', 'button');
-            chip.addEventListener('click', function (event) {
-                event.stopPropagation();
-                openTaskDateChooser(entry.line, dateKind);
-            });
-        }
         return chip;
     }
 
     function tagChip(token, entry) {
         var kind = token[0] === '+' ? 'project' : token[0] === '@' ? 'context' : 'key';
-        var chip = el('span',
-            'todo-chip todo-' + kind + '-chip' + (editable ? ' todo-clickable' : ''));
+        var chip = el('span', 'todo-chip todo-' + kind + '-chip');
         if (kind !== 'key') {
             chip.appendChild(el('span', 'todo-chip-label', token));
-            if (editable) {
-                chip.title = kind === 'project' ? tr('Change project') : tr('Change context');
-                chip.setAttribute('role', 'button');
-                chip.addEventListener('click', function (event) {
-                    event.stopPropagation();
-                    openTagSelectorForLine(entry.line, kind === 'project' ? '+' : '@');
-                });
-            }
             return chip;
         }
         var colon = token.indexOf(':');
@@ -531,23 +546,6 @@
             var now = today();
             if (value < now) chip.classList.add('todo-overdue');
             else if (value === now) chip.classList.add('todo-due-today');
-        }
-        if (editable) {
-            if (isDateMetaToken(token)) {
-                chip.title = tr('Change date');
-                chip.setAttribute('role', 'button');
-                chip.addEventListener('click', function (event) {
-                    event.stopPropagation();
-                    openMetaDateChooser(entry.line, token);
-                });
-            } else {
-                chip.title = tr('Edit tag');
-                chip.setAttribute('role', 'button');
-                chip.addEventListener('click', function (event) {
-                    event.stopPropagation();
-                    openMetaTagPage(entry.line, token);
-                });
-            }
         }
         return chip;
     }
@@ -1727,6 +1725,8 @@
     function renderRow(entry) {
         var task = entry.task;
         var row = el('li', 'todo-item' + (task.completed ? ' todo-done' : ''));
+        row._todoEntry = entry;
+        row._todoGroup = sortGroupKey(entry, state.sort);
 
         var check = el(editable ? 'button' : 'span',
             'todo-check' + (task.completed ? ' checked' : ''),
@@ -1739,21 +1739,13 @@
                 toggleCompleted(entry);
             });
         }
-        row.appendChild(check);
-
         var body = el('div', 'todo-body');
-        var main = el('div', 'todo-main' + (editable ? ' todo-main-editable' : ''));
+        var main = el('div', 'todo-main');
         if (task.priority) {
             main.appendChild(el('span', 'todo-priority todo-priority-' +
                 (task.priority <= 'C' ? task.priority : 'x'), task.priority));
         }
         main.appendChild(el('span', 'todo-text', task.text || tr('(no description)')));
-        if (editable) {
-            main.title = tr('Edit task');
-            main.addEventListener('click', function () {
-                openTodoComposer(entry);
-            });
-        }
         body.appendChild(main);
 
         var chips = el('div', 'todo-chips');
@@ -1769,17 +1761,241 @@
         if (chips.childNodes.length) body.appendChild(chips);
 
         row.appendChild(body);
-        if (editable) {
-            var editBtn = el('button', 'todo-row-edit', tr('Edit'));
-            editBtn.type = 'button';
-            editBtn.title = tr('Edit task');
-            editBtn.addEventListener('click', function (event) {
-                event.stopPropagation();
-                openTodoComposer(entry);
-            });
-            row.appendChild(editBtn);
-        }
+        row.appendChild(check);
         return row;
+    }
+
+    function findTodoTouch(touchList, identifier) {
+        if (!touchList) return null;
+        for (var i = 0; i < touchList.length; i++) {
+            if (touchList[i].identifier === identifier) return touchList[i];
+        }
+        return touchList.length ? touchList[0] : null;
+    }
+
+    function cancelTodoPress() {
+        if (todoPress && todoPress.timer) clearTimeout(todoPress.timer);
+        todoPress = null;
+    }
+
+    function todoDragCards() {
+        if (!todoDrag) return [];
+        var result = [];
+        for (var i = 0; i < list.children.length; i++) {
+            var child = list.children[i];
+            if (child._todoEntry && child !== todoDrag.row
+                    && child._todoGroup === todoDrag.groupKey) {
+                result.push(child);
+            }
+        }
+        return result;
+    }
+
+    function moveTodoDrag(clientY) {
+        if (!todoDrag) return;
+        todoDrag.row.style.top = (todoDrag.originalTop
+            + (clientY - todoDrag.startY)) + 'px';
+        var cards = todoDragCards();
+        var target = null;
+        for (var i = 0; i < cards.length; i++) {
+            var rect = cards[i].getBoundingClientRect();
+            if (clientY < rect.top + rect.height / 2) {
+                target = cards[i];
+                break;
+            }
+        }
+        var placeholder = todoDrag.placeholder;
+        if (target) {
+            if (placeholder.nextSibling !== target) {
+                list.insertBefore(placeholder, target);
+            }
+        } else if (cards.length) {
+            var last = cards[cards.length - 1];
+            if (placeholder.previousSibling !== last) {
+                list.insertBefore(placeholder, last.nextSibling);
+            }
+        }
+    }
+
+    function onTodoDragMove(event) {
+        if (!todoDrag) return;
+        if (event.cancelable) event.preventDefault();
+        var touch = findTodoTouch(event.touches, todoDrag.touchId);
+        if (!touch) return;
+        if (!todoDrag.moved) {
+            if (Math.abs(touch.clientX - todoDrag.startX) > 6
+                    || Math.abs(touch.clientY - todoDrag.startY) > 6) {
+                todoDrag.moved = true;
+            }
+        }
+        if (todoDrag.moved) moveTodoDrag(touch.clientY);
+    }
+
+    function onTodoDragEnd(event) {
+        if (!todoDrag) return;
+        if (event.cancelable) event.preventDefault();
+        var dragged = todoDrag;
+        if (!dragged.moved) {
+            var entry = dragged.row._todoEntry;
+            finishTodoDrag(true);
+            if (window.TodoEditor && typeof window.TodoEditor.cardMenu === 'function') {
+                window.TodoEditor.cardMenu(entry.line, !!entry.task.completed,
+                    dueDate(entry.task) || '');
+            }
+        } else {
+            finishTodoDrag(false);
+        }
+    }
+
+    function onTodoDragCancel() {
+        if (!todoDrag) return;
+        finishTodoDrag(true);
+    }
+
+    function startTodoDrag(row, touch, clientX, clientY) {
+        if (todoDrag || !editable || !row || !row._todoEntry) return;
+        var rect = row.getBoundingClientRect();
+        var groupKey = row._todoGroup;
+        var allRows = Array.prototype.slice.call(list.children).filter(function (node) {
+            return node._todoEntry;
+        });
+        var originalRows = allRows.filter(function (node) {
+            return node._todoGroup === groupKey;
+        });
+        var originalEntries = originalRows.map(function (node) {
+            return node._todoEntry;
+        });
+        var placeholder = el('li', 'todo-item todo-drag-placeholder');
+        placeholder.style.height = rect.height + 'px';
+        list.insertBefore(placeholder, row);
+
+        row.classList.add('todo-item-dragging');
+        row.style.position = 'fixed';
+        row.style.left = rect.left + 'px';
+        row.style.top = rect.top + 'px';
+        row.style.width = rect.width + 'px';
+        row.style.zIndex = '500';
+        row.style.pointerEvents = 'none';
+
+        todoDrag = {
+            row: row,
+            placeholder: placeholder,
+            groupKey: groupKey,
+            originalRows: originalRows,
+            originalEntries: originalEntries,
+            slotEntries: originalEntries.slice().sort(function (a, b) {
+                return a.line - b.line;
+            }),
+            startX: clientX,
+            startY: clientY,
+            originalTop: rect.top,
+            touchId: touch ? touch.identifier : -1,
+            moved: false
+        };
+        suppressTodoClicksUntil = Date.now() + 1000;
+        document.body.classList.add('todo-reordering');
+        document.addEventListener('touchmove', onTodoDragMove,
+            { passive: false, capture: true });
+        document.addEventListener('touchend', onTodoDragEnd, { capture: true });
+        document.addEventListener('touchcancel', onTodoDragCancel, { capture: true });
+        if (navigator.vibrate) {
+            try { navigator.vibrate(15); } catch (error) { /* ignore */ }
+        }
+        moveTodoDrag(clientY);
+    }
+
+    function finishTodoDrag(cancelled) {
+        if (!todoDrag) return;
+        var state = todoDrag;
+        todoDrag = null;
+        document.removeEventListener('touchmove', onTodoDragMove,
+            { passive: false, capture: true });
+        document.removeEventListener('touchend', onTodoDragEnd, { capture: true });
+        document.removeEventListener('touchcancel', onTodoDragCancel, { capture: true });
+        document.body.classList.remove('todo-reordering');
+
+        var row = state.row;
+        row.classList.remove('todo-item-dragging');
+        row.style.position = '';
+        row.style.left = '';
+        row.style.top = '';
+        row.style.width = '';
+        row.style.zIndex = '';
+        row.style.pointerEvents = '';
+
+        var placeholder = state.placeholder;
+        if (cancelled) {
+            if (placeholder.parentNode) placeholder.parentNode.removeChild(placeholder);
+            suppressTodoClicksUntil = Date.now() + 350;
+            return;
+        }
+        list.insertBefore(row, placeholder);
+        if (placeholder.parentNode) placeholder.parentNode.removeChild(placeholder);
+
+        var newRows = Array.prototype.slice.call(list.children).filter(function (node) {
+            return node._todoEntry && node._todoGroup === state.groupKey;
+        });
+        var newEntries = newRows.map(function (node) { return node._todoEntry; });
+        var same = newEntries.length === state.originalEntries.length;
+        if (same) {
+            for (var i = 0; i < newEntries.length; i++) {
+                if (newEntries[i] !== state.originalEntries[i]) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        suppressTodoClicksUntil = Date.now() + 350;
+        if (same) return;
+
+        var nextLines = lines.slice();
+        for (var j = 0; j < state.slotEntries.length && j < newEntries.length; j++) {
+            nextLines[state.slotEntries[j].line] = newEntries[j].raw;
+        }
+        lines = nextLines;
+        sendChange();
+    }
+
+    function onTodoListTouchStart(event) {
+        if (!editable || todoDrag || event.touches.length !== 1) return;
+        var target = event.target;
+        var row = target && target.closest ? target.closest('.todo-item') : null;
+        if (!row || !row._todoEntry) return;
+        if (target.closest('button, input, .todo-chip, .todo-row-edit, .todo-clickable')) {
+            return;
+        }
+        cancelTodoPress();
+        var touch = event.touches[0];
+        var press = {
+            row: row,
+            touchId: touch.identifier,
+            startX: touch.clientX,
+            startY: touch.clientY,
+            lastX: touch.clientX,
+            lastY: touch.clientY,
+            timer: null
+        };
+        todoPress = press;
+        press.timer = window.setTimeout(function () {
+            if (todoPress !== press) return;
+            todoPress = null;
+            startTodoDrag(press.row, touch, press.lastX, press.lastY);
+        }, 420);
+    }
+
+    function onTodoListTouchMove(event) {
+        if (!todoPress || todoDrag || event.touches.length !== 1) return;
+        var touch = findTodoTouch(event.touches, todoPress.touchId);
+        if (!touch) return;
+        todoPress.lastX = touch.clientX;
+        todoPress.lastY = touch.clientY;
+        var dx = Math.abs(touch.clientX - todoPress.startX);
+        var dy = Math.abs(touch.clientY - todoPress.startY);
+        if (dx > 8 || dy > 8) cancelTodoPress();
+    }
+
+    function onTodoListTouchEnd() {
+        if (!todoDrag) cancelTodoPress();
     }
 
     function summary() {
@@ -1807,6 +2023,21 @@
     var summaryNode = el('p', 'todo-summary');
     var list = el('ul', 'todo-list');
     var empty = el('p', 'todo-empty', tr('No tasks match.'));
+    if (editable) {
+        list.addEventListener('touchstart', onTodoListTouchStart, { passive: true });
+        list.addEventListener('touchmove', onTodoListTouchMove, { passive: true });
+        list.addEventListener('touchend', onTodoListTouchEnd);
+        list.addEventListener('touchcancel', onTodoListTouchEnd);
+        list.addEventListener('click', function (event) {
+            if (Date.now() < suppressTodoClicksUntil) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+        }, true);
+        list.addEventListener('contextmenu', function (event) {
+            event.preventDefault();
+        });
+    }
 
     function render() {
         summaryNode.textContent = entries.length ? summary() : tr('No tasks.');
@@ -1859,6 +2090,31 @@
 
     window.todoOpenComposer = function () {
         openTodoComposer(null);
+    };
+
+    window.todoCardMenuAction = function (line, action, value) {
+        if (!editable) return;
+        var entry = null;
+        for (var i = 0; i < entries.length; i++) {
+            if (entries[i].line === line) {
+                entry = entries[i];
+                break;
+            }
+        }
+        if (!entry) return;
+        if (action === 'edit') {
+            openTodoComposer(entry);
+        } else if (action === 'toggle') {
+            toggleCompleted(entry);
+        } else if (action === 'delete') {
+            deleteTask(line);
+        } else if (action === 'due') {
+            var task = parseTask(lines[line]);
+            if (!task) return;
+            setMetaValue(task, 'due', value || '');
+            lines[line] = serializeTask(task);
+            sendChange();
+        }
     };
 
     root.appendChild(summaryNode);

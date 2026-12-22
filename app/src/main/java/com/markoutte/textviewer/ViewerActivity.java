@@ -9865,6 +9865,11 @@ public class ViewerActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void cardMenu(int line, boolean completed, String dueDate) {
+            runOnUiThread(() -> showTodoCardMenu(line, completed, dueDate));
+        }
+
+        @JavascriptInterface
         public void pickDate(String key, String current) {
             runOnUiThread(() -> showTodoDatePicker(key, current));
         }
@@ -9917,7 +9922,48 @@ public class ViewerActivity extends Activity {
         webView.postDelayed(attempt, 140L);
     }
 
+    private interface TodoDatePickedListener {
+        void onPicked(String date);
+    }
+
+    private void showTodoCardMenu(final int line, boolean completed, final String dueDate) {
+        if (destroyed || isFinishing()) return;
+        final String[] actions = {
+                getString(R.string.edit),
+                getString(completed ? R.string.todo_card_restore
+                        : R.string.todo_card_complete),
+                getString(R.string.todo_card_move_day),
+                getString(R.string.notes_delete)
+        };
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setItems(actions, (dialog, which) -> {
+            if (which == 2) {
+                showTodoDateDialog(dueDate, date ->
+                        sendTodoCardMenuAction(line, "due", date));
+                return;
+            }
+            final String action = which == 0 ? "edit"
+                    : which == 1 ? "toggle" : "delete";
+            sendTodoCardMenuAction(line, action, null);
+        });
+        builder.show();
+    }
+
+    private void sendTodoCardMenuAction(int line, String action, String value) {
+        if (destroyed || webView == null) return;
+        String valueJson = value == null ? "null" : JSONObject.quote(value);
+        webView.evaluateJavascript(
+                "window.todoCardMenuAction && window.todoCardMenuAction("
+                        + line + "," + JSONObject.quote(action) + ","
+                        + valueJson + ")", null);
+    }
+
     private void showTodoDatePicker(final String key, final String current) {
+        showTodoDateDialog(current, date -> sendTodoDatePicked(key, date));
+    }
+
+    private void showTodoDateDialog(final String current,
+                                    final TodoDatePickedListener listener) {
         if (destroyed || isFinishing() || webView == null) return;
         Calendar now = Calendar.getInstance();
         int year = now.get(Calendar.YEAR);
@@ -9947,12 +9993,14 @@ public class ViewerActivity extends Activity {
                 .setPositiveButton(android.R.string.ok, (d, which) -> {
                     String date = String.format(Locale.US, "%04d-%02d-%02d",
                             picker.getYear(), picker.getMonth(), picker.getDay());
-                    sendTodoDatePicked(key, date);
+                    if (listener != null) listener.onPicked(date);
                 })
-                .setNegativeButton(android.R.string.cancel,
-                        (d, which) -> sendTodoDatePicked(key, null))
-                .setNeutralButton(R.string.todo_clear_date,
-                        (d, which) -> sendTodoDatePicked(key, ""))
+                .setNegativeButton(android.R.string.cancel, (d, which) -> {
+                    if (listener != null) listener.onPicked(null);
+                })
+                .setNeutralButton(R.string.todo_clear_date, (d, which) -> {
+                    if (listener != null) listener.onPicked("");
+                })
                 .create();
         try {
             InputMethodManager imm = (InputMethodManager) getSystemService(

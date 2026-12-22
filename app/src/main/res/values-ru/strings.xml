@@ -471,6 +471,9 @@
     <string name="todo_pill_sort">Сортировать задачи</string>
     <string name="todo_pill_add">Добавить задачу</string>
     <string name="todo_pill_search_hint">Поиск задач</string>
+    <string name="todo_card_complete">Завершить</string>
+    <string name="todo_card_restore">Вернуть</string>
+    <string name="todo_card_move_day">Перенести на другой день</string>
     <string name="todo_filter_open">Открытые</string>
     <string name="todo_filter_all">Все</string>
     <string name="todo_filter_today">На сегодня</string>

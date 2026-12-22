@@ -280,6 +280,16 @@ kbd {
 
 body.mode-todo {
     padding: 64px 14px 112px;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+body.mode-todo input,
+body.mode-todo textarea {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
 }
 
 .todo-summary {
@@ -318,31 +328,70 @@ body.mode-todo {
 
 .todo-item {
     display: flex;
+    align-items: flex-start;
     gap: 10px;
-    margin: 0;
-    padding: 10px 2px;
-    border-bottom: 1px solid var(--border);
+    margin: 0 0 8px;
+    padding: 12px 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+html[data-theme="dark"] .todo-item {
+    background: var(--code-bg);
+    box-shadow: none;
+}
+
+.todo-item:last-child {
+    margin-bottom: 0;
+}
+
+.todo-drag-placeholder {
+    visibility: hidden;
+}
+
+.todo-item-dragging {
+    opacity: 0.97;
+    border-color: var(--link);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+    transform: scale(1.02);
+}
+
+.todo-reordering,
+.todo-reordering * {
+    -webkit-user-select: none;
+    user-select: none;
 }
 
 .todo-check {
     flex: none;
-    width: 20px;
-    height: 20px;
-    margin-top: 2px;
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    margin-top: 0;
+    padding: 0;
     border: 2px solid var(--muted);
     border-radius: 50%;
     color: #fff;
-    font-size: 13px;
-    line-height: 16px;
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1;
     text-align: center;
     box-sizing: border-box;
 }
 
 button.todo-check {
-    padding: 0;
     background: transparent;
     font: inherit;
-    font-size: 13px;
+    font-size: 19px;
+    font-weight: 600;
     cursor: pointer;
     -webkit-appearance: none;
     appearance: none;
@@ -1078,6 +1127,7 @@ html[data-theme="dark"] .todo-select-chip.selected.todo-context-chip {
         opacity: 1;
     }
 }
+
 
 /* ---- image ---- */
 

@@ -471,6 +471,9 @@
     <string name="todo_pill_sort">排序任务</string>
     <string name="todo_pill_add">添加任务</string>
     <string name="todo_pill_search_hint">搜索任务</string>
+    <string name="todo_card_complete">完成</string>
+    <string name="todo_card_restore">恢复</string>
+    <string name="todo_card_move_day">移到另一天</string>
     <string name="todo_filter_open">未完成</string>
     <string name="todo_filter_all">全部</string>
     <string name="todo_filter_today">今天到期</string>

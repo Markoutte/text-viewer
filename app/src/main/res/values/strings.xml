@@ -471,6 +471,9 @@
     <string name="todo_pill_sort">Sort tasks</string>
     <string name="todo_pill_add">Add task</string>
     <string name="todo_pill_search_hint">Search tasks</string>
+    <string name="todo_card_complete">Complete</string>
+    <string name="todo_card_restore">Restore</string>
+    <string name="todo_card_move_day">Move to another day</string>
     <string name="todo_filter_open">Open</string>
     <string name="todo_filter_all">All</string>
     <string name="todo_filter_today">Due today</string>
