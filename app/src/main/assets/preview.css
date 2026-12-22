@@ -1013,8 +1013,16 @@ html[data-theme="dark"] .todo-select-chip.selected.todo-context-chip {
     align-items: flex-start;
     justify-content: center;
     padding: 64px 16px 16px;
-    background: rgba(0, 0, 0, 0.38);
-    animation: todo-composer-backdrop-in 0.18s ease-out;
+    background: transparent;
+}
+
+body.mode-todo.todo-composer-lock {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    width: 100%;
+    overflow: hidden;
 }
 
 .todo-composer-overlay[hidden] {
@@ -1043,6 +1051,12 @@ html[data-theme="dark"] .todo-select-chip.selected.todo-context-chip {
     margin: 8px auto 0;
     border-radius: 999px;
     background: var(--border);
+}
+
+.todo-composer-overlay.todo-composer-closing .todo-composer-card {
+    pointer-events: none;
+    animation: todo-composer-card-out var(--todo-composer-close-duration, 220ms)
+        ease-in forwards;
 }
 
 .todo-composer-body {
@@ -1093,12 +1107,14 @@ html[data-theme="dark"] .todo-select-chip.selected.todo-context-chip {
     }
 }
 
-@keyframes todo-composer-backdrop-in {
+@keyframes todo-composer-card-out {
     from {
-        opacity: 0;
+        opacity: 1;
+        transform: translateY(0);
     }
     to {
-        opacity: 1;
+        opacity: 0;
+        transform: translateY(28px);
     }
 }
 

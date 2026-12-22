@@ -5,6 +5,7 @@ import android.graphics.Rect;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.ActionMode;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
@@ -24,6 +25,10 @@ public class ObservableWebView extends WebView {
         void onEditComment(ObservableWebView view, ActionMode mode);
     }
 
+    interface OnPreImeBackListener {
+        boolean onPreImeBack();
+    }
+
     private OnScrollListener scrollListener;
     private boolean userTouchDown;
     private boolean userScrollMoved;
@@ -36,6 +41,7 @@ public class ObservableWebView extends WebView {
     private volatile boolean selectionActionModeActive;
     private volatile long selectionActionModeEndedAt;
     private OnSelectionCommentListener selectionCommentListener;
+    private OnPreImeBackListener preImeBackListener;
 
     public ObservableWebView(Context context) {
         super(context);
@@ -55,6 +61,20 @@ public class ObservableWebView extends WebView {
 
     void setOnSelectionCommentListener(OnSelectionCommentListener listener) {
         selectionCommentListener = listener;
+    }
+
+    void setOnPreImeBackListener(OnPreImeBackListener listener) {
+        preImeBackListener = listener;
+    }
+
+    @Override
+    public boolean onKeyPreIme(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && event != null
+                && event.getAction() == KeyEvent.ACTION_DOWN
+                && preImeBackListener != null && preImeBackListener.onPreImeBack()) {
+            return true;
+        }
+        return super.onKeyPreIme(keyCode, event);
     }
 
     private int touchSlop() {

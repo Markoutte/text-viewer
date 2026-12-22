@@ -449,6 +449,13 @@ public class ViewerActivity extends Activity {
     private boolean searchRefreshPreserve;
     private boolean searchTruncated;
     private boolean todoSubpageOpen;
+    private boolean todoComposerOpen;
+    private boolean todoBackClosePending;
+    private Runnable todoBackCloseRunnable;
+    private Runnable todoImeCloseRunnable;
+    private boolean todoComposerCloseAfterImeAnimation;
+    private boolean todoComposerCloseAnimationRequested;
+    private WindowInsetsAnimation.Callback todoComposerImeCallback;
     private View todoPillOverlay;
     private LinearLayout todoPill;
     private ImageButton todoPillFilterButton;
@@ -860,8 +867,13 @@ public class ViewerActivity extends Activity {
                 if (trayInset > headerTrayInset) {
                     applyHeaderTrayInset(trayInset);
                 }
+                int previousImeBottom = imeBottomInset;
                 systemBarBottomInset = Math.max(cutout.bottom, navBars.bottom);
                 imeBottomInset = imeBottom;
+                if (previousImeBottom > 0 && imeBottom == 0 && todoComposerOpen
+                        && kind == Kind.TODO && isPreviewActive() && webView != null) {
+                    webView.post(this::closeTodoComposerOnImeHidden);
+                }
                 insetLeft = Math.max(cutout.left, navBars.left);
                 insetTop = 0;
                 insetRight = Math.max(cutout.right, navBars.right);
@@ -2314,6 +2326,13 @@ public class ViewerActivity extends Activity {
             closeSearch();
         }
         todoSubpageOpen = false;
+        todoComposerOpen = false;
+        todoBackClosePending = false;
+        todoBackCloseRunnable = null;
+        todoImeCloseRunnable = null;
+        todoComposerCloseAfterImeAnimation = false;
+        todoComposerCloseAnimationRequested = false;
+        todoComposerImeCallback = null;
         updateTodoPillVisibility();
         updateEditorControls();
         progress.showIndicator();
@@ -4519,6 +4538,7 @@ public class ViewerActivity extends Activity {
                 handleDocumentScroll(scrollY);
             }
         });
+        view.setOnPreImeBackListener(this::handleTodoPreImeBack);
         view.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView, String url) {
@@ -4666,6 +4686,7 @@ public class ViewerActivity extends Activity {
         pendingWebAnchorScript = null;
         if (isSearchVisible()) closeSearch();
         todoSubpageOpen = false;
+        todoComposerOpen = false;
         loading = false;
         progress.hideIndicator();
         verticalScroll.setVisibility(View.INVISIBLE);
@@ -10694,6 +10715,29 @@ public class ViewerActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void composer(boolean open) {
+            runOnUiThread(() -> {
+                if (todoComposerOpen == open) return;
+                todoComposerOpen = open;
+                cancelPendingTodoImeClose();
+                if (open) {
+                    todoComposerCloseAfterImeAnimation = false;
+                    todoComposerCloseAnimationRequested = false;
+                    startTodoComposerImeTracking();
+                } else {
+                    cancelPendingTodoBackClose();
+                    finishTodoComposerImeTracking();
+                }
+                AppLog.log("TODO", "composer state open=" + open);
+            });
+        }
+
+        @JavascriptInterface
+        public void log(String message) {
+            if (message != null) AppLog.log("TODO", message);
+        }
+
+        @JavascriptInterface
         public void cardMenu(int line, boolean completed, String dueDate) {
             cancelPendingToolbarTapToggle();
             runOnUiThread(() -> showTodoCardMenu(line, completed, dueDate));
@@ -10708,22 +10752,16 @@ public class ViewerActivity extends Activity {
         @JavascriptInterface
         public void focusInput() {
             cancelPendingToolbarTapToggle();
+            AppLog.log("TODO", "composer focusInput bridge");
             runOnUiThread(ViewerActivity.this::focusTodoComposerInput);
         }
 
         @JavascriptInterface
         public void hideInput() {
+            AppLog.log("TODO", "composer hideInput bridge");
             runOnUiThread(() -> {
                 if (destroyed || webView == null) return;
-                try {
-                    InputMethodManager imm = (InputMethodManager) getSystemService(
-                            INPUT_METHOD_SERVICE);
-                    if (imm != null) {
-                        imm.hideSoftInputFromWindow(webView.getWindowToken(), 0);
-                    }
-                } catch (Exception ignored) {
-                    // Hiding the keyboard is best effort.
-                }
+                hideSoftwareKeyboard();
             });
         }
     }
@@ -10731,6 +10769,7 @@ public class ViewerActivity extends Activity {
     private void focusTodoComposerInput() {
         cancelPendingToolbarTapToggle();
         if (destroyed || isFinishing() || webView == null) return;
+        AppLog.log("TODO", "composer native focus request");
         if (getWindow() != null) {
             getWindow().setSoftInputMode(
                     android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
@@ -10738,6 +10777,8 @@ public class ViewerActivity extends Activity {
         }
         Runnable attempt = () -> {
             if (destroyed || isFinishing() || webView == null) return;
+            AppLog.log("TODO", "composer native focus attempt focused="
+                    + webView.hasWindowFocus() + " h=" + webView.getHeight());
             webView.evaluateJavascript(
                     "window.todoFocusComposer && window.todoFocusComposer()", null);
             webView.requestFocus();
@@ -11461,6 +11502,7 @@ public class ViewerActivity extends Activity {
         closeImagePreview();
         if (isSearchVisible()) closeSearch();
         todoSubpageOpen = false;
+        todoComposerOpen = false;
         if (historyEntry != null) {
             pendingRestore = historyEntry;
             uri = historyEntry.uri;
@@ -12301,10 +12343,15 @@ public class ViewerActivity extends Activity {
             closeSearch();
             return;
         }
-        if (todoSubpageOpen && kind == Kind.TODO && isPreviewActive()
-                && webView != null) {
-            webView.evaluateJavascript(
-                    "window.todoClosePage && window.todoClosePage()", null);
+        if ((todoComposerOpen || todoSubpageOpen) && kind == Kind.TODO
+                && isPreviewActive() && webView != null) {
+            AppLog.log("TODO", "back close composer=" + todoComposerOpen
+                    + " subpage=" + todoSubpageOpen + " ime=" + imeBottomInset);
+            if (todoComposerOpen && imeBottomInset > 0) {
+                waitForKeyboardHideThenCloseTodo("back");
+                return;
+            }
+            closeTodoComposerFromNative("back");
             return;
         }
         if (!history.isEmpty()) {
@@ -12312,6 +12359,219 @@ public class ViewerActivity extends Activity {
             return;
         }
         confirmSaveChanges(super::onBackPressed);
+    }
+
+    private void closeTodoComposerOnImeHidden() {
+        if (destroyed || !todoComposerOpen || kind != Kind.TODO
+                || !isPreviewActive() || webView == null) {
+            return;
+        }
+        final boolean pending = todoBackClosePending;
+        cancelPendingTodoBackClose();
+        todoComposerCloseAfterImeAnimation = true;
+        AppLog.log("TODO", "ime hidden wait animation pending=" + pending
+                + " ime=" + imeBottomInset + " animationRequested="
+                + todoComposerCloseAnimationRequested);
+        startTodoComposerAnimatedClose("ime-hidden", 300);
+    }
+
+    private void startTodoComposerAnimatedClose(String source, long durationMs) {
+        if (destroyed || !todoComposerOpen || webView == null) return;
+        if (todoComposerCloseAnimationRequested) return;
+        todoComposerCloseAnimationRequested = true;
+        final long duration = Math.max(80L, Math.min(600L, durationMs));
+        AppLog.log("TODO", "composer close animation start source=" + source
+                + " duration=" + duration + " ime=" + imeBottomInset);
+        webView.evaluateJavascript(
+                "window.todoCloseComposerAnimated && "
+                        + "window.todoCloseComposerAnimated('back',"
+                        + duration + ")", null);
+        final ObservableWebView target = webView;
+        cancelPendingTodoImeClose();
+        Runnable fallback = () -> {
+            if (destroyed || webView != target || !todoComposerOpen
+                    || kind != Kind.TODO || !isPreviewActive()) {
+                return;
+            }
+            todoImeCloseRunnable = null;
+            AppLog.log("TODO", "composer animated close fallback source=" + source
+                    + " ime=" + imeBottomInset);
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "window.todoForceCloseComposer && "
+                                + "window.todoForceCloseComposer()", null);
+            }
+        };
+        todoImeCloseRunnable = fallback;
+        target.postDelayed(fallback, duration + 400L);
+    }
+
+    private void scheduleTodoComposerImeCloseFallback(String source, long delayMs) {
+        if (destroyed || webView == null) return;
+        cancelPendingTodoImeClose();
+        final ObservableWebView target = webView;
+        AppLog.log("TODO", "composer schedule close fallback source=" + source
+                + " delay=" + delayMs + " ime=" + imeBottomInset
+                + " closeAfter=" + todoComposerCloseAfterImeAnimation);
+        Runnable close = () -> {
+            if (destroyed || webView != target || !todoComposerOpen
+                    || kind != Kind.TODO || !isPreviewActive()) {
+                return;
+            }
+            todoImeCloseRunnable = null;
+            AppLog.log("TODO", "composer close fallback source=" + source
+                    + " ime=" + imeBottomInset);
+            closeTodoComposerFromNative(source);
+        };
+        todoImeCloseRunnable = close;
+        target.postDelayed(close, delayMs);
+    }
+
+    private void startTodoComposerImeTracking() {
+        if (screenRoot == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        if (todoComposerImeCallback == null) {
+            todoComposerImeCallback = new WindowInsetsAnimation.Callback(
+                    WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                private int samples;
+
+                @Override
+                public WindowInsetsAnimation.Bounds onStart(
+                        WindowInsetsAnimation animation,
+                        WindowInsetsAnimation.Bounds bounds) {
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                        samples = 0;
+                        AppLog.log("TODO", "composer ime anim start duration="
+                                + animation.getDurationMillis() + "ms"
+                                + " ime=" + imeBottomInset
+                                + " closeAfter=" + todoComposerCloseAfterImeAnimation
+                                + " requested=" + todoComposerCloseAnimationRequested);
+                        if (todoComposerOpen && imeBottomInset == 0) {
+                            todoComposerCloseAfterImeAnimation = true;
+                            startTodoComposerAnimatedClose("ime-animation-start",
+                                    animation.getDurationMillis());
+                        }
+                    }
+                    return bounds;
+                }
+
+                @Override
+                public WindowInsets onProgress(WindowInsets insets,
+                                               List<WindowInsetsAnimation> runningAnimations) {
+                    for (WindowInsetsAnimation animation : runningAnimations) {
+                        if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) continue;
+                        int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                        if (samples < 120 && (samples % 5 == 0)) {
+                            AppLog.log("TODO", "composer ime anim progress"
+                                    + " sample=" + samples
+                                    + " ime=" + ime
+                                    + " frac=" + String.format(Locale.US, "%.3f",
+                                    animation.getFraction())
+                                    + " interp=" + String.format(Locale.US, "%.3f",
+                                    animation.getInterpolatedFraction())
+                                    + " layoutIme=" + imeBottomInset);
+                        }
+                        samples++;
+                        break;
+                    }
+                    return insets;
+                }
+
+                @Override
+                public void onEnd(WindowInsetsAnimation animation) {
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
+                    boolean closeAfter = todoComposerCloseAfterImeAnimation;
+                    AppLog.log("TODO", "composer ime anim end samples=" + samples
+                            + " ime=" + imeBottomInset
+                            + " composer=" + todoComposerOpen
+                            + " closeAfter=" + closeAfter);
+                    if (todoComposerOpen && imeBottomInset == 0 && closeAfter) {
+                        AppLog.log("TODO", "composer ime animation finished"
+                                + " requested=" + todoComposerCloseAnimationRequested);
+                    }
+                }
+            };
+        }
+        screenRoot.setWindowInsetsAnimationCallback(todoComposerImeCallback);
+    }
+
+    private void finishTodoComposerImeTracking() {
+        todoComposerCloseAfterImeAnimation = false;
+        todoComposerCloseAnimationRequested = false;
+        if (screenRoot != null && todoComposerImeCallback != null
+                && !todoPillImeTracking) {
+            screenRoot.setWindowInsetsAnimationCallback(null);
+        }
+    }
+
+    private void cancelPendingTodoImeClose() {
+        if (webView != null && todoImeCloseRunnable != null) {
+            webView.removeCallbacks(todoImeCloseRunnable);
+        }
+        todoImeCloseRunnable = null;
+    }
+
+    private void closeTodoComposerFromNative(String source) {
+        if (destroyed || !isPreviewActive() || webView == null) return;
+        AppLog.log("TODO", source + " request close composer");
+        webView.evaluateJavascript(
+                "window.todoClosePage && window.todoClosePage()", null);
+    }
+
+    private void waitForKeyboardHideThenCloseTodo(String source) {
+        if (destroyed || webView == null) return;
+        cancelPendingTodoBackClose();
+        final ObservableWebView target = webView;
+        todoBackClosePending = true;
+        AppLog.log("TODO", source + " wait keyboard hide ime=" + imeBottomInset);
+        hideSoftwareKeyboard();
+        Runnable fallback = () -> {
+            if (destroyed || webView != target || !todoComposerOpen
+                    || !todoBackClosePending) {
+                return;
+            }
+            AppLog.log("TODO", source + " close fallback timeout");
+            todoBackClosePending = false;
+            todoBackCloseRunnable = null;
+            closeTodoComposerFromNative(source + "-fallback");
+        };
+        todoBackCloseRunnable = fallback;
+        target.postDelayed(fallback, 500L);
+    }
+
+    private void cancelPendingTodoBackClose() {
+        if (webView != null && todoBackCloseRunnable != null) {
+            webView.removeCallbacks(todoBackCloseRunnable);
+        }
+        todoBackCloseRunnable = null;
+        todoBackClosePending = false;
+    }
+
+    private boolean handleTodoPreImeBack() {
+        if (destroyed || kind != Kind.TODO || !isPreviewActive() || webView == null) {
+            return false;
+        }
+        if (!todoComposerOpen) return false;
+        AppLog.log("TODO", "pre-ime back composer=true subpage="
+                + todoSubpageOpen + " ime=" + imeBottomInset);
+        if (imeBottomInset > 0) {
+            waitForKeyboardHideThenCloseTodo("pre-ime-back");
+        } else {
+            closeTodoComposerFromNative("pre-ime-back");
+        }
+        return true;
+    }
+
+    private void hideSoftwareKeyboard() {
+        if (webView == null) return;
+        try {
+            InputMethodManager imm = (InputMethodManager) getSystemService(
+                    INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(webView.getWindowToken(), 0);
+            }
+        } catch (Exception ignored) {
+            // Hiding the keyboard is best effort.
+        }
     }
 
     private void save(boolean saveAs) {

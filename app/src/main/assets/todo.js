@@ -51,6 +51,7 @@
     var quickDateCallback = null;
     var quickLastDateToken = '';
     var activeComposer = null;
+    var composerDebugStartedAt = 0;
     var QUICK_META_KEYS = [
         { key: 'due', label: 'Due date' },
         { key: 'remind', label: 'Remind date' },
@@ -64,6 +65,57 @@
         { key: 'pri', label: 'Priority' }
     ];
 
+    function composerNow() {
+        return window.performance && typeof window.performance.now === 'function'
+            ? window.performance.now() : Date.now();
+    }
+
+    function composerLog(stage, details) {
+        var elapsed = composerDebugStartedAt > 0
+            ? Math.round(composerNow() - composerDebugStartedAt) : 0;
+        var message = 'composer ' + stage
+            + (elapsed > 0 ? ' +' + elapsed + 'ms' : '')
+            + (details ? ' ' + details : '');
+        try {
+            if (window.TodoEditor && typeof window.TodoEditor.log === 'function') {
+                window.TodoEditor.log(message);
+            } else if (window.console && console.log) {
+                console.log(message);
+            }
+        } catch (error) { /* ignore logging failures */ }
+    }
+
+    function composerViewportInfo() {
+        var vv = window.visualViewport;
+        var scrollY = window.pageYOffset
+            || document.documentElement.scrollTop
+            || (document.body ? document.body.scrollTop : 0) || 0;
+        return 'vw=' + (window.innerWidth || 0)
+            + ' vh=' + (window.innerHeight || 0)
+            + ' vvw=' + (vv ? Math.round(vv.width) : -1)
+            + ' vvh=' + (vv ? Math.round(vv.height) : -1)
+            + ' vvTop=' + (vv ? Math.round(vv.offsetTop) : -1)
+            + ' scrollY=' + Math.round(scrollY)
+            + ' bodyTop=' + (document.body ? document.body.style.top : '');
+    }
+
+    function logComposerAnimations(node, label) {
+        if (!node || !node.addEventListener) return;
+        ['animationstart', 'animationend', 'animationcancel',
+            'transitionrun', 'transitionstart', 'transitionend',
+            'transitioncancel'].forEach(function (type) {
+            node.addEventListener(type, function (event) {
+                var name = event.animationName || event.propertyName || '';
+                var target = event.target && event.target.className
+                    ? event.target.className : '';
+                composerLog(label + ' ' + type,
+                    'name=' + name + ' target=' + target
+                    + ' elapsed=' + (event.elapsedTime != null
+                        ? event.elapsedTime : ''));
+            });
+        });
+    }
+
     window.todoOnDatePicked = function (key, date) {
         var callback = quickDateCallback;
         quickDateCallback = null;
@@ -72,8 +124,14 @@
     };
 
     window.todoFocusComposer = function () {
-        if (!activeComposer || !activeComposer.input) return false;
-        if (document.activeElement !== activeComposer.input) {
+        if (!activeComposer || !activeComposer.input) {
+            composerLog('focus bridge skipped');
+            return false;
+        }
+        var changed = document.activeElement !== activeComposer.input;
+        composerLog('focus bridge', 'changed=' + changed
+            + ' active=' + (document.activeElement && document.activeElement.tagName));
+        if (changed) {
             activeComposer.input.focus();
         }
         return true;
@@ -426,12 +484,16 @@
     }
 
     function notifyPageState() {
-        if (window.TodoEditor && window.TodoEditor.page) {
-            try {
+        if (!window.TodoEditor) return;
+        try {
+            if (typeof window.TodoEditor.page === 'function') {
                 window.TodoEditor.page(pageStack.length > 0 || !!activeComposer);
-            } catch (error) {
-                // Older bridge versions do not track subpages.
             }
+            if (typeof window.TodoEditor.composer === 'function') {
+                window.TodoEditor.composer(!!activeComposer);
+            }
+        } catch (error) {
+            // Older bridge versions do not track subpages.
         }
     }
 
@@ -514,7 +576,7 @@
 
     window.todoClosePage = function () {
         if (activeComposer) {
-            closeTodoComposer();
+            closeTodoComposer('back');
             return true;
         }
         if (pageStack.length) {
@@ -1215,9 +1277,16 @@
         }
     }
 
-    function closeTodoComposer() {
+    function closeTodoComposer(reason, force) {
         if (!activeComposer) return;
+        if (activeComposer.closing && !force) return;
+        composerLog('close start', 'reason=' + (reason || 'unspecified')
+            + ' force=' + !!force + ' ' + composerViewportInfo());
         var composer = activeComposer;
+        if (composer.closeTimer) {
+            window.clearTimeout(composer.closeTimer);
+            composer.closeTimer = 0;
+        }
         activeComposer = null;
         quickDatePending = false;
         quickDateCallback = null;
@@ -1228,15 +1297,54 @@
         if (composer.overlay && composer.overlay.parentNode) {
             composer.overlay.parentNode.removeChild(composer.overlay);
         }
+        if (document.body) {
+            document.body.classList.remove('todo-composer-lock');
+            document.body.style.top = '';
+        }
+        if (typeof composer.savedScrollY === 'number') {
+            document.body.getBoundingClientRect();
+            window.scrollTo(0, composer.savedScrollY);
+        }
         if (window.TodoEditor && typeof window.TodoEditor.hideInput === 'function') {
             try { window.TodoEditor.hideInput(); } catch (error) { /* ignore */ }
         }
+        composerLog('closed', 'reason=' + (reason || 'unspecified')
+            + ' ' + composerViewportInfo());
         notifyPageState();
     }
 
+    window.todoCloseComposerAnimated = function (reason, duration) {
+        if (!activeComposer) return false;
+        if (activeComposer.closing) return true;
+        var composer = activeComposer;
+        composer.closing = true;
+        composer.closeReason = reason || 'back';
+        var ms = Math.max(80, Math.min(600, Number(duration) || 220));
+        composerLog('close animation start', 'reason=' + composer.closeReason
+            + ' duration=' + ms + ' ' + composerViewportInfo());
+        composer.overlay.classList.add('todo-composer-closing');
+        composer.overlay.style.setProperty('--todo-composer-close-duration', ms + 'ms');
+        composer.closeTimer = window.setTimeout(function () {
+            composer.closeTimer = 0;
+            if (activeComposer === composer) {
+                closeTodoComposer(composer.closeReason, true);
+            }
+        }, ms);
+        return true;
+    };
+
+    window.todoForceCloseComposer = function () {
+        if (!activeComposer) return false;
+        closeTodoComposer('force-close', true);
+        return true;
+    };
+
     function openTodoComposer(entry) {
         if (!editable) return;
-        if (activeComposer) closeTodoComposer();
+        composerDebugStartedAt = composerNow();
+        composerLog('open start', 'entry=' + (entry ? entry.line : 'new')
+            + ' ' + composerViewportInfo());
+        if (activeComposer) closeTodoComposer('reopen');
         var editing = !!entry;
         var lineIndex = editing ? entry.line : -1;
         var originalLine = editing ? lines[lineIndex] : '';
@@ -1245,8 +1353,19 @@
         quickDateCallback = null;
         quickLastDateToken = '';
 
+        var savedScrollY = window.pageYOffset
+            || document.documentElement.scrollTop
+            || document.body.scrollTop || 0;
+        if (document.body) {
+            document.body.style.top = (-savedScrollY) + 'px';
+            document.body.classList.add('todo-composer-lock');
+        }
+        composerLog('body lock', 'savedScrollY=' + Math.round(savedScrollY)
+            + ' ' + composerViewportInfo());
         var overlay = el('div', 'todo-composer-overlay');
+        logComposerAnimations(overlay, 'overlay');
         var card = el('div', 'todo-composer-card');
+        logComposerAnimations(card, 'card');
         card.setAttribute('role', 'dialog');
         card.setAttribute('aria-modal', 'true');
         var drag = el('div', 'todo-composer-drag');
@@ -1429,7 +1548,7 @@
             var serialized = serializeTask(task);
             if (editing) lines[lineIndex] = serialized;
             else insertNewTaskLine(serialized);
-            closeTodoComposer();
+            closeTodoComposer('save');
             sendChange();
         }
 
@@ -1448,6 +1567,13 @@
         input.addEventListener('click', function () {
             quickState.update(false);
         });
+        input.addEventListener('focus', function () {
+            composerLog('input focus', composerViewportInfo()
+                + ' active=' + (document.activeElement && document.activeElement.tagName));
+        });
+        input.addEventListener('blur', function () {
+            composerLog('input blur', composerViewportInfo());
+        });
         input.addEventListener('keydown', function (event) {
             if (event.key === 'ArrowDown') {
                 event.preventDefault();
@@ -1459,7 +1585,7 @@
                 if (!suggestionsPanel.hidden) {
                     renderSuggestions([], -1);
                 } else {
-                    closeTodoComposer();
+                    closeTodoComposer('escape');
                 }
             } else if (event.key === 'Enter') {
                 event.preventDefault();
@@ -1491,17 +1617,17 @@
         var actions = el('div', 'todo-page-actions');
         if (editing) {
             actions.appendChild(button(tr('Delete'), 'danger', function () {
-                closeTodoComposer();
+                closeTodoComposer('delete-action');
                 deleteTask(lineIndex);
             }));
             var nav = el('div', 'todo-page-nav');
             var up = button(tr('↑ Move up'), '', function () {
-                closeTodoComposer();
+                closeTodoComposer('move-up');
                 moveTask(lineIndex, -1);
             });
             up.disabled = adjacentTaskLine(lineIndex, -1) < 0;
             var down = button(tr('↓ Move down'), '', function () {
-                closeTodoComposer();
+                closeTodoComposer('move-down');
                 moveTask(lineIndex, 1);
             });
             down.disabled = adjacentTaskLine(lineIndex, 1) < 0;
@@ -1511,7 +1637,7 @@
         }
         actions.appendChild(spacer());
         actions.appendChild(button(tr('Cancel'), '', function () {
-            closeTodoComposer();
+            closeTodoComposer('cancel-button');
         }));
         actions.appendChild(button(tr(editing ? 'Save' : 'Add'), 'primary', saveComposer));
         body.appendChild(actions);
@@ -1540,22 +1666,38 @@
             var visualHeight = window.visualViewport && window.visualViewport.height;
             var innerHeight = window.innerHeight
                 || document.documentElement.clientHeight || 0;
-            var viewportHeight = visualHeight && innerHeight
+            var rawViewportHeight = visualHeight && innerHeight
                 ? Math.min(visualHeight, innerHeight)
                 : (visualHeight || innerHeight);
+            var viewportHeight = rawViewportHeight;
+            // Ignore transient visualViewport collapses during IME animation.
+            if (visualHeight && innerHeight && innerHeight >= 240
+                    && visualHeight < innerHeight * 0.4) {
+                viewportHeight = innerHeight;
+            }
             var topInset = composerTopInset(viewportHeight);
+            composerLog('fit start', 'viewport=' + Math.round(viewportHeight)
+                + ' rawViewport=' + Math.round(rawViewportHeight)
+                + ' topInset=' + topInset + ' ' + composerViewportInfo());
             overlay.style.paddingTop = topInset + 'px';
             card.style.maxHeight = Math.max(160,
                 viewportHeight - topInset - 16) + 'px';
             card.classList.remove('todo-composer-input-2', 'todo-composer-input-1',
                 'todo-composer-hide-helpers');
             void body.offsetHeight;
-            if (!composerOverflow()) return;
-            card.classList.add('todo-composer-input-2');
-            if (!composerOverflow()) return;
-            card.classList.add('todo-composer-input-1');
-            if (!composerOverflow()) return;
-            card.classList.add('todo-composer-hide-helpers');
+            if (composerOverflow()) {
+                card.classList.add('todo-composer-input-2');
+                if (composerOverflow()) {
+                    card.classList.add('todo-composer-input-1');
+                    if (composerOverflow()) {
+                        card.classList.add('todo-composer-hide-helpers');
+                    }
+                }
+            }
+            composerLog('fit done', 'classes=' + card.className
+                + ' cardH=' + Math.round(card.getBoundingClientRect().height)
+                + ' bodyScroll=' + body.scrollHeight + '/' + body.clientHeight
+                + ' overflow=' + composerOverflow());
         }
         function scheduleComposerFit() {
             if (fitPending) return;
@@ -1568,10 +1710,18 @@
             });
         }
         var visualViewport = window.visualViewport;
-        if (visualViewport && visualViewport.addEventListener) {
-            visualViewport.addEventListener('resize', scheduleComposerFit);
+        function onVisualViewportResize() {
+            composerLog('visualViewport resize', composerViewportInfo());
+            scheduleComposerFit();
         }
-        window.addEventListener('resize', scheduleComposerFit);
+        function onWindowResize() {
+            composerLog('window resize', composerViewportInfo());
+            scheduleComposerFit();
+        }
+        if (visualViewport && visualViewport.addEventListener) {
+            visualViewport.addEventListener('resize', onVisualViewportResize);
+        }
+        window.addEventListener('resize', onWindowResize);
 
         var dragStartY = null;
         var dragDistance = 0;
@@ -1594,7 +1744,7 @@
             dragStartY = null;
             card.style.transition = 'transform 0.18s ease-out';
             card.style.transform = 'translateY(0)';
-            if (dragDistance > 80) closeTodoComposer();
+            if (dragDistance > 80) closeTodoComposer('drag-dismiss');
         }
         [drag].forEach(function (node) {
             node.addEventListener('touchstart', dragStart, { passive: true });
@@ -1603,26 +1753,36 @@
             node.addEventListener('touchcancel', dragEnd);
         });
         overlay.addEventListener('click', function (event) {
-            if (event.target === overlay) closeTodoComposer();
+            if (activeComposer && activeComposer.closing) return;
+            if (event.target === overlay) closeTodoComposer('outside-click');
         });
 
         activeComposer = {
             overlay: overlay,
             input: input,
+            savedScrollY: savedScrollY,
             cleanup: function () {
                 if (visualViewport && visualViewport.removeEventListener) {
-                    visualViewport.removeEventListener('resize', scheduleComposerFit);
+                    visualViewport.removeEventListener('resize', onVisualViewportResize);
                 }
-                window.removeEventListener('resize', scheduleComposerFit);
+                window.removeEventListener('resize', onWindowResize);
             }
         };
         document.body.appendChild(overlay);
+        composerLog('mounted', 'classes=' + card.className
+            + ' cardRect=' + Math.round(card.getBoundingClientRect().width)
+            + 'x' + Math.round(card.getBoundingClientRect().height)
+            + ' ' + composerViewportInfo());
         updatePreview();
         renderSuggestions([], -1);
         scheduleComposerFit();
         notifyPageState();
         window.setTimeout(function () {
-            if (!activeComposer || !document.body.contains(input)) return;
+            if (!activeComposer || !document.body.contains(input)) {
+                composerLog('focus timeout skipped');
+                return;
+            }
+            composerLog('focus timeout focus');
             input.focus();
             input.setSelectionRange(input.value.length, input.value.length);
             if (window.TodoEditor && typeof window.TodoEditor.focusInput === 'function') {
@@ -2220,7 +2380,7 @@
         if (sourceNode) sourceNode.value = source;
         lines = source.split('\n');
         rebuildEntries();
-        closeTodoComposer();
+        closeTodoComposer('source-reload');
         closeAllPages();
         root.classList.remove('todo-busy');
         render();
