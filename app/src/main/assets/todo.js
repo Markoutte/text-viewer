@@ -1251,15 +1251,6 @@
         card.setAttribute('aria-modal', 'true');
         var drag = el('div', 'todo-composer-drag');
         card.appendChild(drag);
-        var header = el('div', 'todo-composer-header');
-        header.appendChild(el('div', 'todo-composer-title',
-            tr(editing ? 'Edit task' : 'New task')));
-        var closeButton = button('×', 'todo-composer-close',
-            function () { closeTodoComposer(); });
-        closeButton.title = tr('Cancel');
-        closeButton.setAttribute('aria-label', tr('Cancel'));
-        header.appendChild(closeButton);
-        card.appendChild(header);
         var body = el('div', 'todo-composer-body');
         card.appendChild(body);
         overlay.appendChild(card);
@@ -1605,7 +1596,7 @@
             card.style.transform = 'translateY(0)';
             if (dragDistance > 80) closeTodoComposer();
         }
-        [drag, header].forEach(function (node) {
+        [drag].forEach(function (node) {
             node.addEventListener('touchstart', dragStart, { passive: true });
             node.addEventListener('touchmove', dragMove, { passive: false });
             node.addEventListener('touchend', dragEnd);
