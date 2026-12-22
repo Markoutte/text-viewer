@@ -1087,7 +1087,9 @@ public class ViewerActivity extends Activity {
         undoButton.setOnClickListener(v -> applyTextOrHexHistory(true));
         redoButton.setOnClickListener(v -> applyTextOrHexHistory(false));
         saveButton = findViewById(R.id.viewer_save);
-        saveButton.setOnClickListener(v -> showFileChangedDialog());
+        saveButton.setOnClickListener(v -> save(false, () ->
+                PillNotifications.makeText(this, R.string.save_success,
+                        PillNotifications.LENGTH_SHORT).show()));
         reloadButton = findViewById(R.id.viewer_reload);
         reloadButton.setOnClickListener(v -> requestReload());
         documentWatchHandler = new Handler(Looper.getMainLooper());
