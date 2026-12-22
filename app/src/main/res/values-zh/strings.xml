@@ -465,4 +465,6 @@
     <string name="ocr_task_detect">检测文字</string>
     <string name="ocr_task_recognize">识别文字</string>
     <string name="ocr_task_apply">应用文本层</string>
+    <string name="todo_pick_date">选择日期</string>
+    <string name="todo_clear_date">清除</string>
 </resources>

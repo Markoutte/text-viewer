@@ -35,6 +35,7 @@ final class DrumDateTimePicker extends View {
     private final int touchSlop;
 
     private int activeColumn = -1;
+    private boolean dateOnly;
     private float dragStartY;
     private float dragStartPosition;
     private float downX;
@@ -131,6 +132,20 @@ final class DrumDateTimePicker extends View {
         result[1] = "00";
         for (int i = 1; i < max; i++) result[i + 1] = format2(i);
         return result;
+    }
+
+    void setDateOnly(boolean value) {
+        if (dateOnly == value) return;
+        dateOnly = value;
+        cancelSnap();
+        cancelFling();
+        activeColumn = -1;
+        requestLayout();
+        invalidate();
+    }
+
+    private int visibleColumnCount() {
+        return dateOnly ? 3 : COLUMN_COUNT;
     }
 
     void setDateTime(int year, int month, int day, boolean hasTime, int hour, int minute) {
@@ -310,7 +325,7 @@ final class DrumDateTimePicker extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int desiredWidth = Math.round(280f * density);
+        int desiredWidth = Math.round((dateOnly ? 230f : 280f) * density);
         int desiredHeight = Math.round(rowHeight * 3f);
         setMeasuredDimension(
                 resolveSize(desiredWidth, widthMeasureSpec),
@@ -327,7 +342,8 @@ final class DrumDateTimePicker extends View {
 
     private float totalWeight() {
         float total = 0f;
-        for (float weight : COLUMN_WEIGHTS) total += weight;
+        int count = visibleColumnCount();
+        for (int i = 0; i < count; i++) total += COLUMN_WEIGHTS[i];
         return total;
     }
 
@@ -354,13 +370,14 @@ final class DrumDateTimePicker extends View {
         float left = contentLeft();
         float width = contentWidth();
         if (x < left - 12f * density || x > left + width + 12f * density) return -1;
-        for (int i = 0; i < COLUMN_COUNT; i++) {
+        int count = visibleColumnCount();
+        for (int i = 0; i < count; i++) {
             float start = columnLeft(left, width, i);
             float unit = width / totalWeight();
             float end = start + COLUMN_WEIGHTS[i] * unit;
             if (x >= start && x <= end) return i;
         }
-        return x < left ? 0 : COLUMN_COUNT - 1;
+        return x < left ? 0 : count - 1;
     }
 
     @Override
@@ -516,7 +533,8 @@ final class DrumDateTimePicker extends View {
 
         centerPaint.setTextSize(19f * scaledDensity);
         sidePaint.setTextSize(19f * scaledDensity);
-        for (int column = 0; column < COLUMN_COUNT; column++) {
+        int visibleColumns = visibleColumnCount();
+        for (int column = 0; column < visibleColumns; column++) {
             float x = columnCenter(left, contentWidth, column);
             String[] values = columns[column];
             float position = positions[column];
@@ -544,7 +562,9 @@ final class DrumDateTimePicker extends View {
             }
         }
 
-        String[] separators = {".", ".", " ", ":"};
+        String[] separators = dateOnly
+                ? new String[]{".", "."}
+                : new String[]{".", ".", " ", ":"};
         for (int i = 0; i < separators.length; i++) {
             if (separators[i].trim().isEmpty()) continue;
             float x = boundaryX(left, contentWidth, i);

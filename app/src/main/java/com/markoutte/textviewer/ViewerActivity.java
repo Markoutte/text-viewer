@@ -99,6 +99,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.Calendar;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -9548,6 +9549,81 @@ public class ViewerActivity extends Activity {
         public void page(boolean open) {
             runOnUiThread(() -> todoSubpageOpen = open);
         }
+
+        @JavascriptInterface
+        public void pickDate(String key, String current) {
+            runOnUiThread(() -> showTodoDatePicker(key, current));
+        }
+    }
+
+    private void showTodoDatePicker(final String key, final String current) {
+        if (destroyed || isFinishing() || webView == null) return;
+        Calendar now = Calendar.getInstance();
+        int year = now.get(Calendar.YEAR);
+        int month = now.get(Calendar.MONTH) + 1;
+        int day = now.get(Calendar.DAY_OF_MONTH);
+        if (current != null && current.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            try {
+                year = Integer.parseInt(current.substring(0, 4));
+                month = Integer.parseInt(current.substring(5, 7));
+                day = Integer.parseInt(current.substring(8, 10));
+            } catch (Exception ignored) {
+                // Keep today's date.
+            }
+        }
+        final DrumDateTimePicker picker = new DrumDateTimePicker(this);
+        picker.setDateOnly(true);
+        picker.setDateTime(year, month, day, false, 0, 0);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(20), dp(16), dp(20), 0);
+        container.addView(picker, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.todo_pick_date)
+                .setView(container)
+                .setPositiveButton(android.R.string.ok, (d, which) -> {
+                    String date = String.format(Locale.US, "%04d-%02d-%02d",
+                            picker.getYear(), picker.getMonth(), picker.getDay());
+                    sendTodoDatePicked(key, date);
+                })
+                .setNegativeButton(android.R.string.cancel,
+                        (d, which) -> sendTodoDatePicked(key, null))
+                .setNeutralButton(R.string.todo_clear_date,
+                        (d, which) -> sendTodoDatePicked(key, ""))
+                .create();
+        try {
+            InputMethodManager imm = (InputMethodManager) getSystemService(
+                    INPUT_METHOD_SERVICE);
+            if (imm != null && webView != null) {
+                imm.hideSoftInputFromWindow(webView.getWindowToken(), 0);
+            }
+        } catch (Exception ignored) {
+            // The keyboard may already be hidden.
+        }
+        dialog.show();
+    }
+
+    private void sendTodoDatePicked(String key, String date) {
+        if (destroyed || webView == null) return;
+        String keyJson = JSONObject.quote(key == null ? "" : key);
+        String dateJson = date == null ? "null" : JSONObject.quote(date);
+        webView.evaluateJavascript("window.todoOnDatePicked && window.todoOnDatePicked("
+                + keyJson + "," + dateJson + ")", null);
+        webView.postDelayed(() -> {
+            if (destroyed || webView == null) return;
+            webView.requestFocus();
+            try {
+                InputMethodManager imm = (InputMethodManager) getSystemService(
+                        INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT);
+                }
+            } catch (Exception ignored) {
+                // Restoring the keyboard is best effort.
+            }
+        }, 100L);
     }
 
     private boolean canWriteDocument(Uri target) {

@@ -465,4 +465,6 @@
     <string name="ocr_task_detect">Поиск текста</string>
     <string name="ocr_task_recognize">Распознавание текста</string>
     <string name="ocr_task_apply">Применение текстового слоя</string>
+    <string name="todo_pick_date">Выбрать дату</string>
+    <string name="todo_clear_date">Очистить</string>
 </resources>

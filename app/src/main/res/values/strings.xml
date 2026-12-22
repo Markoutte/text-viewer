@@ -465,4 +465,6 @@
     <string name="ocr_task_detect">Detecting text</string>
     <string name="ocr_task_recognize">Recognizing text</string>
     <string name="ocr_task_apply">Applying text layer</string>
+    <string name="todo_pick_date">Select date</string>
+    <string name="todo_clear_date">Clear</string>
 </resources>

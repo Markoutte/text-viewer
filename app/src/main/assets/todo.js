@@ -32,6 +32,29 @@
     var pageHost = null;
     var pageStack = [];
     var mainScrollY = 0;
+    var quickDatePending = false;
+    var quickDateCallback = null;
+    var quickLastDateToken = '';
+    var activeComposer = null;
+    var QUICK_META_KEYS = [
+        { key: 'due', label: 'Due date' },
+        { key: 'remind', label: 'Remind date' },
+        { key: 'start', label: 'Start date' },
+        { key: 'end', label: 'End date' },
+        { key: 'scheduled', label: 'Scheduled date' },
+        { key: 'defer', label: 'Defer date' },
+        { key: 't', label: 'T date' },
+        { key: 'created', label: 'Created date' },
+        { key: 'rec', label: 'Recurrence' },
+        { key: 'pri', label: 'Priority' }
+    ];
+
+    window.todoOnDatePicked = function (key, date) {
+        var callback = quickDateCallback;
+        quickDateCallback = null;
+        quickDatePending = false;
+        if (callback) callback(key, date);
+    };
 
     function today() {
         return formatISODate(new Date());
@@ -363,7 +386,7 @@
     function notifyPageState() {
         if (window.TodoEditor && window.TodoEditor.page) {
             try {
-                window.TodoEditor.page(pageStack.length > 0);
+                window.TodoEditor.page(pageStack.length > 0 || !!activeComposer);
             } catch (error) {
                 // Older bridge versions do not track subpages.
             }
@@ -448,6 +471,10 @@
     }
 
     window.todoClosePage = function () {
+        if (activeComposer) {
+            closeTodoComposer();
+            return true;
+        }
         if (pageStack.length) {
             goBack();
             return true;
@@ -874,6 +901,584 @@
         });
     }
 
+    function quickTokenInfo(input) {
+        var value = input.value || '';
+        var pos = input.selectionStart;
+        if (pos == null || pos < 0) pos = value.length;
+        var start = pos;
+        while (start > 0 && !/\s/.test(value.charAt(start - 1))) start--;
+        var end = pos;
+        while (end < value.length && !/\s/.test(value.charAt(end))) end++;
+        return {
+            value: value,
+            start: start,
+            end: end,
+            pos: pos,
+            token: value.slice(start, end)
+        };
+    }
+
+    function replaceQuickRange(input, start, end, replacement, trailingSpace) {
+        var value = input.value || '';
+        var before = value.slice(0, start);
+        var after = value.slice(end);
+        var insert = replacement || '';
+        if (insert) {
+            if (before.length && !/\s$/.test(before)) before += ' ';
+            if (trailingSpace && after.length && !/^\s/.test(after)) insert += ' ';
+        } else if (before.length && after.length && /\s$/.test(before)
+                && /^\s/.test(after)) {
+            after = after.replace(/^\s+/, '');
+        } else if (!before.length) {
+            after = after.replace(/^\s+/, '');
+        } else if (!after.length) {
+            before = before.replace(/\s+$/, '');
+        }
+        input.value = before + insert + after;
+        var caret = before.length + insert.length;
+        input.setSelectionRange(caret, caret);
+        return caret;
+    }
+
+    function collectRecentMetaTokens() {
+        var seen = {};
+        var result = [];
+        for (var i = entries.length - 1; i >= 0; i--) {
+            entries[i].task.meta.forEach(function (token) {
+                if (token && !seen[token]) {
+                    seen[token] = true;
+                    result.push(token);
+                }
+            });
+        }
+        return result;
+    }
+
+    function quickTokenSuggestions(info) {
+        var token = info.token || '';
+        if (!token) return [];
+        var lower = token.toLowerCase();
+        var result = [];
+        if (token.charAt(0) === '+' || token.charAt(0) === '@') {
+            var prefix = token.charAt(0);
+            var candidates = collectRecentMetaTokens().filter(function (candidate) {
+                return candidate.charAt(0) === prefix
+                    && candidate.toLowerCase().indexOf(lower) === 0;
+            });
+            candidates.slice(0, 12).forEach(function (candidate) {
+                result.push({
+                    value: candidate,
+                    kind: prefix === '+' ? 'project' : 'context',
+                    label: candidate
+                });
+            });
+            if (token.length > 1 && !candidates.some(function (candidate) {
+                return candidate.toLowerCase() === lower;
+            })) {
+                result.push({
+                    value: token,
+                    kind: 'create',
+                    label: tr('Create {0}', [token])
+                });
+            } else if (!result.length) {
+                result.push({
+                    kind: 'hint',
+                    label: tr(prefix === '+' ? 'Type a project name'
+                        : 'Type a context name')
+                });
+            }
+            return result;
+        }
+        if (token.charAt(0) === '!') {
+            for (var code = 65; code <= 90; code++) {
+                var letter = String.fromCharCode(code);
+                var candidate = '!' + letter;
+                if (candidate.toLowerCase().indexOf(lower) === 0) {
+                    result.push({ value: candidate, kind: 'priority', label: candidate });
+                }
+            }
+            return result;
+        }
+        var colon = token.indexOf(':');
+        if (colon > 0) {
+            var key = token.slice(0, colon);
+            var value = token.slice(colon + 1);
+            var keyLower = key.toLowerCase();
+            if (DATE_KEYS[keyLower] === 1) {
+                result.push({ kind: 'datePick', key: key, label: tr('Select date…') });
+                collectRecentMetaTokens().filter(function (candidate) {
+                    if (candidate.toLowerCase().indexOf(lower) !== 0) return false;
+                    var separator = candidate.indexOf(':');
+                    return separator > 0
+                        && ISO_DATE.test(candidate.slice(separator + 1));
+                }).slice(0, 8).forEach(function (candidate) {
+                    result.push({ value: candidate, kind: 'date', label: candidate });
+                });
+                return result;
+            }
+            if (keyLower === 'rec') {
+                ['rec:1d', 'rec:1w', 'rec:1m', 'rec:1y'].forEach(function (candidate) {
+                    if (candidate.toLowerCase().indexOf(lower) === 0) {
+                        result.push({ value: candidate, kind: 'tag', label: candidate });
+                    }
+                });
+            } else if (keyLower === 'pri') {
+                for (var pcode = 65; pcode <= 90; pcode++) {
+                    var pletters = String.fromCharCode(pcode);
+                    var pcandidate = 'pri:' + pletters;
+                    if (pcandidate.toLowerCase().indexOf(lower) === 0) {
+                        result.push({ value: pcandidate, kind: 'tag', label: pcandidate });
+                    }
+                }
+            }
+            var recent = collectRecentMetaTokens().filter(function (candidate) {
+                return candidate.indexOf(':') > 0
+                    && candidate.toLowerCase().indexOf(lower) === 0
+                    && !result.some(function (existing) {
+                        return existing.value && existing.value.toLowerCase()
+                            === candidate.toLowerCase();
+                    });
+            });
+            recent.slice(0, 10).forEach(function (candidate) {
+                result.push({ value: candidate, kind: 'tag', label: candidate });
+            });
+            if (value.length > 0 && !recent.some(function (candidate) {
+                return candidate.toLowerCase() === lower;
+            }) && !result.some(function (existing) {
+                return existing.value && existing.value.toLowerCase() === lower;
+            })) {
+                result.push({
+                    value: token,
+                    kind: 'create',
+                    label: tr('Create {0}', [token])
+                });
+            } else if (!result.length) {
+                result.push({ kind: 'hint', label: tr('Type a tag value') });
+            }
+            return result;
+        }
+        QUICK_META_KEYS.forEach(function (entry) {
+            if (entry.key.indexOf(lower) === 0) {
+                result.push({
+                    value: entry.key + ':',
+                    kind: 'key',
+                    label: entry.key + ':',
+                    subtitle: tr(entry.label)
+                });
+            }
+        });
+        return result;
+    }
+
+    function quickTaskFromInput(raw, isNew) {
+        var value = String(raw || '').replace(/\s+/g, ' ').trim();
+        if (!value) return null;
+        var priority = null;
+        value = value.replace(/(^|\s)!([A-Za-z])(?=\s|$)/g, function (match, before, letter) {
+            if (!priority) priority = letter.toUpperCase();
+            return before;
+        }).replace(/\s+/g, ' ').trim();
+        if (!value) return null;
+        var task = parseTask(value);
+        if (!task) return null;
+        if (priority) task.priority = priority;
+        if (isNew) {
+            task.completed = false;
+            task.completionDate = null;
+            if (!task.creationDate) task.creationDate = today();
+        }
+        return task;
+    }
+
+    function requestQuickDate(key, info, state) {
+        if (!editable || quickDatePending) return;
+        if (!window.TodoEditor || typeof window.TodoEditor.pickDate !== 'function') {
+            return;
+        }
+        quickDatePending = true;
+        var currentValue = info.token.slice(info.token.indexOf(':') + 1);
+        quickDateCallback = function (pickedKey, pickedDate) {
+            if (!document.body.contains(state.input)) return;
+            if (pickedKey && key && pickedKey.toLowerCase() !== key.toLowerCase()) {
+                return;
+            }
+            if (pickedDate === null) {
+                state.input.focus();
+            } else if (pickedDate === '') {
+                var caret = replaceQuickRange(state.input, info.start, info.end, '', false);
+                state.input.focus();
+                state.input.setSelectionRange(caret, caret);
+            } else {
+                var nextCaret = replaceQuickRange(state.input, info.start, info.end,
+                    key + ':' + pickedDate, true);
+                state.input.focus();
+                state.input.setSelectionRange(nextCaret, nextCaret);
+            }
+            state.update(false);
+        };
+        try {
+            window.TodoEditor.pickDate(key, currentValue);
+        } catch (error) {
+            quickDatePending = false;
+            quickDateCallback = null;
+        }
+    }
+
+    function closeTodoComposer() {
+        if (!activeComposer) return;
+        var composer = activeComposer;
+        activeComposer = null;
+        quickDatePending = false;
+        quickDateCallback = null;
+        quickLastDateToken = '';
+        if (composer.overlay && composer.overlay.parentNode) {
+            composer.overlay.parentNode.removeChild(composer.overlay);
+        }
+        notifyPageState();
+    }
+
+    function openTodoComposer(entry) {
+        if (!editable) return;
+        if (activeComposer) closeTodoComposer();
+        var editing = !!entry;
+        var lineIndex = editing ? entry.line : -1;
+        var originalLine = editing ? lines[lineIndex] : '';
+        if (editing && !parseTask(originalLine)) return;
+        quickDatePending = false;
+        quickDateCallback = null;
+        quickLastDateToken = '';
+
+        var overlay = el('div', 'todo-composer-overlay');
+        var card = el('div', 'todo-composer-card');
+        card.setAttribute('role', 'dialog');
+        card.setAttribute('aria-modal', 'true');
+        var drag = el('div', 'todo-composer-drag');
+        card.appendChild(drag);
+        var header = el('div', 'todo-composer-header');
+        header.appendChild(el('div', 'todo-composer-title',
+            tr(editing ? 'Edit task' : 'New task')));
+        var closeButton = button('×', 'todo-composer-close',
+            function () { closeTodoComposer(); });
+        closeButton.title = tr('Cancel');
+        closeButton.setAttribute('aria-label', tr('Cancel'));
+        header.appendChild(closeButton);
+        card.appendChild(header);
+        var body = el('div', 'todo-composer-body');
+        card.appendChild(body);
+        overlay.appendChild(card);
+
+        var input = el('textarea', 'todo-field-input todo-quick-input');
+        input.rows = 3;
+        input.setAttribute('rows', '3');
+        input.setAttribute('wrap', 'soft');
+        if (editing) input.value = originalLine;
+        input.placeholder = tr('Task, +project, @context, due:date, !A');
+        input.setAttribute('autocapitalize', 'sentences');
+        input.setAttribute('autocorrect', 'off');
+        input.setAttribute('enterkeyhint', 'done');
+        var preview = el('div', 'todo-quick-preview');
+        preview.hidden = true;
+        var suggestionsPanel = el('div', 'todo-suggestions');
+        suggestionsPanel.hidden = true;
+        suggestionsPanel.setAttribute('role', 'listbox');
+        var fieldWrap = el('div', 'todo-quick-field');
+        fieldWrap.appendChild(input);
+        fieldWrap.appendChild(suggestionsPanel);
+
+        var quickState = {
+            input: input,
+            suggestions: [],
+            activeIndex: -1
+        };
+
+        function renderSuggestions(list, activeIndex) {
+            suggestionsPanel.textContent = '';
+            quickState.suggestions = list;
+            quickState.activeIndex = activeIndex;
+            if (!list.length) {
+                suggestionsPanel.hidden = true;
+                return;
+            }
+            suggestionsPanel.hidden = false;
+            list.forEach(function (suggestion, index) {
+                var item = el('button',
+                    'todo-suggestion'
+                    + (suggestion.kind === 'hint' ? ' todo-suggestion-hint' : '')
+                    + (index === activeIndex ? ' active' : ''));
+                item.type = 'button';
+                item.setAttribute('role', 'option');
+                if (suggestion.kind === 'hint') {
+                    item.disabled = true;
+                    item.textContent = suggestion.label;
+                } else {
+                    item.appendChild(el('span', 'todo-suggestion-label', suggestion.label));
+                    if (suggestion.subtitle) {
+                        item.appendChild(el('span', 'todo-suggestion-sub', suggestion.subtitle));
+                    }
+                    item.addEventListener('mousedown', function (event) {
+                        event.preventDefault();
+                    });
+                    item.addEventListener('click', function (event) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        applySuggestion(suggestion);
+                    });
+                }
+                suggestionsPanel.appendChild(item);
+            });
+        }
+
+        function applySuggestion(suggestion) {
+            if (!suggestion || suggestion.kind === 'hint') return;
+            var info = quickTokenInfo(input);
+            if (suggestion.kind === 'datePick') {
+                requestQuickDate(suggestion.key, info, quickState);
+                return;
+            }
+            if (!suggestion.value) return;
+            if (suggestion.kind === 'key') {
+                var caret = replaceQuickRange(input, info.start, info.end,
+                    suggestion.value, false);
+                input.focus();
+                input.setSelectionRange(caret, caret);
+                quickState.update(true);
+                return;
+            }
+            var nextCaret = replaceQuickRange(input, info.start, info.end,
+                suggestion.value, true);
+            input.focus();
+            input.setSelectionRange(nextCaret, nextCaret);
+            quickState.update(false);
+        }
+
+        function updatePreview() {
+            preview.textContent = '';
+            var task = quickTaskFromInput(input.value, !editing);
+            if (!task) {
+                preview.hidden = true;
+                return;
+            }
+            preview.hidden = false;
+            if (task.completed) {
+                preview.appendChild(el('span', 'todo-quick-preview-done', 'x'));
+            }
+            if (task.priority) {
+                preview.appendChild(el('span',
+                    'todo-priority todo-priority-'
+                    + (task.priority <= 'C' ? task.priority : 'x'),
+                    task.priority));
+            }
+            if (task.text) {
+                preview.appendChild(el('span', 'todo-quick-preview-text', task.text));
+            }
+            task.meta.forEach(function (token) {
+                var kind = token.charAt(0) === '+' ? 'project'
+                    : token.charAt(0) === '@' ? 'context' : 'key';
+                var chip = el('span', 'todo-chip todo-' + kind + '-chip');
+                if (kind === 'key') {
+                    var separator = token.indexOf(':');
+                    chip.appendChild(el('span', 'todo-key',
+                        token.slice(0, separator) + ':'));
+                    chip.appendChild(el('span', 'todo-value',
+                        token.slice(separator + 1)));
+                } else {
+                    chip.appendChild(el('span', 'todo-chip-label', token));
+                }
+                preview.appendChild(chip);
+            });
+        }
+
+        quickState.update = function (autoDate) {
+            updatePreview();
+            var info = quickTokenInfo(input);
+            var list = quickTokenSuggestions(info);
+            renderSuggestions(list, -1);
+            if (!autoDate) return;
+            var colon = info.token.indexOf(':');
+            if (colon <= 0) return;
+            var key = info.token.slice(0, colon);
+            var value = info.token.slice(colon + 1);
+            if (DATE_KEYS[key.toLowerCase()] !== 1 || value !== '') return;
+            if (info.pos !== info.start + info.token.length) return;
+            var signature = info.start + ':' + info.end + ':' + info.token
+                + ':' + info.value;
+            if (signature === quickLastDateToken || quickDatePending) return;
+            quickLastDateToken = signature;
+            requestQuickDate(key, info, quickState);
+        };
+
+        function insertQuickText(text) {
+            var value = input.value || '';
+            var start = input.selectionStart == null ? value.length : input.selectionStart;
+            var end = input.selectionEnd == null ? start : input.selectionEnd;
+            var before = value.slice(0, start);
+            var after = value.slice(end);
+            var prefix = before.length && !/\s$/.test(before) ? ' ' : '';
+            var insertion = prefix + text;
+            input.value = before + insertion + after;
+            var caret = before.length + insertion.length;
+            input.focus();
+            input.setSelectionRange(caret, caret);
+            quickState.update(true);
+        }
+
+        function moveSuggestion(delta) {
+            var selectable = [];
+            quickState.suggestions.forEach(function (suggestion, index) {
+                if (suggestion && suggestion.kind !== 'hint') selectable.push(index);
+            });
+            if (!selectable.length) return;
+            var current = selectable.indexOf(quickState.activeIndex);
+            var next = current < 0
+                ? (delta > 0 ? selectable[0] : selectable[selectable.length - 1])
+                : selectable[(current + delta + selectable.length) % selectable.length];
+            renderSuggestions(quickState.suggestions, next);
+        }
+
+        function saveComposer() {
+            var task = quickTaskFromInput(input.value, !editing);
+            if (!task || !task.text || !task.text.trim()) {
+                markInvalid(input);
+                return;
+            }
+            var serialized = serializeTask(task);
+            if (editing) lines[lineIndex] = serialized;
+            else insertNewTaskLine(serialized);
+            closeTodoComposer();
+            sendChange();
+        }
+
+        input.addEventListener('input', function () {
+            if (/[\r\n]/.test(input.value)) {
+                var caret = input.selectionStart;
+                var singleLine = input.value.replace(/[\r\n]+/g, ' ');
+                input.value = singleLine;
+                caret = Math.min(caret == null ? singleLine.length : caret,
+                    singleLine.length);
+                input.setSelectionRange(caret, caret);
+            }
+            input.classList.remove('todo-invalid');
+            quickState.update(true);
+        });
+        input.addEventListener('click', function () {
+            quickState.update(false);
+        });
+        input.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                moveSuggestion(1);
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                moveSuggestion(-1);
+            } else if (event.key === 'Escape') {
+                if (!suggestionsPanel.hidden) {
+                    renderSuggestions([], -1);
+                } else {
+                    closeTodoComposer();
+                }
+            } else if (event.key === 'Enter') {
+                event.preventDefault();
+                var active = quickState.suggestions[quickState.activeIndex];
+                if (!suggestionsPanel.hidden && active && active.kind !== 'hint') {
+                    applySuggestion(active);
+                } else {
+                    saveComposer();
+                }
+            }
+        });
+
+        body.appendChild(fieldWrap);
+        body.appendChild(preview);
+        var helpers = el('div', 'todo-quick-actions');
+        helpers.appendChild(button('+ ' + tr('Project'), 'todo-quick-action',
+            function () { insertQuickText('+'); }));
+        helpers.appendChild(button('@ ' + tr('Context'), 'todo-quick-action',
+            function () { insertQuickText('@'); }));
+        helpers.appendChild(button(tr('Due date'), 'todo-quick-action',
+            function () { insertQuickText('due:'); }));
+        helpers.appendChild(button(tr('Remind'), 'todo-quick-action',
+            function () { insertQuickText('remind:'); }));
+        helpers.appendChild(button(tr('Recurrence'), 'todo-quick-action',
+            function () { insertQuickText('rec:'); }));
+        helpers.appendChild(button('! ' + tr('Priority'), 'todo-quick-action',
+            function () { insertQuickText('!'); }));
+        body.appendChild(helpers);
+        var actions = el('div', 'todo-page-actions');
+        if (editing) {
+            actions.appendChild(button(tr('Delete'), 'danger', function () {
+                closeTodoComposer();
+                deleteTask(lineIndex);
+            }));
+            var nav = el('div', 'todo-page-nav');
+            var up = button(tr('↑ Move up'), '', function () {
+                closeTodoComposer();
+                moveTask(lineIndex, -1);
+            });
+            up.disabled = adjacentTaskLine(lineIndex, -1) < 0;
+            var down = button(tr('↓ Move down'), '', function () {
+                closeTodoComposer();
+                moveTask(lineIndex, 1);
+            });
+            down.disabled = adjacentTaskLine(lineIndex, 1) < 0;
+            nav.appendChild(up);
+            nav.appendChild(down);
+            actions.appendChild(nav);
+        }
+        actions.appendChild(spacer());
+        actions.appendChild(button(tr('Cancel'), '', function () {
+            closeTodoComposer();
+        }));
+        actions.appendChild(button(tr(editing ? 'Save' : 'Add'), 'primary', saveComposer));
+        body.appendChild(actions);
+
+        var dragStartY = null;
+        var dragDistance = 0;
+        function dragStart(event) {
+            if (!event.touches || event.touches.length !== 1) return;
+            dragStartY = event.touches[0].clientY;
+            dragDistance = 0;
+            card.style.transition = 'none';
+        }
+        function dragMove(event) {
+            if (dragStartY == null || !event.touches || event.touches.length !== 1) return;
+            var dy = event.touches[0].clientY - dragStartY;
+            if (dy < 0) dy = 0;
+            dragDistance = dy;
+            card.style.transform = 'translateY(' + dy + 'px)';
+            if (dy > 0 && event.cancelable) event.preventDefault();
+        }
+        function dragEnd() {
+            if (dragStartY == null) return;
+            dragStartY = null;
+            card.style.transition = 'transform 0.18s ease-out';
+            card.style.transform = 'translateY(0)';
+            if (dragDistance > 80) closeTodoComposer();
+        }
+        [drag, header].forEach(function (node) {
+            node.addEventListener('touchstart', dragStart, { passive: true });
+            node.addEventListener('touchmove', dragMove, { passive: false });
+            node.addEventListener('touchend', dragEnd);
+            node.addEventListener('touchcancel', dragEnd);
+        });
+        overlay.addEventListener('click', function (event) {
+            if (event.target === overlay) closeTodoComposer();
+        });
+
+        activeComposer = {
+            overlay: overlay,
+            input: input
+        };
+        document.body.appendChild(overlay);
+        updatePreview();
+        renderSuggestions([], -1);
+        notifyPageState();
+        window.setTimeout(function () {
+            if (!activeComposer || !document.body.contains(input)) return;
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
+        }, 0);
+    }
+
     function openTaskPage(entry, isNew) {
         if (!editable) return;
         var lineIndex = isNew ? -1 : entry.line;
@@ -1082,7 +1687,7 @@
         if (editable) {
             main.title = tr('Edit task');
             main.addEventListener('click', function () {
-                openTaskPage(entry, false);
+                openTodoComposer(entry);
             });
         }
         body.appendChild(main);
@@ -1106,7 +1711,7 @@
             editBtn.title = tr('Edit task');
             editBtn.addEventListener('click', function (event) {
                 event.stopPropagation();
-                openTaskPage(entry, false);
+                openTodoComposer(entry);
             });
             row.appendChild(editBtn);
         }
@@ -1186,7 +1791,7 @@
     toolbar.appendChild(search);
     if (editable) {
         toolbar.appendChild(button(tr('+ Add task'), 'primary todo-add-button', function () {
-            openTaskPage(null, true);
+            openTodoComposer(null);
         }));
     }
 
@@ -1203,6 +1808,7 @@
         if (sourceNode) sourceNode.value = source;
         lines = source.split('\n');
         rebuildEntries();
+        closeTodoComposer();
         closeAllPages();
         root.classList.remove('todo-busy');
         render();
