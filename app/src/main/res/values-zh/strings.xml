@@ -26,6 +26,8 @@
     <string name="redo">重做</string>
     <string name="link_not_available">链接目标不可用。</string>
     <string name="discard_changes">放弃未保存的更改？</string>
+    <string name="save_changes_confirm">保存更改？</string>
+    <string name="cancel_action">取消</string>
     <string name="discard">放弃</string>
     <string name="unsaved">未保存</string>
     <string name="save_failed">无法保存：%1$s</string>

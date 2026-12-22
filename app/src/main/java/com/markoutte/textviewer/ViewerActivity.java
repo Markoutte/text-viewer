@@ -462,6 +462,7 @@ public class ViewerActivity extends Activity {
     private RelatedImages relatedImages;
     private boolean editing;
     private boolean saving;
+    private Runnable pendingSaveAsAction;
     private boolean loading;
     private boolean settingEditor;
     private boolean editorInitialized;
@@ -1232,9 +1233,6 @@ public class ViewerActivity extends Activity {
                 if ((appPrivate || hasStorageAccess) && exists && allowed) {
                     openedLocalFile = localFile;
                     displayName = localFile.getName();
-                    if (NewDocument.isTemporaryFile(this, localFile)) {
-                        pendingStartEditing = true;
-                    }
                     allowExternalResources = isExternalResourcesPersisted();
                     loadFile();
                     return;
@@ -1776,7 +1774,7 @@ public class ViewerActivity extends Activity {
             if (destroyed) return;
             final ReloadPosition position = basePosition == null ? null
                     : basePosition.withWebAnchor(capturedAnchor[0]);
-            confirmDiscard(() -> {
+            confirmSaveChanges(() -> {
                 pendingReloadKind = kind;
                 pendingReloadPosition = position;
                 restoredConflict = false;
@@ -9983,7 +9981,7 @@ public class ViewerActivity extends Activity {
             });
         };
         if (isDirty()) {
-            confirmDiscard(navigate);
+            confirmSaveChanges(navigate);
         } else {
             navigate.run();
         }
@@ -10946,15 +10944,22 @@ public class ViewerActivity extends Activity {
                 + "," + value + ")", null);
     }
 
-    private void confirmDiscard(Runnable action) {
+    private void confirmSaveChanges(Runnable action) {
         if (saving || loading) return;
         if (!isDirty()) {
             action.run();
             return;
         }
-        new AlertDialog.Builder(this).setMessage(R.string.discard_changes)
-                .setPositiveButton(R.string.discard, (dialog, which) -> action.run())
-                .setNegativeButton(android.R.string.cancel, null).show();
+        if (temporaryNewDocumentFile() != null) {
+            save(false, action);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setMessage(R.string.save_changes_confirm)
+                .setPositiveButton(R.string.save,
+                        (d, which) -> save(false, action))
+                .setNegativeButton(R.string.cancel_action, null)
+                .show();
     }
 
     @Override
@@ -10975,13 +10980,17 @@ public class ViewerActivity extends Activity {
             return;
         }
         if (!history.isEmpty()) {
-            confirmDiscard(this::navigateBackInHistory);
+            confirmSaveChanges(this::navigateBackInHistory);
             return;
         }
-        confirmDiscard(super::onBackPressed);
+        confirmSaveChanges(super::onBackPressed);
     }
 
     private void save(boolean saveAs) {
+        save(saveAs, null);
+    }
+
+    private void save(boolean saveAs, Runnable onSaved) {
         if (saving || (savedEditorText == null && draftBytes == null)) return;
         if (savedEditorText != null) ensureEditorInitialized();
         File temporaryDocument = saveAs ? null : temporaryNewDocumentFile();
@@ -10991,6 +11000,7 @@ public class ViewerActivity extends Activity {
             return;
         }
         if (saveAs || (!canWriteDocument(uri) && temporaryDocument == null)) {
+            pendingSaveAsAction = onSaved;
             Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             create.addCategory(Intent.CATEGORY_OPENABLE);
             create.setType("application/octet-stream");
@@ -10998,14 +11008,15 @@ public class ViewerActivity extends Activity {
             try {
                 startActivityForResult(create, REQUEST_SAVE_AS);
             } catch (android.content.ActivityNotFoundException e) {
+                pendingSaveAsAction = null;
                 Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show();
             }
             return;
         }
         if (temporaryDocument != null) {
-            writeDocument(null, temporaryDocument, false);
+            writeDocument(null, temporaryDocument, false, onSaved);
         } else {
-            writeDocument(uri, null, false);
+            writeDocument(uri, null, false, onSaved);
         }
     }
 
@@ -11047,7 +11058,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void writeDocument(Uri target, File localTarget, boolean saveAs) {
+    private void writeDocument(Uri target, File localTarget, boolean saveAs, Runnable onSaved) {
         if (saving || loaded == null || loaded.originalBytes == null) return;
         boolean targetIsSource = target != null
                 ? target.equals(uri)
@@ -11209,7 +11220,7 @@ public class ViewerActivity extends Activity {
                         updateEditorControls();
                         if ((canWriteDocument(uri) || temporaryNewDocumentFile() != null)
                                 && !restoredConflict) {
-                            save(false);
+                            save(false, onSaved);
                             return;
                         }
                         notifyTodoInteractionFinished();
@@ -11217,6 +11228,7 @@ public class ViewerActivity extends Activity {
                     }
                     notifyTodoInteractionFinished();
                     Toast.makeText(this, R.string.save_success, Toast.LENGTH_SHORT).show();
+                    if (onSaved != null) onSaved.run();
                 }
                 updateEditorControls();
             });
@@ -11309,7 +11321,10 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            if (requestCode == REQUEST_SAVE_AS) pendingSaveAsAction = null;
+            return;
+        }
         Uri selected = data.getData();
         if (requestCode == REQUEST_SAVE_AS) {
             int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -11319,7 +11334,9 @@ public class ViewerActivity extends Activity {
             } catch (SecurityException e) {
                 android.util.Log.w("ViewerActivity", "Save-as grant is temporary", e);
             }
-            writeDocument(selected, null, true);
+            Runnable action = pendingSaveAsAction;
+            pendingSaveAsAction = null;
+            writeDocument(selected, null, true, action);
         }
     }
 

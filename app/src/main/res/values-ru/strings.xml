@@ -26,6 +26,8 @@
     <string name="redo">Повторить</string>
     <string name="link_not_available">Цель ссылки недоступна.</string>
     <string name="discard_changes">Отменить несохранённые изменения?</string>
+    <string name="save_changes_confirm">Сохранить изменения?</string>
+    <string name="cancel_action">Отменить</string>
     <string name="discard">Отменить изменения</string>
     <string name="unsaved">Не сохранено</string>
     <string name="save_failed">Не удалось сохранить: %1$s</string>

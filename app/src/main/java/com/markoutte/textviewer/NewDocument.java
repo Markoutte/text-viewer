@@ -7,6 +7,9 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Locale;
 
 /** Creates a temporary in-app text document that can later be saved elsewhere. */
 final class NewDocument {
@@ -70,14 +73,15 @@ final class NewDocument {
         String base = dot > 0 ? name.substring(0, dot) : name;
         String ext = dot > 0 ? name.substring(dot) : "";
         File target = new File(dir, name);
-        int index = 2;
-        while (!target.createNewFile()) {
-            target = new File(dir, base + " (" + index + ")" + ext);
-            index++;
-            if (index > 10000) {
-                throw new IOException("Could not create a unique temporary document");
-            }
+        if (target.createNewFile()) return target;
+        Calendar calendar = Calendar.getInstance();
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US);
+        for (int attempt = 0; attempt < 10000; attempt++) {
+            String stamp = format.format(calendar.getTime());
+            target = new File(dir, base + " (" + stamp + ")" + ext);
+            if (target.createNewFile()) return target;
+            calendar.add(Calendar.SECOND, 1);
         }
-        return target;
+        throw new IOException("Could not create a unique temporary document");
     }
 }
