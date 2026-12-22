@@ -1142,14 +1142,25 @@ public class MainActivity extends NotesActivity {
 
     private void openRecent(RecentFiles.Entry entry) {
         if (entry == null) return;
+        String branch = "none";
+        String relatedDir = null;
+        boolean localExists = entry.localPath != null && new File(entry.localPath).isFile();
+        boolean cacheExists = entry.cachePath != null && new File(entry.cachePath).isFile();
+        AppLog.log("RECENT", "open click name=" + entry.name
+                + " uri=" + entry.uri + " local=" + entry.localPath
+                + " localExists=" + localExists
+                + " cache=" + entry.cachePath + " cacheExists=" + cacheExists
+                + " folder=" + entry.folder + " mime=" + entry.mime
+                + " hash=" + entry.contentHash
+                + " uriPermission=" + recentUriPermissionSummary(entry.uri)
+                + " storageAccess=" + StorageAccess.hasAccess(this));
         try {
             Intent intent = new Intent(this, ViewerActivity.class);
             intent.setAction(Intent.ACTION_VIEW);
-            String relatedDir = recentRelatedDir(entry);
+            relatedDir = recentRelatedDir(entry);
             if (relatedDir != null) {
                 intent.putExtra(ViewerActivity.EXTRA_RELATED_DIR, relatedDir);
             }
-            String branch;
             if (entry.uri != null && canOpenRecentUri(Uri.parse(entry.uri))) {
                 Uri uri = Uri.parse(entry.uri);
                 String name = entry.name;
@@ -1159,10 +1170,10 @@ public class MainActivity extends NotesActivity {
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                         | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 branch = "uri";
-            } else if (entry.localPath != null && new File(entry.localPath).isFile()) {
+            } else if (localExists) {
                 intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, entry.localPath);
                 branch = "localPath";
-            } else if (entry.cachePath != null && new File(entry.cachePath).isFile()) {
+            } else if (cacheExists) {
                 intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, entry.cachePath);
                 branch = "cachePath";
             } else if (entry.uri != null) {
@@ -1180,12 +1191,49 @@ public class MainActivity extends NotesActivity {
             AppLog.log("RECENT", "open branch=" + branch + " name=" + entry.name
                     + " uri=" + entry.uri + " local=" + entry.localPath
                     + " cache=" + entry.cachePath + " folder=" + entry.folder
-                    + " related=" + relatedDir);
-            if ("none".equals(branch)) return;
+                    + " related=" + relatedDir
+                    + " intentUri=" + intent.getData()
+                    + " intentLocal=" + intent.getStringExtra(
+                    ViewerActivity.EXTRA_LOCAL_PATH)
+                    + " intentType=" + intent.getType()
+                    + " flags=0x" + Integer.toHexString(intent.getFlags()));
+            if ("none".equals(branch)) {
+                AppLog.log("RECENT", "open skipped branch=none name=" + entry.name);
+                return;
+            }
             startActivity(intent);
+            AppLog.log("RECENT", "open started branch=" + branch
+                    + " name=" + entry.name);
         } catch (Exception e) {
+            AppLog.log("RECENT", "open failed branch=" + branch
+                    + " name=" + entry.name + " uri=" + entry.uri
+                    + " local=" + entry.localPath + " cache=" + entry.cachePath
+                    + " error=" + e + " at=" + firstStackFrame(e));
             Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private String recentUriPermissionSummary(String rawUri) {
+        if (rawUri == null || rawUri.isEmpty()) return "noUri";
+        try {
+            Uri target = Uri.parse(rawUri);
+            for (android.content.UriPermission permission
+                    : getContentResolver().getPersistedUriPermissions()) {
+                if (target.equals(permission.getUri())) {
+                    return "persisted(read=" + permission.isReadPermission()
+                            + ",write=" + permission.isWritePermission() + ")";
+                }
+            }
+            return "notPersisted";
+        } catch (Exception e) {
+            return "error=" + e;
+        }
+    }
+
+    private static String firstStackFrame(Exception failure) {
+        if (failure == null) return "none";
+        StackTraceElement[] trace = failure.getStackTrace();
+        return trace == null || trace.length == 0 ? "none" : String.valueOf(trace[0]);
     }
 
     private String recentRelatedDir(RecentFiles.Entry entry) {
@@ -1208,10 +1256,18 @@ public class MainActivity extends NotesActivity {
     }
 
     private boolean canOpenRecentUri(Uri uri) {
-        if (uri == null) return false;
+        if (uri == null) {
+            AppLog.log("RECENT", "uri probe uri=null result=false");
+            return false;
+        }
         try (InputStream input = getContentResolver().openInputStream(uri)) {
-            return input != null;
-        } catch (Exception ignored) {
+            boolean result = input != null;
+            AppLog.log("RECENT", "uri probe uri=" + uri + " result=" + result
+                    + " stream=" + (input == null ? "null" : input.getClass().getName()));
+            return result;
+        } catch (Exception e) {
+            AppLog.log("RECENT", "uri probe uri=" + uri + " result=false error=" + e
+                    + " at=" + firstStackFrame(e));
             return false;
         }
     }

@@ -190,6 +190,7 @@ public class ViewerActivity extends Activity {
     private static final int EPUB_MAX_BYTES = 32 * 1024 * 1024;
     private static final int DOCX_MAX_BYTES = 32 * 1024 * 1024;
     private static final int HEX_MAX_BYTES = 1024 * 1024;
+    private static final long RECENT_COPY_MAX_BYTES = 200L * 1024L * 1024L;
     private static final int MAX_SEARCH_MATCHES = 2000;
     private static final int REQUEST_SAVE_AS = 2002;
     private static final int REQUEST_RECORD_AUDIO = 2004;
@@ -1179,6 +1180,10 @@ public class ViewerActivity extends Activity {
                 + " data=" + intent.getData()
                 + " local=" + intent.getStringExtra(EXTRA_LOCAL_PATH)
                 + " related=" + relatedDir
+                + " type=" + intent.getType()
+                + " flags=0x" + Integer.toHexString(intent.getFlags())
+                + " clip=" + (intent.getClipData() != null)
+                + " uriPermission=" + persistedUriPermissionState(intent.getData())
                 + " commentId=" + pendingCommentId
                 + " storageAccess=" + StorageAccess.hasAccess(this));
 
@@ -1214,14 +1219,21 @@ public class ViewerActivity extends Activity {
             if (localPath != null) {
                 File localFile = new File(localPath);
                 boolean appPrivate = isAppPrivateFile(localFile);
-                if ((appPrivate || StorageAccess.hasAccess(this)) && localFile.isFile()
-                        && (appPrivate || Util.isAllowedStorageFile(localFile))) {
+                boolean hasStorageAccess = StorageAccess.hasAccess(this);
+                boolean exists = localFile.isFile();
+                boolean allowed = appPrivate || Util.isAllowedStorageFile(localFile);
+                AppLog.log("VIEWER", "local path path=" + localPath
+                        + " exists=" + exists + " appPrivate=" + appPrivate
+                        + " storageAccess=" + hasStorageAccess
+                        + " allowed=" + allowed);
+                if ((appPrivate || hasStorageAccess) && exists && allowed) {
                     openedLocalFile = localFile;
                     displayName = localFile.getName();
                     allowExternalResources = isExternalResourcesPersisted();
                     loadFile();
                     return;
                 }
+                AppLog.log("VIEWER", "local path rejected path=" + localPath);
             }
             if (intent.hasExtra(Intent.EXTRA_TEXT)) {
                 TextLoader.Result result =
@@ -1239,10 +1251,16 @@ public class ViewerActivity extends Activity {
             // A file:// URI from another app can point into this app's sandbox or
             // at any file the app can read. Only provider-backed content://
             // documents are accepted from external intents.
+            AppLog.log("VIEWER", "rejected file uri=" + uri);
             uri = null;
             showError(getString(R.string.error_unsupported_location));
             return;
         }
+        AppLog.log("VIEWER", "content target uri=" + uri
+                + " scheme=" + uri.getScheme()
+                + " authority=" + uri.getAuthority()
+                + " last=" + uri.getLastPathSegment()
+                + " uriPermission=" + persistedUriPermissionState(uri));
 
         if (displayName == null || displayName.trim().isEmpty()) {
             displayName = sanitizeDisplayName(Util.queryDisplayName(this, uri));
@@ -1251,6 +1269,9 @@ public class ViewerActivity extends Activity {
             displayName = getString(R.string.default_file_name);
         }
         currentUriPersisted = persistPermission(uri);
+        AppLog.log("VIEWER", "uri permission persisted=" + currentUriPersisted
+                + " uri=" + uri + " uriPermission="
+                + persistedUriPermissionState(uri));
         allowExternalResources = isExternalResourcesPersisted();
         loadFile();
     }
@@ -1278,23 +1299,54 @@ public class ViewerActivity extends Activity {
         try {
             int flags = getIntent().getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            AppLog.log("VIEWER", "persistPermission uri=" + target
+                    + " grantFlags=0x" + Integer.toHexString(flags));
             if (flags != 0) {
                 try {
                     getContentResolver().takePersistableUriPermission(target, flags);
-                } catch (Exception ignored) {
-                    // The provider may only offer a one-shot grant; use a recent copy.
+                    AppLog.log("VIEWER", "takePersistable ok uri=" + target);
+                } catch (Exception e) {
+                    AppLog.log("VIEWER", "takePersistable failed uri=" + target
+                            + " error=" + e + " at=" + firstStackFrame(e));
                 }
             }
             for (android.content.UriPermission permission
                     : getContentResolver().getPersistedUriPermissions()) {
-                if (target.equals(permission.getUri()) && permission.isReadPermission()) {
-                    return true;
+                if (target.equals(permission.getUri())) {
+                    AppLog.log("VIEWER", "persisted permission matched uri=" + target
+                            + " read=" + permission.isReadPermission()
+                            + " write=" + permission.isWritePermission());
+                    if (permission.isReadPermission()) return true;
                 }
             }
-        } catch (Exception ignored) {
-            // Treat as a transient grant.
+        } catch (Exception e) {
+            AppLog.log("VIEWER", "persistPermission check failed uri=" + target
+                    + " error=" + e);
         }
+        AppLog.log("VIEWER", "persisted permission not found uri=" + target);
         return false;
+    }
+
+    private String persistedUriPermissionState(Uri target) {
+        if (target == null) return "noUri";
+        try {
+            for (android.content.UriPermission permission
+                    : getContentResolver().getPersistedUriPermissions()) {
+                if (target.equals(permission.getUri())) {
+                    return "persisted(read=" + permission.isReadPermission()
+                            + ",write=" + permission.isWritePermission() + ")";
+                }
+            }
+            return "notPersisted";
+        } catch (Exception e) {
+            return "error=" + e;
+        }
+    }
+
+    private static String firstStackFrame(Exception failure) {
+        if (failure == null) return "none";
+        StackTraceElement[] trace = failure.getStackTrace();
+        return trace == null || trace.length == 0 ? "none" : String.valueOf(trace[0]);
     }
 
     private boolean isAppPrivateFile(File file) {
@@ -1575,23 +1627,30 @@ public class ViewerActivity extends Activity {
         if (folderUri == null && uri != null && "content".equals(uri.getScheme())) {
             folderUri = parentDocumentUri(uri);
         }
+        AppLog.log("VIEWER", "openLocation document=" + document
+                + " folder=" + folder + " folderUri=" + folderUri
+                + " uri=" + uri);
         if (folderUri != null) {
             Intent viewFolder = new Intent(Intent.ACTION_VIEW);
             viewFolder.setDataAndType(folderUri, "vnd.android.document/directory");
             viewFolder.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             try {
                 startActivity(viewFolder);
+                AppLog.log("VIEWER", "openLocation started directory uri=" + folderUri);
                 return;
-            } catch (Exception ignored) {
-                // Try a generic folder MIME below.
+            } catch (Exception e) {
+                AppLog.log("VIEWER", "openLocation directory failed uri=" + folderUri
+                        + " error=" + e);
             }
             Intent genericFolder = new Intent(Intent.ACTION_VIEW, folderUri);
             genericFolder.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             try {
                 startActivity(genericFolder);
+                AppLog.log("VIEWER", "openLocation started generic uri=" + folderUri);
                 return;
-            } catch (Exception ignored) {
-                // Fall back to the document picker showing this folder.
+            } catch (Exception e) {
+                AppLog.log("VIEWER", "openLocation generic failed uri=" + folderUri
+                        + " error=" + e);
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 try {
@@ -1600,9 +1659,11 @@ public class ViewerActivity extends Activity {
                     picker.setType("*/*");
                     picker.putExtra(DocumentsContract.EXTRA_INITIAL_URI, folderUri);
                     startActivity(picker);
+                    AppLog.log("VIEWER", "openLocation started picker uri=" + folderUri);
                     return;
-                } catch (Exception ignored) {
-                    // No folder handler available.
+                } catch (Exception e) {
+                    AppLog.log("VIEWER", "openLocation picker failed uri=" + folderUri
+                            + " error=" + e);
                 }
             }
         }
@@ -1612,11 +1673,15 @@ public class ViewerActivity extends Activity {
                 legacy.setDataAndType(Uri.fromFile(folder), "resource/folder");
                 legacy.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivity(legacy);
+                AppLog.log("VIEWER", "openLocation started legacy folder=" + folder);
                 return;
-            } catch (Exception ignored) {
-                // file:// URIs are not available to other apps on modern Android.
+            } catch (Exception e) {
+                AppLog.log("VIEWER", "openLocation legacy failed folder=" + folder
+                        + " error=" + e);
             }
         }
+        AppLog.log("VIEWER", "openLocation unavailable document=" + document
+                + " folder=" + folder + " folderUri=" + folderUri + " uri=" + uri);
         Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show();
     }
 
@@ -2009,7 +2074,10 @@ public class ViewerActivity extends Activity {
         resetHeader();
 
         AppLog.log("FILE", "open name=" + displayName + " uri=" + uri
-                + " local=" + openedLocalFile);
+                + " local=" + openedLocalFile
+                + " uriPersisted=" + currentUriPersisted
+                + " relatedHint=" + relatedDirHint
+                + " storageAccess=" + StorageAccess.hasAccess(this));
         final Uri target = uri;
         final File localTarget = openedLocalFile;
         final boolean allowExternalAtLoad = allowExternalResources;
@@ -2036,6 +2104,12 @@ public class ViewerActivity extends Activity {
                     boolean cbz = DocumentKind.isCbzName(name) || isCbzMime(appContext, target);
                     if (cbz) {
                         resolvedPath = Util.documentFile(appContext, target);
+                        if (!currentUriPersisted) {
+                            fallbackCopy = writeRecentCopy(appContext, target, resolvedPath,
+                                    name, null);
+                            AppLog.log("FILE", "fallback copy path=" + fallbackCopy
+                                    + " uri=" + target);
+                        }
                         CbzParser.Result parsed = CbzParser.parse(appContext, target, null,
                                 darkTheme);
                         epubResourceRoots.add(parsed.resourceRoot);
@@ -2048,11 +2122,20 @@ public class ViewerActivity extends Activity {
                                 : (docx ? DOCX_MAX_BYTES
                                 : (epub ? EPUB_MAX_BYTES
                                 : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES))));
+                        AppLog.log("FILE", "load uri target=" + target
+                                + " name=" + name + " maxBytes=" + maxBytes
+                                + " uriPersisted=" + currentUriPersisted);
                         TextLoader.Result result = TextLoader.load(appContext, target,
                                 maxBytes, raster || pdf);
+                        AppLog.log("FILE", "loaded uri bytes=" + result.totalSize
+                                + " truncated=" + result.truncated
+                                + " binary=" + result.isBinary() + " target=" + target);
                         resolvedPath = Util.documentFile(appContext, target);
-                        if (!currentUriPersisted && !result.truncated) {
-                            fallbackCopy = writeRecentCopy(appContext, target, name, result);
+                        if (!currentUriPersisted) {
+                            fallbackCopy = writeRecentCopy(appContext, target, resolvedPath,
+                                    name, result);
+                            AppLog.log("FILE", "fallback copy path=" + fallbackCopy
+                                    + " uri=" + target + " truncated=" + result.truncated);
                         }
                         boolean editable = canEdit(result);
                         if (pdf) {
@@ -2065,6 +2148,10 @@ public class ViewerActivity extends Activity {
                         }
                     }
                 } catch (Throwable e) {
+                    AppLog.log("FILE", "load exception target=" + target
+                            + " localTarget=" + localTarget + " error=" + e
+                            + " at=" + firstStackFrame(e instanceof Exception
+                            ? (Exception) e : null));
                     failure = e instanceof Exception ? (Exception) e
                             : new RuntimeException(e.toString(), e);
                 }
@@ -2107,6 +2194,10 @@ public class ViewerActivity extends Activity {
                         }
                     }
                 } catch (Throwable e) {
+                    AppLog.log("FILE", "load exception localTarget=" + localTarget
+                            + " name=" + name + " error=" + e
+                            + " at=" + firstStackFrame(e instanceof Exception
+                            ? (Exception) e : null));
                     failure = e instanceof Exception ? (Exception) e
                             : new RuntimeException(e.toString(), e);
                 }
@@ -2172,6 +2263,12 @@ public class ViewerActivity extends Activity {
                         startLocalRelatedDirSearch(finalPrepared.result, name, localTarget, token);
                     }
                 } else {
+                    AppLog.log("FILE", "load failed name=" + name
+                            + " target=" + target + " localTarget=" + localTarget
+                            + " resolvedPath=" + finalResolvedPath
+                            + " fallbackCopy=" + finalFallbackCopy
+                            + " error=" + finalFailure
+                            + " at=" + firstStackFrame(finalFailure));
                     showError(describeFailure(finalFailure));
                 }
             });
@@ -2238,13 +2335,16 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private static File writeRecentCopy(Context context, Uri uri, String name,
-                                        TextLoader.Result result) {
-        if (uri == null || result == null || result.truncated) return null;
-        byte[] bytes = result.originalBytes != null ? result.originalBytes : result.data;
-        if (bytes == null || bytes.length == 0) return null;
+    private static File writeRecentCopy(Context context, Uri uri, File sourceFile,
+                                        String name, TextLoader.Result result) {
+        if (context == null || (uri == null && (sourceFile == null
+                || !sourceFile.isFile()))) {
+            return null;
+        }
+        File temp = null;
         try {
-            byte[] digest = sha256((uri.toString() + "|" + (name == null ? "" : name))
+            String identity = uri != null ? uri.toString() : sourceFile.getAbsolutePath();
+            byte[] digest = sha256((identity + "|" + (name == null ? "" : name))
                     .getBytes(StandardCharsets.UTF_8));
             StringBuilder keyBuilder = new StringBuilder();
             for (int i = 0; i < Math.min(8, digest.length); i++) {
@@ -2260,11 +2360,75 @@ public class ViewerActivity extends Activity {
             }
             if (safeName.length() > 140) safeName = safeName.substring(0, 140);
             File target = new File(dir, safeName);
-            try (FileOutputStream out = new FileOutputStream(target)) {
-                out.write(bytes);
+            temp = new File(dir, "." + safeName + ".tmp");
+            byte[] bytes = null;
+            if (result != null && !result.truncated) {
+                bytes = result.originalBytes != null ? result.originalBytes : result.data;
             }
+            if (bytes != null && bytes.length > 0) {
+                if (bytes.length > RECENT_COPY_MAX_BYTES) {
+                    AppLog.log("FILE", "fallback copy too large uri=" + uri
+                            + " bytes=" + bytes.length);
+                    return null;
+                }
+                try (FileOutputStream out = new FileOutputStream(temp)) {
+                    out.write(bytes);
+                    out.flush();
+                }
+            } else {
+                InputStream input = null;
+                if (sourceFile != null && sourceFile.isFile()) {
+                    input = new FileInputStream(sourceFile);
+                } else if (uri != null) {
+                    input = context.getContentResolver().openInputStream(uri);
+                }
+                if (input == null) {
+                    AppLog.log("FILE", "fallback copy stream null uri=" + uri
+                            + " source=" + sourceFile);
+                    return null;
+                }
+                try (InputStream in = input;
+                     FileOutputStream out = new FileOutputStream(temp)) {
+                    byte[] buffer = new byte[32 * 1024];
+                    long total = 0L;
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        total += read;
+                        if (total > RECENT_COPY_MAX_BYTES) {
+                            AppLog.log("FILE", "fallback copy too large uri=" + uri
+                                    + " bytes>" + RECENT_COPY_MAX_BYTES);
+                            //noinspection ResultOfMethodCallIgnored
+                            temp.delete();
+                            return null;
+                        }
+                        out.write(buffer, 0, read);
+                    }
+                    out.flush();
+                }
+            }
+            if (target.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                target.delete();
+            }
+            if (!temp.renameTo(target)) {
+                AppLog.log("FILE", "fallback copy rename failed uri=" + uri
+                        + " temp=" + temp + " target=" + target);
+                //noinspection ResultOfMethodCallIgnored
+                temp.delete();
+                return null;
+            }
+            AppLog.log("FILE", "fallback copy written path=" + target
+                    + " bytes=" + target.length() + " uri=" + uri
+                    + " source=" + (sourceFile != null && sourceFile.isFile()
+                    ? "file" : "uri"));
             return target;
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            AppLog.log("FILE", "fallback copy failed uri=" + uri
+                    + " name=" + name + " error=" + e);
+            if (temp != null) {
+                //noinspection ResultOfMethodCallIgnored
+                temp.delete();
+            }
             return null;
         }
     }

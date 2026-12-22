@@ -315,6 +315,12 @@ final class RecentFiles {
         entry.contentHash = contentHash;
         entry.openedAt = System.currentTimeMillis();
         entry.pinned = wasPinned;
+        AppLog.log("RECENT", "record name=" + entry.name
+                + " uri=" + entry.uri + " local=" + entry.localPath
+                + " cache=" + entry.cachePath + " folder=" + entry.folder
+                + " mime=" + entry.mime
+                + " uriPermission=" + persistedPermissionState(context, uriText)
+                + " hash=" + entry.contentHash);
         entries.add(0, entry);
         Collections.sort(entries, (left, right) -> {
             int pinned = Boolean.compare(right.pinned, left.pinned);
@@ -437,6 +443,23 @@ final class RecentFiles {
         while (entries.size() > MAX_ITEMS) entries.remove(entries.size() - 1);
     }
 
+    private static String persistedPermissionState(Context context, String rawUri) {
+        if (context == null || rawUri == null || rawUri.isEmpty()) return "noUri";
+        try {
+            Uri target = Uri.parse(rawUri);
+            for (android.content.UriPermission permission
+                    : context.getContentResolver().getPersistedUriPermissions()) {
+                if (target.equals(permission.getUri())) {
+                    return "persisted(read=" + permission.isReadPermission()
+                            + ",write=" + permission.isWritePermission() + ")";
+                }
+            }
+            return "notPersisted";
+        } catch (Exception e) {
+            return "error=" + e;
+        }
+    }
+
     private static void save(Context context, List<Entry> entries) {
         try {
             JSONArray array = new JSONArray();
@@ -455,8 +478,8 @@ final class RecentFiles {
             }
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit().putString(KEY_ITEMS, array.toString()).apply();
-        } catch (Exception ignored) {
-            // Ignore persistence failures.
+        } catch (Exception e) {
+            AppLog.log("RECENT", "save failed error=" + e);
         }
     }
 
