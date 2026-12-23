@@ -1,17 +1,22 @@
 package com.markoutte.textviewer;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -43,6 +48,11 @@ final class AudioNoteView extends View {
     private final Drawable transcribeIcon;
     private final int foregroundColor;
     private final int accentColor;
+    private ValueAnimator shimmerAnimator;
+    private float shimmerPhase;
+    private Shader shimmerShader;
+    private final Matrix shimmerMatrix = new Matrix();
+    private int shimmerWidth;
 
     private boolean transcribing;
     private float progress;
@@ -109,10 +119,73 @@ final class AudioNoteView extends View {
     void setTranscribing(boolean value) {
         if (transcribing == value) return;
         transcribing = value;
-        if (transcribeIcon != null) {
-            transcribeIcon.setTint(transcribing ? accentColor : foregroundColor);
+        if (transcribing) {
+            startShimmer();
+        } else {
+            stopShimmer();
         }
         invalidate();
+    }
+
+    private void startShimmer() {
+        if (shimmerAnimator == null) {
+            shimmerAnimator = ValueAnimator.ofFloat(0f, 1f);
+            shimmerAnimator.setDuration(1300L);
+            shimmerAnimator.setRepeatCount(ValueAnimator.INFINITE);
+            shimmerAnimator.setInterpolator(new LinearInterpolator());
+            shimmerAnimator.addUpdateListener(animation -> {
+                shimmerPhase = (Float) animation.getAnimatedValue();
+                invalidate();
+            });
+        }
+        if (!shimmerAnimator.isStarted()) shimmerAnimator.start();
+    }
+
+    private void stopShimmer() {
+        if (shimmerAnimator != null) {
+            shimmerAnimator.cancel();
+            shimmerAnimator = null;
+        }
+        shimmerPhase = 0f;
+        shimmerShader = null;
+        shimmerWidth = 0;
+        wavePaint.setShader(null);
+        textPaint.setShader(null);
+        buttonPaint.setShader(null);
+        iconPaint.setShader(null);
+        if (transcribeIcon != null) transcribeIcon.setTint(foregroundColor);
+    }
+
+    private static int blendColor(int from, int to, float fraction) {
+        float f = Math.max(0f, Math.min(1f, fraction));
+        int a = Math.round(Color.alpha(from) + (Color.alpha(to) - Color.alpha(from)) * f);
+        int r = Math.round(Color.red(from) + (Color.red(to) - Color.red(from)) * f);
+        int g = Math.round(Color.green(from) + (Color.green(to) - Color.green(from)) * f);
+        int b = Math.round(Color.blue(from) + (Color.blue(to) - Color.blue(from)) * f);
+        return Color.argb(a, r, g, b);
+    }
+
+    private Shader shimmerShader(int width) {
+        if (shimmerShader == null || shimmerWidth != width) {
+            int highlight = blendColor(accentColor, Color.WHITE, 0.35f);
+            int[] colors = {foregroundColor, accentColor, highlight, accentColor, foregroundColor};
+            float[] positions = {0f, 0.32f, 0.5f, 0.68f, 1f};
+            shimmerShader = new LinearGradient(0f, 0f, Math.max(1, width * 2),
+                    0f, colors, positions, Shader.TileMode.CLAMP);
+            shimmerWidth = width;
+        }
+        shimmerMatrix.reset();
+        shimmerMatrix.setTranslate(-width + shimmerPhase * width * 2f, 0f);
+        shimmerShader.setLocalMatrix(shimmerMatrix);
+        return shimmerShader;
+    }
+
+    private int shimmerColorAt(float x, float width) {
+        float center = shimmerPhase * width * 2f;
+        float halfBand = Math.max(1f, width * 0.24f);
+        float amount = Math.max(0f, 1f - Math.abs(x - center) / halfBand);
+        int target = blendColor(accentColor, Color.WHITE, 0.35f * amount);
+        return blendColor(foregroundColor, target, amount);
     }
 
     private float dp(float value) {
@@ -207,6 +280,15 @@ final class AudioNoteView extends View {
             canvas.restore();
         }
 
+        Shader activeShader = null;
+        if (transcribing) {
+            activeShader = shimmerShader((int) Math.ceil(width));
+        }
+        wavePaint.setShader(activeShader);
+        textPaint.setShader(activeShader);
+        buttonPaint.setShader(activeShader);
+        iconPaint.setShader(null);
+
         float padding = cardPadding();
         float buttonRadius = playButtonRadius();
         float buttonCenterX = padding + buttonRadius;
@@ -264,6 +346,9 @@ final class AudioNoteView extends View {
         float iconSize = transcribeIconSize();
         float iconCenterX = transcribeLeft + transcribeWidth / 2f;
         if (transcribeIcon != null) {
+            if (transcribing) {
+                transcribeIcon.setTint(shimmerColorAt(iconCenterX, width));
+            }
             int left = Math.round(iconCenterX - iconSize / 2f);
             int top = Math.round(centerY - iconSize / 2f);
             transcribeIcon.setBounds(left, top, Math.round(left + iconSize),
@@ -435,6 +520,10 @@ final class AudioNoteView extends View {
     @Override
     protected void onDetachedFromWindow() {
         longPressHandler.removeCallbacks(longPressRunnable);
+        if (shimmerAnimator != null) {
+            shimmerAnimator.cancel();
+            shimmerAnimator = null;
+        }
         clearSwipeOverlay();
         super.onDetachedFromWindow();
     }
