@@ -104,7 +104,7 @@ final class RssFetcher {
         RssSummarizer.resetCancel();
         final Context app = context.getApplicationContext();
         final boolean summarize = RssSummarizer.isEnabled(app);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 List<RssStore.Feed> feeds = provided != null
                         ? provided : RssStore.getFeeds(app);
@@ -196,7 +196,7 @@ final class RssFetcher {
             } finally {
                 RUNNING.set(false);
             }
-        }, "rss-refresh").start();
+        });
     }
 
     private static int[] fetchFeed(Context context, RssStore.Feed feed) {

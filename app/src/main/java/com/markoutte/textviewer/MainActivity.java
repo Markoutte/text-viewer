@@ -585,7 +585,7 @@ public class MainActivity extends NotesActivity {
         if (commentsExporting) return;
         commentsExporting = true;
         final Context appContext = getApplicationContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             File file = null;
             boolean empty = false;
             try {
@@ -617,7 +617,7 @@ public class MainActivity extends NotesActivity {
                 }
                 shareCommentsMarkdown(result);
             });
-        }, "comments-export").start();
+        });
     }
 
     private String buildCommentsMarkdown(Context context,
@@ -1705,7 +1705,7 @@ public class MainActivity extends NotesActivity {
             rssStatus.setText(R.string.rss_summary_updating);
         }
         final Context app = getApplicationContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             String result = null;
             Throwable failure = null;
             try {
@@ -1733,7 +1733,7 @@ public class MainActivity extends NotesActivity {
                         + " ok=" + ok + " chars="
                         + (summary == null ? 0 : summary.length()));
             });
-        }, "rss-feed-summary").start();
+        });
     }
 
     private void updateRssSummaryButton() {
@@ -1806,7 +1806,7 @@ public class MainActivity extends NotesActivity {
             rssStatus.setText(R.string.rss_summary_updating);
         }
         final Context app = getApplicationContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 RssSummarizer.summarizeAll(app);
             } catch (Throwable failure) {
@@ -1821,7 +1821,7 @@ public class MainActivity extends NotesActivity {
                     rssStatus.setVisibility(View.GONE);
                 }
             });
-        }, "rss-summary").start();
+        });
     }
 
     private void showQwenDownloadDialog() {
@@ -2011,7 +2011,7 @@ public class MainActivity extends NotesActivity {
             // Temporary read grant is enough for this import.
         }
         final Context app = getApplicationContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             int added = -1;
             try {
                 added = RssStore.importOpml(app, uri);
@@ -2031,7 +2031,7 @@ public class MainActivity extends NotesActivity {
                     refreshRssList();
                 }
             });
-        }, "rss-opml").start();
+        });
     }
 
     @Override

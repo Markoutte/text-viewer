@@ -102,7 +102,7 @@ final class DocumentSaveController {
         }
         activity.saving = true;
         activity.updateEditorControls();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             byte[] bytes = null;
             Exception failure = null;
             boolean conflict = false;
@@ -245,7 +245,7 @@ final class DocumentSaveController {
                     if (onSaved != null) onSaved.run();
                 }
             });
-        }, "document-save").start();
+        });
     }
 
     void confirmSaveChanges(Runnable action) {

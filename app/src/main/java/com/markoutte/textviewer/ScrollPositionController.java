@@ -164,13 +164,13 @@ final class ScrollPositionController {
         final PdfPreview.Session session = activity.pdfSession;
         if (session == null || page <= 0) return;
         session.setPriorityPage(page - 1);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 session.pageFile(page);
             } catch (Throwable ignored) {
                 // The WebView request will retry rendering if needed.
             }
-        }, "pdf-page-prewarm").start();
+        });
     }
 
     void ensureEditorInitialized() {

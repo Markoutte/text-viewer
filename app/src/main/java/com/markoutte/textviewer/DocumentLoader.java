@@ -84,7 +84,7 @@ final class DocumentLoader {
                 if (!activity.destroyed && activity.webView == null) activity.ensureWebView();
             });
         }
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             final long loadStartedAt = System.currentTimeMillis();
             Prepared prepared = null;
             Exception failure = null;
@@ -268,7 +268,7 @@ final class DocumentLoader {
                     activity.showError(describeFailure(finalFailure));
                 }
             });
-        }, "text-loader").start();
+        });
     }
 
     /**
@@ -393,7 +393,7 @@ final class DocumentLoader {
         if (expected == null) return;
         AppLog.log("FILE", "pathSearch start name=" + name + " target=" + target
                 + " bytes=" + expected.length);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             File found = Util.searchExternalStorageForDocument(name, expected);
             AppLog.log("FILE", "pathSearch result name=" + name + " found=" + found);
             if (found == null) return;
@@ -414,7 +414,7 @@ final class DocumentLoader {
                     activity.renderContent(false);
                 }
             });
-        }, "document-path-search").start();
+        });
     }
 
     boolean isRecentFallbackCopy(File file) {
@@ -435,7 +435,7 @@ final class DocumentLoader {
         AppLog.log("FILE", "localDirSearch start name=" + name
                 + " localCopy=" + localFile + " hint=" + activity.relatedDirHint
                 + " bytes=" + result.originalBytes.length);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             File found = Util.searchExternalStorageForDocument(name, result.originalBytes);
             AppLog.log("FILE", "localDirSearch result name=" + name + " found=" + found);
             if (found == null) return;
@@ -456,7 +456,7 @@ final class DocumentLoader {
                     activity.renderContent(false);
                 }
             });
-        }, "local-related-dir-search").start();
+        });
     }
 
     CharSequence makeHighlightedText(SyntaxHighlighter.Language target,

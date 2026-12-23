@@ -2051,7 +2051,7 @@ public class NotesActivity extends Activity {
             // Temporary read grant is enough for this import.
         }
         final Context app = getApplicationContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             NotesImporter.Result result = null;
             try {
                 result = NotesImporter.importArchive(app, uri);
@@ -2085,14 +2085,14 @@ public class NotesActivity extends Activity {
                 PillNotifications.makeText(this, getString(R.string.notes_import_done,
                         finalResult.total()), PillNotifications.LENGTH_SHORT).show();
             });
-        }, "notes-import").start();
+        });
     }
 
     private void exportNotes(View exportButton) {
         if (root == null) return;
         exportButton.setEnabled(false);
         final File notesRoot = root;
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             File zipFile = null;
             boolean success = false;
             try {
@@ -2132,7 +2132,7 @@ public class NotesActivity extends Activity {
                 }
                 shareNotesArchive(result);
             });
-        }, "notes-export").start();
+        });
     }
 
     private static void zipNotes(File rootDir, File zipFile) throws IOException {
@@ -2481,7 +2481,7 @@ public class NotesActivity extends Activity {
         if (note == null || !note.isFile() || !NoteStore.isNoteLikeFile(note)) return;
         final String extension = noteExportExtension(note);
         final String mimeType = noteExportMimeType(note);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             File result = null;
             try {
                 File exportDir = new File(getCacheDir(), "notes_export");
@@ -2528,7 +2528,7 @@ public class NotesActivity extends Activity {
                 AppLog.log("NOTES", "note exported file=" + exported.getName());
                 shareExportedNote(exported, mimeType);
             });
-        }, "note-export").start();
+        });
     }
 
     private void shareExportedNote(File exported, String mimeType) {

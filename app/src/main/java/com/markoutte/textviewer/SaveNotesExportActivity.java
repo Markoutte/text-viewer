@@ -85,7 +85,7 @@ public class SaveNotesExportActivity extends Activity {
         }
         final Uri target = data.getData();
         final Uri source = sourceUri;
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             boolean success = false;
             try (InputStream in = getContentResolver().openInputStream(source);
                  OutputStream out = getContentResolver().openOutputStream(target)) {
@@ -139,7 +139,7 @@ public class SaveNotesExportActivity extends Activity {
                         })
                         .show();
             });
-        }, "notes-export-save").start();
+        });
     }
 
     private void clearAllNotes() {

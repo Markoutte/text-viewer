@@ -719,7 +719,7 @@ final class WhisperModels {
                 PillNotifications.LENGTH_SHORT).show());
         AppLog.log("WHISPER", "download start model=" + model.id + " url=" + model.url);
         showDownloadNotification(appContext, model, 0, false, false);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             boolean success = false;
             String error = null;
             File dir = modelsDir(appContext);
@@ -922,7 +922,7 @@ final class WhisperModels {
                 }
                 if (callback != null) callback.onFinished(ok);
             });
-        }, "whisper-model-download").start();
+        });
     }
 
     private static HttpURLConnection openConnection(String urlText, long rangeStart)

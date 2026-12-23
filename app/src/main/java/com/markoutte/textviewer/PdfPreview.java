@@ -590,13 +590,13 @@ final class PdfPreview {
                 session.setPriorityPage(preferredPage - 1);
                 final Session prewarmSession = session;
                 final int prewarmPage = preferredPage;
-                new Thread(() -> {
+                AppExecutors.io().execute(() -> {
                     try {
                         prewarmSession.pageFile(prewarmPage);
                     } catch (Throwable ignored) {
                         // The WebView request will retry rendering if needed.
                     }
-                }, "pdf-page-prewarm").start();
+                });
             }
             final Context appContext = context.getApplicationContext();
             final byte[] sourceData = data;
@@ -607,13 +607,7 @@ final class PdfPreview {
                 final String finalCacheKey = cacheKey;
                 final String finalCacheName = cacheName;
                 final String finalCacheFingerprint = cacheFingerprint;
-                new Thread(() -> {
-                    try {
-                        android.os.Process.setThreadPriority(
-                                android.os.Process.THREAD_PRIORITY_BACKGROUND);
-                    } catch (Throwable ignored) {
-                        // Continue with the default priority if this fails.
-                    }
+                AppExecutors.background().execute(() -> {
                     long textStarted = System.currentTimeMillis();
                     AppLog.log("PDF", "text extraction start");
                     PdfTextExtractor.Document document = null;
@@ -711,7 +705,7 @@ final class PdfPreview {
                     }
                     session.markCacheFinished();
                     session.markTextFinished();
-                }, "pdf-text-extract").start();
+                });
             }
             AppLog.log("PDF", "renderHtml pages=" + limit + " fromCache=" + fromCache
                     + " ms=" + (System.currentTimeMillis() - htmlStarted));

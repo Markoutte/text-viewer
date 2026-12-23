@@ -108,7 +108,7 @@ final class QwenModel {
         WhisperModels.notifyModelsChanged();
         AppLog.log("RSS", "qwen download start url=" + URL);
         tryStartService(app);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             boolean success = false;
             File target = modelFile(app);
             File temp = new File(target.getParentFile(), FILE_NAME + ".tmp");
@@ -187,7 +187,7 @@ final class QwenModel {
             }
             final boolean ok = success;
             if (listener != null) MAIN.post(() -> listener.onFinished(ok));
-        }, "qwen-download").start();
+        });
     }
 
     static boolean deleteModel(Context context) {

@@ -102,7 +102,7 @@ final class DocumentWatcher {
         if (snapshot != null && snapshot.length > MAX_HASH_BYTES) snapshot = null;
         final byte[] snapshotBytes = snapshot;
         final Context appContext = host.appContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             final byte[] snapshotHash = snapshotBytes == null ? null : sha256(snapshotBytes);
             State state = captureDocumentState(
                     appContext, sourceUri, sourceFile,
@@ -117,7 +117,7 @@ final class DocumentWatcher {
                 host.onWatchStateChanged();
                 schedule(WATCH_INTERVAL_MS);
             });
-        }, "document-watch-baseline").start();
+        });
     }
 
     /**
@@ -136,7 +136,7 @@ final class DocumentWatcher {
         final State oldBaseline = baseline;
         final boolean alreadyDetected = changeDetected;
         final Context appContext = host.appContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             final byte[] snapshotHash = snapshotBytes == null ? null : sha256(snapshotBytes);
             State current = captureDocumentState(appContext, null, resolvedFile,
                     !metadataOnly);
@@ -163,7 +163,7 @@ final class DocumentWatcher {
                 host.onWatchStateChanged();
                 if (!finalChanged) schedule(WATCH_INTERVAL_MS);
             });
-        }, "document-watch-rebase").start();
+        });
     }
 
     void schedule(long delayMs) {
@@ -191,7 +191,7 @@ final class DocumentWatcher {
         final State currentBaseline = baseline;
         final Context appContext = host.appContext();
         checkRunning = true;
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             State current = captureDocumentState(
                     appContext, sourceUri, sourceFile, currentBaseline.contentHash != null);
             boolean changed = stateChanged(currentBaseline, current);
@@ -208,7 +208,7 @@ final class DocumentWatcher {
                     schedule(WATCH_INTERVAL_MS);
                 }
             });
-        }, "document-watch-check").start();
+        });
     }
 
     private State captureDocumentState(Context appContext, Uri sourceUri,
