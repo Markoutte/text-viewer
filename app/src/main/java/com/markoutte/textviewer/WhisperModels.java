@@ -1053,6 +1053,6 @@ final class WhisperModels {
     }
 
     private static int color(Activity activity, int resId) {
-        return activity.getResources().getColor(resId);
+        return activity.getColor(resId);
     }
 }

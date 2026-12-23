@@ -11,7 +11,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
@@ -31,8 +30,6 @@ import android.transition.TransitionSet;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.Menu;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -1022,7 +1019,7 @@ public class MainActivity extends NotesActivity {
     }
 
     private int color(int resId) {
-        return getResources().getColor(resId);
+        return getColor(resId);
     }
 
     private int dp(int value) {
@@ -1035,8 +1032,8 @@ public class MainActivity extends NotesActivity {
         list.removeAllViews();
         List<RecentFiles.Entry> entries = RecentFiles.load(this);
         float density = getResources().getDisplayMetrics().density;
-        int primary = getResources().getColor(R.color.text_primary);
-        int secondary = getResources().getColor(R.color.text_secondary);
+        int primary = getColor(R.color.text_primary);
+        int secondary = getColor(R.color.text_secondary);
         int ripple = 0;
         TypedValue rippleValue = new TypedValue();
         if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
@@ -1148,7 +1145,7 @@ public class MainActivity extends NotesActivity {
                 .setIcon(entry.pinned ? R.drawable.ic_pin_off : R.drawable.ic_pin);
         popup.getMenu().add(0, 2, 1, getString(R.string.recent_remove))
                 .setIcon(R.drawable.ic_close);
-        tintMenuIcons(popup);
+        ThemeUtil.tintMenuIcons(this, popup);
         popup.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) {
                 RecentFiles.setPinned(this, entry, !entry.pinned);
@@ -1166,19 +1163,6 @@ public class MainActivity extends NotesActivity {
         popup.show();
     }
 
-    private void tintMenuIcons(PopupMenu popup) {
-        int tint = color(R.color.text_primary);
-        Menu menu = popup.getMenu();
-        for (int i = 0; i < menu.size(); i++) {
-            MenuItem item = menu.getItem(i);
-            Drawable icon = item.getIcon();
-            if (icon != null) {
-                icon = icon.mutate();
-                icon.setTint(tint);
-                item.setIcon(icon);
-            }
-        }
-    }
 
     private void deleteRecentCopyFiles(RecentFiles.Entry entry) {
         if (entry == null) return;

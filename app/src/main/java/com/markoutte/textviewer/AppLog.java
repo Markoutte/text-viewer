@@ -217,7 +217,7 @@ final class AppLog {
         button.setPadding(padding, padding, padding, padding);
         button.setImageResource(iconRes);
         if (tintColorRes != 0) {
-            button.setColorFilter(activity.getResources().getColor(tintColorRes));
+            button.setColorFilter(activity.getColor(tintColorRes));
         }
         button.setContentDescription(activity.getString(descriptionRes));
         TypedValue ripple = new TypedValue();
@@ -257,7 +257,7 @@ final class AppLog {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView titleView = new TextView(activity);
         titleView.setText(R.string.event_log_title);
-        titleView.setTextColor(activity.getResources().getColor(R.color.text_primary));
+        titleView.setTextColor(activity.getColor(R.color.text_primary));
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleView.setSingleLine(true);
@@ -292,7 +292,7 @@ final class AppLog {
         textView.setTextIsSelectable(true);
         textView.setTypeface(Typeface.MONOSPACE);
         textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        textView.setTextColor(activity.getResources().getColor(R.color.text_primary));
+        textView.setTextColor(activity.getColor(R.color.text_primary));
         textView.setPadding(padding, padding, padding, padding);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(textView, new ViewGroup.LayoutParams(

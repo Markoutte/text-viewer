@@ -124,17 +124,16 @@ final class PreviewHtml {
     }
 
     static String docx(String contentHtml, boolean dark) {
-        StringBuilder html = new StringBuilder(contentHtml.length() + 2048);
-        head(html, dark, "mode-docx");
-        html.append(contentHtml)
-                .append("<script src=\"fb2.js\"></script>")
-                .append("</body></html>");
-        return html.toString();
+        return documentPreview(contentHtml, dark, "mode-docx");
     }
 
     static String rtf(String contentHtml, boolean dark) {
+        return documentPreview(contentHtml, dark, "mode-rtf");
+    }
+
+    private static String documentPreview(String contentHtml, boolean dark, String mode) {
         StringBuilder html = new StringBuilder(contentHtml.length() + 2048);
-        head(html, dark, "mode-rtf");
+        head(html, dark, mode);
         html.append(contentHtml)
                 .append("<script src=\"fb2.js\"></script>")
                 .append("</body></html>");

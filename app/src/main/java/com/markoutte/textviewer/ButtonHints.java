@@ -335,7 +335,7 @@ final class ButtonHints {
         FrameLayout circle = new FrameLayout(activity);
         GradientDrawable circleBackground = new GradientDrawable();
         circleBackground.setShape(GradientDrawable.OVAL);
-        circleBackground.setColor(activity.getResources().getColor(R.color.surface));
+        circleBackground.setColor(activity.getColor(R.color.surface));
         circleBackground.setStroke(dp(activity, 1),
                 dark ? 0x33FFFFFF : 0x1F000000);
         circle.setBackground(circleBackground);
@@ -358,7 +358,7 @@ final class ButtonHints {
         } else {
             TextView letter = new TextView(activity);
             letter.setText(description.substring(0, 1).toUpperCase());
-            letter.setTextColor(activity.getResources().getColor(R.color.text_primary));
+            letter.setTextColor(activity.getColor(R.color.text_primary));
             letter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f);
             letter.setGravity(Gravity.CENTER);
             circle.addView(letter, new FrameLayout.LayoutParams(
@@ -369,7 +369,7 @@ final class ButtonHints {
 
         TextView pill = new TextView(activity);
         pill.setText(description);
-        pill.setTextColor(activity.getResources().getColor(R.color.text_primary));
+        pill.setTextColor(activity.getColor(R.color.text_primary));
         pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         pill.setGravity(Gravity.CENTER);
         pill.setMaxLines(3);
@@ -378,10 +378,10 @@ final class ButtonHints {
                 dp(activity, 20), dp(activity, 10));
         GradientDrawable pillBackground = new GradientDrawable();
         pillBackground.setColor(withAlpha(
-                activity.getResources().getColor(R.color.surface), 0xF2));
+                activity.getColor(R.color.surface), 0xF2));
         pillBackground.setCornerRadius(dp(activity, 24));
         pillBackground.setStroke(dp(activity, 1),
-                activity.getResources().getColor(R.color.divider));
+                activity.getColor(R.color.divider));
         pill.setBackground(pillBackground);
         pill.setElevation(dp(activity, 6));
         int maxWidth = (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.8f);

@@ -1206,7 +1206,7 @@ public class ViewerActivity extends Activity {
                 draftFile = new File(path);
                 ACTIVE_DRAFTS.add(draftFile.getAbsolutePath());
                 try (InputStream input = new FileInputStream(draftFile)) {
-                    restoredDraft = new String(readAll(input, 16 * 1024 * 1024),
+                    restoredDraft = new String(Util.readAll(input, 16 * 1024 * 1024),
                             StandardCharsets.UTF_8);
                     restoredEditing = savedInstanceState.getBoolean("draft_editing");
                     restoredSourceHash = savedInstanceState.getByteArray("draft_source_hash");
@@ -12988,31 +12988,6 @@ public class ViewerActivity extends Activity {
         return file != null && NewDocument.isTemporaryFile(this, file) ? file : null;
     }
 
-    private static byte[] readAll(InputStream input, int limit) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int n;
-        while ((n = input.read(buffer)) != -1) {
-            if (out.size() + n > limit) throw new IOException("File exceeds the size limit");
-            out.write(buffer, 0, n);
-        }
-        return out.toByteArray();
-    }
-
-    private static boolean matches(InputStream input, byte[] expected) throws IOException {
-        byte[] buffer = new byte[8192];
-        int offset = 0;
-        int n;
-        while ((n = input.read(buffer)) != -1) {
-            if (n > expected.length - offset) return false;
-            for (int i = 0; i < n; i++) {
-                if (buffer[i] != expected[offset + i]) return false;
-            }
-            offset += n;
-        }
-        return offset == expected.length;
-    }
-
     private static byte[] sha256(byte[] input) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(input);
@@ -13069,7 +13044,7 @@ public class ViewerActivity extends Activity {
                 if (targetIsSource) {
                     if (target != null) {
                         try (InputStream input = getContentResolver().openInputStream(source)) {
-                            if (input == null || !matches(input, original.originalBytes)) {
+                            if (input == null || !Util.contentEquals(input, original.originalBytes)) {
                                 conflict = true;
                             }
                         } catch (Exception readError) {
@@ -14079,24 +14054,11 @@ public class ViewerActivity extends Activity {
                 .setEnabled(loaded != null && !loading);
         popup.getMenu().findItem(R.id.action_share)
                 .setVisible(loaded != null && !loaded.isBinary());
-        tintMenuIcons(popup);
+        ThemeUtil.tintMenuIcons(this, popup);
         popup.setOnMenuItemClickListener(item -> handleMenuAction(item.getItemId()));
         popup.show();
     }
 
-    private void tintMenuIcons(PopupMenu popup) {
-        int tint = color(R.color.text_primary);
-        Menu menu = popup.getMenu();
-        for (int i = 0; i < menu.size(); i++) {
-            MenuItem item = menu.getItem(i);
-            Drawable icon = item.getIcon();
-            if (icon != null) {
-                icon = icon.mutate();
-                icon.setTint(tint);
-                item.setIcon(icon);
-            }
-        }
-    }
 
     private boolean handleMenuAction(int id) {
         if (id == R.id.action_new_document) {
@@ -16239,6 +16201,6 @@ public class ViewerActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private int color(int resourceId) {
-        return getResources().getColor(resourceId);
+        return getColor(resourceId);
     }
 }

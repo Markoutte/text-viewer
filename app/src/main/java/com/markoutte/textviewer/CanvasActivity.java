@@ -128,7 +128,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         };
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(getResources().getColor(R.color.background));
+        root.setBackgroundColor(getColor(R.color.background));
 
         canvas = new InfiniteCanvasView(this);
         canvas.setListener(this);
@@ -291,7 +291,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     }
 
     private int color(int resourceId) {
-        return getResources().getColor(resourceId);
+        return getColor(resourceId);
     }
 
     private ImageButton makeButton(int iconRes, int descriptionRes,

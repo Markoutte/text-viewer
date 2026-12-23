@@ -83,7 +83,7 @@ final class AudioNoteView extends View {
         boolean dark = ThemeUtil.isNight(context);
         int foreground = dark ? Color.WHITE : Color.parseColor("#1C1C1E");
         int iconColor = dark ? Color.parseColor("#121212") : Color.WHITE;
-        fillPaint.setColor(context.getResources().getColor(R.color.surface));
+        fillPaint.setColor(context.getColor(R.color.surface));
         fillPaint.setStyle(Paint.Style.FILL);
         progressPaint.setColor((foreground & 0x00FFFFFF) | ((dark ? 0x33 : 0x22) << 24));
         progressPaint.setStyle(Paint.Style.FILL);
@@ -101,7 +101,7 @@ final class AudioNoteView extends View {
         iconPaint.setColor(iconColor);
         iconPaint.setStyle(Paint.Style.FILL);
         foregroundColor = foreground;
-        accentColor = context.getResources().getColor(R.color.accent);
+        accentColor = context.getColor(R.color.accent);
         Drawable icon = context.getDrawable(R.drawable.ic_transcribe);
         transcribeIcon = icon == null ? null : icon.mutate();
         if (transcribeIcon != null) {
@@ -193,7 +193,9 @@ final class AudioNoteView extends View {
     }
 
     private float sp(float value) {
-        return value * getResources().getDisplayMetrics().scaledDensity;
+        return android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP, value,
+                getResources().getDisplayMetrics());
     }
 
     private static float[] parseWaveform(CommentAudio audio) {

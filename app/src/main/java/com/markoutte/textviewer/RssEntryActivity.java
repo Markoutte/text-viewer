@@ -1285,6 +1285,6 @@ public class RssEntryActivity extends Activity {
     }
 
     private int color(int res) {
-        return getResources().getColor(res);
+        return getColor(res);
     }
 }

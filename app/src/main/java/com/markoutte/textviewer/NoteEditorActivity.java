@@ -104,7 +104,7 @@ public class NoteEditorActivity extends Activity {
         settings.setBuiltInZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(true);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        webView.setBackgroundColor(getResources().getColor(R.color.background));
+        webView.setBackgroundColor(getColor(R.color.background));
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -181,7 +181,7 @@ public class NoteEditorActivity extends Activity {
                                  String command) {
         ImageButton button = new ImageButton(this);
         button.setImageResource(iconRes);
-        button.setColorFilter(getResources().getColor(R.color.text_primary));
+        button.setColorFilter(getColor(R.color.text_primary));
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int padding = dp(9);
         button.setPadding(padding, padding, padding, padding);

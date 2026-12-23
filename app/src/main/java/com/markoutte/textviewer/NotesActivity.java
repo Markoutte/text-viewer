@@ -2848,7 +2848,7 @@ public class NotesActivity extends Activity {
     }
 
     private int color(int resId) {
-        return getResources().getColor(resId);
+        return getColor(resId);
     }
 
     private int dp(int value) {

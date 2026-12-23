@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.net.HttpURLConnection;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -258,6 +257,7 @@ final class RssFetcher {
             if (REFRESH_WORKER.get() && CANCELLED.get()) {
                 throw new IOException("Cancelled");
             }
+            requireHttpUrl(current);
             HttpURLConnection connection = (HttpURLConnection) current.openConnection();
             if (REFRESH_WORKER.get()) ACTIVE_REFRESH_CONNECTIONS.add(connection);
             connection.setInstanceFollowRedirects(false);
@@ -300,28 +300,36 @@ final class RssFetcher {
         throw new IOException("Too many redirects");
     }
 
+    private static void requireHttpUrl(URL url) throws IOException {
+        String protocol = url == null ? null : url.getProtocol();
+        if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+            throw new IOException("Unsupported URL scheme");
+        }
+    }
+
     static byte[] download(String url, String accept, int maxBytes) throws IOException {
         HttpURLConnection connection = openConnection(url, accept);
         try {
-            InputStream input = connection.getInputStream();
+            InputStream raw = connection.getInputStream();
             String encoding = connection.getContentEncoding();
             if (encoding != null && encoding.toLowerCase(Locale.US).contains("gzip")) {
-                input = new GZIPInputStream(input);
+                raw = new GZIPInputStream(raw);
             }
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            byte[] buffer = new byte[16384];
-            int read;
-            int total = 0;
-            while ((read = input.read(buffer)) != -1) {
-                if (REFRESH_WORKER.get() && CANCELLED.get()) {
-                    throw new IOException("Cancelled");
+            try (InputStream input = raw) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[16384];
+                int read;
+                int total = 0;
+                while ((read = input.read(buffer)) != -1) {
+                    if (REFRESH_WORKER.get() && CANCELLED.get()) {
+                        throw new IOException("Cancelled");
+                    }
+                    total += read;
+                    if (total > maxBytes) throw new IOException("Response too large");
+                    output.write(buffer, 0, read);
                 }
-                total += read;
-                if (total > maxBytes) throw new IOException("Response too large");
-                output.write(buffer, 0, read);
+                return output.toByteArray();
             }
-            input.close();
-            return output.toByteArray();
         } finally {
             if (REFRESH_WORKER.get()) ACTIVE_REFRESH_CONNECTIONS.remove(connection);
             connection.disconnect();

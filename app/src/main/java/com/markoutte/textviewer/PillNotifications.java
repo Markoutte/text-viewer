@@ -893,7 +893,7 @@ final class PillNotifications {
     private static TextView createReusedTextView(Activity activity, String message) {
         TextView text = new TextView(activity);
         text.setText(message);
-        text.setTextColor(activity.getResources().getColor(R.color.text_primary));
+        text.setTextColor(activity.getColor(R.color.text_primary));
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         text.setGravity(Gravity.CENTER);
         text.setMaxLines(4);
@@ -1198,7 +1198,7 @@ final class PillNotifications {
     private static TextView createOverlayTextView(Activity activity, String message) {
         TextView text = new TextView(activity);
         text.setText(message);
-        text.setTextColor(activity.getResources().getColor(R.color.text_primary));
+        text.setTextColor(activity.getColor(R.color.text_primary));
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         text.setGravity(Gravity.CENTER);
         text.setMaxLines(4);

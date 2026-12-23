@@ -91,7 +91,7 @@ public class ProcessingProgressView extends View {
         title = context.getString(R.string.processing);
         reason = context.getString(R.string.processing_reason);
 
-        int baseGray = getResources().getColor(R.color.text_secondary);
+        int baseGray = getContext().getColor(R.color.text_secondary);
         collapsedColor = Color.argb(238, Color.red(baseGray),
                 Color.green(baseGray), Color.blue(baseGray));
         expandedColor = Color.argb(255,

@@ -135,8 +135,22 @@ final class RssStore {
     }
 
     static File faviconFile(Context context, String name) {
-        if (name == null || name.trim().isEmpty()) return null;
-        return new File(faviconDir(context), name.trim());
+        if (name == null) return null;
+        String trimmed = name.trim();
+        if (trimmed.isEmpty() || trimmed.contains("/") || trimmed.contains("\\")
+                || trimmed.contains("..") || trimmed.contains("\0")) {
+            return null;
+        }
+        File dir = faviconDir(context);
+        File file = new File(dir, trimmed);
+        try {
+            String dirPath = dir.getCanonicalPath();
+            String filePath = file.getCanonicalPath();
+            if (!filePath.startsWith(dirPath + File.separator)) return null;
+        } catch (Exception ignored) {
+            return null;
+        }
+        return file;
     }
 
     static String normalizeUrl(String raw) {

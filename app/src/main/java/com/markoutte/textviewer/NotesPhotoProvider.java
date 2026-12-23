@@ -11,6 +11,7 @@ import android.provider.OpenableColumns;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.util.List;
 
 /** Read/write content provider for temporary camera photos. */
@@ -121,6 +122,15 @@ public class NotesPhotoProvider extends ContentProvider {
             dir.mkdirs();
         }
         File file = new File(dir, name);
+        try {
+            String dirPath = dir.getCanonicalPath();
+            String filePath = file.getCanonicalPath();
+            if (!filePath.startsWith(dirPath + File.separator)) {
+                throw new FileNotFoundException("Invalid photo file");
+            }
+        } catch (IOException e) {
+            throw new FileNotFoundException("Invalid photo path");
+        }
         if (!forWrite && !file.isFile()) {
             throw new FileNotFoundException("Photo not found");
         }

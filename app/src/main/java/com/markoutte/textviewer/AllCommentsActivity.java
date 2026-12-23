@@ -175,8 +175,8 @@ public class AllCommentsActivity extends Activity {
         if (activity == null || list == null) return;
         list.removeAllViews();
         float density = activity.getResources().getDisplayMetrics().density;
-        int textPrimary = activity.getResources().getColor(R.color.text_primary);
-        int textSecondary = activity.getResources().getColor(R.color.text_secondary);
+        int textPrimary = activity.getColor(R.color.text_primary);
+        int textSecondary = activity.getColor(R.color.text_secondary);
         List<CommentStore.DocumentComments> documents = CommentStore.loadAll(activity);
         String lowerQuery = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         boolean filtered = documentKeyFilter != null && !documentKeyFilter.isEmpty();

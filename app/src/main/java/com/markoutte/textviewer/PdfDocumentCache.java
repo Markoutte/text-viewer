@@ -555,7 +555,7 @@ final class PdfDocumentCache {
         root.setPadding(pad, dp(activity, 14), pad, dp(activity, 6));
 
         final TextView totalView = new TextView(activity);
-        totalView.setTextColor(activity.getResources().getColor(R.color.text_secondary));
+        totalView.setTextColor(activity.getColor(R.color.text_secondary));
         totalView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         totalView.setPadding(0, 0, 0, dp(activity, 8));
         root.addView(totalView, new LinearLayout.LayoutParams(
@@ -613,10 +613,10 @@ final class PdfDocumentCache {
         Button clearButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
         if (clearButton != null) clearButton.setEnabled(!entries.isEmpty());
 
-        int primary = activity.getResources().getColor(R.color.text_primary);
-        int secondary = activity.getResources().getColor(R.color.text_secondary);
-        int accent = activity.getResources().getColor(R.color.accent);
-        int divider = activity.getResources().getColor(R.color.divider);
+        int primary = activity.getColor(R.color.text_primary);
+        int secondary = activity.getColor(R.color.text_secondary);
+        int accent = activity.getColor(R.color.accent);
+        int divider = activity.getColor(R.color.divider);
         if (entries.isEmpty()) {
             TextView empty = new TextView(activity);
             empty.setText(R.string.cached_data_empty);

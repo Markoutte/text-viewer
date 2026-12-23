@@ -78,8 +78,8 @@ final class DrumDateTimePicker extends View {
         rowHeight = 44f * density;
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
 
-        int primary = context.getResources().getColor(R.color.text_primary);
-        int secondary = context.getResources().getColor(R.color.text_secondary);
+        int primary = context.getColor(R.color.text_primary);
+        int secondary = context.getColor(R.color.text_secondary);
         centerPaint.setColor(primary);
         centerPaint.setTextAlign(Paint.Align.CENTER);
         centerPaint.setTextSize(19f * scaledDensity);
@@ -92,7 +92,7 @@ final class DrumDateTimePicker extends View {
         separatorPaint.setTextAlign(Paint.Align.CENTER);
         separatorPaint.setTextSize(19f * scaledDensity);
         separatorPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        bandPaint.setColor(context.getResources().getColor(R.color.code_bg));
+        bandPaint.setColor(context.getColor(R.color.code_bg));
         bandPaint.setStyle(Paint.Style.FILL);
         setFocusable(true);
         setClickable(true);
