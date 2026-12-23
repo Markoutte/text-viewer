@@ -1,5 +1,8 @@
 package com.markoutte.textviewer;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
@@ -16,6 +19,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -43,7 +47,13 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     private ImageButton redoButton;
     private ImageButton finishVectorButton;
     private ImageButton colorButton;
+    private LinearLayout toolDock;
+    private ImageButton toolDockCurrent;
+    private boolean toolPickerExpanded;
+    private ValueAnimator toolDockAnimator;
     private final Map<InfiniteCanvasView.Tool, ImageButton> toolButtons = new LinkedHashMap<>();
+    private final Map<InfiniteCanvasView.Tool, Integer> toolIconResources = new LinkedHashMap<>();
+    private final Map<InfiniteCanvasView.Tool, Integer> toolColors = new LinkedHashMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int currentColor;
     private File noteFile;
@@ -65,10 +75,14 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
             finish();
             return;
         }
-        currentColor = getResources().getColor(R.color.text_primary);
+        int defaultInk = color(R.color.text_primary);
+        for (InfiniteCanvasView.Tool value : InfiniteCanvasView.Tool.values()) {
+            toolColors.put(value, value == InfiniteCanvasView.Tool.HIGHLIGHTER
+                    ? 0xFFFFEB3B : defaultInk);
+        }
+        currentColor = toolColors.get(InfiniteCanvasView.Tool.PEN);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(getResources().getColor(R.color.background));
 
         LinearLayout topBar = new LinearLayout(this);
@@ -107,53 +121,67 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                 v -> exportSvg());
         exportButton.setColorFilter(color(R.color.text_secondary));
         topBar.addView(exportButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        root.addView(topBar, new LinearLayout.LayoutParams(
+        LinearLayout topContainer = new LinearLayout(this);
+        topContainer.setOrientation(LinearLayout.VERTICAL);
+        topContainer.setBackgroundColor(color(R.color.background));
+        topContainer.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-
         View topDivider = new View(this);
         topDivider.setBackgroundColor(color(R.color.divider));
-        root.addView(topDivider, new LinearLayout.LayoutParams(
+        topContainer.addView(topDivider, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         canvas = new InfiniteCanvasView(this);
         canvas.setListener(this);
         canvas.setColor(currentColor);
-        root.addView(canvas, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(canvas, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(topContainer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP));
 
-        View bottomDivider = new View(this);
-        bottomDivider.setBackgroundColor(color(R.color.divider));
-        root.addView(bottomDivider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 1));
-
-        LinearLayout bottomBar = new LinearLayout(this);
-        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
-        bottomBar.setBackgroundColor(getResources().getColor(R.color.background));
-        addToolButton(bottomBar, InfiniteCanvasView.Tool.PAN, R.drawable.ic_canvas_pan,
-                R.string.canvas_pan, v -> selectTool(InfiniteCanvasView.Tool.PAN));
-        addToolButton(bottomBar, InfiniteCanvasView.Tool.PEN, R.drawable.ic_canvas_pen,
-                R.string.canvas_pen, v -> selectTool(InfiniteCanvasView.Tool.PEN));
-        addToolButton(bottomBar, InfiniteCanvasView.Tool.PENCIL, R.drawable.ic_edit,
-                R.string.canvas_pencil, v -> selectTool(InfiniteCanvasView.Tool.PENCIL));
-        addToolButton(bottomBar, InfiniteCanvasView.Tool.HIGHLIGHTER,
-                R.drawable.ic_canvas_highlighter, R.string.canvas_highlighter,
-                v -> selectTool(InfiniteCanvasView.Tool.HIGHLIGHTER));
-        addToolButton(bottomBar, InfiniteCanvasView.Tool.ERASER,
-                R.drawable.ic_canvas_eraser, R.string.canvas_eraser,
-                v -> selectTool(InfiniteCanvasView.Tool.ERASER));
-        addToolButton(bottomBar, InfiniteCanvasView.Tool.SHAPE, R.drawable.ic_canvas_shapes,
-                R.string.canvas_shapes, v -> showShapeDialog());
-        addToolButton(bottomBar, InfiniteCanvasView.Tool.VECTOR, R.drawable.ic_canvas_vector,
-                R.string.canvas_vector, v -> selectTool(InfiniteCanvasView.Tool.VECTOR));
-        addToolButton(bottomBar, InfiniteCanvasView.Tool.TEXT, R.drawable.ic_canvas_text,
-                R.string.canvas_text, v -> selectTool(InfiniteCanvasView.Tool.TEXT));
-        root.addView(bottomBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        toolDock = new LinearLayout(this);
+        toolDock.setOrientation(LinearLayout.HORIZONTAL);
+        toolDock.setGravity(Gravity.CENTER_VERTICAL);
+        toolDock.setClipChildren(true);
+        toolDock.setClipToPadding(false);
+        toolDock.setElevation(dp(4));
+        GradientDrawable dockBackground = new GradientDrawable();
+        dockBackground.setShape(GradientDrawable.RECTANGLE);
+        dockBackground.setCornerRadius(dp(22));
+        dockBackground.setColor(color(R.color.code_bg));
+        toolDock.setBackground(dockBackground);
+        toolDockCurrent = makeButton(R.drawable.ic_canvas_pen, R.string.canvas_pen,
+                v -> onCurrentToolClicked());
+        toolDockCurrent.setPadding(dp(10), dp(10), dp(10), dp(10));
+        toolDock.addView(toolDockCurrent, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        addToolButton(toolDock, InfiniteCanvasView.Tool.PAN, R.drawable.ic_canvas_pan,
+                R.string.canvas_pan);
+        addToolButton(toolDock, InfiniteCanvasView.Tool.PEN, R.drawable.ic_canvas_pen,
+                R.string.canvas_pen);
+        addToolButton(toolDock, InfiniteCanvasView.Tool.PENCIL, R.drawable.ic_edit,
+                R.string.canvas_pencil);
+        addToolButton(toolDock, InfiniteCanvasView.Tool.HIGHLIGHTER,
+                R.drawable.ic_canvas_highlighter, R.string.canvas_highlighter);
+        addToolButton(toolDock, InfiniteCanvasView.Tool.ERASER,
+                R.drawable.ic_canvas_eraser, R.string.canvas_eraser);
+        addToolButton(toolDock, InfiniteCanvasView.Tool.SHAPE, R.drawable.ic_canvas_shapes,
+                R.string.canvas_shapes);
+        addToolButton(toolDock, InfiniteCanvasView.Tool.VECTOR, R.drawable.ic_canvas_vector,
+                R.string.canvas_vector);
+        addToolButton(toolDock, InfiniteCanvasView.Tool.TEXT, R.drawable.ic_canvas_text,
+                R.string.canvas_text);
+        FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44),
+                Gravity.BOTTOM | Gravity.START);
+        dockParams.leftMargin = dp(16);
+        dockParams.bottomMargin = dp(16);
+        root.addView(toolDock, dockParams);
 
         setContentView(root);
         loadNote();
         selectTool(InfiniteCanvasView.Tool.PEN);
+        applyCollapsedToolDock();
         updateUndoRedo();
     }
 
@@ -182,23 +210,215 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         return button;
     }
 
-    private void addToolButton(LinearLayout bar, InfiniteCanvasView.Tool tool,
-                               int iconRes, int descriptionRes,
-                               View.OnClickListener listener) {
-        ImageButton button = makeButton(iconRes, descriptionRes, listener);
+    private void addToolButton(LinearLayout dock, final InfiniteCanvasView.Tool tool,
+                               int iconRes, int descriptionRes) {
+        ImageButton button = makeButton(iconRes, descriptionRes,
+                v -> onToolButtonClicked(tool));
         toolButtons.put(tool, button);
-        bar.addView(button, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        toolIconResources.put(tool, iconRes);
+        dock.addView(button, new LinearLayout.LayoutParams(dp(44), dp(44)));
+    }
+
+    private void onCurrentToolClicked() {
+        if (toolPickerExpanded) {
+            collapseToolDock();
+        } else {
+            expandToolDock();
+        }
+    }
+
+    private void onToolButtonClicked(InfiniteCanvasView.Tool tool) {
+        if (!toolPickerExpanded) return;
+        if (tool == InfiniteCanvasView.Tool.SHAPE) {
+            showShapeDialog();
+            return;
+        }
+        selectTool(tool);
+        collapseToolDock();
     }
 
     private void selectTool(InfiniteCanvasView.Tool tool) {
-        canvas.setTool(tool);
-        for (Map.Entry<InfiniteCanvasView.Tool, ImageButton> entry : toolButtons.entrySet()) {
-            boolean active = entry.getKey() == tool;
-            entry.getValue().setColorFilter(color(active
-                    ? R.color.accent : R.color.text_secondary));
-            entry.getValue().setAlpha(active ? 1f : 0.8f);
+        InfiniteCanvasView.Tool previous = canvas.getTool();
+        if (previous != null) {
+            toolColors.put(previous, currentColor);
         }
+        canvas.setTool(tool);
+        Integer saved = toolColors.get(tool);
+        if (saved != null) currentColor = saved;
+        canvas.setColor(currentColor);
+        if (colorButton != null) colorButton.setColorFilter(currentColor);
+        updateToolButtonAppearance();
         updateVectorFinish();
+    }
+
+    private void updateToolButtonAppearance() {
+        InfiniteCanvasView.Tool active = canvas == null ? null : canvas.getTool();
+        int fallback = color(R.color.text_primary);
+        for (Map.Entry<InfiniteCanvasView.Tool, ImageButton> entry : toolButtons.entrySet()) {
+            ImageButton button = entry.getValue();
+            Integer toolColor = toolColors.get(entry.getKey());
+            button.setColorFilter(toolColor != null ? toolColor : fallback);
+        }
+        if (toolDockCurrent != null && active != null) {
+            Integer activeColor = toolColors.get(active);
+            toolDockCurrent.setColorFilter(activeColor != null ? activeColor : fallback);
+            Integer iconRes = toolIconResources.get(active);
+            if (iconRes != null) toolDockCurrent.setImageResource(iconRes);
+            ImageButton activeButton = toolButtons.get(active);
+            if (activeButton != null && activeButton.getContentDescription() != null) {
+                toolDockCurrent.setContentDescription(activeButton.getContentDescription());
+            }
+        }
+    }
+
+    private void setCurrentToolDockBackground(boolean expanded) {
+        if (toolDockCurrent == null) return;
+        if (!expanded) {
+            toolDockCurrent.setBackground(null);
+            return;
+        }
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(color(R.color.canvas_dock_circle));
+        toolDockCurrent.setBackground(circle);
+    }
+
+    private void applyCollapsedToolDock() {
+        cancelToolDockAnimator();
+        toolPickerExpanded = false;
+        setCurrentToolDockBackground(false);
+        if (toolDockCurrent != null) {
+            toolDockCurrent.setVisibility(View.VISIBLE);
+            toolDockCurrent.setAlpha(1f);
+            toolDockCurrent.getLayoutParams().width = dp(44);
+            toolDockCurrent.setLayoutParams(toolDockCurrent.getLayoutParams());
+        }
+        int full = dp(44);
+        for (ImageButton button : toolButtons.values()) {
+            ViewGroup.LayoutParams params = button.getLayoutParams();
+            button.setVisibility(View.GONE);
+            button.setAlpha(0f);
+            params.width = 0;
+            button.setLayoutParams(params);
+        }
+    }
+
+    private void expandToolDock() {
+        if (toolDock == null || toolPickerExpanded) return;
+        cancelToolDockAnimator();
+        toolPickerExpanded = true;
+        setCurrentToolDockBackground(true);
+        final int full = dp(44);
+        final List<ImageButton> tools = new ArrayList<>(toolButtons.values());
+        for (ImageButton button : tools) {
+            ViewGroup.LayoutParams params = button.getLayoutParams();
+            button.setVisibility(View.VISIBLE);
+            button.setAlpha(0f);
+            params.width = 0;
+            button.setLayoutParams(params);
+        }
+        final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(180L);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            float fraction = (Float) animation.getAnimatedValue();
+            int width = Math.round(full * fraction);
+            for (ImageButton button : tools) {
+                ViewGroup.LayoutParams params = button.getLayoutParams();
+                if (params.width != width) {
+                    params.width = width;
+                    button.setLayoutParams(params);
+                }
+                button.setAlpha(fraction);
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (toolDockAnimator != animator) return;
+                toolDockAnimator = null;
+                if (!toolPickerExpanded) return;
+                for (ImageButton button : tools) {
+                    ViewGroup.LayoutParams params = button.getLayoutParams();
+                    params.width = full;
+                    button.setLayoutParams(params);
+                    button.setAlpha(1f);
+                }
+            }
+        });
+        toolDockAnimator = animator;
+        animator.start();
+    }
+
+    private void collapseToolDock() {
+        if (toolDock == null || !toolPickerExpanded) return;
+        cancelToolDockAnimator();
+        toolPickerExpanded = false;
+        setCurrentToolDockBackground(false);
+        final List<ImageButton> shrinking = new ArrayList<>();
+        final List<Integer> startWidths = new ArrayList<>();
+        final List<Float> startAlphas = new ArrayList<>();
+        for (ImageButton button : toolButtons.values()) {
+            ViewGroup.LayoutParams params = button.getLayoutParams();
+            if (button.getVisibility() != View.VISIBLE || params.width <= 0) continue;
+            shrinking.add(button);
+            startWidths.add(params.width);
+            startAlphas.add(button.getAlpha());
+        }
+        if (shrinking.isEmpty()) {
+            applyCollapsedToolDock();
+            return;
+        }
+        final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(170L);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            float fraction = (Float) animation.getAnimatedValue();
+            float remaining = 1f - fraction;
+            for (int i = 0; i < shrinking.size(); i++) {
+                ImageButton button = shrinking.get(i);
+                ViewGroup.LayoutParams params = button.getLayoutParams();
+                int width = Math.round(startWidths.get(i) * remaining);
+                if (params.width != width) {
+                    params.width = width;
+                    button.setLayoutParams(params);
+                }
+                button.setAlpha(startAlphas.get(i) * remaining);
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (toolDockAnimator != animator) return;
+                toolDockAnimator = null;
+                for (ImageButton button : shrinking) {
+                    ViewGroup.LayoutParams params = button.getLayoutParams();
+                    params.width = 0;
+                    button.setLayoutParams(params);
+                    button.setAlpha(0f);
+                    button.setVisibility(View.GONE);
+                }
+                for (ImageButton button : toolButtons.values()) {
+                    if (button.getVisibility() != View.GONE) {
+                        button.setVisibility(View.GONE);
+                        button.setAlpha(0f);
+                        ViewGroup.LayoutParams params = button.getLayoutParams();
+                        params.width = 0;
+                        button.setLayoutParams(params);
+                    }
+                }
+            }
+        });
+        toolDockAnimator = animator;
+        animator.start();
+    }
+
+    private void cancelToolDockAnimator() {
+        if (toolDockAnimator != null) {
+            ValueAnimator animator = toolDockAnimator;
+            toolDockAnimator = null;
+            animator.cancel();
+        }
     }
 
     private void updateVectorFinish() {
@@ -321,6 +541,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                     R.color.text_secondary, () -> {
                         canvas.setShapeKind(chosen);
                         selectTool(InfiniteCanvasView.Tool.SHAPE);
+                        if (toolPickerExpanded) collapseToolDock();
                     }));
         }
         IconMenu.showChoices(this, getString(R.string.canvas_shapes),
@@ -333,6 +554,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                 0xFFE53935,
                 0xFF1E88E5,
                 0xFF43A047,
+                0xFFFFEB3B,
                 0xFFFB8C00,
                 0xFF8E24AA
         };
@@ -350,9 +572,14 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
             swatch.setBackground(shape);
             swatch.setClickable(true);
             swatch.setOnClickListener(v -> {
+                InfiniteCanvasView.Tool active = canvas.getTool();
+                if (active != null) {
+                    toolColors.put(active, swatchColor);
+                }
                 currentColor = swatchColor;
                 canvas.setColor(swatchColor);
                 colorButton.setColorFilter(swatchColor);
+                updateToolButtonAppearance();
                 if (holder[0] != null) holder[0].dismiss();
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(40), dp(40));

@@ -32,4 +32,5 @@
     <color name="reminder_border">#FFE2BD45</color>
     <color name="reminder_text">#FF4A3B00</color>
     <color name="reminder_button_bg">#FFFFE79A</color>
+    <color name="canvas_dock_circle">#FFE6E6E2</color>
 </resources>

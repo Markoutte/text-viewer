@@ -13874,8 +13874,23 @@ public class ViewerActivity extends Activity {
                 .setEnabled(loaded != null && !loading);
         popup.getMenu().findItem(R.id.action_share)
                 .setVisible(loaded != null && !loaded.isBinary());
+        tintMenuIcons(popup);
         popup.setOnMenuItemClickListener(item -> handleMenuAction(item.getItemId()));
         popup.show();
+    }
+
+    private void tintMenuIcons(PopupMenu popup) {
+        int tint = color(R.color.text_primary);
+        Menu menu = popup.getMenu();
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            Drawable icon = item.getIcon();
+            if (icon != null) {
+                icon = icon.mutate();
+                icon.setTint(tint);
+                item.setIcon(icon);
+            }
+        }
     }
 
     private boolean handleMenuAction(int id) {

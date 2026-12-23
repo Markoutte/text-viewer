@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
@@ -30,6 +31,8 @@ import android.transition.TransitionSet;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -1145,6 +1148,7 @@ public class MainActivity extends NotesActivity {
                 .setIcon(entry.pinned ? R.drawable.ic_pin_off : R.drawable.ic_pin);
         popup.getMenu().add(0, 2, 1, getString(R.string.recent_remove))
                 .setIcon(R.drawable.ic_close);
+        tintMenuIcons(popup);
         popup.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) {
                 RecentFiles.setPinned(this, entry, !entry.pinned);
@@ -1160,6 +1164,20 @@ public class MainActivity extends NotesActivity {
             return false;
         });
         popup.show();
+    }
+
+    private void tintMenuIcons(PopupMenu popup) {
+        int tint = color(R.color.text_primary);
+        Menu menu = popup.getMenu();
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            Drawable icon = item.getIcon();
+            if (icon != null) {
+                icon = icon.mutate();
+                icon.setTint(tint);
+                item.setIcon(icon);
+            }
+        }
     }
 
     private void deleteRecentCopyFiles(RecentFiles.Entry entry) {
