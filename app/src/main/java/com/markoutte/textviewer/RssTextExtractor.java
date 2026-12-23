@@ -12,7 +12,12 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.Charset;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -112,6 +117,18 @@ final class RssTextExtractor {
     private static final Pattern BLOCK_BREAK = Pattern.compile(
             "(?i)</?(?:p|div|section|article|main|li|ul|ol|h[1-6]|tr|table|blockquote|pre)"
                     + "\\b[^>]*>|<br\\s*/?>");
+    private static final Pattern HTML_COMMENT_PATTERN = Pattern.compile("(?is)<!--.*?-->");
+    private static final Pattern ANY_TAG_PATTERN = Pattern.compile("<[^>]+>");
+    private static final Pattern HORIZONTAL_SPACE_PATTERN = Pattern.compile("[ \\t]+");
+    private static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s+");
+    private static final Pattern TAG_NAME_PATTERN = Pattern.compile(
+            "(?is)^<\\s*([a-zA-Z][a-zA-Z0-9]*)");
+    private static final Set<String> ALLOWED_SANITIZED_TAGS = new HashSet<>(Arrays.asList(
+            "h1", "h2", "h3", "h4", "h5", "h6", "p", "br", "hr", "ul", "ol", "li",
+            "blockquote", "pre", "code", "strong", "em", "b", "i", "u", "s", "del",
+            "figure", "figcaption", "table", "thead", "tbody", "tr", "th", "td", "div",
+            "span", "a", "img", "sup", "sub", "mark", "small"));
+    private static final Map<String, Pattern[]> TAG_PATTERN_CACHE = new ConcurrentHashMap<>();
 
     private RssTextExtractor() {
     }
@@ -190,22 +207,23 @@ final class RssTextExtractor {
             String finalUrl = connection.getURL() == null ? pageUrl
                     : connection.getURL().toString();
             byte[] bytes;
-            InputStream input = connection.getInputStream();
+            InputStream raw = connection.getInputStream();
             String encoding = connection.getContentEncoding();
             if (encoding != null && encoding.toLowerCase(Locale.US).contains("gzip")) {
-                input = new java.util.zip.GZIPInputStream(input);
+                raw = new java.util.zip.GZIPInputStream(raw);
             }
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            byte[] buffer = new byte[16384];
-            int read;
-            int total = 0;
-            while ((read = input.read(buffer)) != -1) {
-                total += read;
-                if (total > MAX_HTML_BYTES) throw new IOException("Page too large");
-                output.write(buffer, 0, read);
+            try (InputStream input = raw) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[16384];
+                int read;
+                int total = 0;
+                while ((read = input.read(buffer)) != -1) {
+                    total += read;
+                    if (total > MAX_HTML_BYTES) throw new IOException("Page too large");
+                    output.write(buffer, 0, read);
+                }
+                bytes = output.toByteArray();
             }
-            input.close();
-            bytes = output.toByteArray();
             String html = decodeHtml(bytes, connection.getContentType());
             return new Page(finalUrl, html);
         } finally {
@@ -630,8 +648,7 @@ final class RssTextExtractor {
                 break;
             }
             String tagContent = html.substring(lt, gt + 1);
-            java.util.regex.Matcher nameMatcher = java.util.regex.Pattern
-                    .compile("(?is)^<\\s*([a-zA-Z][a-zA-Z0-9]*)").matcher(tagContent);
+            Matcher nameMatcher = TAG_NAME_PATTERN.matcher(tagContent);
             if (nameMatcher.find()) {
                 String tag = nameMatcher.group(1).toLowerCase(Locale.US);
                 String attrs = tagContent.substring(nameMatcher.end());
@@ -816,19 +833,25 @@ final class RssTextExtractor {
         return -1;
     }
 
+    private static Pattern[] tagPatterns(String tag) {
+        return TAG_PATTERN_CACHE.computeIfAbsent(tag, key -> new Pattern[]{
+                Pattern.compile("(?is)<" + Pattern.quote(key) + "\\b"),
+                Pattern.compile("(?is)</" + Pattern.quote(key) + "\\s*>")
+        });
+    }
+
     private static int findMatchingClose(String html, int from, String tag) {
-        java.util.regex.Pattern open = java.util.regex.Pattern.compile(
-                "(?is)<" + java.util.regex.Pattern.quote(tag) + "\\b");
-        java.util.regex.Pattern close = java.util.regex.Pattern.compile(
-                "(?is)</" + java.util.regex.Pattern.quote(tag) + "\\s*>");
+        Pattern[] patterns = tagPatterns(tag);
+        Pattern open = patterns[0];
+        Pattern close = patterns[1];
         int depth = 1;
         int pos = from;
         int length = html.length();
         while (pos < length) {
-            java.util.regex.Matcher openMatcher = open.matcher(html);
+            Matcher openMatcher = open.matcher(html);
             openMatcher.region(pos, length);
             boolean hasOpen = openMatcher.find();
-            java.util.regex.Matcher closeMatcher = close.matcher(html);
+            Matcher closeMatcher = close.matcher(html);
             closeMatcher.region(pos, length);
             boolean hasClose = closeMatcher.find();
             if (!hasClose) return -1;
@@ -939,22 +962,23 @@ final class RssTextExtractor {
     private static Download downloadImage(String url, String referer) throws IOException {
         HttpURLConnection connection = RssFetcher.openConnection(url, "image/*, */*", referer);
         try {
-            InputStream input = connection.getInputStream();
+            InputStream raw = connection.getInputStream();
             String encoding = connection.getContentEncoding();
             if (encoding != null && encoding.toLowerCase(Locale.US).contains("gzip")) {
-                input = new java.util.zip.GZIPInputStream(input);
+                raw = new java.util.zip.GZIPInputStream(raw);
             }
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            byte[] buffer = new byte[16384];
-            int read;
-            int total = 0;
-            while ((read = input.read(buffer)) != -1) {
-                total += read;
-                if (total > MAX_IMAGE_BYTES) throw new IOException("Image too large");
-                output.write(buffer, 0, read);
+            try (InputStream input = raw) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[16384];
+                int read;
+                int total = 0;
+                while ((read = input.read(buffer)) != -1) {
+                    total += read;
+                    if (total > MAX_IMAGE_BYTES) throw new IOException("Image too large");
+                    output.write(buffer, 0, read);
+                }
+                return new Download(output.toByteArray(), connection.getContentType());
             }
-            input.close();
-            return new Download(output.toByteArray(), connection.getContentType());
         } finally {
             connection.disconnect();
         }
@@ -982,10 +1006,7 @@ final class RssTextExtractor {
     }
 
     private static String sanitizeHtml(String html, String pageUrl) {
-        String withoutComments = html.replaceAll("(?is)<!--.*?-->", " ");
-        StringBuilder allowed = new StringBuilder();
-        allowed.append("h1|h2|h3|h4|h5|h6|p|br|hr|ul|ol|li|blockquote|pre|code|strong|em|b|i|u|s|del|")
-                .append("figure|figcaption|table|thead|tbody|tr|th|td|div|span|a|img|sup|sub|mark|small");
+        String withoutComments = HTML_COMMENT_PATTERN.matcher(html).replaceAll(" ");
         Matcher matcher = TAG_PATTERN.matcher(withoutComments);
         StringBuffer result = new StringBuffer();
         while (matcher.find()) {
@@ -993,7 +1014,7 @@ final class RssTextExtractor {
             String tag = matcher.group(2).toLowerCase(Locale.US);
             String attrs = matcher.group(3) == null ? "" : matcher.group(3);
             String replacement = "";
-            if (tag.matches(allowed.toString())) {
+            if (ALLOWED_SANITIZED_TAGS.contains(tag)) {
                 if (closing) {
                     if (!"br".equals(tag) && !"hr".equals(tag) && !"img".equals(tag)) {
                         replacement = "</" + tag + ">";
@@ -1029,7 +1050,7 @@ final class RssTextExtractor {
 
     private static String toPlainText(String html) {
         String withBreaks = BLOCK_BREAK.matcher(html).replaceAll("\n");
-        String plain = withBreaks.replaceAll("<[^>]+>", " ");
+        String plain = ANY_TAG_PATTERN.matcher(withBreaks).replaceAll(" ");
         try {
             CharSequence decoded;
             if (android.os.Build.VERSION.SDK_INT >= 24) {
@@ -1047,7 +1068,7 @@ final class RssTextExtractor {
         String[] lines = plain.split("\n");
         boolean lastBlank = true;
         for (String rawLine : lines) {
-            String line = rawLine.trim().replaceAll("[ \\t]+", " ");
+            String line = HORIZONTAL_SPACE_PATTERN.matcher(rawLine.trim()).replaceAll(" ");
             if (line.isEmpty()) {
                 if (!lastBlank && result.length() > 0) {
                     result.append("\n\n");
@@ -1106,6 +1127,7 @@ final class RssTextExtractor {
 
     private static int strippedLength(String value) {
         if (value == null) return 0;
-        return value.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim().length();
+        String withoutTags = ANY_TAG_PATTERN.matcher(value).replaceAll(" ");
+        return WHITESPACE_PATTERN.matcher(withoutTags).replaceAll(" ").trim().length();
     }
 }

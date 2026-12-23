@@ -1,8 +1,5 @@
 package com.markoutte.textviewer;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -20,18 +17,14 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.view.animation.AccelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
-import android.view.animation.PathInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
-import java.util.ArrayDeque;
 
 /** Reusable pills used instead of system toast notifications. */
 final class PillNotifications {
@@ -39,12 +32,12 @@ final class PillNotifications {
     static final int LENGTH_SHORT = 0;
     static final int LENGTH_LONG = 1;
 
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final long OVERLAY_APPEAR_DURATION_MS = 280L;
-    private static final long CONTENT_OUT_DURATION_MS = 220L;
-    private static final long RESIZE_DURATION_MS = 280L;
-    private static final long CONTENT_IN_DURATION_MS = 340L;
-    private static final long HIDE_DURATION_MS = 240L;
+    static final Handler MAIN = new Handler(Looper.getMainLooper());
+    static final long OVERLAY_APPEAR_DURATION_MS = 280L;
+    static final long CONTENT_OUT_DURATION_MS = 220L;
+    static final long RESIZE_DURATION_MS = 280L;
+    static final long CONTENT_IN_DURATION_MS = 340L;
+    static final long HIDE_DURATION_MS = 240L;
 
     private static final int[] PILL_IDS = {
             R.id.rss_entry_pill,
@@ -58,7 +51,7 @@ final class PillNotifications {
             R.id.app_info_pill
     };
 
-    private static final class Message {
+    static final class Message {
         final String text;
         final int duration;
 
@@ -68,55 +61,22 @@ final class PillNotifications {
         }
     }
 
-    private static final ArrayDeque<Message> QUEUE = new ArrayDeque<>();
-
-    private static Dialog pillDialog;
-    private static boolean overlayRiseFromBottom;
-    private static Activity pillActivity;
-    private static FrameLayout pillContainer;
-    private static TextView pillText;
-    private static Runnable hideRunnable;
-    private static ValueAnimator sizeAnimator;
-    private static int generation;
-    private static boolean hiding;
-    private static String currentMessage = "";
-    private static int currentDuration = LENGTH_SHORT;
-
-    private static LinearLayout reusedPill;
-    private static Activity reusedPillActivity;
-    private static TextView reusedPillText;
-    private static View[] reusedOriginalChildren;
-    private static LinearLayout reusedOriginalHolder;
-    private static int reusedOriginalWidth;
-    private static int reusedOriginalHeight;
-    private static int reusedOriginalParamWidth;
-    private static int reusedOriginalParamHeight;
-    private static boolean reusedOriginalClipChildren;
-    private static boolean reusedOriginalClipToPadding;
-    private static float reusedOriginalTranslationY;
-    private static View.OnLayoutChangeListener reusedLayoutListener;
-
-    private static boolean foregroundPreludeActive;
-    private static Activity foregroundPreludeActivity;
-    private static View foregroundHiddenPill;
-    private static Activity foregroundHiddenPillActivity;
-    private static int foregroundHiddenPillVisibility;
-    private static float foregroundHiddenPillTranslationY;
-
-    private static Activity resumedActivity;
-    private static CharSequence pendingMessage;
-    private static int pendingDuration;
-    private static long pendingExpiresAt;
+    private static final PillNotificationState STATE = new PillNotificationState();
+    private static final PillNotificationAnimator ANIMATOR = new PillNotificationAnimator(STATE);
 
     private PillNotifications() {
     }
 
-    private static void log(String stage, String details) {
+    static void log(String stage, String details) {
         AppLog.log("PILL", "notify " + stage + (details == null || details.isEmpty()
                 ? "" : " " + details));
     }
 
-    private static String viewInfo(View view) {
+    static boolean isForegroundHiddenPill(View view) {
+        return view != null && STATE.foregroundHiddenPill == view;
+    }
+
+    static String viewInfo(View view) {
         if (view == null) return "null";
         int[] loc = new int[2];
         view.getLocationOnScreen(loc);
@@ -127,16 +87,16 @@ final class PillNotifications {
                 + " alpha=" + String.format(java.util.Locale.US, "%.2f", view.getAlpha());
     }
 
-    private static String paramsInfo(View view) {
+    static String paramsInfo(View view) {
         ViewGroup.LayoutParams params = view == null ? null : view.getLayoutParams();
         return params == null ? "null" : params.width + "x" + params.height;
     }
 
-    private static String fractionInfo(float fraction) {
+    static String fractionInfo(float fraction) {
         return String.format(java.util.Locale.US, "%.3f", fraction);
     }
 
-    private static String childrenInfo(ViewGroup group) {
+    static String childrenInfo(ViewGroup group) {
         if (group == null) return "null";
         StringBuilder result = new StringBuilder();
         for (int i = 0; i < group.getChildCount(); i++) {
@@ -213,47 +173,49 @@ final class PillNotifications {
     }
 
     static void onActivityResumed(Activity activity) {
-        resumedActivity = activity;
-        if (pendingMessage == null) return;
-        final long expiresAt = pendingExpiresAt;
-        final CharSequence message = pendingMessage;
-        final int duration = pendingDuration;
-        pendingMessage = null;
-        pendingDuration = LENGTH_SHORT;
-        pendingExpiresAt = 0L;
-        QUEUE.clear();
+        STATE.resumedActivity = activity;
+        if (STATE.pendingMessage == null) return;
+        final long expiresAt = STATE.pendingExpiresAt;
+        final CharSequence message = STATE.pendingMessage;
+        final int duration = STATE.pendingDuration;
+        STATE.pendingMessage = null;
+        STATE.pendingDuration = LENGTH_SHORT;
+        STATE.pendingExpiresAt = 0L;
+        STATE.queue.clear();
         if (SystemClock.uptimeMillis() > expiresAt) return;
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         MAIN.post(() -> {
-            if (resumedActivity == activity && !activity.isFinishing() && !activity.isDestroyed()) {
+            if (STATE.resumedActivity == activity && !activity.isFinishing() && !activity.isDestroyed()) {
                 showOnActivity(activity, message.toString(), duration);
             }
         });
     }
 
     static void onActivityPaused(Activity activity) {
-        if (resumedActivity == activity) resumedActivity = null;
-        boolean activeHere = (reusedPillActivity == activity && reusedPill != null)
-                || (pillActivity == activity && pillDialog != null)
-                || (foregroundPreludeActive && foregroundPreludeActivity == activity);
+        if (STATE.layoutWaitActivity == activity) clearLayoutWait();
+        if (STATE.resumedActivity == activity) STATE.resumedActivity = null;
+        boolean activeHere = (STATE.reusedPillActivity == activity && STATE.reusedPill != null)
+                || (STATE.pillActivity == activity && STATE.pillDialog != null)
+                || (STATE.foregroundPreludeActive && STATE.foregroundPreludeActivity == activity);
         if (activeHere) {
-            if (!hiding && currentMessage != null && !currentMessage.isEmpty()) {
-                pendingMessage = currentMessage;
-                pendingDuration = currentDuration;
-                pendingExpiresAt = SystemClock.uptimeMillis() + 1500L;
+            if (!STATE.hiding && STATE.currentMessage != null && !STATE.currentMessage.isEmpty()) {
+                STATE.pendingMessage = STATE.currentMessage;
+                STATE.pendingDuration = STATE.currentDuration;
+                STATE.pendingExpiresAt = SystemClock.uptimeMillis() + 1500L;
             }
             dismissImmediate();
         }
-        if (resumedActivity == null) QUEUE.clear();
+        if (STATE.resumedActivity == null) STATE.queue.clear();
     }
 
     static void onActivityDestroyed(Activity activity) {
-        if (resumedActivity == activity) resumedActivity = null;
-        boolean activeHere = (reusedPillActivity == activity && reusedPill != null)
-                || (pillActivity == activity && pillDialog != null)
-                || (foregroundPreludeActive && foregroundPreludeActivity == activity);
+        if (STATE.layoutWaitActivity == activity) clearLayoutWait();
+        if (STATE.resumedActivity == activity) STATE.resumedActivity = null;
+        boolean activeHere = (STATE.reusedPillActivity == activity && STATE.reusedPill != null)
+                || (STATE.pillActivity == activity && STATE.pillDialog != null)
+                || (STATE.foregroundPreludeActive && STATE.foregroundPreludeActivity == activity);
         if (activeHere) dismissImmediate();
-        if (resumedActivity == null) QUEUE.clear();
+        if (STATE.resumedActivity == null) STATE.queue.clear();
     }
 
     private static void showInternal(Context context, int messageRes, CharSequence message,
@@ -273,23 +235,23 @@ final class PillNotifications {
         if (resolved == null) return;
         String text = resolved.toString();
         if (text.trim().isEmpty()) return;
-        Activity activity = resumedActivity;
+        Activity activity = STATE.resumedActivity;
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             activity = findActivity(context);
         }
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
-        if (resumedActivity != activity) {
-            pendingMessage = text;
-            pendingDuration = duration;
-            pendingExpiresAt = SystemClock.uptimeMillis() + 1500L;
+        if (STATE.resumedActivity != activity) {
+            STATE.pendingMessage = text;
+            STATE.pendingDuration = duration;
+            STATE.pendingExpiresAt = SystemClock.uptimeMillis() + 1500L;
             log("pending request", "len=" + text.length() + " duration=" + duration);
             return;
         }
-        pendingMessage = null;
-        pendingDuration = LENGTH_SHORT;
-        pendingExpiresAt = 0L;
+        STATE.pendingMessage = null;
+        STATE.pendingDuration = LENGTH_SHORT;
+        STATE.pendingExpiresAt = 0L;
         log("request", "len=" + text.length() + " duration=" + duration
-                + " active=" + hasActiveDisplay() + " queue=" + QUEUE.size()
+                + " active=" + hasActiveDisplay() + " queue=" + STATE.queue.size()
                 + " activity=" + activity.getClass().getSimpleName());
         showOnActivity(activity, text, duration);
     }
@@ -306,162 +268,139 @@ final class PillNotifications {
     }
 
     private static boolean hasActiveDisplay() {
-        return reusedPill != null || pillDialog != null || foregroundPreludeActive;
+        return STATE.reusedPill != null || STATE.pillDialog != null || STATE.foregroundPreludeActive;
     }
 
     private static Activity activeActivity() {
-        if (reusedPill != null) return reusedPillActivity;
-        if (pillDialog != null) return pillActivity;
-        if (foregroundPreludeActive) return foregroundPreludeActivity;
+        if (STATE.reusedPill != null) return STATE.reusedPillActivity;
+        if (STATE.pillDialog != null) return STATE.pillActivity;
+        if (STATE.foregroundPreludeActive) return STATE.foregroundPreludeActivity;
         return null;
     }
 
     private static void showOnActivity(Activity activity, String message, int duration) {
         if (hasActiveDisplay() && activeActivity() != activity) {
-            log("switch activity clear queue", "queue=" + QUEUE.size());
-            QUEUE.clear();
+            log("switch activity clear queue", "queue=" + STATE.queue.size());
+            STATE.queue.clear();
             dismissImmediate();
         }
-        QUEUE.offer(new Message(message, duration));
+        STATE.queue.offer(new Message(message, duration));
         log("enqueue", "len=" + message.length() + " duration=" + duration
-                + " queue=" + QUEUE.size() + " active=" + hasActiveDisplay()
-                + " activeMode=" + (reusedPill != null ? "reused" : pillDialog != null
+                + " queue=" + STATE.queue.size() + " active=" + hasActiveDisplay()
+                + " activeMode=" + (STATE.reusedPill != null ? "reused" : STATE.pillDialog != null
                 ? "overlay" : "none"));
         if (!hasActiveDisplay()) {
             startNextOnActivity(activity);
         }
     }
 
-    private static void maybeStartQueued(Activity activity) {
-        log("maybe start queued", "queue=" + QUEUE.size()
+    static void maybeStartQueued(Activity activity) {
+        log("maybe start queued", "queue=" + STATE.queue.size()
                 + " active=" + hasActiveDisplay()
                 + " activity=" + (activity == null ? "null"
                 : activity.getClass().getSimpleName())
-                + " resumed=" + (resumedActivity == activity));
-        if (QUEUE.isEmpty() || hasActiveDisplay()) return;
+                + " resumed=" + (STATE.resumedActivity == activity));
+        if (STATE.queue.isEmpty() || hasActiveDisplay()) return;
         if (activity == null || activity.isFinishing() || activity.isDestroyed()
-                || resumedActivity != activity) {
-            log("drop queued", "queue=" + QUEUE.size());
-            QUEUE.clear();
+                || STATE.resumedActivity != activity) {
+            log("drop queued", "queue=" + STATE.queue.size());
+            STATE.queue.clear();
             return;
         }
         startNextOnActivity(activity);
     }
 
     private static void startNextOnActivity(Activity activity) {
-        if (hasActiveDisplay() || QUEUE.isEmpty()) return;
+        if (hasActiveDisplay() || STATE.queue.isEmpty()) return;
+        if (!isActivityLaidOut(activity)) {
+            waitForActivityLayout(activity);
+            return;
+        }
+        startNextOnActivityNow(activity);
+    }
+
+    private static boolean isActivityLaidOut(Activity activity) {
+        if (activity == null || activity.getWindow() == null) return false;
+        View decor = activity.getWindow().getDecorView();
+        return decor != null && decor.isLaidOut()
+                && decor.getWidth() > 0 && decor.getHeight() > 0;
+    }
+
+    private static void waitForActivityLayout(final Activity activity) {
+        if (STATE.layoutWaitView != null) return;
+        if (activity == null || activity.getWindow() == null) return;
+        final View decor = activity.getWindow().getDecorView();
+        if (decor == null) return;
+        final ViewTreeObserver observer = decor.getViewTreeObserver();
+        if (!observer.isAlive()) return;
+        log("wait layout", "activity=" + activity.getClass().getSimpleName());
+        final ViewTreeObserver.OnGlobalLayoutListener listener =
+                new ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        if (STATE.layoutWaitView != decor) return;
+                        clearLayoutWait();
+                        startNextOnActivity(activity);
+                    }
+                };
+        STATE.layoutWaitView = decor;
+        STATE.layoutWaitActivity = activity;
+        STATE.layoutWaitListener = listener;
+        observer.addOnGlobalLayoutListener(listener);
+        STATE.layoutWaitTimeout = () -> {
+            if (STATE.layoutWaitView != decor) return;
+            clearLayoutWait();
+            if (STATE.resumedActivity == activity && !activity.isFinishing()
+                    && !activity.isDestroyed()) {
+                startNextOnActivityNow(activity);
+            }
+        };
+        MAIN.postDelayed(STATE.layoutWaitTimeout, 400L);
+    }
+
+    private static void clearLayoutWait() {
+        View decor = STATE.layoutWaitView;
+        ViewTreeObserver.OnGlobalLayoutListener listener = STATE.layoutWaitListener;
+        Runnable timeout = STATE.layoutWaitTimeout;
+        STATE.layoutWaitView = null;
+        STATE.layoutWaitActivity = null;
+        STATE.layoutWaitListener = null;
+        STATE.layoutWaitTimeout = null;
+        if (timeout != null) MAIN.removeCallbacks(timeout);
+        if (decor != null && listener != null) {
+            ViewTreeObserver observer = decor.getViewTreeObserver();
+            if (observer.isAlive()) observer.removeOnGlobalLayoutListener(listener);
+        }
+    }
+
+    private static void startNextOnActivityNow(Activity activity) {
+        if (hasActiveDisplay() || STATE.queue.isEmpty()) return;
         if (activity instanceof NotesActivity) {
             ((NotesActivity) activity).onBeforePillNotification();
         }
         View reusable = findReusablePill(activity);
         if (reusable != null && !activity.hasWindowFocus()) {
-            Message peeked = QUEUE.peek();
+            Message peeked = STATE.queue.peek();
             if (peeked == null) return;
-            currentMessage = peeked.text;
-            currentDuration = peeked.duration;
-            hiding = false;
+            STATE.currentMessage = peeked.text;
+            STATE.currentDuration = peeked.duration;
+            STATE.hiding = false;
             log("start next", "len=" + peeked.text.length() + " duration="
-                    + peeked.duration + " remaining=" + (QUEUE.size() - 1)
+                    + peeked.duration + " remaining=" + (STATE.queue.size() - 1)
                     + " mode=foreground-slide reusable=" + reusable.getId());
-            beginForegroundPrelude(activity, reusable);
+            ANIMATOR.beginForegroundPrelude(activity, reusable);
             return;
         }
-        Message next = QUEUE.poll();
+        Message next = STATE.queue.poll();
         if (next == null) return;
         log("start next", "len=" + next.text.length() + " duration=" + next.duration
-                + " remaining=" + QUEUE.size()
+                + " remaining=" + STATE.queue.size()
                 + " mode=" + (reusable instanceof LinearLayout ? "reused" : "overlay")
                 + " reusable=" + (reusable == null ? "null" : reusable.getId()));
         if (reusable instanceof LinearLayout) {
             showInReusedPill(activity, (LinearLayout) reusable, next);
         } else {
             createAndShowOverlay(activity, next, false);
-        }
-    }
-
-    private static void beginForegroundPrelude(final Activity activity, final View pill) {
-        restoreForegroundHiddenPill(false);
-        foregroundPreludeActive = true;
-        foregroundPreludeActivity = activity;
-        foregroundHiddenPill = pill;
-        foregroundHiddenPillActivity = activity;
-        foregroundHiddenPillVisibility = pill.getVisibility();
-        foregroundHiddenPillTranslationY = pill.getTranslationY();
-        final float startY = pill.getTranslationY();
-        final float targetY = Math.max(startY, 0f)
-                + Math.max(1, pill.getHeight()) + dp(activity, 48);
-        log("foreground slide out start", "pill=" + viewInfo(pill)
-                + " targetTy=" + Math.round(targetY));
-        pill.animate().cancel();
-        pill.animate()
-                .translationY(targetY)
-                .setDuration(CONTENT_OUT_DURATION_MS)
-                .setInterpolator(new AccelerateInterpolator())
-                .withEndAction(() -> {
-                    if (!foregroundPreludeActive
-                            || foregroundPreludeActivity != activity) {
-                        return;
-                    }
-                    if (foregroundHiddenPill != null) {
-                        foregroundHiddenPill.setVisibility(View.INVISIBLE);
-                    }
-                    foregroundPreludeActive = false;
-                    foregroundPreludeActivity = null;
-                    if (activity.isFinishing() || activity.isDestroyed()
-                            || resumedActivity != activity) {
-                        restoreForegroundHiddenPill(false);
-                        maybeStartQueued(activity);
-                        return;
-                    }
-                    Message next = QUEUE.poll();
-                    if (next == null) {
-                        restoreForegroundHiddenPill(false);
-                        return;
-                    }
-                    log("foreground slide out end", "nextLen=" + next.text.length()
-                            + " pill=" + viewInfo(pill));
-                    createAndShowOverlay(activity, next, true);
-                })
-                .start();
-    }
-
-    private static void restoreForegroundHiddenPill(boolean animate) {
-        if (foregroundHiddenPill == null) return;
-        View pill = foregroundHiddenPill;
-        Activity activity = foregroundHiddenPillActivity;
-        int visibility = foregroundHiddenPillVisibility;
-        float translationY = foregroundHiddenPillTranslationY;
-        foregroundHiddenPill = null;
-        foregroundHiddenPillActivity = null;
-        foregroundHiddenPillVisibility = View.VISIBLE;
-        foregroundHiddenPillTranslationY = 0f;
-        try {
-            pill.animate().cancel();
-            boolean canAnimate = animate && activity != null
-                    && !activity.isFinishing() && !activity.isDestroyed()
-                    && resumedActivity == activity && pill.isAttachedToWindow();
-            if (!canAnimate) {
-                pill.setTranslationY(translationY);
-                pill.setVisibility(visibility);
-                return;
-            }
-            pill.setVisibility(visibility);
-            float currentY = pill.getTranslationY();
-            if (Math.abs(currentY - translationY) < 0.5f) {
-                pill.setTranslationY(translationY);
-                return;
-            }
-            log("foreground slide in start", "pill=" + viewInfo(pill)
-                    + " targetTy=" + Math.round(translationY));
-            pill.animate()
-                    .translationY(translationY)
-                    .setDuration(CONTENT_IN_DURATION_MS)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .withEndAction(() -> log("foreground slide in end",
-                            "pill=" + viewInfo(pill)))
-                    .start();
-        } catch (Exception ignored) {
-            // The owning view may already be detached.
         }
     }
 
@@ -523,9 +462,9 @@ final class PillNotifications {
     }
 
     private static void showInReusedPill(Activity activity, LinearLayout pill, Message message) {
-        cancelHideAndAnimators();
-        generation++;
-        final int myGeneration = generation;
+        ANIMATOR.cancelHideAndAnimators();
+        STATE.generation++;
+        final int myGeneration = STATE.generation;
         int oldWidth = pill.getWidth();
         int oldHeight = pill.getHeight();
         ViewGroup.LayoutParams params = pill.getLayoutParams();
@@ -546,17 +485,17 @@ final class PillNotifications {
             pill.removeView(child);
             if (child != null) holder.addView(child);
         }
-        reusedPill = pill;
-        reusedPillActivity = activity;
-        reusedOriginalChildren = children;
-        reusedOriginalHolder = holder;
-        reusedOriginalWidth = restoredSize[0];
-        reusedOriginalHeight = restoredSize[1];
-        reusedOriginalParamWidth = params.width;
-        reusedOriginalParamHeight = params.height;
-        reusedOriginalClipChildren = pill.getClipChildren();
-        reusedOriginalClipToPadding = pill.getClipToPadding();
-        reusedOriginalTranslationY = pill.getTranslationY();
+        STATE.reusedPill = pill;
+        STATE.reusedPillActivity = activity;
+        STATE.reusedOriginalChildren = children;
+        STATE.reusedOriginalHolder = holder;
+        STATE.reusedOriginalWidth = restoredSize[0];
+        STATE.reusedOriginalHeight = restoredSize[1];
+        STATE.reusedOriginalParamWidth = params.width;
+        STATE.reusedOriginalParamHeight = params.height;
+        STATE.reusedOriginalClipChildren = pill.getClipChildren();
+        STATE.reusedOriginalClipToPadding = pill.getClipToPadding();
+        STATE.reusedOriginalTranslationY = pill.getTranslationY();
         log("reused capture", "pill=" + viewInfo(pill) + " restored="
                 + restoredSize[0] + "x" + restoredSize[1] + " params="
                 + params.width + "x" + params.height + " children=" + childCount
@@ -564,7 +503,7 @@ final class PillNotifications {
 
         TextView text = createReusedTextView(activity, message.text);
         text.setAlpha(0f);
-        reusedPillText = text;
+        STATE.reusedPillText = text;
         pill.setClipChildren(true);
         pill.setClipToPadding(false);
         pill.addView(holder, new LinearLayout.LayoutParams(0, 0));
@@ -579,14 +518,14 @@ final class PillNotifications {
                                 + oldTop + "-" + oldRight + "," + oldBottom
                                 + " pill=" + viewInfo(v) + " params=" + paramsInfo(v)
                                 + " text=" + viewInfo(traceText));
-        reusedLayoutListener = layoutListener;
+        STATE.reusedLayoutListener = layoutListener;
         pill.addOnLayoutChangeListener(layoutListener);
         params.width = oldWidth;
         params.height = oldHeight;
         pill.setLayoutParams(params);
-        currentMessage = message.text;
-        currentDuration = message.duration;
-        hiding = false;
+        STATE.currentMessage = message.text;
+        STATE.currentDuration = message.duration;
+        STATE.hiding = false;
 
         int[] target = measureReusedPillTarget(activity, pill, text, oldWidth, oldHeight);
         log("reused target", "from=" + oldWidth + "x" + oldHeight
@@ -594,257 +533,18 @@ final class PillNotifications {
                 + " pill=" + viewInfo(pill) + " text=" + viewInfo(text)
                 + " textMeasured=" + text.getMeasuredWidth()
                 + "x" + text.getMeasuredHeight());
-        animateReusedPillTo(text, oldWidth, oldHeight, target[0], target[1],
+        ANIMATOR.animateReusedPillTo(text, oldWidth, oldHeight, target[0], target[1],
                 myGeneration, message.duration, true);
     }
 
-    private static void animateReusedPillTo(final TextView text, int fromWidth, int fromHeight,
-                                             final int targetWidth, final int targetHeight,
-                                             final int expectedGeneration, final int duration,
-                                             final boolean revealText) {
-        final LinearLayout pill = reusedPill;
-        if (pill == null || expectedGeneration != generation) return;
-        cancelSizeAnimatorOnly();
-        log("reused size", "from=" + fromWidth + "x" + fromHeight
-                + " to=" + targetWidth + "x" + targetHeight
-                + " reveal=" + revealText + " pill=" + viewInfo(pill)
-                + " text=" + viewInfo(text));
-        pill.setTranslationY(reusedPillCenterTranslation(fromHeight));
-        if (fromWidth == targetWidth && fromHeight == targetHeight) {
-            if (revealText) showReusedTextIn(text, targetHeight, expectedGeneration, duration);
-            return;
-        }
-        ViewGroup.LayoutParams params = pill.getLayoutParams();
-        if (params == null) return;
-        params.width = fromWidth;
-        params.height = fromHeight;
-        pill.setLayoutParams(params);
-        final long startedAt = SystemClock.uptimeMillis();
-        final int[] frame = {0};
-        sizeAnimator = ValueAnimator.ofFloat(0f, 1f);
-        sizeAnimator.setDuration(RESIZE_DURATION_MS);
-        sizeAnimator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
-        sizeAnimator.addUpdateListener(animation -> {
-            if (expectedGeneration != generation || reusedPill != pill) return;
-            float fraction = (Float) animation.getAnimatedValue();
-            int width = Math.round(fromWidth + (targetWidth - fromWidth) * fraction);
-            int height = Math.round(fromHeight + (targetHeight - fromHeight) * fraction);
-            ViewGroup.LayoutParams current = pill.getLayoutParams();
-            boolean changed = false;
-            if (current != null && (current.width != width || current.height != height)) {
-                current.width = width;
-                current.height = height;
-                pill.setLayoutParams(current);
-                changed = true;
-            }
-            pill.setTranslationY(reusedPillCenterTranslation(height));
-            frame[0]++;
-            log("reused size frame", "frame=" + frame[0] + " t="
-                    + (SystemClock.uptimeMillis() - startedAt) + " f="
-                    + fractionInfo(fraction) + " req=" + width + "x" + height
-                    + " changed=" + changed + " pill=" + viewInfo(pill)
-                    + " params=" + paramsInfo(pill) + " text=" + viewInfo(text));
-        });
-        sizeAnimator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                sizeAnimator = null;
-                if (expectedGeneration != generation || reusedPill != pill) return;
-                ViewGroup.LayoutParams current = pill.getLayoutParams();
-                if (current != null) {
-                    current.width = targetWidth;
-                    current.height = targetHeight;
-                    pill.setLayoutParams(current);
-                }
-                pill.setTranslationY(reusedPillCenterTranslation(targetHeight));
-                log("reused size end", "frames=" + frame[0] + " target="
-                        + targetWidth + "x" + targetHeight
-                        + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
-                if (revealText) showReusedTextIn(text, targetHeight, expectedGeneration, duration);
-            }
-        });
-        sizeAnimator.start();
-    }
-
-    private static void showReusedTextIn(final TextView text, int pillHeight,
-                                         final int expectedGeneration, final int duration) {
-        final LinearLayout pill = reusedPill;
-        if (pill == null || reusedPillText != text || expectedGeneration != generation) return;
-        int offset = Math.max(pillHeight, text.getHeight()) + dp(pill.getContext(), 2);
-        log("reused text in", "pillHeightArg=" + pillHeight
-                + " pill=" + viewInfo(pill) + " text=" + viewInfo(text)
-                + " textMeasured=" + text.getMeasuredWidth()
-                + "x" + text.getMeasuredHeight()
-                + " offset=" + offset + " duration=" + duration);
-        text.animate().cancel();
-        text.setAlpha(0f);
-        text.setTranslationY(offset);
-        log("reused text in start", "offset=" + offset
-                + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
-        final long startedAt = SystemClock.uptimeMillis();
-        final int[] frame = {0};
-        text.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setDuration(CONTENT_IN_DURATION_MS)
-                .setInterpolator(new DecelerateInterpolator())
-                .setUpdateListener(animation -> {
-                    frame[0]++;
-                    log("reused text in frame", "frame=" + frame[0] + " t="
-                            + (SystemClock.uptimeMillis() - startedAt) + " f="
-                            + fractionInfo(animation.getAnimatedFraction())
-                            + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
-                })
-                .withEndAction(() -> {
-                    log("reused text in end", "frames=" + frame[0]
-                            + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
-                    if (expectedGeneration == generation) {
-                        scheduleHide(duration, expectedGeneration);
-                    }
-                })
-                .start();
-    }
-
-    private static void startReusedPillHide() {
-        final LinearLayout pill = reusedPill;
-        final TextView text = reusedPillText;
-        if (pill == null || text == null) {
-            restoreReusedPillImmediate();
-            currentMessage = "";
-            hiding = false;
-            return;
-        }
-        generation++;
-        final int myGeneration = generation;
-        final Activity activity = reusedPillActivity;
-        hiding = true;
-        cancelSizeAnimatorOnly();
-        text.animate().cancel();
-        final int offset = Math.max(pill.getHeight(), text.getHeight())
-                + dp(pill.getContext(), 2);
-        log("reused hide start", "queue=" + QUEUE.size()
-                + " offset=" + offset + " pill=" + viewInfo(pill)
-                + " text=" + viewInfo(text));
-        final long startedAt = SystemClock.uptimeMillis();
-        final int[] frame = {0};
-        text.animate()
-                .translationY(offset)
-                .alpha(0f)
-                .setDuration(CONTENT_OUT_DURATION_MS)
-                .setInterpolator(new AccelerateInterpolator())
-                .setUpdateListener(animation -> {
-                    frame[0]++;
-                    log("reused text out frame", "frame=" + frame[0] + " t="
-                            + (SystemClock.uptimeMillis() - startedAt) + " f="
-                            + fractionInfo(animation.getAnimatedFraction())
-                            + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
-                })
-                .withEndAction(() -> {
-                    if (myGeneration != generation || reusedPill != pill) return;
-                    log("reused text out end", "frames=" + frame[0]
-                            + " queue=" + QUEUE.size()
-                            + " pill=" + viewInfo(pill) + " text=" + viewInfo(text));
-                    if (!QUEUE.isEmpty()) {
-                        Message next = QUEUE.poll();
-                        currentMessage = next.text;
-                        currentDuration = next.duration;
-                        text.setText(next.text);
-                        text.setAlpha(0f);
-                        int fromWidth = pill.getWidth();
-                        int fromHeight = pill.getHeight();
-                        int[] target = measureReusedPillTarget(activity, pill, text,
-                                reusedOriginalWidth, reusedOriginalHeight);
-                        log("reused next start", "len=" + next.text.length()
-                                + " remaining=" + QUEUE.size()
-                                + " from=" + fromWidth + "x" + fromHeight
-                                + " target=" + target[0] + "x" + target[1]
-                                + " beforeText=" + viewInfo(text));
-                        generation++;
-                        final int nextGeneration = generation;
-                        animateReusedPillTo(text, fromWidth, fromHeight,
-                                target[0], target[1], nextGeneration, next.duration, true);
-                        return;
-                    }
-                    rollbackReusedPill(activity, pill, text, myGeneration);
-                })
-                .start();
-    }
-
-    private static void rollbackReusedPill(final Activity activity, final LinearLayout pill,
-                                           final TextView text, final int expectedGeneration) {
-        if (expectedGeneration != generation || reusedPill != pill) return;
-        final int fromWidth = pill.getWidth();
-        final int fromHeight = pill.getHeight();
-        final int targetWidth = reusedOriginalWidth;
-        final int targetHeight = reusedOriginalHeight;
-        log("reused rollback", "from=" + fromWidth + "x" + fromHeight
-                + " to=" + targetWidth + "x" + targetHeight
-                + " pill=" + viewInfo(pill));
-        if (fromWidth == targetWidth && fromHeight == targetHeight) {
-            pill.setTranslationY(reusedOriginalTranslationY);
-            finishReusedPillRestore(activity);
-            return;
-        }
-        cancelSizeAnimatorOnly();
-        final long startedAt = SystemClock.uptimeMillis();
-        final int[] frame = {0};
-        sizeAnimator = ValueAnimator.ofFloat(0f, 1f);
-        sizeAnimator.setDuration(RESIZE_DURATION_MS);
-        sizeAnimator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
-        sizeAnimator.addUpdateListener(animation -> {
-            if (expectedGeneration != generation || reusedPill != pill) return;
-            float fraction = (Float) animation.getAnimatedValue();
-            int width = Math.round(fromWidth + (targetWidth - fromWidth) * fraction);
-            int height = Math.round(fromHeight + (targetHeight - fromHeight) * fraction);
-            ViewGroup.LayoutParams params = pill.getLayoutParams();
-            boolean changed = false;
-            if (params != null && (params.width != width || params.height != height)) {
-                params.width = width;
-                params.height = height;
-                pill.setLayoutParams(params);
-                changed = true;
-            }
-            pill.setTranslationY(reusedPillCenterTranslation(height));
-            frame[0]++;
-            log("reused rollback frame", "frame=" + frame[0] + " t="
-                    + (SystemClock.uptimeMillis() - startedAt) + " f="
-                    + fractionInfo(fraction) + " req=" + width + "x" + height
-                    + " changed=" + changed + " pill=" + viewInfo(pill)
-                    + " params=" + paramsInfo(pill) + " text=" + viewInfo(text));
-        });
-        sizeAnimator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                sizeAnimator = null;
-                if (expectedGeneration != generation || reusedPill != pill) return;
-                ViewGroup.LayoutParams params = pill.getLayoutParams();
-                if (params != null) {
-                    params.width = targetWidth;
-                    params.height = targetHeight;
-                    pill.setLayoutParams(params);
-                }
-                pill.setTranslationY(reusedOriginalTranslationY);
-                log("reused rollback end", "frames=" + frame[0]
-                        + " pill=" + viewInfo(pill));
-                finishReusedPillRestore(activity);
-            }
-        });
-        sizeAnimator.start();
-    }
-
-    private static float reusedPillCenterTranslation(int height) {
-        return reusedOriginalTranslationY
-                + (height - reusedOriginalHeight) / 2f;
-    }
-
-    private static void finishReusedPillRestore(Activity activity) {
+    static void finishReusedPillRestore(Activity activity) {
         restoreReusedPillImmediate();
-        currentMessage = "";
-        hiding = false;
+        STATE.currentMessage = "";
+        STATE.hiding = false;
         maybeStartQueued(activity);
     }
 
-    private static int[] measureReusedPillTarget(Activity activity, LinearLayout pill,
+    static int[] measureReusedPillTarget(Activity activity, LinearLayout pill,
                                                  TextView text, int baseWidth, int baseHeight) {
         int paddingH = pill.getPaddingLeft() + pill.getPaddingRight();
         int paddingV = pill.getPaddingTop() + pill.getPaddingBottom();
@@ -893,7 +593,7 @@ final class PillNotifications {
     private static TextView createReusedTextView(Activity activity, String message) {
         TextView text = new TextView(activity);
         text.setText(message);
-        text.setTextColor(activity.getResources().getColor(R.color.text_primary));
+        text.setTextColor(activity.getColor(R.color.text_primary));
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         text.setGravity(Gravity.CENTER);
         text.setMaxLines(4);
@@ -904,36 +604,33 @@ final class PillNotifications {
         return text;
     }
 
-    private static void restoreReusedPillImmediate() {
-        LinearLayout pill = reusedPill;
-        TextView text = reusedPillText;
-        View[] children = reusedOriginalChildren;
-        LinearLayout holder = reusedOriginalHolder;
-        int paramWidth = reusedOriginalParamWidth;
-        int paramHeight = reusedOriginalParamHeight;
-        boolean clipChildren = reusedOriginalClipChildren;
-        boolean clipToPadding = reusedOriginalClipToPadding;
-        float originalTranslationY = reusedOriginalTranslationY;
-        reusedPill = null;
-        reusedPillActivity = null;
-        reusedPillText = null;
-        reusedOriginalChildren = null;
-        reusedOriginalHolder = null;
-        reusedOriginalWidth = 0;
-        reusedOriginalHeight = 0;
-        reusedOriginalParamWidth = 0;
-        reusedOriginalParamHeight = 0;
-        reusedOriginalTranslationY = 0f;
-        View.OnLayoutChangeListener layoutListener = reusedLayoutListener;
-        reusedLayoutListener = null;
+    static void restoreReusedPillImmediate() {
+        LinearLayout pill = STATE.reusedPill;
+        TextView text = STATE.reusedPillText;
+        View[] children = STATE.reusedOriginalChildren;
+        LinearLayout holder = STATE.reusedOriginalHolder;
+        int paramWidth = STATE.reusedOriginalParamWidth;
+        int paramHeight = STATE.reusedOriginalParamHeight;
+        boolean clipChildren = STATE.reusedOriginalClipChildren;
+        boolean clipToPadding = STATE.reusedOriginalClipToPadding;
+        float originalTranslationY = STATE.reusedOriginalTranslationY;
+        STATE.reusedPill = null;
+        STATE.reusedPillActivity = null;
+        STATE.reusedPillText = null;
+        STATE.reusedOriginalChildren = null;
+        STATE.reusedOriginalHolder = null;
+        STATE.reusedOriginalWidth = 0;
+        STATE.reusedOriginalHeight = 0;
+        STATE.reusedOriginalParamWidth = 0;
+        STATE.reusedOriginalParamHeight = 0;
+        STATE.reusedOriginalTranslationY = 0f;
+        View.OnLayoutChangeListener layoutListener = STATE.reusedLayoutListener;
+        STATE.reusedLayoutListener = null;
         if (pill == null) return;
         log("restore reused", "pill=" + viewInfo(pill) + " params="
                 + paramWidth + "x" + paramHeight + " children=" + childrenInfo(pill));
-        pill.animate().cancel();
-        if (text != null) {
-            text.animate().cancel();
-            if (text.getParent() == pill) pill.removeView(text);
-        }
+        ANIMATOR.cancelViewAnimations(pill, text);
+        if (text != null && text.getParent() == pill) pill.removeView(text);
         if (holder != null) {
             for (int i = holder.getChildCount() - 1; i >= 0; i--) {
                 holder.removeViewAt(i);
@@ -970,12 +667,12 @@ final class PillNotifications {
         }, 120L);
     }
 
-    private static void createAndShowOverlay(final Activity activity, Message message,
+    static void createAndShowOverlay(final Activity activity, Message message,
                                               final boolean riseFromBottom) {
-        cancelHideAndAnimators();
-        generation++;
-        final int myGeneration = generation;
-        overlayRiseFromBottom = riseFromBottom;
+        ANIMATOR.cancelHideAndAnimators();
+        STATE.generation++;
+        final int myGeneration = STATE.generation;
+        STATE.overlayRiseFromBottom = riseFromBottom;
 
         FrameLayout root = new FrameLayout(activity);
         root.setClipChildren(false);
@@ -1033,19 +730,19 @@ final class PillNotifications {
                     WindowManager.LayoutParams.MATCH_PARENT);
         }
         dialog.setOnDismissListener(d -> {
-            if (pillDialog == d) {
+            if (STATE.pillDialog == d) {
                 clearOverlayState();
-                restoreForegroundHiddenPill(false);
+                ANIMATOR.restoreForegroundHiddenPill(false);
             }
         });
 
-        pillDialog = dialog;
-        pillActivity = activity;
-        pillContainer = container;
-        pillText = text;
-        currentMessage = message.text;
-        currentDuration = message.duration;
-        hiding = false;
+        STATE.pillDialog = dialog;
+        STATE.pillActivity = activity;
+        STATE.pillContainer = container;
+        STATE.pillText = text;
+        STATE.currentMessage = message.text;
+        STATE.currentDuration = message.duration;
+        STATE.hiding = false;
         dialog.show();
         if (window != null) {
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
@@ -1053,152 +750,14 @@ final class PillNotifications {
         }
         log("overlay create", "len=" + message.text.length()
                 + " container=" + viewInfo(container) + " text=" + viewInfo(text));
-        container.setAlpha(0f);
-        container.setTranslationY(dp(activity, riseFromBottom ? 200 : 14));
-        container.setScaleX(riseFromBottom ? 1f : 0.94f);
-        container.setScaleY(riseFromBottom ? 1f : 0.94f);
-        container.post(() -> {
-            if (myGeneration != generation) return;
-            log("overlay post layout", "container=" + viewInfo(container)
-                    + " text=" + viewInfo(text)
-                    + " textMeasured=" + text.getMeasuredWidth()
-                    + "x" + text.getMeasuredHeight()
-                    + " riseFromBottom=" + riseFromBottom);
-            if (riseFromBottom) {
-                int hiddenOffset = container.getHeight()
-                        + root.getPaddingBottom() + dp(activity, 8);
-                container.setAlpha(1f);
-                container.setTranslationY(hiddenOffset);
-                container.setScaleX(1f);
-                container.setScaleY(1f);
-                log("overlay rise start", "offset=" + hiddenOffset
-                        + " container=" + viewInfo(container));
-                container.animate()
-                        .translationY(0f)
-                        .setDuration(OVERLAY_APPEAR_DURATION_MS)
-                        .setInterpolator(new DecelerateInterpolator())
-                        .withEndAction(() -> log("overlay rise end",
-                                "container=" + viewInfo(container)))
-                        .start();
-            } else {
-                container.animate()
-                        .alpha(1f)
-                        .translationY(0f)
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .setDuration(OVERLAY_APPEAR_DURATION_MS)
-                        .setInterpolator(new DecelerateInterpolator())
-                        .start();
-            }
-            showOverlayTextIn(container, text, myGeneration, message.duration);
-        });
-    }
-
-    private static void showOverlayTextIn(final FrameLayout container, final TextView text,
-                                          final int expectedGeneration, final int duration) {
-        showOverlayTextIn(container, text, expectedGeneration, duration, 0);
-    }
-
-    private static void showOverlayTextIn(final FrameLayout container, final TextView text,
-                                          final int expectedGeneration, final int duration,
-                                          int knownHeight) {
-        if (pillContainer != container || pillText != text || expectedGeneration != generation) {
-            return;
-        }
-        int baseHeight = knownHeight > 0 ? knownHeight
-                : Math.max(container.getHeight(), text.getHeight());
-        if (baseHeight <= 0) {
-            text.forceLayout();
-            text.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            baseHeight = text.getMeasuredHeight();
-        }
-        int offset = baseHeight + dp(container.getContext(), 2);
-        log("overlay text in", "offset=" + offset + " knownHeight=" + knownHeight
-                + " duration=" + duration
-                + " container=" + viewInfo(container) + " text=" + viewInfo(text)
-                + " textMeasured=" + text.getMeasuredWidth()
-                + "x" + text.getMeasuredHeight());
-        text.animate().cancel();
-        text.setAlpha(0f);
-        text.setTranslationY(offset);
-        text.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setDuration(CONTENT_IN_DURATION_MS)
-                .setInterpolator(new DecelerateInterpolator())
-                .withEndAction(() -> {
-                    log("overlay text in end", "container=" + viewInfo(container)
-                            + " text=" + viewInfo(text));
-                    if (expectedGeneration == generation) {
-                        scheduleHide(duration, expectedGeneration);
-                    }
-                })
-                .start();
-    }
-
-    private static void animateOverlayToNext(final FrameLayout container, final TextView text,
-                                             int targetWidth, int targetHeight,
-                                             final int expectedGeneration, final int duration) {
-        if (expectedGeneration != generation || pillContainer != container) return;
-        cancelSizeAnimatorOnly();
-        final int fromWidth = container.getWidth();
-        final int fromHeight = container.getHeight();
-        log("overlay resize", "from=" + fromWidth + "x" + fromHeight
-                + " to=" + targetWidth + "x" + targetHeight
-                + " container=" + viewInfo(container) + " text=" + viewInfo(text));
-        if (fromWidth == targetWidth && fromHeight == targetHeight) {
-            showOverlayTextIn(container, text, expectedGeneration, duration, targetHeight);
-            return;
-        }
-        final float baseTranslationY = container.getTranslationY();
-        ViewGroup.LayoutParams raw = container.getLayoutParams();
-        final FrameLayout.LayoutParams params = raw instanceof FrameLayout.LayoutParams
-                ? (FrameLayout.LayoutParams) raw
-                : new FrameLayout.LayoutParams(fromWidth, fromHeight,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        params.width = fromWidth;
-        params.height = fromHeight;
-        container.setLayoutParams(params);
-        sizeAnimator = ValueAnimator.ofFloat(0f, 1f);
-        sizeAnimator.setDuration(RESIZE_DURATION_MS);
-        sizeAnimator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
-        sizeAnimator.addUpdateListener(animation -> {
-            if (expectedGeneration != generation || pillContainer != container) return;
-            float fraction = (Float) animation.getAnimatedValue();
-            int width = Math.round(fromWidth + (targetWidth - fromWidth) * fraction);
-            int height = Math.round(fromHeight + (targetHeight - fromHeight) * fraction);
-            ViewGroup.LayoutParams current = container.getLayoutParams();
-            if (current != null && (current.width != width || current.height != height)) {
-                current.width = width;
-                current.height = height;
-                container.setLayoutParams(current);
-            }
-            container.setTranslationY(baseTranslationY + (height - fromHeight) / 2f);
-        });
-        sizeAnimator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                sizeAnimator = null;
-                if (expectedGeneration != generation || pillContainer != container) return;
-                ViewGroup.LayoutParams current = container.getLayoutParams();
-                if (current != null) {
-                    current.width = targetWidth;
-                    current.height = targetHeight;
-                    container.setLayoutParams(current);
-                }
-                container.setTranslationY(baseTranslationY
-                        + (targetHeight - fromHeight) / 2f);
-                showOverlayTextIn(container, text, expectedGeneration, duration, targetHeight);
-            }
-        });
-        sizeAnimator.start();
+        ANIMATOR.showOverlay(activity, root, container, text, myGeneration,
+                riseFromBottom, message.duration);
     }
 
     private static TextView createOverlayTextView(Activity activity, String message) {
         TextView text = new TextView(activity);
         text.setText(message);
-        text.setTextColor(activity.getResources().getColor(R.color.text_primary));
+        text.setTextColor(activity.getColor(R.color.text_primary));
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         text.setGravity(Gravity.CENTER);
         text.setMaxLines(4);
@@ -1209,197 +768,23 @@ final class PillNotifications {
         return text;
     }
 
-    private static void scheduleHide(int duration, int expectedGeneration) {
-        cancelHideRunnable();
-        long delay = (duration == LENGTH_LONG ? 3000L : 1800L)
-                + Math.min(1200L, currentMessage.length() * 20L);
-        hideRunnable = () -> {
-            if (expectedGeneration != generation
-                    || (pillDialog == null && reusedPill == null)) {
-                return;
-            }
-            hideRunnable = null;
-            startHide();
-        };
-        MAIN.postDelayed(hideRunnable, delay);
-    }
-
-    private static void startHide() {
-        if (reusedPill != null) {
-            startReusedPillHide();
-            return;
-        }
-        if (pillContainer == null || pillActivity == null) {
-            dismissImmediate();
-            return;
-        }
-        generation++;
-        final int myGeneration = generation;
-        final FrameLayout container = pillContainer;
-        final TextView text = pillText;
-        final Activity activity = pillActivity;
-        hiding = true;
-        cancelSizeAnimatorOnly();
-        text.animate().cancel();
-        int offset = Math.max(container.getHeight(), text.getHeight())
-                + dp(container.getContext(), 2);
-        if (offset <= dp(container.getContext(), 2)) offset = dp(container.getContext(), 48);
-        log("overlay hide start", "queue=" + QUEUE.size()
-                + " offset=" + offset + " container=" + viewInfo(container)
-                + " text=" + viewInfo(text));
-        if (overlayRiseFromBottom && QUEUE.isEmpty()) {
-            text.animate().cancel();
-            text.setAlpha(1f);
-            text.setTranslationY(0f);
-            View parent = container.getParent() instanceof View
-                    ? (View) container.getParent() : null;
-            int paddingBottom = parent != null ? parent.getPaddingBottom() : 0;
-            int hiddenOffset = container.getHeight()
-                    + paddingBottom + dp(activity, 8);
-            log("overlay hide with text down", "offset=" + hiddenOffset
-                    + " container=" + viewInfo(container)
-                    + " text=" + viewInfo(text));
-            container.animate().cancel();
-            container.animate()
-                    .translationY(hiddenOffset)
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(HIDE_DURATION_MS)
-                    .setInterpolator(new AccelerateInterpolator())
-                    .withEndAction(() -> {
-                        if (myGeneration == generation) {
-                            log("overlay hide end", "container=" + viewInfo(container)
-                                    + " queue=" + QUEUE.size());
-                            dismissImmediate();
-                            maybeStartQueued(activity);
-                        }
-                    })
-                    .start();
-            return;
-        }
-        text.animate()
-                .translationY(offset)
-                .alpha(0f)
-                .setDuration(CONTENT_OUT_DURATION_MS)
-                .setInterpolator(new AccelerateInterpolator())
-                .withEndAction(() -> {
-                    if (myGeneration != generation || pillContainer != container) return;
-                    log("overlay text out end", "queue=" + QUEUE.size()
-                            + " container=" + viewInfo(container)
-                            + " text=" + viewInfo(text));
-                    if (!QUEUE.isEmpty()) {
-                        Message next = QUEUE.poll();
-                        currentMessage = next.text;
-                        currentDuration = next.duration;
-                        text.setText(next.text);
-                        text.setAlpha(0f);
-                        int maxWidth = maxPillWidth(activity);
-                        text.setMaxWidth(maxWidth);
-                        text.forceLayout();
-                        text.measure(
-                                View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
-                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-                        int targetWidth = Math.max(1, text.getMeasuredWidth());
-                        int targetHeight = Math.max(1, text.getMeasuredHeight());
-                        log("overlay next start", "len=" + next.text.length()
-                                + " remaining=" + QUEUE.size()
-                                + " target=" + targetWidth + "x" + targetHeight
-                                + " beforeText=" + viewInfo(text));
-                        generation++;
-                        final int nextGeneration = generation;
-                        animateOverlayToNext(container, text, targetWidth, targetHeight,
-                                nextGeneration, next.duration);
-                        return;
-                    }
-                    container.animate().cancel();
-                    if (overlayRiseFromBottom) {
-                        View parent = container.getParent() instanceof View
-                                ? (View) container.getParent() : null;
-                        int paddingBottom = parent != null ? parent.getPaddingBottom() : 0;
-                        int hiddenOffset = container.getHeight()
-                                + paddingBottom + dp(activity, 8);
-                        log("overlay hide down", "offset=" + hiddenOffset
-                                + " container=" + viewInfo(container));
-                        container.animate()
-                                .translationY(hiddenOffset)
-                                .alpha(1f)
-                                .scaleX(1f)
-                                .scaleY(1f)
-                                .setDuration(HIDE_DURATION_MS)
-                                .setInterpolator(new AccelerateInterpolator())
-                                .withEndAction(() -> {
-                                    if (myGeneration == generation) {
-                                        log("overlay hide end", "container="
-                                                + viewInfo(container)
-                                                + " queue=" + QUEUE.size());
-                                        dismissImmediate();
-                                        maybeStartQueued(activity);
-                                    }
-                                })
-                                .start();
-                    } else {
-                        container.animate()
-                                .alpha(0f)
-                                .translationY(dp(activity, 14))
-                                .scaleX(0.96f)
-                                .scaleY(0.96f)
-                                .setDuration(HIDE_DURATION_MS)
-                                .setInterpolator(new AccelerateInterpolator())
-                                .withEndAction(() -> {
-                                    if (myGeneration == generation) {
-                                        log("overlay hide end", "container="
-                                                + viewInfo(container)
-                                                + " queue=" + QUEUE.size());
-                                        dismissImmediate();
-                                        maybeStartQueued(activity);
-                                    }
-                                })
-                                .start();
-                    }
-                })
-                .start();
-    }
-
-    private static void cancelSizeAnimatorOnly() {
-        if (sizeAnimator != null) {
-            sizeAnimator.cancel();
-            sizeAnimator = null;
-        }
-    }
-
-    private static void cancelHideAndAnimators() {
-        cancelHideRunnable();
-        cancelSizeAnimatorOnly();
-        if (pillText != null) pillText.animate().cancel();
-        if (pillContainer != null) pillContainer.animate().cancel();
-        if (reusedPillText != null) reusedPillText.animate().cancel();
-        if (reusedPill != null) reusedPill.animate().cancel();
-    }
-
-    private static void cancelHideRunnable() {
-        if (hideRunnable != null) {
-            MAIN.removeCallbacks(hideRunnable);
-            hideRunnable = null;
-        }
-    }
-
-    private static void dismissImmediate() {
-        log("dismiss", "mode=" + (reusedPill != null ? "reused"
-                : pillDialog != null ? "overlay" : "none")
-                + " queue=" + QUEUE.size()
-                + " reused=" + viewInfo(reusedPill)
-                + " overlay=" + viewInfo(pillContainer));
-        generation++;
-        cancelHideAndAnimators();
-        foregroundPreludeActive = false;
-        foregroundPreludeActivity = null;
+    static void dismissImmediate() {
+        log("dismiss", "mode=" + (STATE.reusedPill != null ? "reused"
+                : STATE.pillDialog != null ? "overlay" : "none")
+                + " queue=" + STATE.queue.size()
+                + " reused=" + viewInfo(STATE.reusedPill)
+                + " overlay=" + viewInfo(STATE.pillContainer));
+        STATE.generation++;
+        clearLayoutWait();
+        ANIMATOR.cancelHideAndAnimators();
+        STATE.foregroundPreludeActive = false;
+        STATE.foregroundPreludeActivity = null;
         restoreReusedPillImmediate();
-        restoreForegroundHiddenPill(true);
-        Dialog dialog = pillDialog;
+        ANIMATOR.restoreForegroundHiddenPill(true);
+        Dialog dialog = STATE.pillDialog;
         clearOverlayState();
-        currentMessage = "";
-        hiding = false;
+        STATE.currentMessage = "";
+        STATE.hiding = false;
         if (dialog != null) {
             try {
                 if (dialog.isShowing()) dialog.dismiss();
@@ -1410,19 +795,19 @@ final class PillNotifications {
     }
 
     private static void clearOverlayState() {
-        pillDialog = null;
-        overlayRiseFromBottom = false;
-        pillActivity = null;
-        pillContainer = null;
-        pillText = null;
+        STATE.pillDialog = null;
+        STATE.overlayRiseFromBottom = false;
+        STATE.pillActivity = null;
+        STATE.pillContainer = null;
+        STATE.pillText = null;
     }
 
-    private static int maxPillWidth(Activity activity) {
+    static int maxPillWidth(Activity activity) {
         int width = activity.getResources().getDisplayMetrics().widthPixels;
         return Math.max(dp(activity, 180), width - dp(activity, 40));
     }
 
-    private static int dp(Context context, int value) {
+    static int dp(Context context, int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 }

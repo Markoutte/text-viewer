@@ -10,6 +10,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.webkit.MimeTypeMap;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -19,7 +20,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.List;
 import java.util.Set;
 
 /** Formatting and ContentResolver helpers. */
@@ -310,20 +310,38 @@ final class Util {
         return null;
     }
 
-    static boolean fileContentEquals(File file, byte[] expected) {
-        if (file.length() != expected.length) return false;
-        try (InputStream input = new FileInputStream(file)) {
-            byte[] buffer = new byte[8192];
-            int offset = 0;
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                if (offset + read > expected.length) return false;
-                for (int i = 0; i < read; i++) {
-                    if (buffer[i] != expected[offset + i]) return false;
-                }
-                offset += read;
+    static byte[] readAll(InputStream input, int limit) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            if (out.size() + read > limit) {
+                throw new IOException("File exceeds the size limit");
             }
-            return offset == expected.length;
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    static boolean contentEquals(InputStream input, byte[] expected) throws IOException {
+        if (input == null || expected == null) return false;
+        byte[] buffer = new byte[8192];
+        int offset = 0;
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            if (read > expected.length - offset) return false;
+            for (int i = 0; i < read; i++) {
+                if (buffer[i] != expected[offset + i]) return false;
+            }
+            offset += read;
+        }
+        return offset == expected.length;
+    }
+
+    static boolean fileContentEquals(File file, byte[] expected) {
+        if (file == null || expected == null || file.length() != expected.length) return false;
+        try (InputStream input = new FileInputStream(file)) {
+            return contentEquals(input, expected);
         } catch (IOException e) {
             return false;
         }

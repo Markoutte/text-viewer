@@ -105,12 +105,12 @@ public class InfiniteCanvasView extends View {
         super(context, attrs, defStyleAttr);
         density = getResources().getDisplayMetrics().density;
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-        backgroundPaint.setColor(getResources().getColor(R.color.surface));
-        gridPaint.setColor(getResources().getColor(R.color.text_secondary));
+        backgroundPaint.setColor(getContext().getColor(R.color.surface));
+        gridPaint.setColor(getContext().getColor(R.color.text_secondary));
         gridPaint.setAlpha(60);
         gridPaint.setStyle(Paint.Style.STROKE);
         gridPaint.setStrokeWidth(Math.max(1f, density * 0.8f));
-        currentColor = getResources().getColor(R.color.text_primary);
+        currentColor = getContext().getColor(R.color.text_primary);
         setFocusable(true);
     }
 
@@ -269,7 +269,7 @@ public class InfiniteCanvasView extends View {
             Paint eraserPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             eraserPaint.setStyle(Paint.Style.STROKE);
             eraserPaint.setStrokeWidth(Math.max(1.5f, density * 1.6f));
-            eraserPaint.setColor(getResources().getColor(R.color.text_secondary));
+            eraserPaint.setColor(getContext().getColor(R.color.text_secondary));
             canvas.drawCircle(eraserScreenX, eraserScreenY, dp(12f), eraserPaint);
         }
     }
@@ -284,7 +284,7 @@ public class InfiniteCanvasView extends View {
             Paint paint = gridPaint;
             paint.setStyle(Paint.Style.FILL);
             paint.setStrokeWidth(dp(1.4f));
-            paint.setColor(getResources().getColor(R.color.text_secondary));
+            paint.setColor(getContext().getColor(R.color.text_secondary));
             paint.setAlpha(70);
             float startX = offsetX % spacing;
             if (startX < 0) startX += spacing;
@@ -298,7 +298,7 @@ public class InfiniteCanvasView extends View {
         } else {
             gridPaint.setStyle(Paint.Style.STROKE);
             gridPaint.setStrokeWidth(Math.max(1f, density * 0.8f));
-            gridPaint.setColor(getResources().getColor(R.color.text_secondary));
+            gridPaint.setColor(getContext().getColor(R.color.text_secondary));
             gridPaint.setAlpha(55);
             float startY = offsetY % spacing;
             if (startY < 0) startY += spacing;
@@ -464,11 +464,11 @@ public class InfiniteCanvasView extends View {
             canvas.drawPath(buildVectorPath(pts, false), itemPaint);
         }
         Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        handlePaint.setColor(getResources().getColor(R.color.accent));
+        handlePaint.setColor(getContext().getColor(R.color.accent));
         handlePaint.setStyle(Paint.Style.STROKE);
         handlePaint.setStrokeWidth(dp(1.2f) / scale);
         Paint pointPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pointPaint.setColor(getResources().getColor(R.color.accent));
+        pointPaint.setColor(getContext().getColor(R.color.accent));
         pointPaint.setStyle(Paint.Style.FILL);
         for (int i = 0; i + 5 < pts.length; i += 6) {
             float ax = pts[i];
@@ -1016,7 +1016,7 @@ public class InfiniteCanvasView extends View {
                 .append(svgOpacity(Color.alpha(bg))).append("\"/>\n");
         if (background != null) {
             float spacing = dp(32f);
-            int gridColor = getResources().getColor(R.color.text_secondary);
+            int gridColor = getContext().getColor(R.color.text_secondary);
             int gridAlpha = background == Background.DOTS ? 70 : 55;
             svg.append("<defs><pattern id=\"canvas-bg\" width=\"").append(svgNum(spacing))
                     .append("\" height=\"").append(svgNum(spacing))

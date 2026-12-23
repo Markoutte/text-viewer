@@ -1239,7 +1239,7 @@ public class RssFeedActivity extends Activity {
     }
 
     private int color(int res) {
-        return getResources().getColor(res);
+        return getColor(res);
     }
 
     private int dp(int value) {

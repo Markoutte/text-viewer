@@ -33,11 +33,6 @@ import android.service.chooser.ChooserAction;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
-import android.transition.ChangeBounds;
-import android.transition.Fade;
-import android.transition.Transition;
-import android.transition.TransitionManager;
-import android.transition.TransitionSet;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -47,7 +42,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
-import android.view.animation.PathInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -2057,7 +2051,7 @@ public class NotesActivity extends Activity {
             // Temporary read grant is enough for this import.
         }
         final Context app = getApplicationContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             NotesImporter.Result result = null;
             try {
                 result = NotesImporter.importArchive(app, uri);
@@ -2091,14 +2085,14 @@ public class NotesActivity extends Activity {
                 PillNotifications.makeText(this, getString(R.string.notes_import_done,
                         finalResult.total()), PillNotifications.LENGTH_SHORT).show();
             });
-        }, "notes-import").start();
+        });
     }
 
     private void exportNotes(View exportButton) {
         if (root == null) return;
         exportButton.setEnabled(false);
         final File notesRoot = root;
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             File zipFile = null;
             boolean success = false;
             try {
@@ -2138,7 +2132,7 @@ public class NotesActivity extends Activity {
                 }
                 shareNotesArchive(result);
             });
-        }, "notes-export").start();
+        });
     }
 
     private static void zipNotes(File rootDir, File zipFile) throws IOException {
@@ -2487,7 +2481,7 @@ public class NotesActivity extends Activity {
         if (note == null || !note.isFile() || !NoteStore.isNoteLikeFile(note)) return;
         final String extension = noteExportExtension(note);
         final String mimeType = noteExportMimeType(note);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             File result = null;
             try {
                 File exportDir = new File(getCacheDir(), "notes_export");
@@ -2534,7 +2528,7 @@ public class NotesActivity extends Activity {
                 AppLog.log("NOTES", "note exported file=" + exported.getName());
                 shareExportedNote(exported, mimeType);
             });
-        }, "note-export").start();
+        });
     }
 
     private void shareExportedNote(File exported, String mimeType) {
@@ -2848,7 +2842,7 @@ public class NotesActivity extends Activity {
     }
 
     private int color(int resId) {
-        return getResources().getColor(resId);
+        return getColor(resId);
     }
 
     private int dp(int value) {

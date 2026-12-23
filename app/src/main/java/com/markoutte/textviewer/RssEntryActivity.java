@@ -9,7 +9,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -761,7 +760,7 @@ public class RssEntryActivity extends Activity {
         summaryButton.setAlpha(0.4f);
         final long id = entry.id;
         final String title = entry.title == null ? "" : entry.title;
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             String result = null;
             try {
                 result = RssSummarizer.summarizeArticle(getApplicationContext(), title, text);
@@ -786,7 +785,7 @@ public class RssEntryActivity extends Activity {
                             R.string.rss_entry_summary_failed, PillNotifications.LENGTH_SHORT).show();
                 }
             });
-        }, "rss-entry-summary").start();
+        });
     }
 
     private void reloadArticleContent() {
@@ -829,7 +828,7 @@ public class RssEntryActivity extends Activity {
             }
         }
         final long id = entry.id;
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             RssTextExtractor.Article article = null;
             String error = null;
             try {
@@ -867,7 +866,7 @@ public class RssEntryActivity extends Activity {
                     PillNotifications.makeText(this, message, PillNotifications.LENGTH_LONG).show();
                 }
             });
-        }, "rss-article").start();
+        });
     }
 
     private void loadFontSettings() {
@@ -1285,6 +1284,6 @@ public class RssEntryActivity extends Activity {
     }
 
     private int color(int res) {
-        return getResources().getColor(res);
+        return getColor(res);
     }
 }

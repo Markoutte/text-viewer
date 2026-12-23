@@ -11,6 +11,7 @@ import android.provider.OpenableColumns;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 
@@ -119,6 +120,15 @@ public class NotesExportProvider extends ContentProvider {
         if (context == null) throw new FileNotFoundException("No context");
         File dir = new File(context.getCacheDir(), EXPORT_DIR);
         File file = new File(dir, name);
+        try {
+            String dirPath = dir.getCanonicalPath();
+            String filePath = file.getCanonicalPath();
+            if (!filePath.startsWith(dirPath + File.separator)) {
+                throw new FileNotFoundException("Invalid export file");
+            }
+        } catch (IOException e) {
+            throw new FileNotFoundException("Invalid export path");
+        }
         if (!file.isFile()) throw new FileNotFoundException("Export not found");
         return file;
     }

@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -20,7 +19,6 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -104,7 +102,7 @@ public class NoteEditorActivity extends Activity {
         settings.setBuiltInZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(true);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        webView.setBackgroundColor(getResources().getColor(R.color.background));
+        webView.setBackgroundColor(getColor(R.color.background));
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -181,7 +179,7 @@ public class NoteEditorActivity extends Activity {
                                  String command) {
         ImageButton button = new ImageButton(this);
         button.setImageResource(iconRes);
-        button.setColorFilter(getResources().getColor(R.color.text_primary));
+        button.setColorFilter(getColor(R.color.text_primary));
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int padding = dp(9);
         button.setPadding(padding, padding, padding, padding);

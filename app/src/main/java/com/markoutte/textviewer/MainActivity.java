@@ -11,7 +11,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
@@ -31,8 +30,6 @@ import android.transition.TransitionSet;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.Menu;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -272,11 +269,11 @@ public class MainActivity extends NotesActivity {
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
         pageHeaders = new View[]{recentToolbar, notesToolbarContainer,
-                commentsToolbar, rssToolbar, aboutToolbar};
+                rssToolbar, commentsToolbar, aboutToolbar};
         bottomChromes = new View[]{recentActionPill, actionPill,
-                commentsActionPill, null, aboutInfoPill};
+                null, commentsActionPill, aboutInfoPill};
         pageScrolls = new ScrollView[]{recentScroll, scroll,
-                commentsScroll, rssScroll, aboutScroll};
+                rssScroll, commentsScroll, aboutScroll};
         if (pageDots != null) pageDots.setPageCount(PAGE_COUNT);
         for (int i = 0; i < PAGE_COUNT; i++) {
             final int page = i;
@@ -466,7 +463,7 @@ public class MainActivity extends NotesActivity {
 
     private void applyBottomTranslation(int page) {
         View bottom = bottomChromes == null ? null : bottomChromes[page];
-        if (bottom == null) return;
+        if (bottom == null || PillNotifications.isForegroundHiddenPill(bottom)) return;
         float distance = Math.max(chromeProgress[page], pagerPillDistance[page]);
         float slide = bottomSlideDistance(page);
         if (page == PAGE_NOTES) {
@@ -588,7 +585,7 @@ public class MainActivity extends NotesActivity {
         if (commentsExporting) return;
         commentsExporting = true;
         final Context appContext = getApplicationContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             File file = null;
             boolean empty = false;
             try {
@@ -620,7 +617,7 @@ public class MainActivity extends NotesActivity {
                 }
                 shareCommentsMarkdown(result);
             });
-        }, "comments-export").start();
+        });
     }
 
     private String buildCommentsMarkdown(Context context,
@@ -1022,7 +1019,7 @@ public class MainActivity extends NotesActivity {
     }
 
     private int color(int resId) {
-        return getResources().getColor(resId);
+        return getColor(resId);
     }
 
     private int dp(int value) {
@@ -1035,8 +1032,8 @@ public class MainActivity extends NotesActivity {
         list.removeAllViews();
         List<RecentFiles.Entry> entries = RecentFiles.load(this);
         float density = getResources().getDisplayMetrics().density;
-        int primary = getResources().getColor(R.color.text_primary);
-        int secondary = getResources().getColor(R.color.text_secondary);
+        int primary = getColor(R.color.text_primary);
+        int secondary = getColor(R.color.text_secondary);
         int ripple = 0;
         TypedValue rippleValue = new TypedValue();
         if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
@@ -1148,7 +1145,7 @@ public class MainActivity extends NotesActivity {
                 .setIcon(entry.pinned ? R.drawable.ic_pin_off : R.drawable.ic_pin);
         popup.getMenu().add(0, 2, 1, getString(R.string.recent_remove))
                 .setIcon(R.drawable.ic_close);
-        tintMenuIcons(popup);
+        ThemeUtil.tintMenuIcons(this, popup);
         popup.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) {
                 RecentFiles.setPinned(this, entry, !entry.pinned);
@@ -1166,19 +1163,6 @@ public class MainActivity extends NotesActivity {
         popup.show();
     }
 
-    private void tintMenuIcons(PopupMenu popup) {
-        int tint = color(R.color.text_primary);
-        Menu menu = popup.getMenu();
-        for (int i = 0; i < menu.size(); i++) {
-            MenuItem item = menu.getItem(i);
-            Drawable icon = item.getIcon();
-            if (icon != null) {
-                icon = icon.mutate();
-                icon.setTint(tint);
-                item.setIcon(icon);
-            }
-        }
-    }
 
     private void deleteRecentCopyFiles(RecentFiles.Entry entry) {
         if (entry == null) return;
@@ -1721,7 +1705,7 @@ public class MainActivity extends NotesActivity {
             rssStatus.setText(R.string.rss_summary_updating);
         }
         final Context app = getApplicationContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             String result = null;
             Throwable failure = null;
             try {
@@ -1749,7 +1733,7 @@ public class MainActivity extends NotesActivity {
                         + " ok=" + ok + " chars="
                         + (summary == null ? 0 : summary.length()));
             });
-        }, "rss-feed-summary").start();
+        });
     }
 
     private void updateRssSummaryButton() {
@@ -1822,7 +1806,7 @@ public class MainActivity extends NotesActivity {
             rssStatus.setText(R.string.rss_summary_updating);
         }
         final Context app = getApplicationContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 RssSummarizer.summarizeAll(app);
             } catch (Throwable failure) {
@@ -1837,7 +1821,7 @@ public class MainActivity extends NotesActivity {
                     rssStatus.setVisibility(View.GONE);
                 }
             });
-        }, "rss-summary").start();
+        });
     }
 
     private void showQwenDownloadDialog() {
@@ -2027,7 +2011,7 @@ public class MainActivity extends NotesActivity {
             // Temporary read grant is enough for this import.
         }
         final Context app = getApplicationContext();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             int added = -1;
             try {
                 added = RssStore.importOpml(app, uri);
@@ -2047,7 +2031,7 @@ public class MainActivity extends NotesActivity {
                     refreshRssList();
                 }
             });
-        }, "rss-opml").start();
+        });
     }
 
     @Override

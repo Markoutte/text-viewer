@@ -5,11 +5,9 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Insets;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -32,7 +30,6 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -128,7 +125,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         };
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(getResources().getColor(R.color.background));
+        root.setBackgroundColor(getColor(R.color.background));
 
         canvas = new InfiniteCanvasView(this);
         canvas.setListener(this);
@@ -291,7 +288,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     }
 
     private int color(int resourceId) {
-        return getResources().getColor(resourceId);
+        return getColor(resourceId);
     }
 
     private ImageButton makeButton(int iconRes, int descriptionRes,

@@ -30,7 +30,7 @@ final class DrumDateTimePicker extends View {
     private final Paint bandPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF bandRect = new RectF();
     private final float density;
-    private final float scaledDensity;
+    private final float textSizePx;
     private final float rowHeight;
     private final int touchSlop;
 
@@ -74,25 +74,26 @@ final class DrumDateTimePicker extends View {
     DrumDateTimePicker(Context context) {
         super(context);
         density = getResources().getDisplayMetrics().density;
-        scaledDensity = getResources().getDisplayMetrics().scaledDensity;
+        textSizePx = android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP, 19f, getResources().getDisplayMetrics());
         rowHeight = 44f * density;
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
 
-        int primary = context.getResources().getColor(R.color.text_primary);
-        int secondary = context.getResources().getColor(R.color.text_secondary);
+        int primary = context.getColor(R.color.text_primary);
+        int secondary = context.getColor(R.color.text_secondary);
         centerPaint.setColor(primary);
         centerPaint.setTextAlign(Paint.Align.CENTER);
-        centerPaint.setTextSize(19f * scaledDensity);
+        centerPaint.setTextSize(textSizePx);
         centerPaint.setTypeface(android.graphics.Typeface.create(
                 "sans-serif-medium", android.graphics.Typeface.NORMAL));
         sidePaint.setColor(secondary);
         sidePaint.setTextAlign(Paint.Align.CENTER);
-        sidePaint.setTextSize(19f * scaledDensity);
+        sidePaint.setTextSize(textSizePx);
         separatorPaint.setColor(secondary);
         separatorPaint.setTextAlign(Paint.Align.CENTER);
-        separatorPaint.setTextSize(19f * scaledDensity);
+        separatorPaint.setTextSize(textSizePx);
         separatorPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        bandPaint.setColor(context.getResources().getColor(R.color.code_bg));
+        bandPaint.setColor(context.getColor(R.color.code_bg));
         bandPaint.setStyle(Paint.Style.FILL);
         setFocusable(true);
         setClickable(true);
@@ -547,8 +548,8 @@ final class DrumDateTimePicker extends View {
                 left + contentWidth, centerY + rowHeight / 2f);
         canvas.drawRoundRect(bandRect, 12f * density, 12f * density, bandPaint);
 
-        centerPaint.setTextSize(19f * scaledDensity);
-        sidePaint.setTextSize(19f * scaledDensity);
+        centerPaint.setTextSize(textSizePx);
+        sidePaint.setTextSize(textSizePx);
         int visibleColumns = visibleColumnCount();
         for (int column = 0; column < visibleColumns; column++) {
             float x = columnCenter(left, contentWidth, column);

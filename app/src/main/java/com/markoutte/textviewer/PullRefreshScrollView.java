@@ -61,15 +61,15 @@ public final class PullRefreshScrollView extends ScrollView {
         maxPullDistance = Math.round(140f * density);
         cancelThreshold = Math.round(56f * density);
         indicatorRadius = Math.round(20f * density);
-        circlePaint.setColor(getResources().getColor(R.color.surface));
+        circlePaint.setColor(getContext().getColor(R.color.surface));
         circlePaint.setStyle(Paint.Style.FILL);
-        borderPaint.setColor(getResources().getColor(R.color.divider));
+        borderPaint.setColor(getContext().getColor(R.color.divider));
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(Math.max(1f, density));
-        Drawable icon = getResources().getDrawable(R.drawable.ic_reload);
+        Drawable icon = getContext().getDrawable(R.drawable.ic_reload);
         refreshIcon = icon == null ? null : icon.mutate();
         if (refreshIcon != null) {
-            refreshIcon.setTint(getResources().getColor(R.color.accent));
+            refreshIcon.setTint(getContext().getColor(R.color.accent));
         }
         setOverScrollMode(OVER_SCROLL_NEVER);
     }

@@ -26,9 +26,9 @@ public final class PageDotsView extends View {
         density = getResources().getDisplayMetrics().density;
         dotRadius = 3.5f * density;
         dotGap = 9f * density;
-        activePaint.setColor(getResources().getColor(R.color.accent));
+        activePaint.setColor(getContext().getColor(R.color.accent));
         activePaint.setStyle(Paint.Style.FILL);
-        inactivePaint.setColor(getResources().getColor(R.color.text_secondary));
+        inactivePaint.setColor(getContext().getColor(R.color.text_secondary));
         inactivePaint.setStyle(Paint.Style.FILL);
         inactivePaint.setAlpha(115);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);

@@ -161,33 +161,33 @@ public class IconStepSliderView extends View {
     private void init() {
         density = getResources().getDisplayMetrics().density;
 
-        linePaint.setColor(getResources().getColor(R.color.accent));
+        linePaint.setColor(getContext().getColor(R.color.accent));
         linePaint.setAlpha(255);
         lineDisabledPaint.setColor(0x408A8A8E);
 
         progressTrackPaint.setColor(lineDisabledPaint.getColor());
         progressTrackPaint.setAlpha(Color.alpha(lineDisabledPaint.getColor()));
-        progressDotPaint.setColor(getResources().getColor(R.color.accent));
-        progressCapsulePaint.setColor(getResources().getColor(R.color.accent));
+        progressDotPaint.setColor(getContext().getColor(R.color.accent));
+        progressCapsulePaint.setColor(getContext().getColor(R.color.accent));
         progressCapsuleTextPaint.setColor(Color.WHITE);
         progressCapsuleTextPaint.setTextAlign(Paint.Align.CENTER);
         progressCapsuleTextPaint.setTypeface(
                 Typeface.create("sans-serif-medium", Typeface.NORMAL));
         progressCapsuleTextPaint.setTextSize(sp(12f));
-        horizontalActionIconPaint.setColor(getResources().getColor(R.color.accent));
+        horizontalActionIconPaint.setColor(getContext().getColor(R.color.accent));
         horizontalActionIconPaint.setStyle(Paint.Style.STROKE);
         horizontalActionIconPaint.setStrokeCap(Paint.Cap.ROUND);
         horizontalActionIconPaint.setStrokeJoin(Paint.Join.ROUND);
         horizontalActionIconPaint.setStrokeWidth(dp(1.8f));
 
-        buttonFillPaint.setColor(getResources().getColor(R.color.surface));
+        buttonFillPaint.setColor(getContext().getColor(R.color.surface));
         buttonFillPaint.setStyle(Paint.Style.FILL);
 
-        buttonStrokePaint.setColor(getResources().getColor(R.color.accent));
+        buttonStrokePaint.setColor(getContext().getColor(R.color.accent));
         buttonStrokePaint.setStyle(Paint.Style.STROKE);
         buttonStrokePaint.setStrokeWidth(dp(1.5f));
 
-        iconPaint.setColor(getResources().getColor(R.color.accent));
+        iconPaint.setColor(getContext().getColor(R.color.accent));
         iconPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         iconPaint.setTextAlign(Paint.Align.CENTER);
         iconPaint.setTextSize(sp(14f));
@@ -201,7 +201,9 @@ public class IconStepSliderView extends View {
     }
 
     private float sp(float value) {
-        return value * getResources().getDisplayMetrics().scaledDensity;
+        return android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP, value,
+                getResources().getDisplayMetrics());
     }
 
     public void setRange(int min, int max, int step) {
@@ -229,10 +231,10 @@ public class IconStepSliderView extends View {
     }
 
     public void setVerticalActionIcon(int resId, OnVerticalActionListener listener) {
-        Drawable drawable = getResources().getDrawable(resId);
+        Drawable drawable = getContext().getDrawable(resId);
         if (drawable != null) {
             drawable = drawable.mutate();
-            drawable.setTint(getResources().getColor(R.color.accent));
+            drawable.setTint(getContext().getColor(R.color.accent));
         }
         verticalActionIconDrawable = drawable;
         verticalActionListener = listener;
@@ -326,10 +328,10 @@ public class IconStepSliderView extends View {
     }
 
     public void setIconResource(int resId) {
-        Drawable drawable = getResources().getDrawable(resId);
+        Drawable drawable = getContext().getDrawable(resId);
         if (drawable != null) {
             drawable = drawable.mutate();
-            drawable.setTint(getResources().getColor(R.color.accent));
+            drawable.setTint(getContext().getColor(R.color.accent));
         }
         iconDrawable = drawable;
         invalidate();

@@ -30,8 +30,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -721,7 +719,7 @@ final class WhisperModels {
                 PillNotifications.LENGTH_SHORT).show());
         AppLog.log("WHISPER", "download start model=" + model.id + " url=" + model.url);
         showDownloadNotification(appContext, model, 0, false, false);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             boolean success = false;
             String error = null;
             File dir = modelsDir(appContext);
@@ -924,7 +922,7 @@ final class WhisperModels {
                 }
                 if (callback != null) callback.onFinished(ok);
             });
-        }, "whisper-model-download").start();
+        });
     }
 
     private static HttpURLConnection openConnection(String urlText, long rangeStart)
@@ -1053,6 +1051,6 @@ final class WhisperModels {
     }
 
     private static int color(Activity activity, int resId) {
-        return activity.getResources().getColor(resId);
+        return activity.getColor(resId);
     }
 }

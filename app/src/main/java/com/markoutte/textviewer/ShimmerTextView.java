@@ -29,8 +29,8 @@ public final class ShimmerTextView extends TextView {
 
     public ShimmerTextView(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        baseColor = context.getResources().getColor(R.color.text_secondary);
-        highlightColor = context.getResources().getColor(R.color.accent);
+        baseColor = context.getColor(R.color.text_secondary);
+        highlightColor = context.getColor(R.color.accent);
         setSingleLine(true);
     }
 
