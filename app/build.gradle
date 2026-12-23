@@ -29,8 +29,8 @@ android {
         applicationId 'com.markoutte.textviewer'
         minSdk 30
         targetSdk 34
-        versionCode 13
-        versionName '1.12'
+        versionCode 14
+        versionName '1.13'
         def buildTime = java.time.Instant.now()
                 .truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
         buildConfigField "String", "BUILD_TIME", "\"${buildTime}\""
@@ -60,6 +60,12 @@ android {
             if (releaseStoreFile) {
                 signingConfig signingConfigs.release
             }
+        }
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            outputFileName = "ESPm-${variant.versionName}.apk"
         }
     }
 
