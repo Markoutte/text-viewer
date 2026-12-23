@@ -235,10 +235,10 @@ final class EpubParser {
                 collectChapterCss(document, path, files, cssLinks, cssSeen);
                 Node body = firstDescendant(document, "body");
                 if (body == null) body = document;
-                Renderer renderer = new Renderer(path, chapters, spineIndex, files,
+                Renderer renderer = new Renderer(path, i, spineIndex, files,
                         content, plain, imageSizes);
                 content.append("<section class=\"epub-chapter\" id=\"epub-chapter-")
-                        .append(chapters).append("\">");
+                        .append(i).append("\">");
                 renderer.renderChildren(body);
                 content.append("</section>");
                 chapters++;
@@ -1004,11 +1004,22 @@ final class EpubParser {
         private void renderLink(Node node) {
             String href = attr(node, "href");
             String resolved = resolveLinkUrl(href);
+            String anchorId = attr(node, "id");
+            if (anchorId == null || anchorId.isEmpty()) anchorId = attr(node, "name");
             if (resolved == null) {
-                renderChildren(node);
+                if (anchorId != null && !anchorId.isEmpty()) {
+                    out.append("<a id=\"").append(escape(idPrefix + anchorId)).append("\">");
+                    renderChildren(node);
+                    out.append("</a>");
+                } else {
+                    renderChildren(node);
+                }
                 return;
             }
             out.append("<a href=\"").append(escape(resolved)).append('"');
+            if (anchorId != null && !anchorId.isEmpty()) {
+                out.append(" id=\"").append(escape(idPrefix + anchorId)).append('"');
+            }
             String cls = attr(node, "class");
             if (cls != null && !cls.isEmpty()) {
                 out.append(" class=\"").append(escape(cls)).append('"');
