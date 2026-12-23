@@ -667,7 +667,11 @@ public class ViewerActivity extends Activity {
                 }
             }
 
-            public void afterTextChanged(Editable s) {}
+            public void afterTextChanged(Editable s) {
+                if (presentationController != null) {
+                    presentationController.ensureEditorTopInsetSpan();
+                }
+            }
         });
         if (savedInstanceState != null) {
             String path = savedInstanceState.getString("draft_file");
