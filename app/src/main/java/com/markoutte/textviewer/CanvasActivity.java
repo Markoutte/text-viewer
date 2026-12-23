@@ -8,9 +8,11 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,6 +21,10 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -46,14 +52,15 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     private ImageButton undoButton;
     private ImageButton redoButton;
     private ImageButton finishVectorButton;
-    private ImageButton colorButton;
     private LinearLayout toolDock;
+    private LinearLayout navDock;
     private LinearLayout colorDock;
     private ImageButton toolDockCurrent;
     private boolean toolPickerExpanded;
     private ValueAnimator toolDockAnimator;
     private int[] canvasColors;
     private final List<View> colorDockSwatches = new ArrayList<>();
+    private final List<ImageButton> dockItems = new ArrayList<>();
     private final List<Integer> colorDockSwatchColors = new ArrayList<>();
     private final Map<InfiniteCanvasView.Tool, ImageButton> toolButtons = new LinkedHashMap<>();
     private final Map<InfiniteCanvasView.Tool, Integer> toolIconResources = new LinkedHashMap<>();
@@ -69,6 +76,31 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     protected void onCreate(Bundle savedInstanceState) {
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
+        Window window = getWindow();
+        if (window != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.setDecorFitsSystemWindows(false);
+            }
+            window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+            WindowManager.LayoutParams windowParams = window.getAttributes();
+            windowParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams
+                    .LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            window.setAttributes(windowParams);
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setNavigationBarContrastEnforced(false);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) {
+                    int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    controller.setSystemBarsAppearance(
+                            ThemeUtil.isNight(this) ? 0 : mask, mask);
+                }
+            }
+        }
         String path = getIntent() == null ? null
                 : getIntent().getStringExtra(EXTRA_CANVAS_PATH);
         File notesRoot = NoteStore.root(this);
@@ -98,20 +130,31 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(getResources().getColor(R.color.background));
 
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(4), dp(2), dp(4), dp(2));
-        topBar.setBackgroundColor(getResources().getColor(R.color.background));
+        canvas = new InfiniteCanvasView(this);
+        canvas.setListener(this);
+        canvas.setColor(currentColor);
+        root.addView(canvas, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        navDock = new LinearLayout(this);
+        navDock.setOrientation(LinearLayout.HORIZONTAL);
+        navDock.setGravity(Gravity.CENTER_VERTICAL);
+        navDock.setClipChildren(true);
+        navDock.setClipToPadding(false);
+        navDock.setElevation(dp(4));
+        GradientDrawable navBackground = new GradientDrawable();
+        navBackground.setShape(GradientDrawable.RECTANGLE);
+        navBackground.setCornerRadius(dp(22));
+        navBackground.setColor(color(R.color.code_bg));
+        navDock.setBackground(navBackground);
         ImageButton backButton = makeButton(R.drawable.ic_arrow_back, R.string.back,
                 v -> finish());
         backButton.setColorFilter(color(R.color.text_primary));
-        topBar.addView(backButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        navDock.addView(backButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
         undoButton = makeButton(R.drawable.ic_undo, R.string.undo, v -> canvas.undo());
-        topBar.addView(undoButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        navDock.addView(undoButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
         redoButton = makeButton(R.drawable.ic_redo, R.string.redo, v -> canvas.redo());
-        topBar.addView(redoButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        navDock.addView(redoButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
         finishVectorButton = makeButton(R.drawable.ic_canvas_done,
                 R.string.canvas_finish, v -> {
                     canvas.finishVectorShape();
@@ -119,39 +162,13 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                 });
         finishVectorButton.setColorFilter(color(R.color.accent));
         finishVectorButton.setVisibility(View.GONE);
-        topBar.addView(finishVectorButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        View spacer = new View(this);
-        topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        ImageButton backgroundButton = makeButton(R.drawable.ic_canvas_background,
-                R.string.canvas_background, v -> showBackgroundDialog());
-        backgroundButton.setColorFilter(color(R.color.text_secondary));
-        topBar.addView(backgroundButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        colorButton = makeButton(R.drawable.ic_palette, R.string.canvas_color,
-                v -> showColorDialog());
-        colorButton.setColorFilter(currentColor);
-        topBar.addView(colorButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        ImageButton exportButton = makeButton(R.drawable.ic_export, R.string.canvas_save_svg,
-                v -> exportSvg());
-        exportButton.setColorFilter(color(R.color.text_secondary));
-        topBar.addView(exportButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        LinearLayout topContainer = new LinearLayout(this);
-        topContainer.setOrientation(LinearLayout.VERTICAL);
-        topContainer.setBackgroundColor(color(R.color.background));
-        topContainer.addView(topBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-        View topDivider = new View(this);
-        topDivider.setBackgroundColor(color(R.color.divider));
-        topContainer.addView(topDivider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 1));
-
-        canvas = new InfiniteCanvasView(this);
-        canvas.setListener(this);
-        canvas.setColor(currentColor);
-        root.addView(canvas, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(topContainer, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP));
+        navDock.addView(finishVectorButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        FrameLayout.LayoutParams navParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44),
+                Gravity.BOTTOM | Gravity.START);
+        navParams.leftMargin = dp(16);
+        navParams.bottomMargin = dp(16);
+        root.addView(navDock, navParams);
 
         toolDock = new LinearLayout(this);
         toolDock.setOrientation(LinearLayout.HORIZONTAL);
@@ -180,6 +197,11 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                 R.string.canvas_vector);
         addToolButton(toolDock, InfiniteCanvasView.Tool.TEXT, R.drawable.ic_canvas_text,
                 R.string.canvas_text);
+        ImageButton backgroundDockButton = makeButton(R.drawable.ic_canvas_background,
+                R.string.canvas_background, v -> showBackgroundDialog());
+        backgroundDockButton.setColorFilter(color(R.color.text_secondary));
+        toolDock.addView(backgroundDockButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        dockItems.add(backgroundDockButton);
         toolDockCurrent = makeButton(R.drawable.ic_canvas_pen, R.string.canvas_pen,
                 v -> onCurrentToolClicked());
         toolDockCurrent.setPadding(dp(10), dp(10), dp(10), dp(10));
@@ -222,6 +244,41 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         root.addView(colorDock, colorDockParams);
         root.addView(toolDock, dockParams);
 
+        final int dockMargin = dp(16);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout());
+            FrameLayout.LayoutParams navParamsNow =
+                    (FrameLayout.LayoutParams) navDock.getLayoutParams();
+            int navLeft = dockMargin + bars.left;
+            int navBottom = dockMargin + bars.bottom;
+            if (navParamsNow.leftMargin != navLeft
+                    || navParamsNow.bottomMargin != navBottom) {
+                navParamsNow.leftMargin = navLeft;
+                navParamsNow.bottomMargin = navBottom;
+                navDock.setLayoutParams(navParamsNow);
+            }
+            FrameLayout.LayoutParams toolParamsNow =
+                    (FrameLayout.LayoutParams) toolDock.getLayoutParams();
+            int toolRight = dockMargin + bars.right;
+            if (toolParamsNow.rightMargin != toolRight
+                    || toolParamsNow.bottomMargin != navBottom) {
+                toolParamsNow.rightMargin = toolRight;
+                toolParamsNow.bottomMargin = navBottom;
+                toolDock.setLayoutParams(toolParamsNow);
+            }
+            FrameLayout.LayoutParams colorParamsNow =
+                    (FrameLayout.LayoutParams) colorDock.getLayoutParams();
+            int colorBottom = dockMargin + dp(44) + dp(8) + bars.bottom;
+            if (colorParamsNow.rightMargin != toolRight
+                    || colorParamsNow.bottomMargin != colorBottom) {
+                colorParamsNow.rightMargin = toolRight;
+                colorParamsNow.bottomMargin = colorBottom;
+                colorDock.setLayoutParams(colorParamsNow);
+            }
+            return insets;
+        });
+
         setContentView(root);
         loadNote();
         selectTool(InfiniteCanvasView.Tool.PEN);
@@ -260,6 +317,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                 v -> onToolButtonClicked(tool));
         toolButtons.put(tool, button);
         toolIconResources.put(tool, iconRes);
+        dockItems.add(button);
         dock.addView(button, new LinearLayout.LayoutParams(dp(44), dp(44)));
     }
 
@@ -290,9 +348,44 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         Integer saved = toolColors.get(tool);
         if (saved != null) currentColor = saved;
         canvas.setColor(currentColor);
-        if (colorButton != null) colorButton.setColorFilter(currentColor);
         updateToolButtonAppearance();
         updateVectorFinish();
+    }
+
+    private void setNavDockVisible(boolean visible, boolean animate) {
+        if (navDock == null) return;
+        navDock.animate().cancel();
+        if (!animate) {
+            navDock.setVisibility(visible ? View.VISIBLE : View.GONE);
+            navDock.setAlpha(1f);
+            navDock.setTranslationY(0f);
+            return;
+        }
+        if (visible) {
+            if (navDock.getVisibility() != View.VISIBLE) {
+                navDock.setVisibility(View.VISIBLE);
+                navDock.setAlpha(0f);
+                navDock.setTranslationY(dp(12));
+            }
+            navDock.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(180L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        } else {
+            navDock.animate()
+                    .alpha(0f)
+                    .translationY(dp(12))
+                    .setDuration(150L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> {
+                        if (toolPickerExpanded && navDock != null) {
+                            navDock.setVisibility(View.GONE);
+                        }
+                    })
+                    .start();
+        }
     }
 
     private boolean toolSupportsColor(InfiniteCanvasView.Tool tool) {
@@ -305,7 +398,6 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         if (active != null) toolColors.put(active, swatchColor);
         currentColor = swatchColor;
         canvas.setColor(swatchColor);
-        if (colorButton != null) colorButton.setColorFilter(swatchColor);
         updateToolButtonAppearance();
         updateColorDockSelection();
     }
@@ -404,6 +496,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         cancelToolDockAnimator();
         toolPickerExpanded = false;
         hideColorDockImmediate();
+        setNavDockVisible(true, false);
         setCurrentToolDockBackground(false);
         if (toolDockCurrent != null) {
             toolDockCurrent.setVisibility(View.VISIBLE);
@@ -412,7 +505,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
             toolDockCurrent.setLayoutParams(toolDockCurrent.getLayoutParams());
         }
         int full = dp(44);
-        for (ImageButton button : toolButtons.values()) {
+        for (ImageButton button : dockItems) {
             ViewGroup.LayoutParams params = button.getLayoutParams();
             button.setVisibility(View.GONE);
             button.setAlpha(0f);
@@ -426,9 +519,10 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         cancelToolDockAnimator();
         toolPickerExpanded = true;
         setCurrentToolDockBackground(true);
+        setNavDockVisible(false, true);
         showColorDock();
         final int full = dp(44);
-        final List<ImageButton> tools = new ArrayList<>(toolButtons.values());
+        final List<ImageButton> tools = new ArrayList<>(dockItems);
         for (ImageButton button : tools) {
             ViewGroup.LayoutParams params = button.getLayoutParams();
             button.setVisibility(View.VISIBLE);
@@ -474,11 +568,12 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         cancelToolDockAnimator();
         toolPickerExpanded = false;
         setCurrentToolDockBackground(false);
+        setNavDockVisible(true, true);
         hideColorDock();
         final List<ImageButton> shrinking = new ArrayList<>();
         final List<Integer> startWidths = new ArrayList<>();
         final List<Float> startAlphas = new ArrayList<>();
-        for (ImageButton button : toolButtons.values()) {
+        for (ImageButton button : dockItems) {
             ViewGroup.LayoutParams params = button.getLayoutParams();
             if (button.getVisibility() != View.VISIBLE || params.width <= 0) continue;
             shrinking.add(button);
@@ -518,7 +613,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                     button.setAlpha(0f);
                     button.setVisibility(View.GONE);
                 }
-                for (ImageButton button : toolButtons.values()) {
+                for (ImageButton button : dockItems) {
                     if (button.getVisibility() != View.GONE) {
                         button.setVisibility(View.GONE);
                         button.setAlpha(0f);
@@ -625,7 +720,10 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         for (int i = 0; i < values.length; i++) {
             final InfiniteCanvasView.Background chosen = values[i];
             choices.add(new IconMenu.Item(labels[i], icons[i],
-                    R.color.text_secondary, () -> canvas.setBackground(chosen)));
+                    R.color.text_secondary, () -> {
+                        canvas.setBackground(chosen);
+                        if (toolPickerExpanded) collapseToolDock();
+                    }));
         }
         IconMenu.showChoices(this, getString(R.string.canvas_background),
                 choices, selected);
@@ -666,45 +764,6 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         }
         IconMenu.showChoices(this, getString(R.string.canvas_shapes),
                 choices, selected);
-    }
-
-    private void showColorDialog() {
-        final int[] colors = canvasColors;
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(dp(16), dp(18), dp(16), dp(18));
-        final AlertDialog[] holder = new AlertDialog[1];
-        for (final int swatchColor : colors) {
-            View swatch = new View(this);
-            GradientDrawable shape = new GradientDrawable();
-            shape.setShape(GradientDrawable.OVAL);
-            shape.setColor(swatchColor);
-            shape.setStroke(dp(1), color(R.color.divider));
-            swatch.setBackground(shape);
-            swatch.setClickable(true);
-            swatch.setOnClickListener(v -> {
-                InfiniteCanvasView.Tool active = canvas.getTool();
-                if (active != null) {
-                    toolColors.put(active, swatchColor);
-                }
-                currentColor = swatchColor;
-                canvas.setColor(swatchColor);
-                colorButton.setColorFilter(swatchColor);
-                updateToolButtonAppearance();
-                updateColorDockSelection();
-                if (holder[0] != null) holder[0].dismiss();
-            });
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(40), dp(40));
-            params.leftMargin = dp(4);
-            params.rightMargin = dp(4);
-            row.addView(swatch, params);
-        }
-        holder[0] = new AlertDialog.Builder(this)
-                .setTitle(R.string.canvas_color)
-                .setView(row)
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
     }
 
     private void exportSvg() {
@@ -788,6 +847,8 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
 
     @Override
     protected void onDestroy() {
+        cancelToolDockAnimator();
+        if (navDock != null) navDock.animate().cancel();
         handler.removeCallbacks(saveRunnable);
         super.onDestroy();
     }
