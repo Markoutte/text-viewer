@@ -71,6 +71,7 @@ final class PillNotifications {
     private static final ArrayDeque<Message> QUEUE = new ArrayDeque<>();
 
     private static Dialog pillDialog;
+    private static boolean overlayRiseFromBottom;
     private static Activity pillActivity;
     private static FrameLayout pillContainer;
     private static TextView pillText;
@@ -94,6 +95,13 @@ final class PillNotifications {
     private static boolean reusedOriginalClipToPadding;
     private static float reusedOriginalTranslationY;
     private static View.OnLayoutChangeListener reusedLayoutListener;
+
+    private static boolean foregroundPreludeActive;
+    private static Activity foregroundPreludeActivity;
+    private static View foregroundHiddenPill;
+    private static Activity foregroundHiddenPillActivity;
+    private static int foregroundHiddenPillVisibility;
+    private static float foregroundHiddenPillTranslationY;
 
     private static Activity resumedActivity;
     private static CharSequence pendingMessage;
@@ -226,7 +234,8 @@ final class PillNotifications {
     static void onActivityPaused(Activity activity) {
         if (resumedActivity == activity) resumedActivity = null;
         boolean activeHere = (reusedPillActivity == activity && reusedPill != null)
-                || (pillActivity == activity && pillDialog != null);
+                || (pillActivity == activity && pillDialog != null)
+                || (foregroundPreludeActive && foregroundPreludeActivity == activity);
         if (activeHere) {
             if (!hiding && currentMessage != null && !currentMessage.isEmpty()) {
                 pendingMessage = currentMessage;
@@ -241,7 +250,8 @@ final class PillNotifications {
     static void onActivityDestroyed(Activity activity) {
         if (resumedActivity == activity) resumedActivity = null;
         boolean activeHere = (reusedPillActivity == activity && reusedPill != null)
-                || (pillActivity == activity && pillDialog != null);
+                || (pillActivity == activity && pillDialog != null)
+                || (foregroundPreludeActive && foregroundPreludeActivity == activity);
         if (activeHere) dismissImmediate();
         if (resumedActivity == null) QUEUE.clear();
     }
@@ -296,12 +306,13 @@ final class PillNotifications {
     }
 
     private static boolean hasActiveDisplay() {
-        return reusedPill != null || pillDialog != null;
+        return reusedPill != null || pillDialog != null || foregroundPreludeActive;
     }
 
     private static Activity activeActivity() {
         if (reusedPill != null) return reusedPillActivity;
         if (pillDialog != null) return pillActivity;
+        if (foregroundPreludeActive) return foregroundPreludeActivity;
         return null;
     }
 
@@ -338,13 +349,25 @@ final class PillNotifications {
     }
 
     private static void startNextOnActivity(Activity activity) {
-        if (hasActiveDisplay()) return;
-        Message next = QUEUE.poll();
-        if (next == null) return;
+        if (hasActiveDisplay() || QUEUE.isEmpty()) return;
         if (activity instanceof NotesActivity) {
             ((NotesActivity) activity).onBeforePillNotification();
         }
         View reusable = findReusablePill(activity);
+        if (reusable != null && !activity.hasWindowFocus()) {
+            Message peeked = QUEUE.peek();
+            if (peeked == null) return;
+            currentMessage = peeked.text;
+            currentDuration = peeked.duration;
+            hiding = false;
+            log("start next", "len=" + peeked.text.length() + " duration="
+                    + peeked.duration + " remaining=" + (QUEUE.size() - 1)
+                    + " mode=foreground-slide reusable=" + reusable.getId());
+            beginForegroundPrelude(activity, reusable);
+            return;
+        }
+        Message next = QUEUE.poll();
+        if (next == null) return;
         log("start next", "len=" + next.text.length() + " duration=" + next.duration
                 + " remaining=" + QUEUE.size()
                 + " mode=" + (reusable instanceof LinearLayout ? "reused" : "overlay")
@@ -352,7 +375,93 @@ final class PillNotifications {
         if (reusable instanceof LinearLayout) {
             showInReusedPill(activity, (LinearLayout) reusable, next);
         } else {
-            createAndShowOverlay(activity, next);
+            createAndShowOverlay(activity, next, false);
+        }
+    }
+
+    private static void beginForegroundPrelude(final Activity activity, final View pill) {
+        restoreForegroundHiddenPill(false);
+        foregroundPreludeActive = true;
+        foregroundPreludeActivity = activity;
+        foregroundHiddenPill = pill;
+        foregroundHiddenPillActivity = activity;
+        foregroundHiddenPillVisibility = pill.getVisibility();
+        foregroundHiddenPillTranslationY = pill.getTranslationY();
+        final float startY = pill.getTranslationY();
+        final float targetY = Math.max(startY, 0f)
+                + Math.max(1, pill.getHeight()) + dp(activity, 48);
+        log("foreground slide out start", "pill=" + viewInfo(pill)
+                + " targetTy=" + Math.round(targetY));
+        pill.animate().cancel();
+        pill.animate()
+                .translationY(targetY)
+                .setDuration(CONTENT_OUT_DURATION_MS)
+                .setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    if (!foregroundPreludeActive
+                            || foregroundPreludeActivity != activity) {
+                        return;
+                    }
+                    if (foregroundHiddenPill != null) {
+                        foregroundHiddenPill.setVisibility(View.INVISIBLE);
+                    }
+                    foregroundPreludeActive = false;
+                    foregroundPreludeActivity = null;
+                    if (activity.isFinishing() || activity.isDestroyed()
+                            || resumedActivity != activity) {
+                        restoreForegroundHiddenPill(false);
+                        maybeStartQueued(activity);
+                        return;
+                    }
+                    Message next = QUEUE.poll();
+                    if (next == null) {
+                        restoreForegroundHiddenPill(false);
+                        return;
+                    }
+                    log("foreground slide out end", "nextLen=" + next.text.length()
+                            + " pill=" + viewInfo(pill));
+                    createAndShowOverlay(activity, next, true);
+                })
+                .start();
+    }
+
+    private static void restoreForegroundHiddenPill(boolean animate) {
+        if (foregroundHiddenPill == null) return;
+        View pill = foregroundHiddenPill;
+        Activity activity = foregroundHiddenPillActivity;
+        int visibility = foregroundHiddenPillVisibility;
+        float translationY = foregroundHiddenPillTranslationY;
+        foregroundHiddenPill = null;
+        foregroundHiddenPillActivity = null;
+        foregroundHiddenPillVisibility = View.VISIBLE;
+        foregroundHiddenPillTranslationY = 0f;
+        try {
+            pill.animate().cancel();
+            boolean canAnimate = animate && activity != null
+                    && !activity.isFinishing() && !activity.isDestroyed()
+                    && resumedActivity == activity && pill.isAttachedToWindow();
+            if (!canAnimate) {
+                pill.setTranslationY(translationY);
+                pill.setVisibility(visibility);
+                return;
+            }
+            pill.setVisibility(visibility);
+            float currentY = pill.getTranslationY();
+            if (Math.abs(currentY - translationY) < 0.5f) {
+                pill.setTranslationY(translationY);
+                return;
+            }
+            log("foreground slide in start", "pill=" + viewInfo(pill)
+                    + " targetTy=" + Math.round(translationY));
+            pill.animate()
+                    .translationY(translationY)
+                    .setDuration(CONTENT_IN_DURATION_MS)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> log("foreground slide in end",
+                            "pill=" + viewInfo(pill)))
+                    .start();
+        } catch (Exception ignored) {
+            // The owning view may already be detached.
         }
     }
 
@@ -421,7 +530,7 @@ final class PillNotifications {
         int oldHeight = pill.getHeight();
         ViewGroup.LayoutParams params = pill.getLayoutParams();
         if (oldWidth <= 0 || oldHeight <= 0 || params == null) {
-            createAndShowOverlay(activity, message);
+            createAndShowOverlay(activity, message, false);
             return;
         }
         int[] restoredSize = measureRestoredPillSize(activity, pill);
@@ -861,10 +970,12 @@ final class PillNotifications {
         }, 120L);
     }
 
-    private static void createAndShowOverlay(Activity activity, Message message) {
+    private static void createAndShowOverlay(final Activity activity, Message message,
+                                              final boolean riseFromBottom) {
         cancelHideAndAnimators();
         generation++;
         final int myGeneration = generation;
+        overlayRiseFromBottom = riseFromBottom;
 
         FrameLayout root = new FrameLayout(activity);
         root.setClipChildren(false);
@@ -922,7 +1033,10 @@ final class PillNotifications {
                     WindowManager.LayoutParams.MATCH_PARENT);
         }
         dialog.setOnDismissListener(d -> {
-            if (pillDialog == d) clearOverlayState();
+            if (pillDialog == d) {
+                clearOverlayState();
+                restoreForegroundHiddenPill(false);
+            }
         });
 
         pillDialog = dialog;
@@ -940,23 +1054,42 @@ final class PillNotifications {
         log("overlay create", "len=" + message.text.length()
                 + " container=" + viewInfo(container) + " text=" + viewInfo(text));
         container.setAlpha(0f);
-        container.setTranslationY(dp(activity, 14));
-        container.setScaleX(0.94f);
-        container.setScaleY(0.94f);
+        container.setTranslationY(dp(activity, riseFromBottom ? 200 : 14));
+        container.setScaleX(riseFromBottom ? 1f : 0.94f);
+        container.setScaleY(riseFromBottom ? 1f : 0.94f);
         container.post(() -> {
             if (myGeneration != generation) return;
             log("overlay post layout", "container=" + viewInfo(container)
                     + " text=" + viewInfo(text)
                     + " textMeasured=" + text.getMeasuredWidth()
-                    + "x" + text.getMeasuredHeight());
-            container.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(OVERLAY_APPEAR_DURATION_MS)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .start();
+                    + "x" + text.getMeasuredHeight()
+                    + " riseFromBottom=" + riseFromBottom);
+            if (riseFromBottom) {
+                int hiddenOffset = container.getHeight()
+                        + root.getPaddingBottom() + dp(activity, 8);
+                container.setAlpha(1f);
+                container.setTranslationY(hiddenOffset);
+                container.setScaleX(1f);
+                container.setScaleY(1f);
+                log("overlay rise start", "offset=" + hiddenOffset
+                        + " container=" + viewInfo(container));
+                container.animate()
+                        .translationY(0f)
+                        .setDuration(OVERLAY_APPEAR_DURATION_MS)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .withEndAction(() -> log("overlay rise end",
+                                "container=" + viewInfo(container)))
+                        .start();
+            } else {
+                container.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(OVERLAY_APPEAR_DURATION_MS)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .start();
+            }
             showOverlayTextIn(container, text, myGeneration, message.duration);
         });
     }
@@ -1114,6 +1247,37 @@ final class PillNotifications {
         log("overlay hide start", "queue=" + QUEUE.size()
                 + " offset=" + offset + " container=" + viewInfo(container)
                 + " text=" + viewInfo(text));
+        if (overlayRiseFromBottom && QUEUE.isEmpty()) {
+            text.animate().cancel();
+            text.setAlpha(1f);
+            text.setTranslationY(0f);
+            View parent = container.getParent() instanceof View
+                    ? (View) container.getParent() : null;
+            int paddingBottom = parent != null ? parent.getPaddingBottom() : 0;
+            int hiddenOffset = container.getHeight()
+                    + paddingBottom + dp(activity, 8);
+            log("overlay hide with text down", "offset=" + hiddenOffset
+                    + " container=" + viewInfo(container)
+                    + " text=" + viewInfo(text));
+            container.animate().cancel();
+            container.animate()
+                    .translationY(hiddenOffset)
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(HIDE_DURATION_MS)
+                    .setInterpolator(new AccelerateInterpolator())
+                    .withEndAction(() -> {
+                        if (myGeneration == generation) {
+                            log("overlay hide end", "container=" + viewInfo(container)
+                                    + " queue=" + QUEUE.size());
+                            dismissImmediate();
+                            maybeStartQueued(activity);
+                        }
+                    })
+                    .start();
+            return;
+        }
         text.animate()
                 .translationY(offset)
                 .alpha(0f)
@@ -1149,22 +1313,50 @@ final class PillNotifications {
                         return;
                     }
                     container.animate().cancel();
-                    container.animate()
-                            .alpha(0f)
-                            .translationY(dp(activity, 14))
-                            .scaleX(0.96f)
-                            .scaleY(0.96f)
-                            .setDuration(HIDE_DURATION_MS)
-                            .setInterpolator(new AccelerateInterpolator())
-                            .withEndAction(() -> {
-                                if (myGeneration == generation) {
-                                    log("overlay hide end", "container=" + viewInfo(container)
-                                            + " queue=" + QUEUE.size());
-                                    dismissImmediate();
-                                    maybeStartQueued(activity);
-                                }
-                            })
-                            .start();
+                    if (overlayRiseFromBottom) {
+                        View parent = container.getParent() instanceof View
+                                ? (View) container.getParent() : null;
+                        int paddingBottom = parent != null ? parent.getPaddingBottom() : 0;
+                        int hiddenOffset = container.getHeight()
+                                + paddingBottom + dp(activity, 8);
+                        log("overlay hide down", "offset=" + hiddenOffset
+                                + " container=" + viewInfo(container));
+                        container.animate()
+                                .translationY(hiddenOffset)
+                                .alpha(1f)
+                                .scaleX(1f)
+                                .scaleY(1f)
+                                .setDuration(HIDE_DURATION_MS)
+                                .setInterpolator(new AccelerateInterpolator())
+                                .withEndAction(() -> {
+                                    if (myGeneration == generation) {
+                                        log("overlay hide end", "container="
+                                                + viewInfo(container)
+                                                + " queue=" + QUEUE.size());
+                                        dismissImmediate();
+                                        maybeStartQueued(activity);
+                                    }
+                                })
+                                .start();
+                    } else {
+                        container.animate()
+                                .alpha(0f)
+                                .translationY(dp(activity, 14))
+                                .scaleX(0.96f)
+                                .scaleY(0.96f)
+                                .setDuration(HIDE_DURATION_MS)
+                                .setInterpolator(new AccelerateInterpolator())
+                                .withEndAction(() -> {
+                                    if (myGeneration == generation) {
+                                        log("overlay hide end", "container="
+                                                + viewInfo(container)
+                                                + " queue=" + QUEUE.size());
+                                        dismissImmediate();
+                                        maybeStartQueued(activity);
+                                    }
+                                })
+                                .start();
+                    }
                 })
                 .start();
     }
@@ -1200,7 +1392,10 @@ final class PillNotifications {
                 + " overlay=" + viewInfo(pillContainer));
         generation++;
         cancelHideAndAnimators();
+        foregroundPreludeActive = false;
+        foregroundPreludeActivity = null;
         restoreReusedPillImmediate();
+        restoreForegroundHiddenPill(true);
         Dialog dialog = pillDialog;
         clearOverlayState();
         currentMessage = "";
@@ -1216,6 +1411,7 @@ final class PillNotifications {
 
     private static void clearOverlayState() {
         pillDialog = null;
+        overlayRiseFromBottom = false;
         pillActivity = null;
         pillContainer = null;
         pillText = null;
