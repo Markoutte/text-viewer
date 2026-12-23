@@ -681,8 +681,6 @@ public class NotesActivity extends Activity {
         audioHandler.removeCallbacks(audioSampler);
         audioHandler.postDelayed(audioSampler, 60L);
         updateAudioRecordButton();
-        PillNotifications.makeText(this, R.string.comment_audio_recording,
-                PillNotifications.LENGTH_SHORT).show();
     }
 
     private void stopAudioRecording() {
