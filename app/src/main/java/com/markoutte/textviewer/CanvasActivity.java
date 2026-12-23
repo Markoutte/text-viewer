@@ -48,9 +48,13 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     private ImageButton finishVectorButton;
     private ImageButton colorButton;
     private LinearLayout toolDock;
+    private LinearLayout colorDock;
     private ImageButton toolDockCurrent;
     private boolean toolPickerExpanded;
     private ValueAnimator toolDockAnimator;
+    private int[] canvasColors;
+    private final List<View> colorDockSwatches = new ArrayList<>();
+    private final List<Integer> colorDockSwatchColors = new ArrayList<>();
     private final Map<InfiniteCanvasView.Tool, ImageButton> toolButtons = new LinkedHashMap<>();
     private final Map<InfiniteCanvasView.Tool, Integer> toolIconResources = new LinkedHashMap<>();
     private final Map<InfiniteCanvasView.Tool, Integer> toolColors = new LinkedHashMap<>();
@@ -81,6 +85,15 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                     ? 0xFFFFEB3B : defaultInk);
         }
         currentColor = toolColors.get(InfiniteCanvasView.Tool.PEN);
+        canvasColors = new int[]{
+                defaultInk,
+                0xFFE53935,
+                0xFF1E88E5,
+                0xFF43A047,
+                0xFFFFEB3B,
+                0xFFFB8C00,
+                0xFF8E24AA
+        };
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(getResources().getColor(R.color.background));
@@ -151,10 +164,6 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         dockBackground.setCornerRadius(dp(22));
         dockBackground.setColor(color(R.color.code_bg));
         toolDock.setBackground(dockBackground);
-        toolDockCurrent = makeButton(R.drawable.ic_canvas_pen, R.string.canvas_pen,
-                v -> onCurrentToolClicked());
-        toolDockCurrent.setPadding(dp(10), dp(10), dp(10), dp(10));
-        toolDock.addView(toolDockCurrent, new LinearLayout.LayoutParams(dp(44), dp(44)));
         addToolButton(toolDock, InfiniteCanvasView.Tool.PAN, R.drawable.ic_canvas_pan,
                 R.string.canvas_pan);
         addToolButton(toolDock, InfiniteCanvasView.Tool.PEN, R.drawable.ic_canvas_pen,
@@ -171,11 +180,46 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                 R.string.canvas_vector);
         addToolButton(toolDock, InfiniteCanvasView.Tool.TEXT, R.drawable.ic_canvas_text,
                 R.string.canvas_text);
+        toolDockCurrent = makeButton(R.drawable.ic_canvas_pen, R.string.canvas_pen,
+                v -> onCurrentToolClicked());
+        toolDockCurrent.setPadding(dp(10), dp(10), dp(10), dp(10));
+        toolDock.addView(toolDockCurrent, new LinearLayout.LayoutParams(dp(44), dp(44)));
         FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(44),
-                Gravity.BOTTOM | Gravity.START);
-        dockParams.leftMargin = dp(16);
+                Gravity.BOTTOM | Gravity.END);
+        dockParams.rightMargin = dp(16);
         dockParams.bottomMargin = dp(16);
+
+        colorDock = new LinearLayout(this);
+        colorDock.setOrientation(LinearLayout.VERTICAL);
+        colorDock.setGravity(Gravity.CENTER_HORIZONTAL);
+        colorDock.setElevation(dp(4));
+        GradientDrawable colorDockBackground = new GradientDrawable();
+        colorDockBackground.setShape(GradientDrawable.RECTANGLE);
+        colorDockBackground.setCornerRadius(dp(22));
+        colorDockBackground.setColor(color(R.color.code_bg));
+        colorDock.setBackground(colorDockBackground);
+        for (int swatchColor : canvasColors) {
+            View swatch = new View(this);
+            swatch.setClickable(true);
+            swatch.setOnClickListener(v -> selectDockColor(swatchColor));
+            LinearLayout.LayoutParams swatchParams = new LinearLayout.LayoutParams(
+                    dp(32), dp(32));
+            swatchParams.topMargin = dp(4);
+            swatchParams.bottomMargin = dp(4);
+            colorDock.addView(swatch, swatchParams);
+            colorDockSwatches.add(swatch);
+            colorDockSwatchColors.add(swatchColor);
+        }
+        FrameLayout.LayoutParams colorDockParams = new FrameLayout.LayoutParams(
+                dp(44), ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        colorDockParams.rightMargin = dp(16);
+        colorDockParams.bottomMargin = dp(16 + 44 + 8);
+        colorDock.setVisibility(View.GONE);
+        colorDock.setAlpha(0f);
+        colorDock.setTranslationY(dp(12));
+        root.addView(colorDock, colorDockParams);
         root.addView(toolDock, dockParams);
 
         setContentView(root);
@@ -251,6 +295,79 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         updateVectorFinish();
     }
 
+    private boolean toolSupportsColor(InfiniteCanvasView.Tool tool) {
+        return tool != null && tool != InfiniteCanvasView.Tool.PAN
+                && tool != InfiniteCanvasView.Tool.ERASER;
+    }
+
+    private void selectDockColor(int swatchColor) {
+        InfiniteCanvasView.Tool active = canvas == null ? null : canvas.getTool();
+        if (active != null) toolColors.put(active, swatchColor);
+        currentColor = swatchColor;
+        canvas.setColor(swatchColor);
+        if (colorButton != null) colorButton.setColorFilter(swatchColor);
+        updateToolButtonAppearance();
+        updateColorDockSelection();
+    }
+
+    private void updateColorDockSelection() {
+        if (colorDockSwatches.isEmpty()) return;
+        Integer activeColor = canvas == null ? null : toolColors.get(canvas.getTool());
+        for (int i = 0; i < colorDockSwatches.size(); i++) {
+            int swatchColor = colorDockSwatchColors.get(i);
+            boolean selected = activeColor != null && activeColor == swatchColor;
+            GradientDrawable shape = new GradientDrawable();
+            shape.setShape(GradientDrawable.OVAL);
+            shape.setColor(swatchColor);
+            shape.setStroke(dp(selected ? 2 : 1),
+                    color(selected ? R.color.accent : R.color.divider));
+            colorDockSwatches.get(i).setBackground(shape);
+        }
+    }
+
+    private void showColorDock() {
+        if (colorDock == null) return;
+        if (canvas == null || !toolSupportsColor(canvas.getTool())) {
+            hideColorDockImmediate();
+            return;
+        }
+        updateColorDockSelection();
+        colorDock.animate().cancel();
+        colorDock.setVisibility(View.VISIBLE);
+        colorDock.setAlpha(0f);
+        colorDock.setTranslationY(dp(12));
+        colorDock.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(180L)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    }
+
+    private void hideColorDock() {
+        if (colorDock == null || colorDock.getVisibility() != View.VISIBLE) return;
+        colorDock.animate().cancel();
+        colorDock.animate()
+                .alpha(0f)
+                .translationY(dp(12))
+                .setDuration(150L)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> {
+                    if (!toolPickerExpanded && colorDock != null) {
+                        colorDock.setVisibility(View.GONE);
+                    }
+                })
+                .start();
+    }
+
+    private void hideColorDockImmediate() {
+        if (colorDock == null) return;
+        colorDock.animate().cancel();
+        colorDock.setVisibility(View.GONE);
+        colorDock.setAlpha(0f);
+        colorDock.setTranslationY(dp(12));
+    }
+
     private void updateToolButtonAppearance() {
         InfiniteCanvasView.Tool active = canvas == null ? null : canvas.getTool();
         int fallback = color(R.color.text_primary);
@@ -286,6 +403,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     private void applyCollapsedToolDock() {
         cancelToolDockAnimator();
         toolPickerExpanded = false;
+        hideColorDockImmediate();
         setCurrentToolDockBackground(false);
         if (toolDockCurrent != null) {
             toolDockCurrent.setVisibility(View.VISIBLE);
@@ -308,6 +426,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         cancelToolDockAnimator();
         toolPickerExpanded = true;
         setCurrentToolDockBackground(true);
+        showColorDock();
         final int full = dp(44);
         final List<ImageButton> tools = new ArrayList<>(toolButtons.values());
         for (ImageButton button : tools) {
@@ -355,6 +474,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
         cancelToolDockAnimator();
         toolPickerExpanded = false;
         setCurrentToolDockBackground(false);
+        hideColorDock();
         final List<ImageButton> shrinking = new ArrayList<>();
         final List<Integer> startWidths = new ArrayList<>();
         final List<Float> startAlphas = new ArrayList<>();
@@ -549,15 +669,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
     }
 
     private void showColorDialog() {
-        final int[] colors = {
-                color(R.color.text_primary),
-                0xFFE53935,
-                0xFF1E88E5,
-                0xFF43A047,
-                0xFFFFEB3B,
-                0xFFFB8C00,
-                0xFF8E24AA
-        };
+        final int[] colors = canvasColors;
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
@@ -580,6 +692,7 @@ public class CanvasActivity extends Activity implements InfiniteCanvasView.Liste
                 canvas.setColor(swatchColor);
                 colorButton.setColorFilter(swatchColor);
                 updateToolButtonAppearance();
+                updateColorDockSelection();
                 if (holder[0] != null) holder[0].dismiss();
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(40), dp(40));
