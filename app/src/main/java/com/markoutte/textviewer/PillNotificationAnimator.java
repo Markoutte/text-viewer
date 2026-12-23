@@ -587,29 +587,38 @@ final class PillNotificationAnimator {
             if (riseFromBottom) {
                 int hiddenOffset = container.getHeight()
                         + root.getPaddingBottom() + PillNotifications.dp(activity, 8);
+                text.animate().cancel();
+                text.setAlpha(1f);
+                text.setTranslationY(0f);
                 container.setAlpha(1f);
                 container.setTranslationY(hiddenOffset);
                 container.setScaleX(1f);
                 container.setScaleY(1f);
                 PillNotifications.log("overlay rise start", "offset=" + hiddenOffset
-                        + " container=" + PillNotifications.viewInfo(container));
+                        + " container=" + PillNotifications.viewInfo(container)
+                        + " text=" + PillNotifications.viewInfo(text));
                 container.animate()
                         .translationY(0f)
                         .setDuration(PillNotifications.OVERLAY_APPEAR_DURATION_MS)
                         .setInterpolator(new DecelerateInterpolator())
-                        .withEndAction(() -> PillNotifications.log("overlay rise end",
-                                "container=" + PillNotifications.viewInfo(container)))
+                        .withEndAction(() -> {
+                            PillNotifications.log("overlay rise end",
+                                    "container=" + PillNotifications.viewInfo(container));
+                            if (expectedGeneration == state.generation) {
+                                scheduleHide(duration, expectedGeneration);
+                            }
+                        })
                         .start();
-            } else {
-                container.animate()
-                        .alpha(1f)
-                        .translationY(0f)
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .setDuration(PillNotifications.OVERLAY_APPEAR_DURATION_MS)
-                        .setInterpolator(new DecelerateInterpolator())
-                        .start();
+                return;
             }
+            container.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(PillNotifications.OVERLAY_APPEAR_DURATION_MS)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
             showOverlayTextIn(container, text, expectedGeneration, duration);
         });
     }
