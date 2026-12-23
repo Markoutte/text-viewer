@@ -1,7 +1,6 @@
 package com.markoutte.textviewer;
 
 import android.app.Activity;
-import android.net.Uri;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;

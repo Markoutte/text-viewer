@@ -26,7 +26,6 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-
 /** Reusable pills used instead of system toast notifications. */
 final class PillNotifications {
 

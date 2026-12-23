@@ -128,7 +128,6 @@ final class PillNotificationAnimator {
         }
     }
 
-
     void animateReusedPillTo(final TextView text, int fromWidth, int fromHeight,
                                              final int targetWidth, final int targetHeight,
                                              final int expectedGeneration, final int duration,
@@ -368,7 +367,6 @@ final class PillNotificationAnimator {
                 + (height - state.reusedOriginalHeight) / 2f;
     }
 
-
     void showOverlayTextIn(final FrameLayout container, final TextView text,
                                           final int expectedGeneration, final int duration) {
         showOverlayTextIn(container, text, expectedGeneration, duration, 0);
@@ -469,7 +467,6 @@ final class PillNotificationAnimator {
         });
         state.sizeAnimator.start();
     }
-
 
     void scheduleHide(int duration, int expectedGeneration) {
         cancelHideRunnable();

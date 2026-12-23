@@ -2,7 +2,6 @@ package com.markoutte.textviewer;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.graphics.Color;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;

@@ -1,23 +1,13 @@
 package com.markoutte.textviewer;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.graphics.Typeface;
 import android.net.Uri;
-import android.text.TextUtils;
 import android.util.TypedValue;
-import android.view.ViewGroup;
-import android.view.Gravity;
-import android.widget.ImageButton;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 
 import java.io.File;
 import java.text.DateFormat;
