@@ -44,6 +44,8 @@ final class DocumentLoader {
         activity.pendingToggleWebGeneration = -1;
         activity.pendingToggleWebApplied = false;
         activity.loadedFallbackCopy = null;
+        activity.documentDataKey = null;
+        activity.documentDataRawKey = null;
         activity.loading = true;
         activity.imagePreviewController.close();
         if (activity.searchController.isVisible()) {
@@ -217,6 +219,15 @@ final class DocumentLoader {
             } else {
                 finalRecentHash = null;
             }
+            final String finalResolvedDataKey;
+            if (finalRecentHash != null && !finalRecentHash.isEmpty()) {
+                String baseKey = DocumentSupport.documentPermissionKey(target, localTarget);
+                finalResolvedDataKey = baseKey == null ? null
+                        : CommentStore.resolveDocumentKeyByHash(
+                        appContext, baseKey, finalRecentHash, true);
+            } else {
+                finalResolvedDataKey = null;
+            }
             final SyntaxHighlighter.Language finalLanguage = prepared != null
                     && !prepared.result.isBinary()
                     ? SyntaxHighlighter.detect(name) : SyntaxHighlighter.Language.PLAIN;
@@ -244,7 +255,7 @@ final class DocumentLoader {
                             finalPrepared.kind, finalPrepared.html, finalPrepared.editable,
                             false, finalPrepared.pdfSession, finalPrepared.resourceRoot,
                             finalPrepared.comicPageCount, 1, finalPrepared.comicPageFiles,
-                            finalRecentHash);
+                            finalRecentHash, finalResolvedDataKey);
                     if (target != null
                             && (finalResolvedPath == null || !finalResolvedPath.isFile())
                             && finalPrepared.kind != Kind.IMAGE
@@ -265,6 +276,7 @@ final class DocumentLoader {
                             + " fallbackCopy=" + finalFallbackCopy
                             + " error=" + finalFailure
                             + " at=" + DocumentSupport.firstStackFrame(finalFailure));
+                    if (activity.retryWithFallbackLocalFile()) return;
                     activity.showError(describeFailure(finalFailure));
                 }
             });
@@ -285,7 +297,7 @@ final class DocumentLoader {
         activity.bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT,
                 null, activity.canEdit(result), false, null, null, 0, 1, null,
                 result.originalBytes == null ? null
-                        : RecentFiles.sha256Hex(result.originalBytes));
+                        : RecentFiles.sha256Hex(result.originalBytes), null);
     }
 
     File writeRecentCopy(Context context, Uri uri, File sourceFile,

@@ -36,10 +36,27 @@ final class DocumentBindingController {
                       CharSequence highlighted, Kind newKind, String html, boolean editable,
                       boolean preserveState, PdfPreview.Session previewSession,
                       File resourceRoot, int comicPageCount, int comicPage,
-                      List<File> comicPageFiles, String contentHash) {
+                      List<File> comicPageFiles, String contentHash,
+                      String resolvedDocumentKey) {
         activity.currentDocumentHash = contentHash != null ? contentHash
                 : (result != null && result.originalBytes != null
                 ? RecentFiles.sha256Hex(result.originalBytes) : null);
+        String rawCommentKey = DocumentSupport.documentPermissionKey(activity.uri,
+                activity.openedLocalFile);
+        if (rawCommentKey == null && activity.displayName != null
+                && !activity.displayName.isEmpty()) {
+            rawCommentKey = "shared:" + activity.displayName;
+        }
+        activity.documentDataRawKey = rawCommentKey;
+        if (resolvedDocumentKey != null && !resolvedDocumentKey.isEmpty()) {
+            activity.documentDataKey = resolvedDocumentKey;
+        } else if (rawCommentKey != null && activity.currentDocumentHash != null) {
+            activity.documentDataKey = CommentStore.resolveDocumentKeyByHash(
+                    activity, rawCommentKey, activity.currentDocumentHash, false);
+        } else {
+            activity.documentDataKey = null;
+        }
+        activity.fallbackLocalFile = null;
         activity.cancelRestoreScrollAnimation();
         activity.imagePreviewController.resetZoomGesture();
         activity.epubResourceRoot = (newKind == Kind.EPUB || newKind == Kind.COMIC)

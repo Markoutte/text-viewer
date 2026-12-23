@@ -208,7 +208,7 @@ final class DocumentSaveController {
                             prepared.pdfSession, prepared.resourceRoot,
                             prepared.comicPageCount, 1, prepared.comicPageFiles,
                             saved.originalBytes == null ? null
-                                    : RecentFiles.sha256Hex(saved.originalBytes));
+                                    : RecentFiles.sha256Hex(saved.originalBytes), null);
                     if (!saved.isBinary() && selectionStart >= 0 && selectionEnd >= 0) {
                         activity.editor.setSelection(Math.min(selectionStart, activity.editor.length()),
                                 Math.min(selectionEnd, activity.editor.length()));

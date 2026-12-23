@@ -183,7 +183,7 @@ final class DocumentSessionController {
         activity.bind(cached.result, cached.language, cached.highlighted, cached.kind,
                 cached.html, cached.editable, false, cached.pdfSession,
                 cached.resourceRoot, cached.comicPageCount, cached.comicPage,
-                cached.comicPageFiles, cached.contentHash);
+                cached.comicPageFiles, cached.contentHash, key);
         activity.documentSession.pendingCachedRestore = null;
         activity.documentSession.pendingCachedEditingMode = null;
         return true;

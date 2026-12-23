@@ -92,6 +92,8 @@ public class ViewerActivity extends Activity {
     static final int REQUEST_RECORD_AUDIO = 2004;
     static final String EXTRA_COMMENT_ID = "com.markoutte.textviewer.extra.COMMENT_ID";
     static final String EXTRA_LOCAL_PATH = "com.markoutte.textviewer.extra.LOCAL_PATH";
+    static final String EXTRA_FALLBACK_LOCAL_PATH =
+            "com.markoutte.textviewer.extra.FALLBACK_LOCAL_PATH";
     static final String EXTRA_RELATED_DIR =
             "com.markoutte.textviewer.extra.RELATED_DIR";
     static final String EXTRA_START_EDITING = "com.markoutte.textviewer.extra.START_EDITING";
@@ -156,6 +158,9 @@ public class ViewerActivity extends Activity {
     File draftFile;
     File loadedFallbackCopy;
     String currentDocumentHash;
+    String documentDataKey;
+    String documentDataRawKey;
+    File fallbackLocalFile;
     boolean currentUriPersisted;
     String previewText;
     byte[] restoredSourceHash;
@@ -926,9 +931,16 @@ public class ViewerActivity extends Activity {
         String relatedDir = intent.getStringExtra(EXTRA_RELATED_DIR);
         relatedDirHint = relatedDir == null || relatedDir.trim().isEmpty()
                 ? null : new File(relatedDir.trim());
+        fallbackLocalFile = null;
+        String fallbackPath = intent.getStringExtra(EXTRA_FALLBACK_LOCAL_PATH);
+        if (fallbackPath != null && !fallbackPath.trim().isEmpty()) {
+            File fallback = new File(fallbackPath.trim());
+            if (fallback.isFile()) fallbackLocalFile = fallback;
+        }
         AppLog.log("VIEWER", "intent action=" + intent.getAction()
                 + " data=" + intent.getData()
                 + " local=" + intent.getStringExtra(EXTRA_LOCAL_PATH)
+                + " fallbackLocal=" + fallbackPath
                 + " related=" + relatedDir
                 + " type=" + intent.getType()
                 + " flags=0x" + Integer.toHexString(intent.getFlags())
@@ -1075,6 +1087,28 @@ public class ViewerActivity extends Activity {
         } catch (Exception e) {
             return "error=" + e;
         }
+    }
+
+    boolean retryWithFallbackLocalFile() {
+        File fallback = fallbackLocalFile;
+        fallbackLocalFile = null;
+        if (fallback == null || !fallback.isFile()) return false;
+        boolean appPrivate = isAppPrivateFile(fallback);
+        if (!appPrivate && (!StorageAccess.hasAccess(this)
+                || !Util.isAllowedStorageFile(fallback))) {
+            AppLog.log("VIEWER", "fallback local rejected path=" + fallback);
+            return false;
+        }
+        AppLog.log("VIEWER", "fallback local open path=" + fallback
+                + " appPrivate=" + appPrivate
+                + " previousUri=" + uri + " previousTarget=" + resolvedDocumentFile);
+        uri = null;
+        resolvedDocumentFile = null;
+        openedLocalFile = fallback;
+        displayName = fallback.getName();
+        allowExternalResources = externalResourcesController.isPersisted();
+        loadFile();
+        return true;
     }
 
     private boolean isAppPrivateFile(File file) {
@@ -1493,11 +1527,15 @@ public class ViewerActivity extends Activity {
 
     String currentCommentKey() {
         String key = DocumentSupport.documentPermissionKey(uri, openedLocalFile);
-        if (key != null) return key;
-        if (displayName != null && !displayName.isEmpty()) {
+        if (key == null) {
+            if (displayName == null || displayName.isEmpty()) return null;
             return "shared:" + displayName;
         }
-        return null;
+        if (documentDataKey != null && !documentDataKey.isEmpty()
+                && key.equals(documentDataRawKey)) {
+            return documentDataKey;
+        }
+        return key;
     }
 
     void persistComments() {
@@ -3444,8 +3482,8 @@ public class ViewerActivity extends Activity {
         presentationController.applyEditorHighlight(highlighted);
     }
 
-    void bind(TextLoader.Result result, SyntaxHighlighter.Language detected, CharSequence highlighted, Kind newKind, String html, boolean editable, boolean preserveState, PdfPreview.Session previewSession, File resourceRoot, int comicPageCount, int comicPage, List<File> comicPageFiles, String contentHash) {
-        documentBindingController.bind(result, detected, highlighted, newKind, html, editable, preserveState, previewSession, resourceRoot, comicPageCount, comicPage, comicPageFiles, contentHash);
+    void bind(TextLoader.Result result, SyntaxHighlighter.Language detected, CharSequence highlighted, Kind newKind, String html, boolean editable, boolean preserveState, PdfPreview.Session previewSession, File resourceRoot, int comicPageCount, int comicPage, List<File> comicPageFiles, String contentHash, String resolvedDocumentKey) {
+        documentBindingController.bind(result, detected, highlighted, newKind, html, editable, preserveState, previewSession, resourceRoot, comicPageCount, comicPage, comicPageFiles, contentHash, resolvedDocumentKey);
     }
     void renderContent(boolean resetScroll) {
         documentBindingController.renderContent(resetScroll);

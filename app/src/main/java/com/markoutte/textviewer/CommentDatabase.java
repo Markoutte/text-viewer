@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 final class CommentDatabase extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "document_comments.db";
-    private static final int DB_VERSION = 7;
+    private static final int DB_VERSION = 8;
 
     CommentDatabase(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -42,6 +42,7 @@ final class CommentDatabase extends SQLiteOpenHelper {
         createAudioTable(db);
         createPositionsTable(db);
         createModesTable(db);
+        createHashesTable(db);
         db.execSQL("CREATE TABLE comment_history ("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "comment_id INTEGER NOT NULL,"
@@ -85,6 +86,9 @@ final class CommentDatabase extends SQLiteOpenHelper {
         if (oldVersion < 7) {
             createModesTable(db);
         }
+        if (oldVersion < 8) {
+            createHashesTable(db);
+        }
     }
 
     private static void createModesTable(SQLiteDatabase db) {
@@ -99,6 +103,15 @@ final class CommentDatabase extends SQLiteOpenHelper {
                 + "document_key TEXT PRIMARY KEY,"
                 + "position_data TEXT NOT NULL,"
                 + "updated_at INTEGER NOT NULL)");
+    }
+
+    private static void createHashesTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS document_hashes ("
+                + "document_key TEXT PRIMARY KEY,"
+                + "content_hash TEXT NOT NULL,"
+                + "updated_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS document_hashes_hash_idx "
+                + "ON document_hashes(content_hash)");
     }
 
     private static void createAudioTable(SQLiteDatabase db) {

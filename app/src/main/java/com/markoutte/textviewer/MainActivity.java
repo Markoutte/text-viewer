@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.LabeledIntent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -16,6 +17,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.text.Editable;
@@ -1394,8 +1396,12 @@ public class MainActivity extends NotesActivity {
                 String mime = entry.mime != null && !entry.mime.isEmpty()
                         ? entry.mime : Util.guessMimeType(this, uri, name);
                 intent.setDataAndType(uri, mime);
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                addOwnedUriPermissionFlags(intent, uri);
+                String fallback = localExists ? entry.localPath
+                        : (cacheExists ? entry.cachePath : null);
+                if (fallback != null) {
+                    intent.putExtra(ViewerActivity.EXTRA_FALLBACK_LOCAL_PATH, fallback);
+                }
                 branch = "uri";
             } else if (localExists) {
                 intent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, entry.localPath);
@@ -1409,8 +1415,7 @@ public class MainActivity extends NotesActivity {
                 String mime = entry.mime != null && !entry.mime.isEmpty()
                         ? entry.mime : Util.guessMimeType(this, uri, name);
                 intent.setDataAndType(uri, mime);
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                addOwnedUriPermissionFlags(intent, uri);
                 branch = "uriFallback";
             } else {
                 branch = "none";
@@ -1436,8 +1441,43 @@ public class MainActivity extends NotesActivity {
                     + " name=" + entry.name + " uri=" + entry.uri
                     + " local=" + entry.localPath + " cache=" + entry.cachePath
                     + " error=" + e + " at=" + firstStackFrame(e));
+            String fallback = localExists ? entry.localPath
+                    : (cacheExists ? entry.cachePath : null);
+            if (("uri".equals(branch) || "uriFallback".equals(branch)) && fallback != null) {
+                try {
+                    Intent fallbackIntent = new Intent(this, ViewerActivity.class);
+                    fallbackIntent.setAction(Intent.ACTION_VIEW);
+                    if (relatedDir != null) {
+                        fallbackIntent.putExtra(ViewerActivity.EXTRA_RELATED_DIR, relatedDir);
+                    }
+                    fallbackIntent.putExtra(ViewerActivity.EXTRA_LOCAL_PATH, fallback);
+                    startActivity(fallbackIntent);
+                    AppLog.log("RECENT", "open fallback local started branch=" + branch
+                            + " name=" + entry.name + " fallback=" + fallback);
+                    return;
+                } catch (Exception fallbackError) {
+                    AppLog.log("RECENT", "open fallback local failed branch=" + branch
+                            + " name=" + entry.name + " fallback=" + fallback
+                            + " error=" + fallbackError
+                            + " at=" + firstStackFrame(fallbackError));
+                }
+            }
             PillNotifications.makeText(this, R.string.location_unavailable, PillNotifications.LENGTH_SHORT).show();
         }
+    }
+
+    private void addOwnedUriPermissionFlags(Intent intent, Uri uri) {
+        if (intent == null || uri == null) return;
+        int flags = 0;
+        if (checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+            flags |= Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        }
+        if (checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+            flags |= Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        }
+        if (flags != 0) intent.addFlags(flags);
     }
 
     private String recentUriPermissionSummary(String rawUri) {

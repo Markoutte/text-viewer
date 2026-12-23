@@ -18,6 +18,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -526,6 +527,164 @@ final class CommentStore {
             }
         });
         return documents;
+    }
+
+    static synchronized void rememberDocumentHash(Context context, String documentKey,
+                                                  String contentHash) {
+        if (context == null || documentKey == null || documentKey.isEmpty()
+                || contentHash == null || contentHash.isEmpty()) return;
+        SQLiteDatabase sql = db(context);
+        ContentValues values = new ContentValues();
+        values.put("document_key", documentKey);
+        values.put("content_hash", contentHash);
+        values.put("updated_at", System.currentTimeMillis());
+        sql.insertWithOnConflict("document_hashes", null, values,
+                SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    static String resolveDocumentKeyByHash(Context context, String documentKey,
+                                           String contentHash, boolean scanLegacy) {
+        if (context == null || documentKey == null || documentKey.isEmpty()
+                || contentHash == null || contentHash.isEmpty()
+                || documentKey.startsWith("shared:")) {
+            return documentKey;
+        }
+        String matched = findDocumentKeyByHash(context, contentHash);
+        if (matched == null && scanLegacy) {
+            matched = findLegacyDocumentKeyByHash(context, documentKey, contentHash);
+        }
+        if (matched != null) {
+            rememberDocumentHash(context, matched, contentHash);
+            if (!matched.equals(documentKey)) {
+                AppLog.log("FILE", "hash match key=" + documentKey
+                        + " resolvedKey=" + matched
+                        + " hash=" + shortHash(contentHash));
+            }
+            return matched;
+        }
+        rememberDocumentHash(context, documentKey, contentHash);
+        return documentKey;
+    }
+
+    private static String shortHash(String hash) {
+        if (hash == null) return "";
+        return hash.length() <= 12 ? hash : hash.substring(0, 12);
+    }
+
+    private static synchronized String findDocumentKeyByHash(Context context, String contentHash) {
+        if (context == null || contentHash == null || contentHash.isEmpty()) return null;
+        try (Cursor cursor = db(context).query("document_hashes",
+                new String[]{"document_key"}, "content_hash=?",
+                new String[]{contentHash}, null, null, "updated_at ASC")) {
+            if (cursor.moveToFirst()) return cursor.getString(0);
+        } catch (Exception ignored) {
+            // Hash matching is optional.
+        }
+        return null;
+    }
+
+    private static String findLegacyDocumentKeyByHash(Context context, String currentKey,
+                                                       String contentHash) {
+        Set<String> candidates = collectUnhashedSavedKeys(context);
+        if (candidates.isEmpty()) return null;
+        for (String candidate : candidates) {
+            if (candidate == null || candidate.equals(currentKey)
+                    || candidate.startsWith("shared:")) {
+                continue;
+            }
+            String candidateHash = contentHashForKey(context, candidate);
+            if (candidateHash == null || candidateHash.isEmpty()) continue;
+            rememberDocumentHash(context, candidate, candidateHash);
+            if (candidateHash.equalsIgnoreCase(contentHash)) {
+                AppLog.log("FILE", "legacy hash match key=" + currentKey
+                        + " resolvedKey=" + candidate
+                        + " hash=" + shortHash(contentHash));
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static synchronized Set<String> collectUnhashedSavedKeys(Context context) {
+        Set<String> candidates = new LinkedHashSet<>();
+        if (context == null) return candidates;
+        SQLiteDatabase sql = db(context);
+        String[] tables = {"document_positions", "document_modes", "documents"};
+        for (String table : tables) {
+            try (Cursor cursor = sql.query(table,
+                    new String[]{"document_key"}, null, null, null, null, null)) {
+                while (cursor.moveToNext()) {
+                    String key = cursor.getString(0);
+                    if (key != null && !key.isEmpty()) candidates.add(key);
+                }
+            } catch (Exception ignored) {
+                // The table may not exist yet on an older database state.
+            }
+        }
+        if (candidates.isEmpty()) return candidates;
+        try (Cursor cursor = sql.query("document_hashes",
+                new String[]{"document_key"}, null, null, null, null, null)) {
+            while (cursor.moveToNext()) {
+                candidates.remove(cursor.getString(0));
+            }
+        } catch (Exception ignored) {
+            // Continue with all candidate keys if the hash table cannot be read.
+        }
+        return candidates;
+    }
+
+    private static String contentHashForKey(Context context, String key) {
+        if (context == null || key == null || key.isEmpty()) return null;
+        try {
+            String recentHash = recentHashForKey(context, key);
+            if (recentHash != null && !recentHash.isEmpty()) return recentHash;
+            if (key.startsWith("file:")) {
+                String path = key.substring(5);
+                if (path.isEmpty()) return null;
+                return RecentFiles.computeHash(context, null, new File(path), null, null);
+            }
+            if (key.startsWith("uri:")) {
+                Uri uri = Uri.parse(key.substring(4));
+                File local = null;
+                if (uri != null && "file".equalsIgnoreCase(uri.getScheme())) {
+                    String path = uri.getPath();
+                    if (path != null && !path.isEmpty()) local = new File(path);
+                } else if (uri != null) {
+                    try {
+                        local = Util.documentFile(context, uri);
+                    } catch (Exception ignored) {
+                        // The provider may not expose a local file path.
+                    }
+                }
+                return RecentFiles.computeHash(context, uri, local, null, null);
+            }
+        } catch (Exception ignored) {
+            // A saved document may no longer be readable.
+        }
+        return null;
+    }
+
+    private static String recentHashForKey(Context context, String key) {
+        String rawUri = key.startsWith("uri:") ? key.substring(4) : null;
+        String rawFile = key.startsWith("file:") ? key.substring(5) : null;
+        if (rawUri == null && rawFile == null) return null;
+        List<RecentFiles.Entry> entries = RecentFiles.load(context);
+        for (RecentFiles.Entry entry : entries) {
+            if (entry == null) continue;
+            boolean matchesUri = rawUri != null && rawUri.equals(entry.uri);
+            boolean matchesFile = rawFile != null
+                    && (rawFile.equals(entry.localPath) || rawFile.equals(entry.cachePath));
+            if (!matchesUri && !matchesFile) continue;
+            if (entry.contentHash != null && !entry.contentHash.isEmpty()) {
+                return entry.contentHash;
+            }
+            File local = entry.localPath == null ? null : new File(entry.localPath);
+            File cache = entry.cachePath == null ? null : new File(entry.cachePath);
+            Uri uri = entry.uri == null ? null : Uri.parse(entry.uri);
+            String hash = RecentFiles.computeHash(context, uri, local, cache, null);
+            if (hash != null && !hash.isEmpty()) return hash;
+        }
+        return null;
     }
 
     static synchronized String loadDocumentPosition(Context context, String documentKey) {
