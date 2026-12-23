@@ -420,12 +420,12 @@ public class ViewerActivity extends Activity {
             getWindow().setNavigationBarColor(Color.TRANSPARENT);
         }
         setContentView(R.layout.activity_viewer);
+        headerScrollController = new HeaderScrollController(this);
         if (getWindow() != null) {
             AppLog.log("VIEW", "fullscreen edge-to-edge windowFlags=0x"
                     + Integer.toHexString(getWindow().getAttributes().flags));
             enforceFullscreenStatusBar();
         }
-        headerScrollController = new HeaderScrollController(this);
         ViewGroup contentParent = findViewById(android.R.id.content);
         if (contentParent != null && contentParent.getChildCount() > 0) {
             screenRoot = contentParent.getChildAt(0);
