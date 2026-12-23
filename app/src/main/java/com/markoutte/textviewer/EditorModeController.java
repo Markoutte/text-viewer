@@ -94,8 +94,9 @@ final class EditorModeController {
             }
             int x = activity.editorFlingScroller.getCurrX();
             int y = activity.editorFlingScroller.getCurrY();
-            if (activity.editor.getScrollX() != x || activity.editor.getScrollY() != y) {
-                activity.editor.scrollTo(x, y);
+            if (activity.editor.getScrollX() != x
+                    || activity.editorVisualScrollY() != y) {
+                activity.setEditorVisualScrollY(x, y);
                 if (activity.editorLayout != null) activity.editorLayout.invalidate();
             }
             activity.editor.postOnAnimation(editorFlingRunnable);
@@ -106,15 +107,16 @@ final class EditorModeController {
         if (activity.editor == null) return;
         Layout layout = activity.editor.getLayout();
         if (layout == null) return;
-        int padding = activity.editor.getTotalPaddingTop() + activity.editor.getTotalPaddingBottom();
-        int maxY = Math.max(0, layout.getHeight() - (activity.editor.getHeight() - padding));
+        int paddingBottom = activity.editor.getTotalPaddingBottom();
+        int maxY = Math.max(0, layout.getHeight() + activity.editorVisualPaddingTop()
+                + paddingBottom - activity.editor.getHeight());
         if (maxY <= 0 || activity.editor.getLayout() == null) return;
         if (activity.editorFlingScroller == null) {
             activity.editorFlingScroller = new OverScroller(activity);
         } else {
             activity.editorFlingScroller.abortAnimation();
         }
-        int startY = Math.max(0, Math.min(maxY, activity.editor.getScrollY()));
+        int startY = Math.max(0, Math.min(maxY, activity.editorVisualScrollY()));
         activity.editorFlingScroller.fling(activity.editor.getScrollX(), startY, 0,
                 -Math.round(velocityY), 0, 0, 0, maxY);
         activity.editorFlingActive = true;
@@ -187,10 +189,8 @@ final class EditorModeController {
     float captureCurrentScrollRatio() {
         if (activity.editorLayout != null && activity.editorLayout.getVisibility() == View.VISIBLE
                 && activity.showsTextEditor() && activity.editor != null && activity.editor.getLayout() != null) {
-            int max = Math.max(0, activity.editor.getLayout().getHeight()
-                    + activity.editor.getTotalPaddingTop() + activity.editor.getTotalPaddingBottom()
-                    - activity.editor.getHeight());
-            return max > 0 ? clampRatio(activity.editor.getScrollY() / (float) max) : 0f;
+            int max = activity.editorVisualMaxScrollY();
+            return max > 0 ? clampRatio(activity.editorVisualScrollY() / (float) max) : 0f;
         }
         if (activity.verticalScroll != null && activity.verticalScroll.getChildCount() > 0) {
             View child = activity.verticalScroll.getChildAt(0);
@@ -618,10 +618,10 @@ final class EditorModeController {
                         + " max=" + max + " ratio=" + anchor.ratio);
             }
             int finalTarget = Math.max(0, Math.min(max, target));
-            int before = activity.editor.getScrollY();
-            activity.editor.scrollTo(0, finalTarget);
+            int before = activity.editorVisualScrollY();
+            activity.setEditorVisualScrollY(0, finalTarget);
             AppLog.log("VIEW", "activity.editorScroll before=" + before + " after="
-                    + activity.editor.getScrollY() + " target=" + finalTarget
+                    + activity.editorVisualScrollY() + " target=" + finalTarget
                     + " max=" + max + " layoutHeight=" + layout.getHeight()
                     + " viewport=" + activity.editor.getHeight());
         };

@@ -266,6 +266,7 @@ final class HeaderScrollController {
         updateHeaderVisibleCssHeight();
         updateStatusBarVisibility();
         activity.updatePageControlForHeader();
+        activity.syncEditorHeaderInset(headerCollapseOffset >= headerFullHeight);
     }
 
     void setHeaderCollapseOffset(int offset) {
@@ -596,6 +597,7 @@ final class HeaderScrollController {
         }
         applyHeaderIconAlpha(1f);
         applyRootInsetsPadding(activity.screenRoot);
+        activity.syncEditorHeaderInset(false);
         updateHeaderVisibleCssHeight();
         AppLog.log("VIEW", "header reset");
         updateStatusBarVisibility();

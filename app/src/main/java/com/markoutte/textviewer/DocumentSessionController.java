@@ -201,7 +201,7 @@ final class DocumentSessionController {
         } else if (activity.editorLayout.getVisibility() == View.VISIBLE && activity.showsTextEditor()) {
             mode = 2;
             scrollX = activity.editor.getScrollX();
-            scrollY = activity.editor.getScrollY();
+            scrollY = activity.editorVisualScrollY();
         } else {
             scrollX = activity.horizontalScroll.getScrollX();
             scrollY = activity.verticalScroll.getScrollY();
@@ -322,7 +322,7 @@ final class DocumentSessionController {
             int targetPage = DocumentSupport.pdfPageFromWebAnchor(saved.webAnchorJson);
             if (targetPage > 0) activity.prewarmPdfPage(targetPage);
         }
-        if (state.y > activity.dp(2)) {
+        if (state.y > activity.dp(2) && currentMode != 2) {
             activity.hideHeaderInstantlyForPositionRestore(
                     currentMode == 1 && saved.webAnchorJson != null ? 2200 : 1200);
         }
@@ -388,7 +388,7 @@ final class DocumentSessionController {
             } else if (restore.mode == 2) {
                 Runnable apply = () -> {
                     if (generation != activity.documentSession.restoreScrollGeneration) return;
-                    activity.editor.scrollTo(restore.scrollX, restore.scrollY);
+                    activity.setEditorVisualScrollY(restore.scrollX, restore.scrollY);
                 };
                 activity.editor.post(apply);
                 activity.editor.postDelayed(apply, 120L);
@@ -646,7 +646,7 @@ final class DocumentSessionController {
                     return;
                 }
                 int targetY = resolveReloadTextTarget(position, view);
-                int startY = mode == 2 ? activity.editor.getScrollY() : activity.verticalScroll.getScrollY();
+                int startY = mode == 2 ? activity.editorVisualScrollY() : activity.verticalScroll.getScrollY();
                 activity.animateRestoreScroll(new ScrollState(mode, position.fallback.x, targetY),
                         activity.restoreScrollDuration(targetY - startY));
             };
@@ -676,7 +676,7 @@ final class DocumentSessionController {
                 int safeOffset = Math.min(newOffset, Math.max(0, content.length() - 1));
                 int line = layout.getLineForOffset(safeOffset);
                 int textTop = mode == 2
-                        ? view.getTotalPaddingTop()
+                        ? activity.editorVisualPaddingTop()
                         : activity.horizontalScroll.getTop() + activity.contentView.getTop()
                                 + activity.contentView.getTotalPaddingTop();
                 targetY = layout.getLineTop(line) + position.lineDelta + textTop;
@@ -684,8 +684,7 @@ final class DocumentSessionController {
         }
         if (targetY < 0) targetY = position.fallback.y;
         if (mode == 2) {
-            int maxY = Math.max(0, layout.getHeight() + view.getTotalPaddingTop()
-                    + view.getTotalPaddingBottom() - view.getHeight());
+            int maxY = activity.editorVisualMaxScrollY();
             targetY = Math.max(0, Math.min(maxY, targetY));
         }
         return targetY;

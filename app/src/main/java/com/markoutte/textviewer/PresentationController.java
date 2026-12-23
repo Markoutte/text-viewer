@@ -3,7 +3,6 @@ package com.markoutte.textviewer;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -14,7 +13,6 @@ import android.text.Editable;
 import android.text.Layout;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
-import android.text.style.LineHeightSpan;
 import android.text.style.StyleSpan;
 import android.view.PixelCopy;
 import android.view.View;
@@ -39,19 +37,6 @@ final class PresentationController {
             });
 
     private final ViewerActivity activity;
-    private final EditorTopInsetSpan editorTopInsetSpan = new EditorTopInsetSpan();
-
-    private static final class EditorTopInsetSpan implements LineHeightSpan {
-        int extraHeight;
-
-        @Override
-        public void chooseHeight(CharSequence text, int start, int end,
-                                 int spanstartv, int lineHeight, Paint.FontMetricsInt fm) {
-            if (extraHeight <= 0 || start != 0) return;
-            fm.ascent -= extraHeight;
-            fm.top -= extraHeight;
-        }
-    }
 
     PresentationController(ViewerActivity activity) {
         this.activity = activity;
@@ -379,9 +364,7 @@ final class PresentationController {
                     activity.baseContentPaddingBottom);
         }
         if (activity.editor != null) {
-            int editorBottom = activity.baseEditorPaddingBottom
-                    + (activity.markdownToolbarController.isShown() ? activity.dp(52) : 0);
-            applyEditorTopSpacing(header, editorBottom);
+            applyEditorPadding();
         }
     }
 
@@ -392,53 +375,18 @@ final class PresentationController {
         return header > 0 ? header : activity.dp(56);
     }
 
-    private void applyEditorTopSpacing(int header, int bottom) {
+    void applyEditorPadding() {
         if (activity.editor == null) return;
-        Editable editable = activity.editor.getText();
-        int length = editable == null ? 0 : editable.length();
+        int header = currentHeaderHeight();
         int base = activity.dp(8);
-        int top = length == 0 ? header + base : base;
+        int top = activity.editorHeaderInsetCollapsed ? base : header + base;
+        int bottom = activity.baseEditorPaddingBottom
+                + (activity.markdownToolbarController.isShown() ? activity.dp(52) : 0);
         if (activity.editor.getPaddingTop() != top
                 || activity.editor.getPaddingBottom() != bottom) {
             activity.editor.setPaddingRelative(activity.editor.getPaddingStart(), top,
                     activity.editor.getPaddingEnd(), bottom);
         }
-        syncEditorTopInsetSpan(editable, header);
-    }
-
-    void ensureEditorTopInsetSpan() {
-        if (activity.editor == null) return;
-        Editable editable = activity.editor.getText();
-        if (editable == null) return;
-        int header = currentHeaderHeight();
-        int base = activity.dp(8);
-        int top = editable.length() == 0 ? header + base : base;
-        if (activity.editor.getPaddingTop() != top) {
-            activity.editor.setPaddingRelative(activity.editor.getPaddingStart(), top,
-                    activity.editor.getPaddingEnd(), activity.editor.getPaddingBottom());
-        }
-        syncEditorTopInsetSpan(editable, header);
-    }
-
-    private void syncEditorTopInsetSpan(Editable editable, int header) {
-        if (editable == null || activity.editor == null) return;
-        int extra = Math.max(0, header);
-        boolean extraChanged = editorTopInsetSpan.extraHeight != extra;
-        editorTopInsetSpan.extraHeight = extra;
-        if (editable.length() == 0) {
-            if (editable.getSpanStart(editorTopInsetSpan) >= 0) {
-                editable.removeSpan(editorTopInsetSpan);
-                activity.editor.invalidate();
-            }
-            return;
-        }
-        int oldStart = editable.getSpanStart(editorTopInsetSpan);
-        int oldEnd = editable.getSpanEnd(editorTopInsetSpan);
-        if (oldStart == 0 && oldEnd == 1 && !extraChanged) return;
-        if (oldStart >= 0) editable.removeSpan(editorTopInsetSpan);
-        editable.setSpan(editorTopInsetSpan, 0, 1, Spanned.SPAN_INCLUSIVE_EXCLUSIVE);
-        activity.editor.requestLayout();
-        activity.editor.invalidate();
     }
 
     boolean isReadingPreviewKind() {
@@ -574,8 +522,8 @@ final class PresentationController {
             activity.zoomAnchorOffset = offset;
             activity.zoomAnchorCharDeltaX = x + activity.editor.getScrollX() - activity.editor.getTotalPaddingLeft()
                     - layout.getPrimaryHorizontal(offset);
-            activity.zoomAnchorBaselineDelta = y + activity.editor.getScrollY() - activity.editor.getTotalPaddingTop()
-                    - layout.getLineBaseline(line);
+            activity.zoomAnchorBaselineDelta = y + activity.editorVisualScrollY()
+                    - activity.editorVisualPaddingTop() - layout.getLineBaseline(line);
             activity.zoomAnchorFontSize = activity.appliedFontSize;
             activity.zoomFocusScreenX = focusScreenX;
             activity.zoomFocusScreenY = focusScreenY;
@@ -642,9 +590,9 @@ final class PresentationController {
         int scrollX;
         int textTop;
         if (editorMode) {
-            scrollY = activity.editor.getScrollY();
+            scrollY = activity.editorVisualScrollY();
             scrollX = activity.editor.getScrollX();
-            textTop = activity.editor.getTotalPaddingTop();
+            textTop = activity.editorVisualPaddingTop();
         } else {
             scrollY = activity.verticalScroll.getScrollY();
             scrollX = activity.horizontalScroll.getScrollX();
@@ -705,12 +653,11 @@ final class PresentationController {
             int safeOffset = Math.min(newOffset, Math.max(0, content.length() - 1));
             int line = layout.getLineForOffset(safeOffset);
             if (editorMode) {
-                int targetY = activity.editor.getTotalPaddingTop() + layout.getLineTop(line)
+                int targetY = activity.editorVisualPaddingTop() + layout.getLineTop(line)
                         + activity.fontTextAnchorViewportOffset;
-                int maxY = Math.max(0, layout.getHeight() + activity.editor.getTotalPaddingTop()
-                        + activity.editor.getTotalPaddingBottom() - activity.editor.getHeight());
+                int maxY = activity.editorVisualMaxScrollY();
                 targetY = Math.max(0, Math.min(maxY, targetY));
-                activity.editor.scrollTo(activity.fontTextAnchorScrollX, targetY);
+                activity.setEditorVisualScrollY(activity.fontTextAnchorScrollX, targetY);
             } else {
                 int targetY = activity.horizontalScroll.getTop() + activity.contentView.getTop()
                         + activity.contentView.getTotalPaddingTop() + layout.getLineTop(line)
@@ -724,9 +671,9 @@ final class PresentationController {
         int fallbackY = Math.round(activity.fontTextAnchorOldScrollY
                 * (float) layoutHeight / Math.max(1, activity.fontTextAnchorOldLayoutHeight));
         if (editorMode) {
-            int maxY = Math.max(0, layout.getHeight() + activity.editor.getTotalPaddingTop()
-                    + activity.editor.getTotalPaddingBottom() - activity.editor.getHeight());
-            activity.editor.scrollTo(activity.fontTextAnchorScrollX, Math.max(0, Math.min(maxY, fallbackY)));
+            int maxY = activity.editorVisualMaxScrollY();
+            activity.setEditorVisualScrollY(activity.fontTextAnchorScrollX,
+                    Math.max(0, Math.min(maxY, fallbackY)));
         } else {
             activity.horizontalScroll.scrollTo(activity.fontTextAnchorScrollX, 0);
             activity.verticalScroll.scrollTo(0, Math.max(0, fallbackY));
@@ -751,13 +698,13 @@ final class PresentationController {
             activity.editor.getLocationOnScreen(location);
             int x = Math.round(activity.editor.getTotalPaddingLeft() + layout.getPrimaryHorizontal(offset)
                     + activity.zoomAnchorCharDeltaX * scale - (activity.zoomFocusScreenX - location[0]));
-            int y = Math.round(activity.editor.getTotalPaddingTop() + layout.getLineBaseline(line)
+            int y = Math.round(activity.editorVisualPaddingTop() + layout.getLineBaseline(line)
                     + activity.zoomAnchorBaselineDelta * scale - (activity.zoomFocusScreenY - location[1]));
             int maxX = Math.max(0, (int) Math.ceil(layout.getLineRight(line))
                     + activity.editor.getTotalPaddingLeft() + activity.editor.getTotalPaddingRight() - activity.editor.getWidth());
-            int maxY = Math.max(0, layout.getHeight() + activity.editor.getTotalPaddingTop()
-                    + activity.editor.getTotalPaddingBottom() - activity.editor.getHeight());
-            activity.editor.scrollTo(Math.max(0, Math.min(maxX, x)), Math.max(0, Math.min(maxY, y)));
+            int maxY = activity.editorVisualMaxScrollY();
+            activity.setEditorVisualScrollY(Math.max(0, Math.min(maxX, x)),
+                    Math.max(0, Math.min(maxY, y)));
             return;
         }
         Layout layout = activity.contentView.getLayout();

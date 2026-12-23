@@ -63,6 +63,7 @@ final class DocumentBindingController {
                 ? resourceRoot : null;
         if (resourceRoot != null) activity.epubResourceRoots.add(resourceRoot);
         boolean preserve = preserveState && activity.loaded != null;
+        if (!preserve) activity.resetEditorHeaderInsetState();
         boolean keepPreview = preserve && activity.canKeepRenderedPreview();
         CachedDocument restoreCache = activity.documentSession.pendingCachedRestore;
         boolean cachedPreview = restoreCache != null && restoreCache.webView != null

@@ -77,7 +77,7 @@ final class ScrollPositionController {
             CharSequence content = view.getText();
             if (layout != null && content != null && content.length() > 0) {
                 int textTop = fallback.mode == 2
-                        ? view.getTotalPaddingTop()
+                        ? activity.editorVisualPaddingTop()
                         : activity.horizontalScroll.getTop() + activity.contentView.getTop()
                                 + activity.contentView.getTotalPaddingTop();
                 int layoutY = fallback.y - textTop;
@@ -206,7 +206,7 @@ final class ScrollPositionController {
         }
         if (activity.editorLayout != null && activity.editorLayout.getVisibility() == View.VISIBLE
                 && activity.showsTextEditor()) {
-            return new ScrollState(2, activity.editor.getScrollX(), activity.editor.getScrollY());
+            return new ScrollState(2, activity.editor.getScrollX(), activity.editorVisualScrollY());
         }
         return new ScrollState(0, activity.horizontalScroll.getScrollX(), activity.verticalScroll.getScrollY());
     }
@@ -219,7 +219,7 @@ final class ScrollPositionController {
         if (mode == 1) {
             if (activity.webView != null) activity.webView.scrollTo(x, y);
         } else if (mode == 2) {
-            if (activity.editor != null) activity.editor.scrollTo(x, y);
+            if (activity.editor != null) activity.setEditorVisualScrollY(x, y);
         } else {
             if (activity.horizontalScroll != null) activity.horizontalScroll.scrollTo(x, 0);
             if (activity.verticalScroll != null) activity.verticalScroll.scrollTo(0, y);
@@ -241,7 +241,7 @@ final class ScrollPositionController {
         } else if (mode == 2) {
             if (activity.editor == null || !activity.showsTextEditor()) return;
             startX = activity.editor.getScrollX();
-            startY = activity.editor.getScrollY();
+            startY = activity.editorVisualScrollY();
         } else {
             if (activity.showsTextEditor() || activity.isPreviewActive() || activity.isHexEditing()) return;
             startX = activity.horizontalScroll.getScrollX();
@@ -326,12 +326,10 @@ final class ScrollPositionController {
                 applyRestoreScroll(mode, state.x, state.y);
                 return;
             }
-            int startY = mode == 2 ? activity.editor.getScrollY() : activity.verticalScroll.getScrollY();
+            int startY = mode == 2 ? activity.editorVisualScrollY() : activity.verticalScroll.getScrollY();
             int targetY = state.y;
             if (mode == 2 && activity.editor.getLayout() != null) {
-                int maxY = Math.max(0, activity.editor.getLayout().getHeight()
-                        + activity.editor.getTotalPaddingTop() + activity.editor.getTotalPaddingBottom()
-                        - activity.editor.getHeight());
+                int maxY = activity.editorVisualMaxScrollY();
                 targetY = Math.max(0, Math.min(maxY, targetY));
             }
             animateRestoreScroll(new ScrollState(mode, state.x, targetY),
@@ -401,7 +399,7 @@ final class ScrollPositionController {
             Runnable apply = () -> {
                 if (generation != activity.documentSession.restoreScrollGeneration) return;
                 if (activity.editorLayout != null && activity.editorLayout.getVisibility() == View.VISIBLE) {
-                    activity.editor.scrollTo(state.x, state.y);
+                    activity.setEditorVisualScrollY(state.x, state.y);
                 }
             };
             activity.editor.post(apply);
@@ -457,9 +455,7 @@ final class ScrollPositionController {
             }
             int targetY = state.y;
             if (mode == 2 && activity.editor.getLayout() != null) {
-                int maxY = Math.max(0, activity.editor.getLayout().getHeight()
-                        + activity.editor.getTotalPaddingTop() + activity.editor.getTotalPaddingBottom()
-                        - activity.editor.getHeight());
+                int maxY = activity.editorVisualMaxScrollY();
                 targetY = Math.max(0, Math.min(maxY, targetY));
             }
             applyRestoreScroll(mode, state.x, targetY);
@@ -528,9 +524,9 @@ final class ScrollPositionController {
             }
         } else if (activity.showsTextEditor()) {
             if (large) {
-                activity.editor.scrollTo(0, 0);
+                activity.setEditorVisualScrollY(0, 0);
             } else {
-                int startY = activity.editor.getScrollY();
+                int startY = activity.editorVisualScrollY();
                 int duration = restoreScrollDuration(startY);
                 animateRestoreScroll(new ScrollState(2, 0, 0), duration);
             }
