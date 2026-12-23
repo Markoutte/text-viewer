@@ -4655,7 +4655,7 @@ public class ViewerActivity extends Activity {
         int iconStart = subtitle.length();
         subtitle.append("\u00A0");
         SpannableStringBuilder spannable = new SpannableStringBuilder(subtitle.toString());
-        Drawable icon = getResources().getDrawable(editing
+        Drawable icon = getDrawable(editing
                 ? R.drawable.ic_edit : R.drawable.ic_preview);
         if (icon != null) {
             icon = icon.mutate();

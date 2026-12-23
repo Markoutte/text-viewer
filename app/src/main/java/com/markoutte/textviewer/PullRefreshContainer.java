@@ -69,7 +69,7 @@ public final class PullRefreshContainer extends FrameLayout {
         borderPaint.setColor(getContext().getColor(R.color.divider));
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(Math.max(1f, density));
-        Drawable icon = getResources().getDrawable(R.drawable.ic_reload);
+        Drawable icon = getContext().getDrawable(R.drawable.ic_reload);
         refreshIcon = icon == null ? null : icon.mutate();
         if (refreshIcon != null) {
             refreshIcon.setTint(getContext().getColor(R.color.accent));
