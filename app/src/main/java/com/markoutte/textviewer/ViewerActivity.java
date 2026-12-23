@@ -12494,8 +12494,19 @@ public class ViewerActivity extends Activity {
                 .setMessage(R.string.save_changes_confirm)
                 .setPositiveButton(R.string.save,
                         (d, which) -> save(false, action))
-                .setNegativeButton(R.string.cancel_action, null)
+                .setNegativeButton(R.string.discard, (d, which) -> {
+                    discardDraftFile();
+                    action.run();
+                })
                 .show();
+    }
+
+    private void discardDraftFile() {
+        if (draftFile == null) return;
+        //noinspection ResultOfMethodCallIgnored
+        draftFile.delete();
+        ACTIVE_DRAFTS.remove(draftFile.getAbsolutePath());
+        draftFile = null;
     }
 
     @Override
