@@ -122,70 +122,15 @@ import org.json.JSONTokener;
 public class ViewerActivity extends Activity {
 
     private static final String PREFS = "viewer_settings";
-    private static final String DOCUMENT_PERMISSIONS_PREFS = "document_permissions";
-    private static final String KEY_ALLOW_EXTERNAL_RESOURCES = "allowed_external_resources";
-    private static final int MAX_LISTED_EXTERNAL_RESOURCES = 200;
-    private static final Pattern RESOURCE_SRC_PATTERN = Pattern.compile(
-            "(?is)<\\s*[a-z][a-z0-9:-]*\\b[^>]*?\\bsrc\\s*=\\s*"
-                    + "(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))");
-    private static final Pattern RESOURCE_LINK_HREF_PATTERN = Pattern.compile(
-            "(?is)<\\s*link\\b[^>]*?\\bhref\\s*=\\s*"
-                    + "(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))");
-    private static final Pattern RESOURCE_SRCSET_PATTERN = Pattern.compile(
-            "(?is)<\\s*[a-z][a-z0-9:-]*\\b[^>]*?\\bsrcset\\s*=\\s*"
-                    + "(?:\"([^\"]*)\"|'([^']*)')");
-    private static final Pattern RESOURCE_POSTER_DATA_PATTERN = Pattern.compile(
-            "(?is)<\\s*(?:video|object)\\b[^>]*?\\b(?:poster|data)\\s*=\\s*"
-                    + "(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))");
-    private static final Pattern SRCSET_URL_PATTERN = Pattern.compile(
-            "(?i)(?:https?:)?//[^\\s,'\"]+");
-    private static final Pattern MARKDOWN_IMAGE_PATTERN = Pattern.compile(
-            "!\\[[^\\]]*\\]\\(\\s*<?\\s*((?:https?:)?//[^\\s)>'\"`]+)",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern MARKDOWN_REF_DEFINITION_PATTERN = Pattern.compile(
-            "(?im)^\\s*\\[([^\\]\\r\\n]+)\\]:\\s*<?\\s*((?:https?:)?//[^\\s>]+)");
-    private static final Pattern MARKDOWN_IMAGE_REF_PATTERN = Pattern.compile(
-            "(?i)!\\[[^\\]]*\\]\\[([^\\]]*)\\]");
-    private static final Pattern CSS_URL_PATTERN = Pattern.compile(
-            "(?i)url\\(\\s*['\"]?\\s*((?:https?:)?//[^\\s)'\"`]+)");
-    private static final Pattern CSS_IMPORT_STRING_PATTERN = Pattern.compile(
-            "(?i)@import\\s+(?:\"((?:https?:)?//[^\"\\s]+)\""
-                    + "|'((?:https?:)?//[^'\\s]+)')");
     private static final String HTML_BASE_URL = "https://document.local/__document.html";
     private static final String HTML_DOCUMENT_HOST = "document.local";
     private static final String PDF_PREVIEW_BASE_URL = "https://pdf-preview.local/";
     private static final String PDF_PREVIEW_HOST = "pdf-preview.local";
-    private static final String KEY_FONT_SIZE = "font_size";
-    private static final String KEY_FONT_FAMILY = "font_family";
-    private static final String KEY_LINE_SPACING = "line_spacing";
-    private static final String KEY_PAGE_MARGIN = "page_margin";
-    private static final String KEY_FONT_SETTINGS_VERSION = "font_settings_version";
-    private static final int FONT_SETTINGS_VERSION = 3;
-    private static final String FONT_PREFS = "document_font_settings";
-    private static final String MARKDOWN_FONT_PREFIX = "markdown:";
-    private static final String DOC_FONT_SIZE = "font_size";
-    private static final String DOC_FONT_FAMILY = "font_family";
-    private static final String DOC_LINE_SPACING = "line_spacing";
-    private static final String DOC_PAGE_MARGIN = "page_margin";
     private static final String KEY_WRAP = "wrap";
     private static final String KEY_WHITESPACE = "show_whitespace";
     private static final String KEY_LINE_NUMBERS = "line_numbers";
     private static final String KEY_SYNTAX = "syntax_highlighting";
     private static final String KEY_OCR_LANGUAGE = "ocr_language";
-    private static final int DEFAULT_FONT_SIZE = 15;
-    private static final int MIN_FONT_SIZE = 9;
-    private static final int MAX_FONT_SIZE = 32;
-    private static final int DEFAULT_LINE_SPACING = 0;
-    private static final int BASE_LINE_SPACING = 150;
-    private static final int MIN_LINE_SPACING = 100;
-    private static final int MAX_LINE_SPACING = 250;
-    private static final int LINE_SPACING_STEP = 10;
-    private static final int DEFAULT_PAGE_MARGIN = 0;
-    private static final int BASE_PAGE_MARGIN = 24;
-    private static final int MIN_PAGE_MARGIN = 8;
-    private static final int MAX_PAGE_MARGIN = 64;
-    private static final int PAGE_MARGIN_STEP = 8;
-    private static final String FONT_FAMILY_DEFAULT = "default";
     private static final float EDITOR_LINE_SPACING_MULTIPLIER = 1.3f;
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
@@ -194,9 +139,8 @@ public class ViewerActivity extends Activity {
     private static final int DOCX_MAX_BYTES = 32 * 1024 * 1024;
     private static final int HEX_MAX_BYTES = 1024 * 1024;
     private static final long RECENT_COPY_MAX_BYTES = 500L * 1024L * 1024L;
-    private static final int MAX_SEARCH_MATCHES = 2000;
     private static final int REQUEST_SAVE_AS = 2002;
-    private static final int REQUEST_RECORD_AUDIO = 2004;
+    static final int REQUEST_RECORD_AUDIO = 2004;
     static final String EXTRA_COMMENT_ID = "com.markoutte.textviewer.extra.COMMENT_ID";
     static final String EXTRA_LOCAL_PATH = "com.markoutte.textviewer.extra.LOCAL_PATH";
     static final String EXTRA_RELATED_DIR =
@@ -204,207 +148,7 @@ public class ViewerActivity extends Activity {
     static final String EXTRA_START_EDITING = "com.markoutte.textviewer.extra.START_EDITING";
     private static final long DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000L;
     private static final long LEGACY_GESTURE_WINDOW_MS = 1000L;
-    private static final int MAX_PREVIEW_IMAGE_SRC_CHARS = 12 * 1024 * 1024;
-    private static final long DOCUMENT_WATCH_INTERVAL_MS = 2500L;
-    private static final long MAX_WATCH_HASH_BYTES = TextLoader.MAX_BYTES;
     private static final Set<String> ACTIVE_DRAFTS = Collections.synchronizedSet(new HashSet<>());
-
-    private enum Kind { TEXT, MARKDOWN, TODO, IMAGE, PDF, HEX, HTML, DOT, CSV, FB2, EPUB, DOCX, RTF, COMIC }
-
-    private static final class CachedDocument {
-        TextLoader.Result result;
-        SyntaxHighlighter.Language language;
-        CharSequence highlighted;
-        Kind kind;
-        String html;
-        boolean editable;
-        boolean editing;
-        PdfPreview.Session pdfSession;
-        File resourceRoot;
-        int comicPageCount;
-        int comicPage;
-        String contentHash;
-        List<File> comicPageFiles;
-        ObservableWebView webView;
-        boolean previewLoaded;
-        boolean previewPageReady;
-        boolean previewCommentsReady;
-        boolean previewCommentsScriptReady;
-        int webTopFreeSpacePx;
-        RelatedImages relatedImages;
-    }
-
-    private static final class PendingCommentEditor {
-        int editIndex;
-        int start;
-        int end;
-        int occurrence;
-        int anchorPage;
-        float anchorX;
-        float anchorY;
-        String quote;
-        String existing;
-        String inputText;
-        long commentId;
-        boolean keepSaved = true;
-        boolean listExpanded;
-        List<CommentAudio> originalAudios = new ArrayList<>();
-        List<CommentAudio> workingAudios = new ArrayList<>();
-    }
-
-    /** The outcome of classifying a loaded file. */
-    private static final class Prepared {
-        final TextLoader.Result result;
-        final Kind kind;
-        final String html;
-        final boolean editable;
-        final PdfPreview.Session pdfSession;
-        final File resourceRoot;
-        final int comicPageCount;
-        final List<File> comicPageFiles;
-
-        Prepared(TextLoader.Result result, Kind kind, String html, boolean editable) {
-            this(result, kind, html, editable, null, null, 0, null);
-        }
-
-        Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
-                 PdfPreview.Session pdfSession) {
-            this(result, kind, html, editable, pdfSession, null, 0, null);
-        }
-
-        Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
-                 PdfPreview.Session pdfSession, File resourceRoot) {
-            this(result, kind, html, editable, pdfSession, resourceRoot, 0, null);
-        }
-
-        Prepared(TextLoader.Result result, Kind kind, String html, boolean editable,
-                 PdfPreview.Session pdfSession, File resourceRoot, int comicPageCount,
-                 List<File> comicPageFiles) {
-            this.result = result;
-            this.kind = kind;
-            this.html = html;
-            this.editable = editable;
-            this.pdfSession = pdfSession;
-            this.resourceRoot = resourceRoot;
-            this.comicPageCount = comicPageCount;
-            this.comicPageFiles = comicPageFiles == null
-                    ? Collections.emptyList() : new ArrayList<>(comicPageFiles);
-        }
-    }
-
-    private static final class TextEdit {
-        final int start;
-        final String before;
-        final String after;
-        final int selectionBeforeStart;
-        final int selectionBeforeEnd;
-        final int selectionAfterStart;
-        final int selectionAfterEnd;
-
-        TextEdit(int start, String before, String after,
-                 int selectionBeforeStart, int selectionBeforeEnd,
-                 int selectionAfterStart, int selectionAfterEnd) {
-            this.start = start;
-            this.before = before;
-            this.after = after;
-            this.selectionBeforeStart = selectionBeforeStart;
-            this.selectionBeforeEnd = selectionBeforeEnd;
-            this.selectionAfterStart = selectionAfterStart;
-            this.selectionAfterEnd = selectionAfterEnd;
-        }
-    }
-
-    private static final class HexEdit {
-        final int offset;
-        final int oldValue;
-        final int newValue;
-
-        HexEdit(int offset, int oldValue, int newValue) {
-            this.offset = offset;
-            this.oldValue = oldValue;
-            this.newValue = newValue;
-        }
-    }
-
-    private static final class ScrollState {
-        final int mode;
-        final int x;
-        final int y;
-
-        ScrollState(int mode, int x, int y) {
-            this.mode = mode;
-            this.x = x;
-            this.y = y;
-        }
-    }
-
-    /** Lightweight snapshot of a document's on-disk/provider state. */
-    private static final class DocumentState {
-        final boolean exists;
-        final long lastModified;
-        final long size;
-        final byte[] contentHash;
-
-        DocumentState(boolean exists, long lastModified, long size, byte[] contentHash) {
-            this.exists = exists;
-            this.lastModified = lastModified;
-            this.size = size;
-            this.contentHash = contentHash;
-        }
-
-        boolean hasMetadata() {
-            return lastModified >= 0 || size >= 0;
-        }
-    }
-
-    /** Captured reading position plus content anchors for a reload. */
-    private static final class ReloadPosition {
-        final ScrollState fallback;
-        final String textSnippet;
-        final int oldTextOffset;
-        final int oldTextLength;
-        final int lineDelta;
-        final String webAnchorJson;
-
-        ReloadPosition(ScrollState fallback, String textSnippet, int oldTextOffset,
-                       int oldTextLength, int lineDelta, String webAnchorJson) {
-            this.fallback = fallback;
-            this.textSnippet = textSnippet;
-            this.oldTextOffset = oldTextOffset;
-            this.oldTextLength = oldTextLength;
-            this.lineDelta = lineDelta;
-            this.webAnchorJson = webAnchorJson;
-        }
-
-        ReloadPosition withWebAnchor(String anchorJson) {
-            return new ReloadPosition(fallback, textSnippet, oldTextOffset,
-                    oldTextLength, lineDelta, anchorJson);
-        }
-    }
-
-    private static final class HistoryEntry {
-        final Uri uri;
-        final File openedLocalFile;
-        final File resolvedDocumentFile;
-        final String displayName;
-        final File relatedDirHint;
-        final int scrollX;
-        final int scrollY;
-        final int mode;
-
-        HistoryEntry(Uri uri, File openedLocalFile, File resolvedDocumentFile,
-                     String displayName, File relatedDirHint,
-                     int scrollX, int scrollY, int mode) {
-            this.uri = uri;
-            this.openedLocalFile = openedLocalFile;
-            this.resolvedDocumentFile = resolvedDocumentFile;
-            this.displayName = displayName;
-            this.relatedDirHint = relatedDirHint;
-            this.scrollX = scrollX;
-            this.scrollY = scrollY;
-            this.mode = mode;
-        }
-    }
 
     private TextView contentView;
     private WhitespaceLayout whitespaceLayout;
@@ -419,15 +163,10 @@ public class ViewerActivity extends Activity {
     private WrapHorizontalScrollView editorScroll;
     private FrameLayout contentArea;
     private View screenRoot;
-    private boolean transitionAnimating;
     private boolean transitionSwallowTouch;
-    private ValueAnimator transitionAnimator;
-    private ImageView transitionSnapshotView;
-    private Bitmap transitionSnapshotBitmap;
-    private int transitionToken;
+    private ViewerScreenTransition screenTransition;
     private ObservableWebView webView;
-    private ObservableWebView imagePreviewWebView;
-    private String imagePreviewTitle;
+    private ImagePreviewController imagePreviewController;
     private ProcessingProgressView progress;
     private View errorBox;
     private View retryButton;
@@ -439,75 +178,20 @@ public class ViewerActivity extends Activity {
     private View bubbleContainer;
     private ImageButton undoButton;
     private ImageButton redoButton;
-    private static final long BUBBLE_ICON_ANIM_MS = 180L;
-    private final HashMap<View, ValueAnimator> bubbleIconAnimators = new HashMap<>();
-    private final HashMap<View, Boolean> bubbleIconAnimatorTargets = new HashMap<>();
-    private final HashMap<View, Integer> bubbleIconFullWidths = new HashMap<>();
-    private final Handler bubbleIconHandler = new Handler(Looper.getMainLooper());
-    private View searchBar;
-    private EditText searchInput;
-    private TextView searchCount;
+    private BubbleIconController bubbleIconController;
+    private ViewerSearchController searchController;
     private EditText editor;
-    private boolean searchUpdating;
-    private boolean searchWebMode;
-    private boolean searchRefreshPending;
-    private boolean searchRefreshPreserve;
-    private boolean searchTruncated;
-    private boolean todoSubpageOpen;
-    private boolean todoComposerOpen;
-    private boolean todoBackClosePending;
-    private Runnable todoBackCloseRunnable;
-    private Runnable todoImeCloseRunnable;
-    private boolean todoComposerCloseAfterImeAnimation;
-    private boolean todoComposerCloseAnimationRequested;
-    private WindowInsetsAnimation.Callback todoComposerImeCallback;
-    private View todoPillOverlay;
-    private LinearLayout todoPill;
-    private ImageButton todoPillFilterButton;
-    private ImageButton todoPillSortButton;
-    private ImageButton todoPillAddButton;
-    private ImageButton todoPillSearchButton;
-    private EditText todoPillSearchInput;
-    private boolean todoPillSearchActive;
-    private boolean todoPillSearchUpdating;
-    private ValueAnimator todoPillWidthAnimator;
-    private WindowInsetsAnimation.Callback todoPillImeCallback;
-    private ValueAnimator todoPillImeFallbackAnimator;
-    private int todoPillImeBaselineHeight;
-    private float todoPillImeAnimatedHeight;
-    private float todoPillImeTargetHeight;
-    private boolean todoPillImeTracking;
-    private boolean todoPillImeGotProgress;
-    private long todoPillImeAnimStartMs;
-    private long todoPillWidthAnimStartMs;
-    private int todoPillImeSamples;
-    private int todoPillWidthSamples;
-    private final Runnable todoPillImeStopRunnable = () -> {
-        if (!todoPillSearchActive) finishTodoPillImeTracking();
-    };
-    private int todoPillCollapsedWidth;
-    private String todoPillFilter = "open";
-    private String todoPillSort = "file";
-    private String todoPillQuery = "";
-    private int searchCurrentIndex = -1;
-    private String searchQuery = "";
-    private final List<int[]> searchMatches = new ArrayList<>();
-    private final List<Object> editorSearchSpans = new ArrayList<>();
-    private final List<Object> contentSearchSpans = new ArrayList<>();
-    private final Runnable searchRefreshRunnable = () -> {
-        searchRefreshPending = false;
-        if (!isSearchVisible()) return;
-        refreshSearchNow(searchRefreshPreserve);
-    };
+    private TodoPillController todoPillController;
+    private TodoDocumentController todoDocumentController;
     private WhitespaceLayout editorLayout;
     private final List<Object> editorSyntaxSpans = new ArrayList<>();
     private int highlightGeneration;
     private byte[] draftBytes;
     private RelatedImages relatedImages;
     private boolean editing;
-    private View markdownToolbar;
-    private IconStepSliderView markdownHeadingControl;
-    private boolean markdownToolbarShown;
+    private MarkdownToolbarController markdownToolbarController;
+    private MarkdownHeadingsController markdownHeadingsController;
+    private ExternalResourcesController externalResourcesController;
     private int baseEditorPaddingBottom;
     private boolean saving;
     private Runnable pendingSaveAsAction;
@@ -526,17 +210,14 @@ public class ViewerActivity extends Activity {
     private byte[] restoredSourceHash;
     private boolean restoredConflict;
 
-    private String displayName;
+    String displayName;
     private Uri uri;
     private File openedLocalFile;
     private volatile File resolvedDocumentFile;
     private volatile File relatedDirHint;
     private TextLoader.Result loaded;
-    private float fontSize = DEFAULT_FONT_SIZE;
-    private float appliedFontSize = DEFAULT_FONT_SIZE;
-    private String fontFamily = FONT_FAMILY_DEFAULT;
-    private int lineSpacingPercent = DEFAULT_LINE_SPACING;
-    private int pageMarginDp = DEFAULT_PAGE_MARGIN;
+    private float appliedFontSize = FontSettingsStore.DEFAULT_FONT_SIZE;
+    private FontSettingsStore fontSettings;
     private int baseContentPaddingLeft;
     private int baseContentPaddingTop;
     private int baseContentPaddingRight;
@@ -564,7 +245,7 @@ public class ViewerActivity extends Activity {
     private Kind kind = Kind.TEXT;
     private CharSequence highlightedText;
     private String previewHtml;
-    private SyntaxHighlighter.Palette palette;
+    SyntaxHighlighter.Palette palette;
     private ScaleGestureDetector scaleDetector;
     private boolean pinching;
     private boolean zoomAnchorValid;
@@ -584,16 +265,6 @@ public class ViewerActivity extends Activity {
     private int fontTextAnchorOldScrollY;
     private float zoomFocusScreenX;
     private float zoomFocusScreenY;
-    private boolean imageZoomTrackingTap;
-    private boolean imageZoomSecondTap;
-    private boolean imageZoomDragging;
-    private long imageZoomDownTime;
-    private float imageZoomDownX;
-    private float imageZoomDownY;
-    private long imageZoomLastTapUpTime;
-    private float imageZoomLastTapX;
-    private float imageZoomLastTapY;
-    private float imageZoomLastY;
     private boolean previewAnchorValid;
     private float previewAnchorContentY;
     private float previewAnchorFocusScreenY;
@@ -618,19 +289,14 @@ public class ViewerActivity extends Activity {
     private volatile Runnable pendingToolbarTapToggle;
     private volatile double headerVisibleCssHeight = 64d;
     private volatile int toolbarTapGeneration;
-    private Handler documentWatchHandler;
+    private DocumentWatcher documentWatcher;
     private boolean activityResumed;
-    private boolean documentCheckRunning;
-    private int documentWatchGeneration;
-    private DocumentState documentBaseline;
-    private boolean documentChangeDetected;
-    private final Runnable documentWatchRunnable = this::checkDocumentForChanges;
     private int headerFullHeight;
     private boolean headerHidden;
     private boolean statusBarHidden;
     private int webDocumentTopFreeSpacePx;
     private int systemBarBottomInset;
-    private int imeBottomInset;
+    int imeBottomInset;
     private int loggedInsetLeft = Integer.MIN_VALUE;
     private int loggedInsetTop = Integer.MIN_VALUE;
     private int loggedInsetRight = Integer.MIN_VALUE;
@@ -678,20 +344,20 @@ public class ViewerActivity extends Activity {
     private float pdfPinchLastDistance;
     private int pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
     private int pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
-    private volatile boolean destroyed;
+    volatile boolean destroyed;
     private int loadToken;
     private final List<HistoryEntry> history = new ArrayList<>();
-    private final List<DocumentComment> comments = new ArrayList<>();
+    final List<DocumentComment> comments = new ArrayList<>();
     private boolean previewCommentsReady;
     private boolean previewCommentsScriptReady;
     private String previewCommentsScript;
     private long pendingCommentId = -1;
     private boolean pendingStartEditing;
     private Runnable pendingRecordAudioAction;
-    private PendingCommentEditor activeCommentEditor;
-    private PendingCommentEditor pendingCommentEditorRestore;
-    private CommentAudioRecorder audioRecorder;
-    private final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
+    PendingCommentEditor activeCommentEditor;
+    PendingCommentEditor pendingCommentEditorRestore;
+    CommentAudioRecorder audioRecorder;
+    final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
     private final Map<String, CachedDocument> documentCache = new HashMap<>();
     private CachedDocument pendingCachedRestore;
     private Boolean pendingCachedEditingMode;
@@ -741,27 +407,7 @@ public class ViewerActivity extends Activity {
     private boolean pageControlLandscapeConfigured;
     private boolean pageActionPdf;
     private List<File> comicPageFiles = Collections.emptyList();
-    private final Object ocrLock = new Object();
-    private final ArrayDeque<int[]> ocrQueue = new ArrayDeque<>();
-    private final Set<Integer> ocrQueuedPages = new HashSet<>();
-    private final Set<Integer> ocrDonePages = new HashSet<>();
-    private final Map<Integer, String> ocrLayerPayloads = new HashMap<>();
-    private String ocrImagePayload;
-    private volatile int ocrGeneration;
-    private volatile boolean ocrEnabled;
-    private volatile PaddleOcr.Language ocrLanguage;
-    private volatile Kind ocrTargetKind;
-    private volatile List<File> ocrComicFiles = Collections.emptyList();
-    private volatile byte[] ocrImageBytes;
-    private volatile File ocrImageFile;
-    private boolean ocrWorkerRunning;
-    private volatile Thread ocrWorkerThread;
-    private int ocrUiPage = 1;
-    private int ocrUiPrepare;
-    private int ocrUiDetect;
-    private int ocrUiRecognizeCurrent;
-    private int ocrUiRecognizeTotal;
-    private int ocrUiApply;
+    private PaddleOcrController ocrController;
     private final Runnable pdfSelectionExtractionResume = () -> {
         PdfPreview.Session session = pdfSession;
         if (session != null) session.setTextExtractionPaused(false);
@@ -784,7 +430,7 @@ public class ViewerActivity extends Activity {
         pdfTextRefreshScheduled = false;
         if (destroyed || kind != Kind.PDF || !isPreviewActive()) return;
         if (!comments.isEmpty()) refreshPreviewComments();
-        refreshSearchIfVisible();
+        searchController.refreshIfVisible();
     };
     private final Runnable processingProgressPoller = new Runnable() {
         @Override
@@ -851,6 +497,12 @@ public class ViewerActivity extends Activity {
         if (contentParent != null && contentParent.getChildCount() > 0) {
             screenRoot = contentParent.getChildAt(0);
         }
+        screenTransition = new ViewerScreenTransition(this, screenRoot, () -> destroyed);
+        bubbleIconController = new BubbleIconController(this, new BubbleIconController.Host() {
+            @Override public boolean isDestroyed() { return destroyed; }
+            @Override public int dp(int value) { return ViewerActivity.this.dp(value); }
+        });
+        imagePreviewController = createImagePreviewController();
         headerView = findViewById(R.id.viewer_header);
         headerOverlay = headerView != null && headerView.getParent() instanceof View
                 ? (View) headerView.getParent() : headerView;
@@ -875,9 +527,11 @@ public class ViewerActivity extends Activity {
                 int previousImeBottom = imeBottomInset;
                 systemBarBottomInset = Math.max(cutout.bottom, navBars.bottom);
                 imeBottomInset = imeBottom;
-                if (previousImeBottom > 0 && imeBottom == 0 && todoComposerOpen
+                if (previousImeBottom > 0 && imeBottom == 0
+                        && todoDocumentController != null
+                        && todoDocumentController.isComposerOpen()
                         && kind == Kind.TODO && isPreviewActive() && webView != null) {
-                    webView.post(this::closeTodoComposerOnImeHidden);
+                    webView.post(todoDocumentController::closeComposerOnImeHidden);
                 }
                 insetLeft = Math.max(cutout.left, navBars.left);
                 insetTop = 0;
@@ -942,68 +596,13 @@ public class ViewerActivity extends Activity {
         overflowButton = findViewById(R.id.viewer_more);
         overflowButton.setOnClickListener(this::showViewerMenu);
         headingButton = findViewById(R.id.viewer_headings);
-        headingButton.setOnClickListener(v -> showMarkdownHeadings());
+        headingButton.setOnClickListener(v -> markdownHeadingsController.show());
         externalWarningButton = findViewById(R.id.viewer_external_warning);
-        externalWarningButton.setOnClickListener(v -> showExternalResourcesDialog());
+        externalWarningButton.setOnClickListener(v -> externalResourcesController.showDialog());
         bubbleContainer = findViewById(R.id.viewer_bubble);
-        todoPillOverlay = findViewById(R.id.viewer_todo_pill_overlay);
-        if (todoPillOverlay != null) {
-            todoPillOverlay.addOnLayoutChangeListener((v, left, top, right, bottom,
-                    oldLeft, oldTop, oldRight, oldBottom) -> {
-                if ((right - left) != (oldRight - oldLeft)
-                        || (bottom - top) != (oldBottom - oldTop)) {
-                    onTodoPillRootLayoutChanged();
-                }
-            });
-        }
-        todoPill = findViewById(R.id.viewer_todo_pill);
-        todoPillFilterButton = findViewById(R.id.viewer_todo_pill_filter);
-        todoPillSortButton = findViewById(R.id.viewer_todo_pill_sort);
-        todoPillAddButton = findViewById(R.id.viewer_todo_pill_add);
-        todoPillSearchButton = findViewById(R.id.viewer_todo_pill_search);
-        todoPillSearchInput = findViewById(R.id.viewer_todo_pill_search_input);
-        if (todoPillFilterButton != null) {
-            todoPillFilterButton.setOnClickListener(v -> showTodoPillFilterMenu());
-        }
-        if (todoPillSortButton != null) {
-            todoPillSortButton.setOnClickListener(v -> showTodoPillSortMenu());
-        }
-        if (todoPillAddButton != null) {
-            todoPillAddButton.setOnClickListener(v -> {
-                if (webView != null) {
-                    webView.evaluateJavascript(
-                            "window.todoOpenComposer && window.todoOpenComposer()", null);
-                }
-            });
-        }
-        if (todoPillSearchButton != null) {
-            todoPillSearchButton.setOnClickListener(v -> {
-                if (todoPillSearchActive) closeTodoPillSearch();
-                else openTodoPillSearch();
-            });
-        }
-        if (todoPillSearchInput != null) {
-            todoPillSearchInput.addTextChangedListener(new TextWatcher() {
-                @Override
-                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-                }
-
-                @Override
-                public void onTextChanged(CharSequence s, int start, int before, int count) {
-                }
-
-                @Override
-                public void afterTextChanged(Editable s) {
-                    if (todoPillSearchUpdating) return;
-                    todoPillQuery = s == null ? "" : s.toString().trim();
-                    if (webView != null) {
-                        webView.evaluateJavascript("window.todoSetSearch && "
-                                + "window.todoSetSearch("
-                                + JSONObject.quote(todoPillQuery) + ")", null);
-                    }
-                }
-            });
-        }
+        todoDocumentController = createTodoDocumentController();
+        todoPillController = createTodoPillController();
+        todoPillController.attach();
         pageControl = findViewById(R.id.viewer_page_control);
         pageSlider = findViewById(R.id.viewer_page_slider);
         if (pageSlider != null) {
@@ -1027,8 +626,8 @@ public class ViewerActivity extends Activity {
                 if (!dragging && pageSlider != null) {
                     pageCurrentPage = pageSlider.getValue();
                     updatePageControlLabel(pageCurrentPage);
-                    if (kind == Kind.COMIC && ocrEnabled) {
-                        enqueueOcrPage(pageCurrentPage, ocrGeneration);
+                    if (kind == Kind.COMIC) {
+                        ocrController.enqueuePage(pageCurrentPage);
                     }
                 }
             });
@@ -1079,7 +678,7 @@ public class ViewerActivity extends Activity {
                             + " statusVisible=" + statusVisible);
                     applyRootInsetsPadding(v);
                     updatePageControlOrientation();
-                    onTodoPillRootLayoutChanged();
+                    todoPillController.onRootLayoutChanged();
                     if (kind == Kind.EPUB && webView != null) {
                         webView.postDelayed(
                                 ViewerActivity.this::refreshEpubPageControlFromView, 140L);
@@ -1093,50 +692,24 @@ public class ViewerActivity extends Activity {
         redoButton.setOnClickListener(v -> applyTextOrHexHistory(false));
         saveButton = findViewById(R.id.viewer_save);
         saveButton.setOnClickListener(v -> save(false, () ->
-                runAfterBubbleIconAnimations(this::showSavedNotification)));
+                bubbleIconController.runAfter(this::showSavedNotification)));
         reloadButton = findViewById(R.id.viewer_reload);
         reloadButton.setOnClickListener(v -> requestReload());
-        documentWatchHandler = new Handler(Looper.getMainLooper());
-        searchBar = findViewById(R.id.viewer_search_bar);
-        searchInput = findViewById(R.id.viewer_search_input);
-        searchCount = findViewById(R.id.viewer_search_count);
-        findViewById(R.id.viewer_search_prev).setOnClickListener(v -> navigateSearch(false));
-        findViewById(R.id.viewer_search_next).setOnClickListener(v -> navigateSearch(true));
-        findViewById(R.id.viewer_search_close).setOnClickListener(v -> closeSearch());
-        searchInput.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                if (searchUpdating || !isSearchVisible()) return;
-                if (s.length() == 0) {
-                    cancelPendingSearch();
-                    refreshSearchNow(false);
-                } else {
-                    scheduleSearchRefresh(false);
-                }
-            }
-
-            public void afterTextChanged(Editable s) {}
-        });
-        searchInput.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEARCH
-                    || actionId == EditorInfo.IME_ACTION_DONE
-                    || (event != null && event.getAction() == KeyEvent.ACTION_DOWN
-                    && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-                navigateSearch(true);
-                return true;
-            }
-            return false;
-        });
+        documentWatcher = createDocumentWatcher();
+        ocrController = createOcrController();
+        searchController = createSearchController();
+        searchController.attach();
         editor = findViewById(R.id.viewer_editor);
         editorLayout = findViewById(R.id.viewer_editor_layout);
+        markdownToolbarController = createMarkdownToolbarController();
         if (editor instanceof MarkdownEditText) {
             ((MarkdownEditText) editor).setOnEnterListener(
-                    this::handleMarkdownEditorEnter);
+                    markdownToolbarController::handleEditorEnter);
         }
         baseEditorPaddingBottom = editor.getPaddingBottom();
-        markdownToolbar = findViewById(R.id.viewer_markdown_toolbar);
-        buildMarkdownFormatBar(findViewById(R.id.viewer_markdown_format_bar));
+        markdownToolbarController.attach();
+        markdownHeadingsController = createMarkdownHeadingsController();
+        externalResourcesController = createExternalResourcesController();
         baseContentPaddingLeft = contentView.getPaddingLeft();
         baseContentPaddingTop = contentView.getPaddingTop();
         baseContentPaddingRight = contentView.getPaddingRight();
@@ -1192,8 +765,8 @@ public class ViewerActivity extends Activity {
                     }
                     updateEditorControls();
                     scheduleEditorHighlight();
-                    if (isSearchVisible() && showsTextEditor()) {
-                        scheduleSearchRefresh(true);
+                    if (searchController.isVisible() && showsTextEditor()) {
+                        searchController.scheduleRefresh(true);
                     }
                 }
             }
@@ -1218,7 +791,7 @@ public class ViewerActivity extends Activity {
             }
         }
         if (savedInstanceState != null) {
-            pendingCommentEditorRestore = parsePendingCommentEditor(
+            pendingCommentEditorRestore = PendingCommentEditorCodec.parse(
                     savedInstanceState.getString("comment_editor_state"));
         }
         cleanupStaleDrafts();
@@ -1226,9 +799,10 @@ public class ViewerActivity extends Activity {
         backButton.setOnClickListener(v -> onBackPressed());
         bindHeaderIconViews(backButton);
 
+        fontSettings = createFontSettingsStore();
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        migrateFontSettingsIfNeeded(prefs);
-        loadFontSettingsForCurrentMode();
+        fontSettings.migrateIfNeeded(prefs);
+        fontSettings.loadForCurrentMode();
         wrap = prefs.getBoolean(KEY_WRAP, true);
         showWhitespace = prefs.getBoolean(KEY_WHITESPACE, false);
         showLineNumbers = prefs.getBoolean(KEY_LINE_NUMBERS, false);
@@ -1264,10 +838,12 @@ public class ViewerActivity extends Activity {
                         if (loaded == null || !editing) {
                             return false;
                         }
-                        float next = fontSize * detector.getScaleFactor();
-                        next = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, next));
-                        if (Math.abs(next - fontSize) >= 0.1f) {
-                            fontSize = next;
+                        float currentSize = fontSettings.fontSize();
+                        float next = currentSize * detector.getScaleFactor();
+                        next = Math.max(FontSettingsStore.MIN_FONT_SIZE,
+                                Math.min(FontSettingsStore.MAX_FONT_SIZE, next));
+                        if (Math.abs(next - currentSize) >= 0.1f) {
+                            fontSettings.setFontSize(next);
                             applyFontSize();
                         }
                         return true;
@@ -1276,7 +852,7 @@ public class ViewerActivity extends Activity {
                     @Override
                     public void onScaleEnd(ScaleGestureDetector detector) {
                         pinching = false;
-                        saveFontSettings();
+                        fontSettings.save();
                         // Let the final layout pass finish and restore the anchor once
                         // more before forgetting it.
                         contentView.postDelayed(() -> {
@@ -1434,9 +1010,7 @@ public class ViewerActivity extends Activity {
         saveReadingPosition();
         saveCurrentDocumentMode();
         persistComments();
-        if (documentWatchHandler != null) {
-            documentWatchHandler.removeCallbacks(documentWatchRunnable);
-        }
+        if (documentWatcher != null) documentWatcher.cancelPending();
         super.onPause();
     }
 
@@ -1469,9 +1043,9 @@ public class ViewerActivity extends Activity {
                 && intent.getType().startsWith("text/")) {
             allowMarkdownPreview = false;
             String text = intent.getStringExtra(Intent.EXTRA_TEXT);
-            Uri stream = getStreamExtra(intent);
+            Uri stream = DocumentSupport.getStreamExtra(intent);
             if (text != null) {
-                String subject = sanitizeDisplayName(intent.getStringExtra(Intent.EXTRA_SUBJECT));
+                String subject = DocumentSupport.sanitizeDisplayName(intent.getStringExtra(Intent.EXTRA_SUBJECT));
                 displayName = subject != null && !subject.trim().isEmpty()
                         ? subject.trim() : getString(R.string.shared_text);
                 TextLoader.Result result = TextLoader.fromSharedText(
@@ -1505,7 +1079,7 @@ public class ViewerActivity extends Activity {
                 if ((appPrivate || hasStorageAccess) && exists && allowed) {
                     openedLocalFile = localFile;
                     displayName = localFile.getName();
-                    allowExternalResources = isExternalResourcesPersisted();
+                    allowExternalResources = externalResourcesController.isPersisted();
                     loadFile();
                     return;
                 }
@@ -1539,7 +1113,7 @@ public class ViewerActivity extends Activity {
                 + " uriPermission=" + persistedUriPermissionState(uri));
 
         if (displayName == null || displayName.trim().isEmpty()) {
-            displayName = sanitizeDisplayName(Util.queryDisplayName(this, uri));
+            displayName = DocumentSupport.sanitizeDisplayName(Util.queryDisplayName(this, uri));
         }
         if (displayName == null || displayName.trim().isEmpty()) {
             displayName = getString(R.string.default_file_name);
@@ -1548,24 +1122,8 @@ public class ViewerActivity extends Activity {
         AppLog.log("VIEWER", "uri permission persisted=" + currentUriPersisted
                 + " uri=" + uri + " uriPermission="
                 + persistedUriPermissionState(uri));
-        allowExternalResources = isExternalResourcesPersisted();
+        allowExternalResources = externalResourcesController.isPersisted();
         loadFile();
-    }
-
-    private static String sanitizeDisplayName(String value) {
-        if (value == null) return null;
-        StringBuilder cleaned = new StringBuilder(Math.min(value.length(), 256));
-        for (int i = 0; i < value.length() && cleaned.length() < 255; i++) {
-            char c = value.charAt(i);
-            cleaned.append(c < 0x20 || c == 0x7f ? ' ' : c);
-        }
-        return cleaned.toString().trim();
-    }
-
-    @SuppressWarnings("deprecation")
-    private static Uri getStreamExtra(Intent intent) {
-        Object extra = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-        return extra instanceof Uri ? (Uri) extra : null;
     }
 
     private boolean persistPermission(Uri target) {
@@ -1583,7 +1141,7 @@ public class ViewerActivity extends Activity {
                     AppLog.log("VIEWER", "takePersistable ok uri=" + target);
                 } catch (Exception e) {
                     AppLog.log("VIEWER", "takePersistable failed uri=" + target
-                            + " error=" + e + " at=" + firstStackFrame(e));
+                            + " error=" + e + " at=" + DocumentSupport.firstStackFrame(e));
                 }
             }
             for (android.content.UriPermission permission
@@ -1619,12 +1177,6 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private static String firstStackFrame(Exception failure) {
-        if (failure == null) return "none";
-        StackTraceElement[] trace = failure.getStackTrace();
-        return trace == null || trace.length == 0 ? "none" : String.valueOf(trace[0]);
-    }
-
     private boolean isAppPrivateFile(File file) {
         if (file == null) return false;
         try {
@@ -1640,57 +1192,315 @@ public class ViewerActivity extends Activity {
         return false;
     }
 
+    private MarkdownToolbarController createMarkdownToolbarController() {
+        return new MarkdownToolbarController(this, new MarkdownToolbarController.Host() {
+            @Override public boolean canFormat() {
+                return !destroyed && loaded != null && kind == Kind.MARKDOWN
+                        && showsTextEditor() && !saving && !loading;
+            }
+            @Override public boolean canShowToolbar() {
+                return loaded != null && !loading && kind == Kind.MARKDOWN
+                        && showsTextEditor();
+            }
+            @Override public void ensureEditorInitialized() {
+                ViewerActivity.this.ensureEditorInitialized();
+            }
+            @Override public EditText editor() { return editor; }
+            @Override public int dp(int value) { return ViewerActivity.this.dp(value); }
+            @Override public int color(int resourceId) {
+                return ViewerActivity.this.color(resourceId);
+            }
+        });
+    }
+
+    private TodoDocumentController createTodoDocumentController() {
+        return new TodoDocumentController(this, new TodoDocumentController.Host() {
+            @Override public ObservableWebView webView() { return webView; }
+            @Override public boolean isTodoDocument() { return kind == Kind.TODO; }
+            @Override public boolean isPreviewActive() { return ViewerActivity.this.isPreviewActive(); }
+            @Override public boolean isDestroyed() { return destroyed; }
+            @Override public int imeBottomInset() { return ViewerActivity.this.imeBottomInset; }
+            @Override public View screenRoot() { return screenRoot; }
+            @Override public int dp(int value) { return ViewerActivity.this.dp(value); }
+            @Override public void cancelPendingToolbarTapToggle() {
+                ViewerActivity.this.cancelPendingToolbarTapToggle();
+            }
+            @Override public boolean isPillImeTracking() {
+                return todoPillController != null && todoPillController.isImeTracking();
+            }
+            @Override public void onTodoSubpageChanged() {
+                if (todoPillController != null) todoPillController.updateVisibility();
+            }
+        });
+    }
+
+    private ImagePreviewController createImagePreviewController() {
+        return new ImagePreviewController(this, new ImagePreviewController.Host() {
+            @Override public boolean isDestroyed() { return destroyed; }
+            @Override public boolean isNetworkAllowed() { return ViewerActivity.this.isNetworkAllowed(); }
+            @Override public boolean areExternalResourcesAllowed() { return allowExternalResources; }
+            @Override public boolean isDarkTheme() { return darkTheme; }
+            @Override public boolean isPreviewActive() { return ViewerActivity.this.isPreviewActive(); }
+            @Override public boolean isHexEditing() { return ViewerActivity.this.isHexEditing(); }
+            @Override public boolean isPinching() { return pinching; }
+            @Override public boolean isBasePreviewKind() {
+                return (kind == Kind.IMAGE || kind == Kind.PDF || kind == Kind.COMIC)
+                        && ViewerActivity.this.isPreviewActive();
+            }
+            @Override public boolean isBaseZoomableKind() {
+                return (kind == Kind.IMAGE || kind == Kind.COMIC)
+                        && ViewerActivity.this.isPreviewActive()
+                        && !ViewerActivity.this.isHexEditing();
+            }
+            @Override public boolean canOpenMarkdownPreview() {
+                return loaded != null && !loading && kind == Kind.MARKDOWN
+                        && ViewerActivity.this.isPreviewActive();
+            }
+            @Override public boolean isTouchOnDocumentArea(MotionEvent event) {
+                return ViewerActivity.this.isTouchOnDocumentArea(event);
+            }
+            @Override public ObservableWebView webView() { return webView; }
+            @Override public FrameLayout contentArea() { return contentArea; }
+            @Override public void cancelWebViewTouch(MotionEvent event) {
+                ViewerActivity.this.cancelWebViewTouch(event);
+            }
+            @Override public WebResourceResponse interceptResource(WebResourceRequest request) {
+                return ViewerActivity.this.interceptHtmlResource(request);
+            }
+            @Override public WebResourceResponse interceptResourceUrl(String url) {
+                return ViewerActivity.this.interceptHtmlResource(
+                        url == null ? null : Uri.parse(url), null);
+            }
+            @Override public boolean handlePreImeBack() {
+                return todoDocumentController != null && todoDocumentController.handlePreImeBack();
+            }
+            @Override public void handleDocumentScroll(int scrollY) {
+                ViewerActivity.this.handleDocumentScroll(scrollY);
+            }
+            @Override public void resetHeader() { ViewerActivity.this.resetHeader(); }
+            @Override public void updateEditorControls() {
+                ViewerActivity.this.updateEditorControls();
+            }
+            @Override public void cancelPendingToolbarTapToggle() {
+                ViewerActivity.this.cancelPendingToolbarTapToggle();
+            }
+            @Override public void closeSearchIfVisible() {
+                if (searchController.isVisible()) searchController.close();
+            }
+            @Override public int color(int resourceId) {
+                return ViewerActivity.this.color(resourceId);
+            }
+        });
+    }
+
+    private MarkdownHeadingsController createMarkdownHeadingsController() {
+        return new MarkdownHeadingsController(this, new MarkdownHeadingsController.Host() {
+            @Override public boolean isDestroyed() { return destroyed; }
+            @Override public boolean isLoading() { return loading; }
+            @Override public boolean hasLoaded() { return loaded != null; }
+            @Override public boolean isPreviewActive() { return ViewerActivity.this.isPreviewActive(); }
+            @Override public boolean isPdfDocument() { return kind == Kind.PDF; }
+            @Override public boolean isMarkdownLike() {
+                return kind == Kind.MARKDOWN || kind == Kind.FB2 || kind == Kind.EPUB
+                        || kind == Kind.DOCX || kind == Kind.RTF;
+            }
+            @Override public List<PdfTextExtractor.OutlineItem> pdfOutline() {
+                return pdfSession == null ? Collections.emptyList() : pdfSession.getOutline();
+            }
+            @Override public int currentPdfPage() { return pageCurrentPage; }
+            @Override public ObservableWebView webView() { return webView; }
+            @Override public void jumpToPage(int page) { ViewerActivity.this.jumpToPage(page); }
+            @Override public void jumpToMarkdownHeading(String id) {
+                ViewerActivity.this.jumpToMarkdownHeading(id);
+            }
+            @Override public void toast(int resourceId) {
+                PillNotifications.makeText(ViewerActivity.this, resourceId,
+                        PillNotifications.LENGTH_SHORT).show();
+            }
+            @Override public int dp(int value) { return ViewerActivity.this.dp(value); }
+            @Override public int color(int resourceId) {
+                return ViewerActivity.this.color(resourceId);
+            }
+        });
+    }
+
+    private ExternalResourcesController createExternalResourcesController() {
+        return new ExternalResourcesController(this, new ExternalResourcesController.Host() {
+            @Override public boolean hasLoaded() { return loaded != null; }
+            @Override public String previewText() { return previewText; }
+            @Override public String loadedText() { return loaded == null ? null : loaded.text; }
+            @Override public boolean hasReferences() { return hasExternalReferences; }
+            @Override public boolean isAllowed() { return allowExternalResources; }
+            @Override public void setAllowed(boolean allowed) { allowExternalResources = allowed; }
+            @Override public boolean isMarkdownDocument() { return kind == Kind.MARKDOWN; }
+            @Override public boolean isPreviewActive() { return ViewerActivity.this.isPreviewActive(); }
+            @Override public boolean isLoading() { return loading; }
+            @Override public boolean isEditing() { return editing; }
+            @Override public boolean isEditable() { return loadedEditable; }
+            @Override public boolean isDarkTheme() { return darkTheme; }
+            @Override public Uri documentUri() { return uri; }
+            @Override public File openedLocalFile() { return openedLocalFile; }
+            @Override public void setPreviewHtml(String html) { previewHtml = html; }
+            @Override public void setPreviewLoaded(boolean value) { previewLoaded = value; }
+            @Override public void updateEditorControls() {
+                ViewerActivity.this.updateEditorControls();
+            }
+            @Override public void renderContent(boolean resetScroll) {
+                ViewerActivity.this.renderContent(resetScroll);
+            }
+            @Override public void openExternalLink(String url) {
+                ViewerActivity.this.openExternalLink(url);
+            }
+            @Override public void toast(int resourceId) {
+                PillNotifications.makeText(ViewerActivity.this, resourceId,
+                        PillNotifications.LENGTH_SHORT).show();
+            }
+            @Override public int dp(int value) { return ViewerActivity.this.dp(value); }
+            @Override public int color(int resourceId) {
+                return ViewerActivity.this.color(resourceId);
+            }
+        });
+    }
+
+    private FontSettingsStore createFontSettingsStore() {
+        return new FontSettingsStore(this, new FontSettingsStore.Host() {
+            @Override public boolean isEditing() { return editing; }
+            @Override public boolean isMarkdownDocument() { return kind == Kind.MARKDOWN; }
+            @Override public String commentKey() { return currentCommentKey(); }
+        });
+    }
+
+    private void showFontSettingsDialog() {
+        if (editing || !supportsFontSettingsKind()) return;
+        new FontSettingsDialog(this, fontSettings, new FontSettingsDialog.Host() {
+            @Override public boolean isEditing() { return editing; }
+            @Override public boolean supportsKind() { return supportsFontSettingsKind(); }
+            @Override public boolean isDestroyed() { return destroyed; }
+            @Override public boolean isFinishing() { return ViewerActivity.this.isFinishing(); }
+            @Override public void hideHeader() { ViewerActivity.this.hideHeader(); }
+            @Override public void showHeader() { ViewerActivity.this.showHeader(); }
+            @Override public void applyWithAnchor() { applyFontSettingsWithAnchor(); }
+            @Override public int dp(int value) { return ViewerActivity.this.dp(value); }
+            @Override public int color(int resourceId) {
+                return ViewerActivity.this.color(resourceId);
+            }
+            @Override public Typeface monospaceTypeface() {
+                return ViewerActivity.this.monospaceTypeface();
+            }
+        }).show();
+    }
+
+    private TodoPillController createTodoPillController() {
+        return new TodoPillController(this, new TodoPillController.Host() {
+            @Override public ObservableWebView webView() { return webView; }
+            @Override public boolean isTodoDocument() { return kind == Kind.TODO; }
+            @Override public boolean isPreviewActive() { return ViewerActivity.this.isPreviewActive(); }
+            @Override public boolean isLoading() { return loading; }
+            @Override public boolean isEditable() { return loadedEditable; }
+            @Override public boolean isSubpageOpen() { return todoDocumentController.isSubpageOpen(); }
+            @Override public int imeBottomInset() { return ViewerActivity.this.imeBottomInset; }
+            @Override public int systemBarBottomInset() { return ViewerActivity.this.systemBarBottomInset; }
+            @Override public View screenRoot() { return screenRoot; }
+            @Override public int dp(int value) { return ViewerActivity.this.dp(value); }
+            @Override public int color(int resourceId) { return ViewerActivity.this.color(resourceId); }
+        });
+    }
+
+    private ViewerSearchController createSearchController() {
+        return new ViewerSearchController(this, new ViewerSearchController.Host() {
+            @Override public boolean hasDocument() { return loaded != null; }
+            @Override public boolean isLoading() { return loading; }
+            @Override public boolean showsTextEditor() { return showsTextEditor(); }
+            @Override public boolean isPreviewActive() { return isPreviewActive(); }
+            @Override public boolean isHexEditing() { return isHexEditing(); }
+            @Override public EditText editor() { return editor; }
+            @Override public TextView contentView() { return contentView; }
+            @Override public ObservableWebView webView() { return webView; }
+            @Override public WrapHorizontalScrollView horizontalScroll() { return horizontalScroll; }
+            @Override public ScrollView verticalScroll() { return verticalScroll; }
+            @Override public int color(int resourceId) { return ViewerActivity.this.color(resourceId); }
+            @Override public int dp(int value) { return ViewerActivity.this.dp(value); }
+            @Override public void clearDocumentUserScrollState() {
+                ViewerActivity.this.clearDocumentUserScrollState();
+            }
+        });
+    }
+
+    private PaddleOcrController createOcrController() {
+        return new PaddleOcrController(new PaddleOcrController.Host() {
+            @Override public Context appContext() { return getApplicationContext(); }
+            @Override public boolean isDestroyed() { return destroyed; }
+            @Override public boolean isLoading() { return loading; }
+            @Override public boolean hasDocument() { return loaded != null; }
+            @Override public boolean isPreviewActive() { return isPreviewActive(); }
+            @Override public boolean isPreviewReady() { return previewCommentsReady; }
+            @Override public PaddleOcrController.Target currentTarget() {
+                if (kind == Kind.IMAGE) return PaddleOcrController.Target.IMAGE;
+                if (kind == Kind.COMIC) return PaddleOcrController.Target.COMIC;
+                return null;
+            }
+            @Override public byte[] documentBytes() { return loaded == null ? null : loaded.data; }
+            @Override public File documentFile() {
+                return resolvedDocumentFile != null ? resolvedDocumentFile : openedLocalFile;
+            }
+            @Override public int currentComicPage() { return pageCurrentPage; }
+            @Override public int totalComicPages() { return pageTotalPages; }
+            @Override public List<File> comicPageFiles() { return comicPageFiles; }
+            @Override public ObservableWebView webView() { return webView; }
+            @Override public void postToUi(Runnable action) { runOnUiThread(action); }
+            @Override public String string(int resId) { return getString(resId); }
+            @Override public void showProgress(List<ProcessingProgressView.Task> tasks) {
+                if (progress == null || destroyed) return;
+                if (progress.getVisibility() != View.VISIBLE) progress.showIndicator();
+                progress.setTasks(tasks);
+            }
+            @Override public void hideProgress() {
+                if (progress != null) progress.hideIndicator();
+            }
+            @Override public void toast(int resId) {
+                PillNotifications.makeText(ViewerActivity.this, resId,
+                        PillNotifications.LENGTH_SHORT).show();
+            }
+            @Override public PaddleOcr.Language loadLanguage() { return loadOcrLanguage(); }
+        });
+    }
+
+    private DocumentWatcher createDocumentWatcher() {
+        return new DocumentWatcher(new DocumentWatcher.Host() {
+            @Override public Context appContext() { return getApplicationContext(); }
+            @Override public boolean isDestroyed() { return destroyed; }
+            @Override public boolean isActivityResumed() { return activityResumed; }
+            @Override public boolean isLoading() { return loading; }
+            @Override public boolean isSaving() { return saving; }
+            @Override public boolean hasDocument() { return loaded != null; }
+            @Override public Uri currentUri() { return uri; }
+            @Override public File openedLocalFile() { return openedLocalFile; }
+            @Override public File resolvedDocumentFile() { return resolvedDocumentFile; }
+            @Override public void onWatchStateChanged() { updateEditorControls(); }
+            @Override public void postToUi(Runnable action) { runOnUiThread(action); }
+        });
+    }
+
     private void clearDocumentWatch() {
-        documentWatchGeneration++;
-        documentBaseline = null;
-        documentChangeDetected = false;
-        documentCheckRunning = false;
-        if (documentWatchHandler != null) {
-            documentWatchHandler.removeCallbacks(documentWatchRunnable);
-        }
+        if (documentWatcher != null) documentWatcher.clear();
     }
 
     private void resetDocumentWatchBaseline() {
-        final int generation = ++documentWatchGeneration;
-        documentBaseline = null;
-        documentChangeDetected = false;
-        documentCheckRunning = false;
-        if (documentWatchHandler != null) {
-            documentWatchHandler.removeCallbacks(documentWatchRunnable);
-        }
+        if (documentWatcher == null) return;
         if (loaded == null || (uri == null && openedLocalFile == null)) {
+            documentWatcher.clear();
             updateEditorControls();
             return;
         }
-        final Uri sourceUri = uri;
-        final File sourceFile = openedLocalFile != null ? openedLocalFile : resolvedDocumentFile;
         final boolean metadataOnly = kind == Kind.COMIC;
         byte[] snapshotBytes = null;
         if (!metadataOnly && !loaded.truncated) {
             snapshotBytes = loaded.originalBytes;
             if (snapshotBytes == null && loaded.isBinary()) snapshotBytes = loaded.data;
         }
-        if (snapshotBytes != null && snapshotBytes.length > MAX_WATCH_HASH_BYTES) {
-            snapshotBytes = null;
-        }
-        final byte[] snapshot = snapshotBytes;
-        final Context appContext = getApplicationContext();
-        new Thread(() -> {
-            final byte[] snapshotHash = snapshot == null ? null : sha256(snapshot);
-            DocumentState state = captureDocumentState(
-                    appContext, sourceUri, sourceFile,
-                    !metadataOnly && snapshotHash == null);
-            if (state != null && state.exists && snapshotHash != null) {
-                state = new DocumentState(true, state.lastModified, state.size, snapshotHash);
-            }
-            final DocumentState baseline = state;
-            runOnUiThread(() -> {
-                if (destroyed || generation != documentWatchGeneration) return;
-                documentBaseline = baseline;
-                updateEditorControls();
-                scheduleDocumentWatch(DOCUMENT_WATCH_INTERVAL_MS);
-            });
-        }, "document-watch-baseline").start();
+        documentWatcher.resetBaseline(uri,
+                openedLocalFile != null ? openedLocalFile : resolvedDocumentFile,
+                metadataOnly, snapshotBytes);
     }
 
     /**
@@ -1699,199 +1509,19 @@ public class ViewerActivity extends Activity {
      * document may already have changed while the lookup was running.
      */
     private void rebaseDocumentWatchOnResolvedFile(final File resolvedFile) {
-        if (loaded == null || resolvedFile == null) return;
-        final int generation = ++documentWatchGeneration;
-        documentCheckRunning = false;
-        if (documentWatchHandler != null) {
-            documentWatchHandler.removeCallbacks(documentWatchRunnable);
-        }
+        if (documentWatcher == null || loaded == null || resolvedFile == null) return;
         final boolean metadataOnly = kind == Kind.COMIC;
         byte[] snapshotBytes = !metadataOnly && !loaded.truncated
                 ? loaded.originalBytes : null;
-        if (snapshotBytes != null && snapshotBytes.length > MAX_WATCH_HASH_BYTES) {
-            snapshotBytes = null;
-        }
-        final byte[] snapshot = snapshotBytes;
-        final DocumentState oldBaseline = documentBaseline;
-        final boolean alreadyDetected = documentChangeDetected;
-        final Context appContext = getApplicationContext();
-        new Thread(() -> {
-            final byte[] snapshotHash = snapshot == null ? null : sha256(snapshot);
-            DocumentState current = captureDocumentState(appContext, null, resolvedFile,
-                    !metadataOnly);
-            boolean changed = alreadyDetected;
-            if (!changed && current != null && current.exists) {
-                if (snapshotHash != null) {
-                    changed = current.contentHash == null
-                            || !Arrays.equals(snapshotHash, current.contentHash);
-                } else if (oldBaseline != null) {
-                    changed = documentStateChanged(oldBaseline, current);
-                }
-            }
-            DocumentState baseline = current;
-            if (baseline != null && baseline.exists && snapshotHash != null) {
-                baseline = new DocumentState(true, baseline.lastModified,
-                        baseline.size, snapshotHash);
-            }
-            final DocumentState finalBaseline = baseline;
-            final boolean finalChanged = changed;
-            runOnUiThread(() -> {
-                if (destroyed || generation != documentWatchGeneration) return;
-                documentBaseline = finalBaseline;
-                documentChangeDetected = finalChanged;
-                updateEditorControls();
-                if (!finalChanged) scheduleDocumentWatch(DOCUMENT_WATCH_INTERVAL_MS);
-            });
-        }, "document-watch-rebase").start();
+        documentWatcher.rebase(resolvedFile, metadataOnly, snapshotBytes);
     }
 
     private void scheduleDocumentWatch(long delayMs) {
-        if (documentWatchHandler == null) return;
-        documentWatchHandler.removeCallbacks(documentWatchRunnable);
-        if (!activityResumed || destroyed || loaded == null || loading || saving
-                || documentChangeDetected || documentBaseline == null
-                || (uri == null && openedLocalFile == null)) {
-            return;
-        }
-        documentWatchHandler.postDelayed(documentWatchRunnable, Math.max(0L, delayMs));
+        if (documentWatcher != null) documentWatcher.schedule(delayMs);
     }
 
-    private void checkDocumentForChanges() {
-        if (!activityResumed || destroyed || loaded == null || loading || saving
-                || documentChangeDetected || documentBaseline == null
-                || documentCheckRunning || (uri == null && openedLocalFile == null)) {
-            return;
-        }
-        final int generation = documentWatchGeneration;
-        final Uri sourceUri = uri;
-        final File sourceFile = openedLocalFile != null ? openedLocalFile : resolvedDocumentFile;
-        final DocumentState baseline = documentBaseline;
-        final Context appContext = getApplicationContext();
-        documentCheckRunning = true;
-        new Thread(() -> {
-            DocumentState current = captureDocumentState(
-                    appContext, sourceUri, sourceFile, baseline.contentHash != null);
-            boolean changed = documentStateChanged(baseline, current);
-            runOnUiThread(() -> {
-                if (destroyed || generation != documentWatchGeneration) return;
-                documentCheckRunning = false;
-                if (changed && !loading && !saving && loaded != null) {
-                    if (!documentChangeDetected) {
-                        documentChangeDetected = true;
-                        updateEditorControls();
-                    }
-                } else if (!documentChangeDetected) {
-                    scheduleDocumentWatch(DOCUMENT_WATCH_INTERVAL_MS);
-                }
-            });
-        }, "document-watch-check").start();
-    }
-
-    private DocumentState captureDocumentState(Context appContext, Uri sourceUri,
-                                               File localFile, boolean includeHash) {
-        File file = localFile;
-        if (file != null && !file.exists() && sourceUri != null) {
-            file = null;
-        }
-        if (file == null && sourceUri != null) {
-            try {
-                file = Util.documentFile(appContext, sourceUri);
-            } catch (Exception ignored) {
-                file = null;
-            }
-        }
-        if (file != null) {
-            if (!file.exists()) {
-                return new DocumentState(false, -1, -1, null);
-            }
-            byte[] hash = includeHash
-                    ? hashDocumentContent(appContext, null, file) : null;
-            return new DocumentState(true, file.lastModified(), file.length(), hash);
-        }
-        if (sourceUri == null) {
-            return new DocumentState(false, -1, -1, null);
-        }
-        long modified = -1;
-        long size = -1;
-        try (Cursor cursor = appContext.getContentResolver().query(sourceUri,
-                new String[]{DocumentsContract.Document.COLUMN_LAST_MODIFIED,
-                        OpenableColumns.SIZE}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                if (!cursor.isNull(0)) modified = cursor.getLong(0);
-                if (!cursor.isNull(1)) size = cursor.getLong(1);
-            }
-        } catch (Exception ignored) {
-            modified = queryDocumentLong(appContext, sourceUri,
-                    DocumentsContract.Document.COLUMN_LAST_MODIFIED);
-            size = queryDocumentLong(appContext, sourceUri, OpenableColumns.SIZE);
-        }
-        if (modified >= 0 || size >= 0) {
-            byte[] metadataHash = (includeHash || modified < 0)
-                    ? hashDocumentContent(appContext, sourceUri, null) : null;
-            return new DocumentState(true, modified, size, metadataHash);
-        }
-        byte[] hash = hashDocumentContent(appContext, sourceUri, null);
-        if (hash != null) {
-            return new DocumentState(true, -1, -1, hash);
-        }
-        try (InputStream probe = appContext.getContentResolver().openInputStream(sourceUri)) {
-            return new DocumentState(probe != null, -1, -1, null);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private static long queryDocumentLong(Context context, Uri uri, String column) {
-        try (Cursor cursor = context.getContentResolver().query(
-                uri, new String[]{column}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
-                return cursor.getLong(0);
-            }
-        } catch (Exception ignored) {
-            // Provider does not expose this metadata column.
-        }
-        return -1;
-    }
-
-    private static byte[] hashDocumentContent(Context context, Uri uri, File file) {
-        try (InputStream input = file != null
-                ? new FileInputStream(file)
-                : context.getContentResolver().openInputStream(uri)) {
-            if (input == null) return null;
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] buffer = new byte[16 * 1024];
-            long total = 0;
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                long remaining = MAX_WATCH_HASH_BYTES - total;
-                if (remaining <= 0) break;
-                int take = (int) Math.min(read, remaining);
-                digest.update(buffer, 0, take);
-                total += take;
-            }
-            return digest.digest();
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private static boolean documentStateChanged(DocumentState baseline, DocumentState current) {
-        if (baseline == null || current == null) return false;
-        if (baseline.exists != current.exists) return true;
-        if (!baseline.exists) return false;
-        if (baseline.lastModified >= 0 && current.lastModified >= 0
-                && baseline.lastModified != current.lastModified) {
-            return true;
-        }
-        if (baseline.size >= 0 && current.size >= 0
-                && baseline.size != current.size) {
-            return true;
-        }
-        if (baseline.contentHash != null && current.contentHash != null
-                && !Arrays.equals(baseline.contentHash, current.contentHash)) {
-            return true;
-        }
-        return false;
+    private boolean isDocumentChangeDetected() {
+        return documentWatcher != null && documentWatcher.isChangeDetected();
     }
 
     private void openFileLocation() {
@@ -1899,9 +1529,9 @@ public class ViewerActivity extends Activity {
         final File document = currentDocumentFile();
         final File folder = document != null ? document.getParentFile() : null;
         Uri folderUri = folder != null && folder.isDirectory()
-                ? externalStorageDocumentUri(folder) : null;
+                ? DocumentSupport.externalStorageDocumentUri(folder) : null;
         if (folderUri == null && uri != null && "content".equals(uri.getScheme())) {
-            folderUri = parentDocumentUri(uri);
+            folderUri = DocumentSupport.parentDocumentUri(uri);
         }
         AppLog.log("VIEWER", "openLocation document=" + document
                 + " folder=" + folder + " folderUri=" + folderUri
@@ -1961,78 +1591,6 @@ public class ViewerActivity extends Activity {
         PillNotifications.makeText(this, R.string.location_unavailable, PillNotifications.LENGTH_SHORT).show();
     }
 
-    private static Uri parentDocumentUri(Uri documentUri) {
-        try {
-            String authority = documentUri.getAuthority();
-            String documentId = DocumentsContract.getDocumentId(documentUri);
-            if (authority == null || documentId == null || documentId.isEmpty()) {
-                return null;
-            }
-            String parentId = null;
-            int colon = documentId.indexOf(':');
-            if (colon >= 0) {
-                String prefix = documentId.substring(0, colon + 1);
-                String path = documentId.substring(colon + 1);
-                int slash = path.lastIndexOf('/');
-                parentId = slash >= 0
-                        ? prefix + path.substring(0, slash) : prefix;
-            } else {
-                int slash = documentId.lastIndexOf('/');
-                if (slash > 0) {
-                    parentId = documentId.substring(0, slash);
-                } else if (documentId.startsWith("/")) {
-                    File parent = new File(documentId).getParentFile();
-                    if (parent != null) parentId = parent.getAbsolutePath();
-                }
-            }
-            if (parentId == null || parentId.isEmpty()) return null;
-            return DocumentsContract.buildDocumentUri(authority, parentId);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private static Uri externalStorageDocumentUri(File directory) {
-        try {
-            File canonical = directory.getCanonicalFile();
-            String path = canonical.getPath();
-            String primaryRoot = Environment.getExternalStorageDirectory().getCanonicalPath();
-            String documentId = null;
-            if (path.equals(primaryRoot)) {
-                documentId = "primary:";
-            } else if (path.startsWith(primaryRoot + File.separator)) {
-                documentId = "primary:" + path.substring(primaryRoot.length() + 1);
-            } else {
-                File storage = new File("/storage");
-                File[] volumes = storage.listFiles();
-                if (volumes != null) {
-                    for (File volume : volumes) {
-                        if (!volume.isDirectory()) continue;
-                        String name = volume.getName();
-                        if (!name.matches("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")
-                                && !name.matches("\\d+")) {
-                            continue;
-                        }
-                        String volumePath = volume.getCanonicalPath();
-                        if (path.equals(volumePath)) {
-                            documentId = name + ":";
-                            break;
-                        }
-                        if (path.startsWith(volumePath + File.separator)) {
-                            documentId = name + ":" + path.substring(volumePath.length() + 1);
-                            break;
-                        }
-                    }
-                }
-            }
-            if (documentId == null || documentId.isEmpty()) return null;
-            return DocumentsContract.buildDocumentUri(
-                    "com.android.externalstorage.documents", documentId);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
     private void requestReload() {
         if (loading || saving) return;
         saveReadingPosition();
@@ -2056,7 +1614,7 @@ public class ViewerActivity extends Activity {
         if (captureWebAnchor) {
             webView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
                 if (destroyed || capturedLoadToken != loadToken) return;
-                capturedAnchor[0] = decodeEvaluateString(value);
+                capturedAnchor[0] = DocumentSupport.decodeEvaluateString(value);
                 proceed.run();
             });
         } else {
@@ -2121,66 +1679,13 @@ public class ViewerActivity extends Activity {
                 lineDelta, webAnchorJson);
     }
 
-    private static String decodeEvaluateString(String value) {
-        if (value == null) return null;
-        String trimmed = value.trim();
-        if (trimmed.isEmpty() || "null".equals(trimmed)) return null;
-        try {
-            if (trimmed.startsWith("\"")) {
-                Object decoded = new JSONTokener(trimmed).nextValue();
-                if (decoded instanceof String) {
-                    String text = ((String) decoded).trim();
-                    return text.isEmpty() || "null".equals(text) ? null : text;
-                }
-            }
-            if (trimmed.startsWith("{")) return trimmed;
-        } catch (Exception ignored) {
-            // Not a usable JavaScript anchor payload.
-        }
-        return null;
-    }
-
-    private static String summarizeWebAnchor(String anchorJson) {
-        if (anchorJson == null || anchorJson.isEmpty()) return "none";
-        try {
-            JSONObject object = new JSONObject(anchorJson);
-            JSONArray anchors = object.optJSONArray("anchors");
-            StringBuilder out = new StringBuilder();
-            out.append("len=").append(anchorJson.length())
-                    .append(" x=").append(object.optInt("scrollX", 0))
-                    .append(" y=").append(object.optInt("scrollY", 0))
-                    .append(" ratio=").append(Math.round(
-                            object.optDouble("ratio", 0d) * 10000d) / 10000d)
-                    .append(" docH=").append(object.optInt("docHeight", 0))
-                    .append(" vh=").append(object.optInt("viewportHeight", 0))
-                    .append(" anchors=").append(anchors == null ? 0 : anchors.length());
-            if (anchors != null) {
-                int limit = Math.min(4, anchors.length());
-                for (int i = 0; i < limit; i++) {
-                    JSONObject anchor = anchors.optJSONObject(i);
-                    if (anchor == null) continue;
-                    String text = anchor.optString("text", "");
-                    if (text.length() > 60) text = text.substring(0, 60);
-                    out.append(" [").append(i).append(" kind=")
-                            .append(anchor.optString("kind", ""))
-                            .append(" idx=").append(anchor.optInt("index", -1))
-                            .append(" top=").append(anchor.optInt("top", 0))
-                            .append(" text=").append(text).append("] ");
-                }
-            }
-            return out.toString();
-        } catch (Exception e) {
-            return "len=" + anchorJson.length() + " parseError=" + e;
-        }
-    }
-
     private void logEpubDiagnostics(final ObservableWebView target, final String stage,
                                     final int generation) {
         if (target == null || destroyed) return;
         try {
             target.evaluateJavascript(ReloadAnchorScripts.DIAGNOSTICS, value -> {
                 if (destroyed) return;
-                String data = decodeEvaluateString(value);
+                String data = DocumentSupport.decodeEvaluateString(value);
                 if (data == null) data = value;
                 AppLog.log("EPUB", "diag " + stage + " kind=" + kind
                         + " gen=" + generation + "/" + restoreScrollGeneration
@@ -2212,80 +1717,13 @@ public class ViewerActivity extends Activity {
                 + " generation=" + restoreScrollGeneration);
     }
 
-    private static String documentKeyForOpen(Uri target, File localFile) {
-        if (target != null) return "uri:" + target.toString();
-        if (localFile != null) {
-            try {
-                return "file:" + localFile.getCanonicalPath();
-            } catch (IOException ignored) {
-                return "file:" + localFile.getAbsolutePath();
-            }
-        }
-        return null;
-    }
-
-    private static String pdfSourceFingerprint(TextLoader.Result result, File sourceFile) {
-        if (result == null) return null;
-        long size = result.totalSize > 0 ? result.totalSize : result.bytesRead;
-        long modified = sourceFile != null ? sourceFile.lastModified() : 0L;
-        StringBuilder builder = new StringBuilder();
-        builder.append(size).append(':').append(modified);
-        byte[] data = result.data;
-        if (data != null && data.length > 0) {
-            try {
-                MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                int sample = Math.min(65536, data.length);
-                digest.update(data, 0, sample);
-                if (data.length > sample) {
-                    digest.update(data, data.length - sample, sample);
-                }
-                digest.update(Long.toString(size).getBytes(StandardCharsets.UTF_8));
-                byte[] hash = digest.digest();
-                builder.append(':');
-                for (int i = 0; i < Math.min(16, hash.length); i++) {
-                    builder.append(String.format(Locale.US, "%02x", hash[i] & 0xff));
-                }
-            } catch (Exception ignored) {
-                // Fall back to size and modification time.
-            }
-        }
-        return builder.toString();
-    }
-
     private static int savedPdfPageForOpen(Context context, Uri target, File localFile) {
-        String key = documentKeyForOpen(target, localFile);
+        String key = DocumentSupport.documentKeyForOpen(target, localFile);
         if (key == null) return 0;
         try {
-            ReloadPosition saved = parseReloadPosition(
+            ReloadPosition saved = ReloadPositionCodec.parse(
                     CommentStore.loadDocumentPosition(context, key));
-            return saved == null ? 0 : pdfPageFromWebAnchor(saved.webAnchorJson);
-        } catch (Exception ignored) {
-            return 0;
-        }
-    }
-
-    private static int pdfPageFromWebAnchor(String anchorJson) {
-        if (anchorJson == null || anchorJson.isEmpty()) return 0;
-        try {
-            JSONObject saved = new JSONObject(anchorJson);
-            JSONArray anchors = saved.optJSONArray("anchors");
-            if (anchors == null) return 0;
-            int bestPage = 0;
-            int bestAbsTop = Integer.MAX_VALUE;
-            for (int i = 0; i < anchors.length(); i++) {
-                JSONObject anchor = anchors.optJSONObject(i);
-                if (anchor == null || !"image".equals(anchor.optString("kind"))) {
-                    continue;
-                }
-                int index = anchor.optInt("index", -1);
-                if (index < 0) continue;
-                int absTop = Math.abs(anchor.optInt("top", 0));
-                if (bestPage == 0 || absTop < bestAbsTop) {
-                    bestPage = index + 1;
-                    bestAbsTop = absTop;
-                }
-            }
-            return bestPage;
+            return saved == null ? 0 : DocumentSupport.pdfPageFromWebAnchor(saved.webAnchorJson);
         } catch (Exception ignored) {
             return 0;
         }
@@ -2327,19 +1765,12 @@ public class ViewerActivity extends Activity {
         pendingToggleWebApplied = false;
         loadedFallbackCopy = null;
         loading = true;
-        closeImagePreview();
-        if (isSearchVisible()) {
-            closeSearch();
+        imagePreviewController.close();
+        if (searchController.isVisible()) {
+            searchController.close();
         }
-        todoSubpageOpen = false;
-        todoComposerOpen = false;
-        todoBackClosePending = false;
-        todoBackCloseRunnable = null;
-        todoImeCloseRunnable = null;
-        todoComposerCloseAfterImeAnimation = false;
-        todoComposerCloseAnimationRequested = false;
-        todoComposerImeCallback = null;
-        updateTodoPillVisibility();
+        todoDocumentController.resetForNewDocument();
+        todoPillController.updateVisibility();
         updateEditorControls();
         progress.showIndicator();
         showInitialProcessingTasks();
@@ -2368,7 +1799,7 @@ public class ViewerActivity extends Activity {
         final boolean allowExternalAtLoad = allowExternalResources;
         final android.content.Context appContext = getApplicationContext();
         final String name = displayName;
-        if (mightUsePreview(name)) {
+        if (DocumentSupport.mightUsePreview(name)) {
             contentArea.post(() -> {
                 if (!destroyed && webView == null) ensureWebView();
             });
@@ -2382,11 +1813,11 @@ public class ViewerActivity extends Activity {
             if (target != null) {
                 try {
                     boolean raster = DocumentKind.isRasterImageName(name);
-                    boolean pdf = isPdfDocument(appContext, name, target);
+                    boolean pdf = DocumentSupport.isPdfDocument(appContext, name, target);
                     boolean fb2 = DocumentKind.isFb2Name(name);
                     boolean epub = DocumentKind.isEpubName(name);
                     boolean docx = DocumentKind.isDocxName(name);
-                    boolean cbz = DocumentKind.isCbzName(name) || isCbzMime(appContext, target);
+                    boolean cbz = DocumentKind.isCbzName(name) || DocumentSupport.isCbzMime(appContext, target);
                     if (cbz) {
                         resolvedPath = Util.documentFile(appContext, target);
                         if (!currentUriPersisted) {
@@ -2435,7 +1866,7 @@ public class ViewerActivity extends Activity {
                 } catch (Throwable e) {
                     AppLog.log("FILE", "load exception target=" + target
                             + " localTarget=" + localTarget + " error=" + e
-                            + " at=" + firstStackFrame(e instanceof Exception
+                            + " at=" + DocumentSupport.firstStackFrame(e instanceof Exception
                             ? (Exception) e : null));
                     failure = e instanceof Exception ? (Exception) e
                             : new RuntimeException(e.toString(), e);
@@ -2481,7 +1912,7 @@ public class ViewerActivity extends Activity {
                 } catch (Throwable e) {
                     AppLog.log("FILE", "load exception localTarget=" + localTarget
                             + " name=" + name + " error=" + e
-                            + " at=" + firstStackFrame(e instanceof Exception
+                            + " at=" + DocumentSupport.firstStackFrame(e instanceof Exception
                             ? (Exception) e : null));
                     failure = e instanceof Exception ? (Exception) e
                             : new RuntimeException(e.toString(), e);
@@ -2553,7 +1984,7 @@ public class ViewerActivity extends Activity {
                             + " resolvedPath=" + finalResolvedPath
                             + " fallbackCopy=" + finalFallbackCopy
                             + " error=" + finalFailure
-                            + " at=" + firstStackFrame(finalFailure));
+                            + " at=" + DocumentSupport.firstStackFrame(finalFailure));
                     showError(describeFailure(finalFailure));
                 }
             });
@@ -2575,50 +2006,6 @@ public class ViewerActivity extends Activity {
                 null, canEdit(result), false, null, null, 0, 1, null,
                 result.originalBytes == null ? null
                         : RecentFiles.sha256Hex(result.originalBytes));
-    }
-
-    private static boolean mightUsePreview(String name) {
-        if (name == null) return false;
-        String lower = name.toLowerCase(Locale.US);
-        return lower.endsWith(".md") || lower.endsWith(".markdown")
-                || lower.endsWith(".mdown") || lower.endsWith(".note")
-                || lower.endsWith(".html")
-                || lower.endsWith(".htm") || lower.endsWith(".xhtml")
-                || lower.endsWith(".dot") || lower.endsWith(".gv")
-                || lower.endsWith(".csv") || lower.endsWith(".tsv")
-                || lower.endsWith(".tab")
-                || lower.endsWith(".svg") || lower.equals("todo.txt")
-                || lower.equals("done.txt") || lower.endsWith(".todotxt")
-                || lower.endsWith(".todo") || lower.endsWith(".fb2")
-                || lower.endsWith(".epub") || lower.endsWith(".docx")
-                || lower.endsWith(".rtf")
-                || lower.endsWith(".cbz")
-                || DocumentKind.isRasterImageName(name)
-                || DocumentKind.isPdfName(name);
-    }
-
-    private static boolean isPdfDocument(Context context, String name, Uri target) {
-        if (DocumentKind.isPdfName(name)) return true;
-        if (target == null) return false;
-        try {
-            return "application/pdf".equalsIgnoreCase(
-                    context.getContentResolver().getType(target));
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    private static boolean isCbzMime(Context context, Uri target) {
-        if (context == null || target == null) return false;
-        try {
-            String type = context.getContentResolver().getType(target);
-            if (type == null) return false;
-            String lower = type.toLowerCase(Locale.US);
-            return "application/vnd.comicbook+zip".equals(lower)
-                    || "application/x-cbz".equals(lower);
-        } catch (Exception ignored) {
-            return false;
-        }
     }
 
     private static File writeRecentCopy(Context context, Uri uri, File sourceFile,
@@ -2889,8 +2276,8 @@ public class ViewerActivity extends Activity {
                     && result.data.length <= HEX_MAX_BYTES) {
                 data = result.data;
             }
-            String cacheKey = documentKeyForOpen(sourceUri, sourceFile);
-            String cacheFingerprint = pdfSourceFingerprint(result, sourceFile);
+            String cacheKey = DocumentSupport.documentKeyForOpen(sourceUri, sourceFile);
+            String cacheFingerprint = DocumentSupport.pdfSourceFingerprint(result, sourceFile);
             PdfPreview.Result rendered = PdfPreview.renderHtml(
                     getApplicationContext(), data, sourceUri, sourceFile, darkTheme,
                     preferredPage, cacheKey, name, cacheFingerprint);
@@ -3260,7 +2647,7 @@ public class ViewerActivity extends Activity {
                 : (result != null && result.originalBytes != null
                 ? RecentFiles.sha256Hex(result.originalBytes) : null);
         cancelRestoreScrollAnimation();
-        resetImageZoomGesture();
+        imagePreviewController.resetZoomGesture();
         epubResourceRoot = (newKind == Kind.EPUB || newKind == Kind.COMIC)
                 ? resourceRoot : null;
         if (resourceRoot != null) epubResourceRoots.add(resourceRoot);
@@ -3279,7 +2666,7 @@ public class ViewerActivity extends Activity {
         } else {
             this.comicPageFiles = Collections.emptyList();
         }
-        resetOcrState();
+        if (ocrController != null) ocrController.reset();
         loading = false;
         loaded = result;
         loadedEditable = editable;
@@ -3311,7 +2698,7 @@ public class ViewerActivity extends Activity {
             }
         }
         previewText = result.text;
-        hasExternalReferences = containsExternalReferences(result.text);
+        hasExternalReferences = ExternalReferences.contains(result.text);
         if (!preserve) {
             clearHistory();
             editorInitialized = false;
@@ -3415,7 +2802,7 @@ public class ViewerActivity extends Activity {
         } else {
             banner.setVisibility(View.GONE);
         }
-        loadFontSettingsForCurrentMode();
+        fontSettings.loadForCurrentMode();
         applyFontSettings();
         renderContent(!preserve && !cachedPreview);
         if (webView != null && previewLoaded) applyWebInstantScrollFlag();
@@ -3933,7 +3320,7 @@ public class ViewerActivity extends Activity {
         if (scrollState.mode != 1 || previewReloaded) {
             restoreScrollState(scrollState);
         }
-        refreshSearchIfVisible();
+        searchController.refreshIfVisible();
     }
 
     private void applyHexHistory(boolean undo) {
@@ -3976,7 +3363,7 @@ public class ViewerActivity extends Activity {
         }
         updateEditorControls();
         if (!inPlace) restoreScrollState(scrollState);
-        refreshSearchIfVisible();
+        searchController.refreshIfVisible();
     }
 
     private boolean syncTextHistoryToPreview() {
@@ -3984,7 +3371,7 @@ public class ViewerActivity extends Activity {
         String previous = previewText;
         String text = editor.getText().toString();
         previewText = text;
-        hasExternalReferences = containsExternalReferences(text);
+        hasExternalReferences = ExternalReferences.contains(text);
         if (editing) return false;
         if (previewHtml != null) {
             boolean keepPreview = canKeepRenderedPreview();
@@ -4022,7 +3409,7 @@ public class ViewerActivity extends Activity {
         final ScrollState scrollState = captureScrollState();
         final boolean keepPreview = canKeepRenderedPreview();
         clearHistory();
-        refreshSearchIfVisible();
+        searchController.refreshIfVisible();
         if (loaded.isBinary()) {
             draftBytes = loaded.data.clone();
             TextLoader.Result draft = TextLoader.fromBytes(draftBytes, true);
@@ -4066,7 +3453,7 @@ public class ViewerActivity extends Activity {
             reconcileComments(editor.getText().toString());
         }
         previewText = loaded.text;
-        hasExternalReferences = containsExternalReferences(previewText);
+        hasExternalReferences = ExternalReferences.contains(previewText);
         refreshDraftPreview();
         if (keepPreview && isPreviewActive()) {
             if (kind == Kind.MARKDOWN && previousPreview != null
@@ -4106,7 +3493,7 @@ public class ViewerActivity extends Activity {
             editorLayout.setVisibility(View.VISIBLE);
             updateCommentOverlays();
             updateHeader();
-            updateTodoPillVisibility();
+            todoPillController.updateVisibility();
             return;
         }
         editorLayout.setVisibility(View.GONE);
@@ -4236,14 +3623,14 @@ public class ViewerActivity extends Activity {
                 verticalScroll.scrollTo(0, 0);
                 horizontalScroll.scrollTo(0, 0);
             }
-            refreshSearchIfVisible();
+            searchController.refreshIfVisible();
         }
         if (resetScroll && headerHidden) {
             showHeader();
         }
         updateCommentOverlays();
         updateHeader();
-        updateTodoPillVisibility();
+        todoPillController.updateVisibility();
     }
 
     private boolean isNetworkAllowed() {
@@ -4267,147 +3654,7 @@ public class ViewerActivity extends Activity {
         return loaded != null && !loaded.isBinary() && savedEditorText != null && editing;
     }
 
-    private boolean isImagePreview() {
-        return ((kind == Kind.IMAGE || kind == Kind.PDF || kind == Kind.COMIC)
-                && isPreviewActive()) || imagePreviewWebView != null;
-    }
-
-    private boolean isZoomableImagePreview() {
-        return imagePreviewWebView != null
-                || ((kind == Kind.IMAGE || kind == Kind.COMIC)
-                && isPreviewActive() && !isHexEditing());
-    }
-
-    private boolean handleImageZoomGesture(MotionEvent event) {
-        if (!isZoomableImagePreview()) {
-            resetImageZoomGesture();
-            return false;
-        }
-        int action = event.getActionMasked();
-        long now = SystemClock.uptimeMillis();
-        int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-        int doubleTapSlop = ViewConfiguration.get(this).getScaledDoubleTapSlop();
-        float x = event.getX();
-        float y = event.getY();
-        if (action == MotionEvent.ACTION_DOWN) {
-            imageZoomSecondTap = false;
-            imageZoomDragging = false;
-            imageZoomTrackingTap = false;
-            if (event.getPointerCount() == 1 && isTouchOnDocumentArea(event)) {
-                if (imageZoomLastTapUpTime > 0
-                        && now - imageZoomLastTapUpTime <= ViewConfiguration.getDoubleTapTimeout()
-                        && Math.abs(x - imageZoomLastTapX) <= doubleTapSlop
-                        && Math.abs(y - imageZoomLastTapY) <= doubleTapSlop) {
-                    imageZoomSecondTap = true;
-                    imageZoomLastTapUpTime = 0;
-                    imageZoomDownX = x;
-                    imageZoomDownY = y;
-                    imageZoomDownTime = now;
-                    imageZoomLastY = y;
-                } else {
-                    imageZoomTrackingTap = true;
-                    imageZoomDownX = x;
-                    imageZoomDownY = y;
-                    imageZoomDownTime = now;
-                    imageZoomLastTapUpTime = 0;
-                }
-            } else {
-                imageZoomLastTapUpTime = 0;
-            }
-            return false;
-        }
-        if (action == MotionEvent.ACTION_POINTER_DOWN) {
-            if (imageZoomDragging) {
-                imageZoomDragging = false;
-                imageZoomSecondTap = false;
-                return true;
-            }
-            imageZoomTrackingTap = false;
-            imageZoomSecondTap = false;
-            imageZoomLastTapUpTime = 0;
-            return false;
-        }
-        if (action == MotionEvent.ACTION_MOVE) {
-            if (event.getPointerCount() > 1) {
-                if (imageZoomDragging) return true;
-                imageZoomTrackingTap = false;
-                imageZoomSecondTap = false;
-                imageZoomLastTapUpTime = 0;
-                return false;
-            }
-            if (imageZoomDragging) {
-                float dy = y - imageZoomLastY;
-                imageZoomLastY = y;
-                applyImageZoomDrag(dy);
-                return true;
-            }
-            if (imageZoomSecondTap) {
-                float dx = x - imageZoomDownX;
-                float dy = y - imageZoomDownY;
-                if (Math.abs(dy) > touchSlop && Math.abs(dy) > Math.abs(dx)) {
-                    imageZoomDragging = true;
-                    imageZoomLastY = y;
-                    cancelWebViewTouch(event);
-                    return true;
-                }
-                if (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop) {
-                    imageZoomSecondTap = false;
-                }
-                return false;
-            }
-            if (imageZoomTrackingTap) {
-                if (Math.abs(x - imageZoomDownX) > touchSlop
-                        || Math.abs(y - imageZoomDownY) > touchSlop) {
-                    imageZoomTrackingTap = false;
-                    imageZoomLastTapUpTime = 0;
-                }
-            }
-            return false;
-        }
-        if (action == MotionEvent.ACTION_UP) {
-            if (imageZoomDragging) {
-                imageZoomDragging = false;
-                imageZoomSecondTap = false;
-                imageZoomTrackingTap = false;
-                return true;
-            }
-            if (imageZoomSecondTap) {
-                imageZoomSecondTap = false;
-                imageZoomTrackingTap = false;
-                imageZoomLastTapUpTime = 0;
-                return false;
-            }
-            if (imageZoomTrackingTap) {
-                boolean clean = now - imageZoomDownTime
-                        <= ViewConfiguration.getDoubleTapTimeout()
-                        && Math.abs(x - imageZoomDownX) <= touchSlop
-                        && Math.abs(y - imageZoomDownY) <= touchSlop;
-                imageZoomTrackingTap = false;
-                if (clean) {
-                    imageZoomLastTapUpTime = now;
-                    imageZoomLastTapX = x;
-                    imageZoomLastTapY = y;
-                } else {
-                    imageZoomLastTapUpTime = 0;
-                }
-            }
-            return false;
-        }
-        if (action == MotionEvent.ACTION_CANCEL) {
-            resetImageZoomGesture();
-            return false;
-        }
-        return false;
-    }
-
-    private void resetImageZoomGesture() {
-        imageZoomTrackingTap = false;
-        imageZoomSecondTap = false;
-        imageZoomDragging = false;
-        imageZoomLastTapUpTime = 0;
-    }
-
-    private void vibrateAudioButton() {
+    void vibrateAudioButton() {
         try {
             android.os.Vibrator vibrator;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -4440,157 +3687,16 @@ public class ViewerActivity extends Activity {
         cancel.recycle();
     }
 
-    private void applyImageZoomDrag(float deltaY) {
-        if (Math.abs(deltaY) < 0.5f) return;
-        ObservableWebView target = imagePreviewWebView != null ? imagePreviewWebView : webView;
-        if (target == null) return;
-        float sensitivity = 200f * getResources().getDisplayMetrics().density;
-        float factor = (float) Math.exp(deltaY / sensitivity);
-        factor = Math.max(0.5f, Math.min(2f, factor));
-        target.zoomBy(factor);
-    }
-
-    private void closeImagePreview() {
-        if (imagePreviewWebView == null) return;
-        ObservableWebView view = imagePreviewWebView;
-        imagePreviewWebView = null;
-        imagePreviewTitle = null;
-        view.stopLoading();
-        if (view.getParent() instanceof ViewGroup) {
-            ((ViewGroup) view.getParent()).removeView(view);
-        }
-        view.destroy();
-        resetHeader();
-        updateEditorControls();
-    }
-
-    private void openMarkdownImagePreview(String src, String title) {
-        cancelPendingToolbarTapToggle();
-        if (loaded == null || loading || kind != Kind.MARKDOWN || !isPreviewActive()) {
-            return;
-        }
-        if (!isAllowedPreviewImageSource(src)) return;
-        if (isSearchVisible()) closeSearch();
-        showImagePreviewOverlay(src, sanitizeDisplayName(title));
-    }
-
-    private boolean isAllowedPreviewImageSource(String src) {
-        if (src == null) return false;
-        if (src.length() > MAX_PREVIEW_IMAGE_SRC_CHARS) return false;
-        String value = src.trim();
-        if (value.isEmpty()) return false;
-        String lower = value.toLowerCase(Locale.US);
-        if (lower.startsWith("data:image/")) {
-            int comma = value.indexOf(',');
-            if (comma < 0) return false;
-            String metadata = lower.substring("data:".length(), comma);
-            if (!metadata.endsWith(";base64")) return false;
-            String mime = metadata.substring(0, metadata.length() - ";base64".length());
-            if (!mime.equals("image/png")
-                    && !mime.equals("image/jpeg")
-                    && !mime.equals("image/jpg")
-                    && !mime.equals("image/gif")
-                    && !mime.equals("image/webp")
-                    && !mime.equals("image/bmp")
-                    && !mime.equals("image/svg+xml")
-                    && !mime.equals("image/x-icon")) {
-                return false;
-            }
-            int dataStart = comma + 1;
-            if (dataStart >= value.length()) return false;
-            for (int i = dataStart; i < value.length(); i++) {
-                char c = value.charAt(i);
-                boolean base64 = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-                        || (c >= '0' && c <= '9') || c == '+' || c == '/'
-                        || c == '=' || c == '\r' || c == '\n' || c == ' ' || c == '\t';
-                if (!base64) return false;
-            }
-            return true;
-        }
-        if (allowExternalResources && (lower.startsWith("http://")
-                || lower.startsWith("https://"))) {
-            return value.indexOf('\n') < 0 && value.indexOf('\r') < 0;
-        }
-        return false;
-    }
-
-    private void showImagePreviewOverlay(String src, String title) {
-        if (destroyed) return;
-        closeImagePreview();
-        final ObservableWebView view = new ObservableWebView(this);
-        view.setBackgroundColor(color(R.color.viewer_background));
-        WebSettings settings = view.getSettings();
-        settings.setJavaScriptEnabled(false);
-        settings.setAllowFileAccess(true);
-        settings.setAllowContentAccess(false);
-        settings.setAllowFileAccessFromFileURLs(false);
-        settings.setAllowUniversalAccessFromFileURLs(false);
-        boolean networkAllowed = isNetworkAllowed();
-        settings.setBlockNetworkLoads(!networkAllowed);
-        settings.setBlockNetworkImage(!networkAllowed);
-        settings.setLoadsImagesAutomatically(true);
-        settings.setSupportZoom(true);
-        settings.setBuiltInZoomControls(true);
-        settings.setDisplayZoomControls(false);
-        settings.setUseWideViewPort(true);
-        settings.setLoadWithOverviewMode(false);
-        settings.setMediaPlaybackRequiresUserGesture(true);
-        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        view.setVerticalScrollBarEnabled(false);
-        view.setHorizontalScrollBarEnabled(false);
-        view.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        view.setOnScrollListener(scrollY -> {
-            if (imagePreviewWebView == view && !pinching && !imageZoomDragging) {
-                handleDocumentScroll(scrollY);
-            }
-        });
-        view.setOnPreImeBackListener(this::handleTodoPreImeBack);
-        view.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView webView, String url) {
-                return true;
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView webView,
-                                                    WebResourceRequest request) {
-                return true;
-            }
-
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView webView,
-                                                              WebResourceRequest request) {
-                return interceptHtmlResource(request);
-            }
-
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView webView,
-                                                              String url) {
-                return interceptHtmlResource(url == null ? null : Uri.parse(url), null);
-            }
-        });
-        imagePreviewWebView = view;
-        imagePreviewTitle = title;
-        contentArea.addView(view, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        view.bringToFront();
-        view.loadDataWithBaseURL("file:///android_asset/",
-                PreviewHtml.imageSrc(src.trim(), title == null ? "" : title, darkTheme),
-                "text/html", "UTF-8", null);
-        resetHeader();
-        updateEditorControls();
-    }
-
     private boolean isDotPreview() {
         return kind == Kind.DOT && isPreviewActive();
     }
 
     private void updateHeader() {
         titleView.setText(displayName != null ? displayName : getString(R.string.app_name));
-        if (imagePreviewWebView != null) {
+        if (imagePreviewController.isShowing()) {
             String label = getString(R.string.image_preview);
-            if (imagePreviewTitle != null && !imagePreviewTitle.isEmpty()) {
-                label += " · " + imagePreviewTitle;
+            if (imagePreviewController.title() != null && !imagePreviewController.title().isEmpty()) {
+                label += " · " + imagePreviewController.title();
             }
             subtitleView.setText(label);
             subtitleView.setVisibility(View.VISIBLE);
@@ -4681,18 +3787,17 @@ public class ViewerActivity extends Activity {
     }
 
     private void showError(String message) {
-        closeImagePreview();
+        imagePreviewController.close();
         adoptPdfSession(null);
-        resetOcrState();
+        if (ocrController != null) ocrController.reset();
         pageTotalPages = 0;
         pageCurrentPage = 1;
         clearDocumentWatch();
         pendingReloadPosition = null;
         pendingReloadKind = null;
         pendingWebAnchorScript = null;
-        if (isSearchVisible()) closeSearch();
-        todoSubpageOpen = false;
-        todoComposerOpen = false;
+        if (searchController.isVisible()) searchController.close();
+        todoDocumentController.clearPageFlags();
         loading = false;
         progress.hideIndicator();
         verticalScroll.setVisibility(View.INVISIBLE);
@@ -4722,13 +3827,14 @@ public class ViewerActivity extends Activity {
         language = SyntaxHighlighter.Language.PLAIN;
         resetHeader();
         updateHeader();
-        updateTodoPillVisibility();
+        todoPillController.updateVisibility();
     }
 
     private void applyFontSize() {
-        contentView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
-        editor.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize);
-        appliedFontSize = fontSize;
+        float size = fontSettings.fontSize();
+        contentView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size);
+        editor.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size);
+        appliedFontSize = size;
         if (whitespaceLayout != null) whitespaceLayout.refreshLineNumberGutter();
         if (editorLayout != null) editorLayout.refreshLineNumberGutter();
         applyWebTextZoom();
@@ -4934,7 +4040,7 @@ public class ViewerActivity extends Activity {
         }
         boolean previewAnchor = false;
         boolean textAnchor = false;
-        if (loaded != null && imagePreviewWebView == null && contentArea != null
+        if (loaded != null && !imagePreviewController.isShowing() && contentArea != null
                 && contentArea.getWidth() > 0 && contentArea.getHeight() > 0) {
             int[] location = new int[2];
             contentArea.getLocationOnScreen(location);
@@ -4988,7 +4094,7 @@ public class ViewerActivity extends Activity {
 
     private void applyFontSettings() {
         Typeface typeface;
-        switch (fontFamily == null ? FONT_FAMILY_DEFAULT : fontFamily) {
+        switch (fontSettings.fontFamily() == null ? FontSettingsStore.FONT_FAMILY_DEFAULT : fontSettings.fontFamily()) {
             case "sans":
                 typeface = Typeface.SANS_SERIF;
                 break;
@@ -5010,11 +4116,11 @@ public class ViewerActivity extends Activity {
     }
 
     private void applyTextReadingMetrics() {
-        boolean customLineSpacing = lineSpacingPercent > 0;
+        boolean customLineSpacing = fontSettings.lineSpacingPercent() > 0;
         float multiplier = customLineSpacing
-                ? Math.max(1.0f, lineSpacingPercent / 100f) : 1f;
-        boolean customMargin = pageMarginDp > 0;
-        int customHorizontal = customMargin ? dp(pageMarginDp) : 0;
+                ? Math.max(1.0f, fontSettings.lineSpacingPercent() / 100f) : 1f;
+        boolean customMargin = fontSettings.pageMarginDp() > 0;
+        int customHorizontal = customMargin ? dp(fontSettings.pageMarginDp()) : 0;
         int header = headerFullHeight > 0 ? headerFullHeight
                 : (headerView != null ? headerView.getHeight() : 0);
         if (header <= 0) header = dp(56);
@@ -5034,7 +4140,7 @@ public class ViewerActivity extends Activity {
         if (editor != null) {
             int editorTop = header + dp(8);
             int editorBottom = baseEditorPaddingBottom
-                    + (markdownToolbarShown ? dp(52) : 0);
+                    + (markdownToolbarController.isShown() ? dp(52) : 0);
             editor.setPaddingRelative(editor.getPaddingStart(), editorTop,
                     editor.getPaddingEnd(), editorBottom);
         }
@@ -5047,7 +4153,7 @@ public class ViewerActivity extends Activity {
     }
 
     private String cssFontFamily() {
-        switch (fontFamily == null ? FONT_FAMILY_DEFAULT : fontFamily) {
+        switch (fontSettings.fontFamily() == null ? FontSettingsStore.FONT_FAMILY_DEFAULT : fontSettings.fontFamily()) {
             case "sans":
                 return "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif";
             case "serif":
@@ -5060,15 +4166,15 @@ public class ViewerActivity extends Activity {
     }
 
     private String buildWebFontSettingsScript(boolean reading) {
-        boolean customFamily = fontFamily != null
-                && !FONT_FAMILY_DEFAULT.equals(fontFamily);
-        boolean customLineSpacing = lineSpacingPercent > 0;
-        boolean customMargin = pageMarginDp > 0;
+        boolean customFamily = fontSettings.fontFamily() != null
+                && !FontSettingsStore.FONT_FAMILY_DEFAULT.equals(fontSettings.fontFamily());
+        boolean customLineSpacing = fontSettings.lineSpacingPercent() > 0;
+        boolean customMargin = fontSettings.pageMarginDp() > 0;
         String family = customFamily ? cssFontFamily() : null;
         String lineHeight = customLineSpacing
                 ? String.format(java.util.Locale.US, "%.2f",
-                lineSpacingPercent / 100f) : null;
-        String margin = customMargin ? dp(pageMarginDp) + "px" : null;
+                fontSettings.lineSpacingPercent() / 100f) : null;
+        String margin = customMargin ? dp(fontSettings.pageMarginDp()) + "px" : null;
         StringBuilder script = new StringBuilder();
         script.append("(function(){var r=document.documentElement;if(!r)return;");
         if (family == null) {
@@ -5146,7 +4252,7 @@ public class ViewerActivity extends Activity {
 
     private void applyWebTextZoom() {
         if (webView != null) {
-            int zoom = Math.max(40, Math.min(240, Math.round(fontSize * 100f / 15f)));
+            int zoom = Math.max(40, Math.min(240, Math.round(fontSettings.fontSize() * 100f / 15f)));
             webView.getSettings().setTextZoom(zoom);
         }
     }
@@ -5298,7 +4404,7 @@ public class ViewerActivity extends Activity {
         CharSequence content = view == null ? null : view.getText();
         if (layout == null || content == null) return;
         int newOffset = fontTextAnchorSnippet == null ? -1
-                : findReloadTextMatch(content.toString(), fontTextAnchorSnippet,
+                : ReloadPositionCodec.findReloadTextMatch(content.toString(), fontTextAnchorSnippet,
                 fontTextAnchorOldOffset, fontTextAnchorOldLength);
         if (newOffset >= 0) {
             int safeOffset = Math.min(newOffset, Math.max(0, content.length() - 1));
@@ -5345,7 +4451,7 @@ public class ViewerActivity extends Activity {
             if (!showsTextEditor() || layout == null || editor.length() == 0) return;
             int offset = Math.max(0, Math.min(zoomAnchorOffset, editor.length()));
             int line = layout.getLineForOffset(offset);
-            float scale = zoomAnchorFontSize > 0 ? fontSize / zoomAnchorFontSize : 1f;
+            float scale = zoomAnchorFontSize > 0 ? fontSettings.fontSize() / zoomAnchorFontSize : 1f;
             int[] location = new int[2];
             editor.getLocationOnScreen(location);
             int x = Math.round(editor.getTotalPaddingLeft() + layout.getPrimaryHorizontal(offset)
@@ -5366,7 +4472,7 @@ public class ViewerActivity extends Activity {
         }
         int offset = Math.max(0, Math.min(zoomAnchorOffset, text.length() - 1));
         int line = layout.getLineForOffset(offset);
-        float scale = zoomAnchorFontSize > 0f ? fontSize / zoomAnchorFontSize : 1f;
+        float scale = zoomAnchorFontSize > 0f ? fontSettings.fontSize() / zoomAnchorFontSize : 1f;
         int textTop = horizontalScroll.getTop() + contentView.getTop()
                 + contentView.getTotalPaddingTop();
         int textLeft = horizontalScroll.getLeft() + contentView.getLeft()
@@ -5568,8 +4674,8 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private String currentCommentKey() {
-        String key = documentPermissionKey();
+    String currentCommentKey() {
+        String key = DocumentSupport.documentPermissionKey(uri, openedLocalFile);
         if (key != null) return key;
         if (displayName != null && !displayName.isEmpty()) {
             return "shared:" + displayName;
@@ -5585,7 +4691,7 @@ public class ViewerActivity extends Activity {
         CommentStore.syncAnchors(this, key, displayName, comments);
     }
 
-    private void updateCommentOverlays() {
+    void updateCommentOverlays() {
         if (whitespaceLayout != null) whitespaceLayout.setComments(comments);
         if (editorLayout != null) editorLayout.setComments(comments);
         if (webView != null) {
@@ -5596,7 +4702,7 @@ public class ViewerActivity extends Activity {
 
     private boolean canCommentInPreview() {
         if (loaded == null || loading || !isPreviewActive()
-                || imagePreviewWebView != null) {
+                || imagePreviewController.isShowing()) {
             return false;
         }
         if (kind == Kind.PDF || kind == Kind.COMIC || kind == Kind.IMAGE) return true;
@@ -5711,7 +4817,7 @@ public class ViewerActivity extends Activity {
 
     private void refreshPreviewComments() {
         if (webView == null || !previewCommentsReady || !isPreviewActive()
-                || imagePreviewWebView != null) {
+                || imagePreviewController.isShowing()) {
             return;
         }
         if (kind == Kind.PDF) {
@@ -5849,7 +4955,7 @@ public class ViewerActivity extends Activity {
                         + (playing ? "true" : "false") + ")", null);
     }
 
-    private DocumentComment findCommentById(long id) {
+    DocumentComment findCommentById(long id) {
         for (DocumentComment comment : comments) {
             if (comment != null && comment.id == id) return comment;
         }
@@ -5921,9 +5027,9 @@ public class ViewerActivity extends Activity {
             return;
         }
         if (editorMode) {
-            scrollEditorToMatch(Math.max(0, comment.start));
+            searchController.scrollEditorToMatch(Math.max(0, comment.start));
         } else {
-            scrollTextViewToMatch(Math.max(0, comment.start));
+            searchController.scrollTextViewToMatch(Math.max(0, comment.start));
         }
         showCommentDetails(comment);
     }
@@ -5958,8 +5064,8 @@ public class ViewerActivity extends Activity {
                     + (target != null) + " active="
                     + (target != null && target.active) + " id=" + pending);
             if (target != null && target.active) {
-                if (showsTextEditor()) scrollEditorToMatch(target.start);
-                else scrollTextViewToMatch(target.start);
+                if (showsTextEditor()) searchController.scrollEditorToMatch(target.start);
+                else searchController.scrollTextViewToMatch(target.start);
                 showCommentDetails(target);
             }
         } else {
@@ -5994,8 +5100,8 @@ public class ViewerActivity extends Activity {
                         if (pageTotalPages > 0) page = Math.min(page, pageTotalPages);
                         pageCurrentPage = page;
                         updatePageControl();
-                        if (kind == Kind.COMIC && ocrEnabled) {
-                            enqueueOcrPage(page, ocrGeneration);
+                        if (kind == Kind.COMIC) {
+                            ocrController.enqueuePage(page);
                         }
                     }
                 } catch (Exception ignored) {
@@ -6122,7 +5228,7 @@ public class ViewerActivity extends Activity {
             cancelPendingToolbarTapToggle();
             runOnUiThread(() -> {
                 if (loaded == null || kind != Kind.IMAGE || !isPreviewActive()
-                        || loading || imagePreviewWebView != null) {
+                        || loading || imagePreviewController.isShowing()) {
                     return;
                 }
                 if (webView != null && webView.shouldSuppressBackgroundClick()) return;
@@ -6131,7 +5237,7 @@ public class ViewerActivity extends Activity {
                     float y = Float.parseFloat(yText);
                     x = Math.max(0f, Math.min(1f, x));
                     y = Math.max(0f, Math.min(1f, y));
-                    if (blockFootnoteForOcr(Kind.IMAGE, 1)) return;
+                    if (ocrController.blockFootnote(PaddleOcrController.Target.IMAGE, 1)) return;
                     String quote = getString(R.string.image);
                     showCommentEditorDialog(-1, -1, -1, quote, 0, null, 1, x, y);
                 } catch (Exception ignored) {
@@ -6176,7 +5282,7 @@ public class ViewerActivity extends Activity {
                     if (page <= 0) return;
                     x = Math.max(0f, Math.min(1f, x));
                     y = Math.max(0f, Math.min(1f, y));
-                    if (blockFootnoteForOcr(Kind.COMIC, page)) return;
+                    if (ocrController.blockFootnote(PaddleOcrController.Target.COMIC, page)) return;
                     String quote = getString(R.string.pdf_page_alt, page);
                     showCommentEditorDialog(-1, -1, -1, quote, 0, null, page, x, y);
                 } catch (Exception ignored) {
@@ -6271,7 +5377,7 @@ public class ViewerActivity extends Activity {
                 "(function(){return window.__appCaptureSelection ? "
                         + "window.__appCaptureSelection() : '';})()",
                 value -> {
-                    String decoded = decodeEvaluateString(value);
+                    String decoded = DocumentSupport.decodeEvaluateString(value);
                     if (mode != null) mode.finish();
                     if (destroyed || decoded == null || decoded.isEmpty()) return;
                     try {
@@ -6311,12 +5417,12 @@ public class ViewerActivity extends Activity {
                 "(function(){return window.__appCaptureSelection ? "
                         + "window.__appCaptureSelection() : '';})()",
                 value -> {
-                    String decoded = decodeEvaluateString(value);
+                    String decoded = DocumentSupport.decodeEvaluateString(value);
                     if (mode != null) mode.finish();
                     AppLog.log("COMMENTS", "selection captured kind=" + kind
                             + " decodedLen=" + (decoded == null ? -1 : decoded.length())
                             + " raw=" + (decoded == null ? "null"
-                            : commentQuoteForLog(decoded)));
+                            : CommentDialogSupport.quoteForLog(decoded)));
                     if (destroyed || decoded == null || decoded.isEmpty()) return;
                     try {
                         JSONObject selection = new JSONObject(decoded);
@@ -6351,7 +5457,7 @@ public class ViewerActivity extends Activity {
                         String source = previewText != null
                                 ? previewText : (loaded != null ? loaded.text : null);
                         if (source != null) {
-                            int found = findSelectionStartOffset(
+                            int found = ReloadPositionCodec.findSelectionStartOffset(
                                     source, quote, occurrence, selectionRatio);
                             if (found >= 0) {
                                 start = found;
@@ -6376,7 +5482,7 @@ public class ViewerActivity extends Activity {
                                 + " selectionRatio=" + selectionRatio
                                 + " start=" + start + " end=" + end
                                 + " sourceLen=" + (source == null ? -1 : source.length())
-                                + " quote=\"" + commentQuoteForLog(quote) + "\""
+                                + " quote=\"" + CommentDialogSupport.quoteForLog(quote) + "\""
                                 + " created=" + (created == null ? "null"
                                 : created.id));
                         clearPreviewSelectionAfterComment();
@@ -6510,7 +5616,7 @@ public class ViewerActivity extends Activity {
         return null;
     }
 
-    private void updateCommentAnchorContextFromText(DocumentComment comment,
+    void updateCommentAnchorContextFromText(DocumentComment comment,
                                                     int start, int end) {
         if (comment == null || comment.quote == null || comment.quote.isEmpty()
                 || start < 0 || end < start) {
@@ -6659,7 +5765,7 @@ public class ViewerActivity extends Activity {
         AppLog.log("COMMENTS", "native selection start=" + start + " end=" + end
                 + " contentLen=" + content.length()
                 + " source=" + sourceView.getClass().getSimpleName()
-                + " quote=\"" + commentQuoteForLog(quote) + "\"");
+                + " quote=\"" + CommentDialogSupport.quoteForLog(quote) + "\"");
         DocumentComment created = createCommentWithoutDialog(
                 start, end, quote, 0, 0, 0f, 0f);
         AppLog.log("COMMENTS", "native selection created="
@@ -6687,112 +5793,6 @@ public class ViewerActivity extends Activity {
         return button;
     }
 
-    private interface CommentAudioConsumer {
-        void accept(CommentAudio audio);
-    }
-
-    private static String buildWaveformString(java.util.List<Integer> samples) {
-        return AudioWaveform.fromSamples(samples);
-    }
-
-    private ValueAnimator animateViewHeight(final View view,
-                                            final ViewGroup.LayoutParams params,
-                                            int from, int to, long duration,
-                                            final Runnable endAction) {
-        if (view == null || params == null) return null;
-        ValueAnimator animator = ValueAnimator.ofInt(from, to);
-        animator.setDuration(duration);
-        animator.setInterpolator(new DecelerateInterpolator());
-        animator.addUpdateListener(animation -> {
-            params.height = (Integer) animation.getAnimatedValue();
-            view.setLayoutParams(params);
-            view.requestLayout();
-        });
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (endAction != null) endAction.run();
-            }
-        });
-        animator.start();
-        return animator;
-    }
-
-    private void savePendingCommentEditor(Bundle outState) {
-        PendingCommentEditor state = activeCommentEditor;
-        if (state == null) return;
-        try {
-            JSONObject object = new JSONObject();
-            object.put("editIndex", state.editIndex);
-            object.put("start", state.start);
-            object.put("end", state.end);
-            object.put("occurrence", state.occurrence);
-            object.put("anchorPage", state.anchorPage);
-            object.put("anchorX", state.anchorX);
-            object.put("anchorY", state.anchorY);
-            object.put("quote", state.quote == null ? "" : state.quote);
-            object.put("existing", state.existing == null ? "" : state.existing);
-            object.put("inputText", state.inputText == null ? "" : state.inputText);
-            object.put("commentId", state.commentId);
-            object.put("keepSaved", state.keepSaved);
-            object.put("listExpanded", state.listExpanded);
-            JSONArray audios = new JSONArray();
-            for (CommentAudio audio : state.workingAudios) {
-                if (audio == null) continue;
-                JSONObject entry = new JSONObject();
-                entry.put("id", audio.id);
-                entry.put("commentId", audio.commentId);
-                entry.put("path", audio.path == null ? "" : audio.path);
-                entry.put("duration", audio.duration);
-                entry.put("waveform", audio.waveform == null ? "" : audio.waveform);
-                entry.put("createdAt", audio.createdAt);
-                audios.put(entry);
-            }
-            object.put("audios", audios);
-            outState.putString("comment_editor_state", object.toString());
-        } catch (Exception ignored) {
-            // Ignore state serialization failures.
-        }
-    }
-
-    private static PendingCommentEditor parsePendingCommentEditor(String json) {
-        if (json == null || json.isEmpty()) return null;
-        try {
-            JSONObject object = new JSONObject(json);
-            PendingCommentEditor state = new PendingCommentEditor();
-            state.editIndex = object.optInt("editIndex", -1);
-            state.start = object.optInt("start", -1);
-            state.end = object.optInt("end", -1);
-            state.occurrence = object.optInt("occurrence", 0);
-            state.anchorPage = object.optInt("anchorPage", 0);
-            state.anchorX = (float) object.optDouble("anchorX", 0.0);
-            state.anchorY = (float) object.optDouble("anchorY", 0.0);
-            state.quote = object.optString("quote", "");
-            state.existing = object.optString("existing", "");
-            state.inputText = object.optString("inputText", "");
-            state.commentId = object.optLong("commentId", 0);
-            state.keepSaved = object.optBoolean("keepSaved", true);
-            state.listExpanded = object.optBoolean("listExpanded", false);
-            JSONArray audios = object.optJSONArray("audios");
-            if (audios != null) {
-                for (int i = 0; i < audios.length(); i++) {
-                    JSONObject entry = audios.optJSONObject(i);
-                    if (entry == null) continue;
-                    state.workingAudios.add(new CommentAudio(
-                            entry.optLong("id", 0),
-                            entry.optLong("commentId", 0),
-                            entry.optString("path", ""),
-                            entry.optLong("duration", 0),
-                            entry.optString("waveform", ""),
-                            entry.optLong("createdAt", 0)));
-                }
-            }
-            return state;
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
     private void maybeRestorePendingCommentEditor() {
         PendingCommentEditor state = pendingCommentEditorRestore;
         if (state == null || loaded == null || loading) return;
@@ -6803,118 +5803,6 @@ public class ViewerActivity extends Activity {
         showCommentEditorDialog(state.editIndex, state.start, state.end,
                 state.quote, state.occurrence, state.existing,
                 state.anchorPage, state.anchorX, state.anchorY);
-    }
-
-    private float commentDialogHideDistance(final FrameLayout root, final View card) {
-        int height = 0;
-        if (root != null) height = Math.max(height, root.getHeight());
-        if (card != null) height = Math.max(height, card.getHeight() + dp(32));
-        if (height <= 0) {
-            height = getResources().getDisplayMetrics().heightPixels;
-        }
-        return height;
-    }
-
-    private void prepareCommentEditorAppear(final Dialog dialog, final FrameLayout root,
-                                            final View card) {
-        if (dialog == null || root == null || card == null) return;
-        card.setAlpha(1f);
-        card.setTranslationY(commentDialogHideDistance(root, card));
-        final boolean[] started = {false};
-        final Runnable start = () -> {
-            if (started[0] || destroyed || !dialog.isShowing()) return;
-            started[0] = true;
-            card.animate().cancel();
-            card.setAlpha(1f);
-            card.animate()
-                    .translationY(0f)
-                    .setDuration(240L)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .start();
-        };
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
-                    WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
-                @Override
-                public WindowInsets onProgress(WindowInsets insets,
-                                               java.util.List<WindowInsetsAnimation> running) {
-                    if (started[0] || destroyed || !dialog.isShowing()) return insets;
-                    boolean ime = false;
-                    float fraction = 0f;
-                    for (WindowInsetsAnimation animation : running) {
-                        if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
-                            ime = true;
-                            fraction = Math.max(fraction,
-                                    animation.getInterpolatedFraction());
-                        }
-                    }
-                    if (ime) {
-                        card.setAlpha(1f);
-                        card.setTranslationY(commentDialogHideDistance(root, card)
-                                * (1f - Math.max(0f, Math.min(1f, fraction))));
-                        if (fraction >= 0.99f) {
-                            started[0] = true;
-                            card.setAlpha(1f);
-                            card.setTranslationY(0f);
-                        }
-                    }
-                    return insets;
-                }
-
-                @Override
-                public void onEnd(WindowInsetsAnimation animation) {
-                    if (!started[0] && (animation.getTypeMask()
-                            & WindowInsets.Type.ime()) != 0) {
-                        start.run();
-                    }
-                }
-            });
-        }
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            if (!started[0] && !destroyed && dialog.isShowing()) {
-                int imeBottom;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                } else {
-                    imeBottom = insets.getSystemWindowInsetBottom();
-                }
-                if (imeBottom > dp(80)) start.run();
-            }
-            return insets;
-        });
-        final int[] initialHeight = {0};
-        root.addOnLayoutChangeListener((v, left, top, right, bottom,
-                                        oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (started[0]) return;
-            int height = bottom - top;
-            if (initialHeight[0] <= 0) {
-                initialHeight[0] = height;
-            } else if (height < initialHeight[0] - dp(80)) {
-                start.run();
-            }
-        });
-        root.getViewTreeObserver().addOnGlobalLayoutListener(
-                new ViewTreeObserver.OnGlobalLayoutListener() {
-                    @Override
-                    public void onGlobalLayout() {
-                        if (started[0] || destroyed || !dialog.isShowing()) return;
-                        Rect visible = new Rect();
-                        root.getWindowVisibleDisplayFrame(visible);
-                        int total = root.getRootView().getHeight();
-                        if (total > 0 && total - visible.bottom > dp(80)) {
-                            root.getViewTreeObserver().removeOnGlobalLayoutListener(this);
-                            start.run();
-                        }
-                    }
-                });
-        root.postDelayed(start, 350L);
-    }
-
-    private static String commentQuoteForLog(String quote) {
-        if (quote == null) return "null";
-        String compact = quote.replaceAll("\\s+", " ").trim();
-        if (compact.length() > 80) compact = compact.substring(0, 80) + "…";
-        return compact;
     }
 
     private DocumentComment createCommentWithoutDialog(final int start, final int end,
@@ -6931,7 +5819,7 @@ public class ViewerActivity extends Activity {
                 + " occurrence=" + occurrence + " anchorPage=" + anchorPage
                 + " anchorX=" + anchorX + " anchorY=" + anchorY
                 + " quoteLen=" + quote.length()
-                + " quote=\"" + commentQuoteForLog(quote) + "\""
+                + " quote=\"" + CommentDialogSupport.quoteForLog(quote) + "\""
                 + " beforeComments=" + comments.size()
                 + " previewReady=" + previewCommentsReady
                 + " scriptReady=" + previewCommentsScriptReady);
@@ -6968,7 +5856,7 @@ public class ViewerActivity extends Activity {
         return created;
     }
 
-    private int commentAudioListLimit(View content, View handle, View header,
+    int commentAudioListLimit(View content, View handle, View header,
                                       int headerTopMargin, int inputMinHeight,
                                       int preferredMax) {
         if (content == null || content.getHeight() <= 0) return preferredMax;
@@ -6983,1020 +5871,8 @@ public class ViewerActivity extends Activity {
                                          final String quote, final int occurrence,
                                          final String existing, final int anchorPage,
                                          final float anchorX, final float anchorY) {
-        cancelPendingToolbarTapToggle();
-        audioPlayer.stop();
-        final DocumentComment editingComment =
-                editIndex >= 0 && editIndex < comments.size() ? comments.get(editIndex) : null;
-        final List<CommentAudio> originalAudios = new ArrayList<>();
-        if (editingComment != null && editingComment.audios != null) {
-            for (CommentAudio audio : editingComment.audios) {
-                if (audio != null) {
-                    originalAudios.add(new CommentAudio(audio.id, audio.commentId,
-                            audio.path, audio.duration, audio.waveform, audio.createdAt));
-                }
-            }
-        }
-        final List<CommentAudio> workingAudios = new ArrayList<>();
-        for (CommentAudio audio : originalAudios) {
-            workingAudios.add(new CommentAudio(audio.id, audio.commentId, audio.path,
-                    audio.duration, audio.waveform, audio.createdAt));
-        }
-        PendingCommentEditor restoreState = pendingCommentEditorRestore;
-        boolean useRestore = restoreState != null
-                && restoreState.editIndex == editIndex
-                && restoreState.start == start
-                && restoreState.end == end
-                && (restoreState.quote == null ? quote == null
-                : restoreState.quote.equals(quote == null ? "" : quote));
-        if (useRestore) {
-            pendingCommentEditorRestore = null;
-            workingAudios.clear();
-            workingAudios.addAll(restoreState.workingAudios);
-        } else if (restoreState != null) {
-            pendingCommentEditorRestore = null;
-        }
-        final String initialText = useRestore ? restoreState.inputText : existing;
-        final boolean restoreExpanded = useRestore && restoreState.listExpanded;
-        final PendingCommentEditor editorState = new PendingCommentEditor();
-        editorState.editIndex = editIndex;
-        editorState.start = start;
-        editorState.end = end;
-        editorState.occurrence = occurrence;
-        editorState.anchorPage = anchorPage;
-        editorState.anchorX = anchorX;
-        editorState.anchorY = anchorY;
-        editorState.quote = quote;
-        editorState.existing = existing;
-        editorState.inputText = initialText == null ? "" : initialText;
-        editorState.originalAudios = originalAudios;
-        editorState.workingAudios = workingAudios;
-        if (editingComment != null) {
-            editorState.commentId = editingComment.id;
-        } else if (useRestore && restoreState != null) {
-            editorState.commentId = restoreState.commentId;
-            editorState.keepSaved = restoreState.keepSaved;
-        } else {
-            editorState.keepSaved = true;
-        }
-        activeCommentEditor = editorState;
-
-        final DocumentComment[] targetComment = {editingComment};
-        if (targetComment[0] == null && editorState.commentId > 0) {
-            targetComment[0] = findCommentById(editorState.commentId);
-        }
-        if (targetComment[0] == null) {
-            String initialBody = initialText == null ? "" : initialText;
-            String key = currentCommentKey();
-            DocumentComment created = CommentStore.addComment(this, key,
-                    displayName, start, end, quote, initialBody, occurrence,
-                    anchorPage, anchorX, anchorY);
-            if (created == null) {
-                created = new DocumentComment(System.nanoTime(),
-                        start, end, quote, initialBody);
-                created.occurrence = occurrence;
-                created.anchorPage = anchorPage;
-                created.anchorX = anchorX;
-                created.anchorY = anchorY;
-                created.createdAt = System.currentTimeMillis();
-                created.updatedAt = created.createdAt;
-            }
-            comments.add(created);
-            Collections.sort(comments, (left, right) ->
-                    Integer.compare(left.start, right.start));
-            targetComment[0] = created;
-            editorState.commentId = created.id;
-            updateCommentAnchorContextFromText(created, start, end);
-            if (created.id > 0 && !workingAudios.isEmpty()) {
-                CommentStore.syncCommentAudio(this, created.id, null, workingAudios);
-            }
-            created.audios = new ArrayList<>(workingAudios);
-        }
-        final boolean[] suppressDismissSave = {false};
-        final Runnable[] hideEditorRef = new Runnable[1];
-
-        SwipeDownDismissLayout content = new SwipeDownDismissLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(6), dp(20), dp(16));
-        content.setClipChildren(true);
-        content.setClipToPadding(true);
-        content.setBackgroundResource(R.drawable.dialog_background);
-        content.setElevation(dp(10));
-        content.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-
-        FrameLayout handleArea = new FrameLayout(this);
-        View handleLine = new View(this);
-        handleLine.setBackgroundResource(R.drawable.comment_drag_handle);
-        FrameLayout.LayoutParams handleLineParams = new FrameLayout.LayoutParams(
-                dp(36), dp(4), android.view.Gravity.CENTER_HORIZONTAL
-                | android.view.Gravity.CENTER_VERTICAL);
-        handleArea.addView(handleLine, handleLineParams);
-        content.addView(handleArea, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
-
-        final EditText input = new EditText(this);
-        String hintQuote = quote == null ? "" : quote.replaceAll("\\s+", " ").trim();
-        if (hintQuote.length() > 120) {
-            hintQuote = hintQuote.substring(0, 120).trim() + "…";
-        }
-        if (hintQuote.isEmpty()) {
-            input.setHint(R.string.comment_hint);
-        } else {
-            input.setHint(getString(R.string.comment_hint_quote, hintQuote));
-        }
-        input.setSingleLine(false);
-        input.setHorizontallyScrolling(false);
-        input.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setBackground(null);
-        int inputPadding = dp(12);
-        input.setPadding(inputPadding, inputPadding, inputPadding, inputPadding);
-        input.setTextColor(color(R.color.text_primary));
-        input.setHintTextColor(color(R.color.text_secondary));
-        input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
-        input.setTypeface(android.graphics.Typeface.SANS_SERIF);
-        input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f);
-        input.setBackgroundResource(R.drawable.dialog_input_background);
-        final Handler textSaveHandler = new Handler(Looper.getMainLooper());
-        final Runnable saveTextNow = () -> {
-            DocumentComment target = targetComment[0];
-            if (target == null || target.id <= 0) return;
-            String body = input.getText() == null ? "" : input.getText().toString();
-            if (body.equals(target.comment)) return;
-            CommentStore.updateCommentText(this, target, target.comment, body);
-            updateCommentOverlays();
-        };
-        final java.util.List<Object> commentSpans = new java.util.ArrayList<>();
-        final boolean[] highlightingComment = {false};
-        final Runnable applyMarkdownHighlight = () -> {
-            if (highlightingComment[0] || palette == null) return;
-            Editable editable = input.getText();
-            if (editable == null) return;
-            highlightingComment[0] = true;
-            try {
-                for (Object span : commentSpans) {
-                    editable.removeSpan(span);
-                }
-                commentSpans.clear();
-                CharSequence highlighted = SyntaxHighlighter.highlight(
-                        editable.toString(), SyntaxHighlighter.Language.MARKDOWN, palette);
-                if (highlighted instanceof Spanned
-                        && highlighted.length() == editable.length()) {
-                    Spanned source = (Spanned) highlighted;
-                    for (Object span : source.getSpans(0, source.length(), Object.class)) {
-                        if (span instanceof ForegroundColorSpan || span instanceof StyleSpan) {
-                            editable.setSpan(span, source.getSpanStart(span),
-                                    source.getSpanEnd(span), source.getSpanFlags(span));
-                            commentSpans.add(span);
-                        }
-                    }
-                }
-            } catch (Exception ignored) {
-                // Leave the comment as plain text if highlighting fails.
-            } finally {
-                highlightingComment[0] = false;
-            }
-        };
-        input.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (activeCommentEditor == editorState) {
-                    editorState.inputText = s == null ? "" : s.toString();
-                }
-                applyMarkdownHighlight.run();
-                textSaveHandler.removeCallbacks(saveTextNow);
-                textSaveHandler.postDelayed(saveTextNow, 350L);
-            }
-        });
-        if (initialText != null) {
-            input.setText(initialText);
-            input.setSelection(input.getText().length());
-        }
-        applyMarkdownHighlight.run();
-        final int inputMinHeight = dp(96);
-        input.setMinimumHeight(inputMinHeight);
-        content.addView(input, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, inputMinHeight, 1f));
-
-        final Handler audioHandler = new Handler(Looper.getMainLooper());
-
-        // Centered floating dictaphone button with an expand/collapse chevron
-        // pinned to the right edge; the recordings panel slides out below.
-        FrameLayout audioHeaderRow = new FrameLayout(this);
-        int headerHeight = dp(68);
-        audioHeaderRow.setClipChildren(false);
-        audioHeaderRow.setClipToPadding(false);
-        audioHeaderRow.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, headerHeight));
-
-        final ImageButton recordButton = new ImageButton(this);
-        recordButton.setImageResource(R.drawable.ic_mic);
-        recordButton.setContentDescription(getString(R.string.comment_audio_record));
-        recordButton.setBackgroundResource(R.drawable.mic_button_background);
-        int micPadding = dp(16);
-        recordButton.setPadding(micPadding, micPadding, micPadding, micPadding);
-        recordButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        recordButton.setClickable(true);
-        recordButton.setElevation(dp(3));
-        int micSize = dp(64);
-        FrameLayout.LayoutParams micParams = new FrameLayout.LayoutParams(
-                micSize, micSize, android.view.Gravity.CENTER);
-        audioHeaderRow.addView(recordButton, micParams);
-
-        final boolean[] keepSaved = {editorState.keepSaved};
-        final ImageButton deleteButton = new ImageButton(this);
-        deleteButton.setImageResource(R.drawable.ic_delete);
-        deleteButton.setColorFilter(color(R.color.danger));
-        deleteButton.setContentDescription(getString(R.string.delete_comment));
-        android.util.TypedValue deleteRipple = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(
-                android.R.attr.selectableItemBackgroundBorderless, deleteRipple, true)
-                && deleteRipple.resourceId != 0) {
-            deleteButton.setBackgroundResource(deleteRipple.resourceId);
-        }
-        deleteButton.setPadding(dp(10), dp(10), dp(10), dp(10));
-        deleteButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        deleteButton.setClickable(true);
-        deleteButton.setOnClickListener(v -> {
-            keepSaved[0] = false;
-            editorState.keepSaved = false;
-            if (hideEditorRef[0] != null) hideEditorRef[0].run();
-        });
-        FrameLayout.LayoutParams deleteParams = new FrameLayout.LayoutParams(
-                dp(48), dp(48), android.view.Gravity.START
-                | android.view.Gravity.CENTER_VERTICAL);
-        audioHeaderRow.addView(deleteButton, deleteParams);
-
-        final ImageButton expandButton = new ImageButton(this);
-        expandButton.setImageResource(R.drawable.ic_chevron_up);
-        expandButton.setContentDescription(getString(R.string.comment_audio_empty));
-        expandButton.setColorFilter(color(R.color.accent));
-        android.util.TypedValue expandRipple = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(
-                android.R.attr.selectableItemBackgroundBorderless, expandRipple, true)
-                && expandRipple.resourceId != 0) {
-            expandButton.setBackgroundResource(expandRipple.resourceId);
-        }
-        expandButton.setPadding(dp(10), dp(10), dp(10), dp(10));
-        expandButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        expandButton.setClickable(true);
-        int expandSize = dp(44);
-        FrameLayout.LayoutParams expandParams = new FrameLayout.LayoutParams(
-                expandSize, expandSize,
-                android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
-        audioHeaderRow.addView(expandButton, expandParams);
-        LinearLayout.LayoutParams audioHeaderParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, headerHeight);
-        audioHeaderParams.topMargin = dp(16);
-        content.addView(audioHeaderRow, audioHeaderParams);
-
-        final ScrollView audioScroll = new ScrollView(this);
-        audioScroll.setVisibility(View.GONE);
-        audioScroll.setVerticalScrollBarEnabled(true);
-        audioScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        audioScroll.setClipChildren(true);
-        audioScroll.setClipToPadding(true);
-        audioScroll.setBackgroundColor(color(R.color.surface));
-        final LinearLayout audioList = new LinearLayout(this);
-        audioList.setOrientation(LinearLayout.VERTICAL);
-        audioList.setBackgroundColor(color(R.color.surface));
-        audioList.setPadding(0, dp(4), 0, dp(4));
-        audioScroll.addView(audioList, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        audioScroll.setOnTouchListener((v, event) -> {
-            int action = event.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_DOWN) {
-                if (v.getParent() != null) {
-                    v.getParent().requestDisallowInterceptTouchEvent(true);
-                }
-                AppLog.log("COMMENT_EDITOR", "audio touch down rawY="
-                        + Math.round(event.getRawY()) + " scrollY="
-                        + audioScroll.getScrollY() + " contentTy="
-                        + Math.round(content.getTranslationY()));
-            } else if (action == android.view.MotionEvent.ACTION_UP
-                    || action == android.view.MotionEvent.ACTION_CANCEL) {
-                AppLog.log("COMMENT_EDITOR", "audio touch "
-                        + (action == android.view.MotionEvent.ACTION_UP ? "up" : "cancel")
-                        + " rawY=" + Math.round(event.getRawY()) + " scrollY="
-                        + audioScroll.getScrollY() + " contentTy="
-                        + Math.round(content.getTranslationY()));
-            }
-            return false;
-        });
-        final LinearLayout.LayoutParams audioScrollParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0);
-        content.addView(audioScroll, audioScrollParams);
-
-        final java.util.Map<CommentAudio, AudioNoteView> audioViews =
-                new java.util.IdentityHashMap<>();
-        final java.util.Set<CommentAudio> transcribingAudios =
-                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        final boolean[] listExpanded = {false};
-        final ValueAnimator[] listAnimator = {null};
-        final int[] listCurrentHeight = {0};
-        final int cardHeight = dp(42);
-        final int cardGap = dp(8);
-        final int maxListHeight = Math.max(dp(88),
-                Math.min(dp(220), Math.round(
-                        getResources().getDisplayMetrics().heightPixels * 0.28f)));
-
-        final Runnable[] refreshPlaybackRef = new Runnable[1];
-        final Runnable[] playbackTickerRef = new Runnable[1];
-        final Runnable[] startPlaybackTickerRef = new Runnable[1];
-        final Runnable[] rebuildListRef = new Runnable[1];
-        final Runnable[] updateHeaderRef = new Runnable[1];
-        final Runnable[] updateListHeightRef = new Runnable[1];
-        final CommentAudioConsumer[] deleteAudioRef = new CommentAudioConsumer[1];
-
-        refreshPlaybackRef[0] = () -> {
-            for (java.util.Map.Entry<CommentAudio, AudioNoteView> entry
-                    : audioViews.entrySet()) {
-                CommentAudio audio = entry.getKey();
-                AudioNoteView view = entry.getValue();
-                boolean current = audioPlayer.isCurrent(audio.path);
-                boolean playing = current && audioPlayer.isPlaying(audio.path);
-                float progress = current ? audioPlayer.getProgress() : 0f;
-                view.setPlaybackState(playing, progress);
-            }
-        };
-        playbackTickerRef[0] = () -> {
-            if (destroyed || !dialog.isShowing()) return;
-            refreshPlaybackRef[0].run();
-            if (audioPlayer.getPlayingPath() != null) {
-                audioHandler.postDelayed(playbackTickerRef[0], 80L);
-            }
-        };
-        startPlaybackTickerRef[0] = () -> {
-            audioHandler.removeCallbacks(playbackTickerRef[0]);
-            audioHandler.post(playbackTickerRef[0]);
-        };
-
-        final AudioNoteView.Listener[] noteListenerRef = new AudioNoteView.Listener[1];
-        noteListenerRef[0] = new AudioNoteView.Listener() {
-            @Override
-            public void onTogglePlay(CommentAudio audio, AudioNoteView view) {
-                if (audio == null || audio.path == null
-                        || !new File(audio.path).isFile()) {
-                    return;
-                }
-                audioPlayer.toggle(audio.path, () -> refreshPlaybackRef[0].run());
-                startPlaybackTickerRef[0].run();
-                refreshPlaybackRef[0].run();
-            }
-
-            @Override
-            public void onSeek(CommentAudio audio, float fraction, AudioNoteView view) {
-                if (audio == null || audio.path == null
-                        || !new File(audio.path).isFile()) {
-                    return;
-                }
-                long duration = Math.max(0L, audio.duration);
-                long position = Math.round(duration * Math.max(0f,
-                        Math.min(1f, fraction)));
-                audioPlayer.playFrom(audio.path, position,
-                        () -> refreshPlaybackRef[0].run());
-                startPlaybackTickerRef[0].run();
-                refreshPlaybackRef[0].run();
-            }
-
-            @Override
-            public void onSwipeDelete(CommentAudio audio, AudioNoteView view) {
-                if (deleteAudioRef[0] != null) deleteAudioRef[0].accept(audio);
-            }
-
-            @Override
-            public void onTranscribeLongPress(final CommentAudio audio,
-                                              final AudioNoteView view) {
-                if (audio == null || audio.path == null) return;
-                WhisperModels.showManagerDialog(ViewerActivity.this, () -> {
-                    if (destroyed || !dialog.isShowing()
-                            || activeCommentEditor != editorState) {
-                        return;
-                    }
-                    if (!workingAudios.contains(audio)) return;
-                    AudioNoteView current = audioViews.get(audio);
-                    if (noteListenerRef[0] != null) {
-                        noteListenerRef[0].onTranscribe(audio,
-                                current != null ? current : view);
-                    }
-                });
-            }
-
-            @Override
-            public void onTranscribe(final CommentAudio audio, final AudioNoteView view) {
-                if (audio == null || audio.path == null
-                        || !new File(audio.path).isFile()) {
-                    return;
-                }
-                if (!WhisperModels.hasSeenFirstUse(ViewerActivity.this)) {
-                    WhisperModels.promptFirstUse(ViewerActivity.this, () -> {
-                        if (destroyed || !dialog.isShowing()
-                                || activeCommentEditor != editorState) {
-                            return;
-                        }
-                        if (!workingAudios.contains(audio)) return;
-                        AudioNoteView current = audioViews.get(audio);
-                        if (noteListenerRef[0] != null) {
-                            noteListenerRef[0].onTranscribe(audio,
-                                    current != null ? current : view);
-                        }
-                    });
-                    return;
-                }
-                if (view == null || !transcribingAudios.add(audio)) return;
-                view.setTranscribing(true);
-                PillNotifications.makeText(ViewerActivity.this,
-                        R.string.comment_audio_transcribing,
-                        PillNotifications.LENGTH_SHORT).show();
-                LocalWhisper.transcribeAsync(ViewerActivity.this, audio.path,
-                        new LocalWhisper.Callback() {
-                            @Override
-                            public void onResult(String text) {
-                                if (destroyed) return;
-                                transcribingAudios.remove(audio);
-                                AudioNoteView currentView = audioViews.get(audio);
-                                if (currentView != null) currentView.setTranscribing(false);
-                                if (!workingAudios.contains(audio)) return;
-                                if (!dialog.isShowing()
-                                        || activeCommentEditor != editorState) {
-                                    return;
-                                }
-                                String transcript = text == null ? "" : text.trim();
-                                if (transcript.isEmpty()) {
-                                    PillNotifications.makeText(ViewerActivity.this,
-                                            R.string.comment_audio_transcribe_empty,
-                                            PillNotifications.LENGTH_SHORT).show();
-                                    return;
-                                }
-                                Editable editable = input.getText();
-                                if (editable.length() > 0
-                                        && !Character.isWhitespace(
-                                        editable.charAt(editable.length() - 1))) {
-                                    editable.append('\n');
-                                }
-                                editable.append(transcript);
-                                input.setSelection(editable.length());
-                            }
-
-                            @Override
-                            public void onError(String message) {
-                                if (destroyed) return;
-                                transcribingAudios.remove(audio);
-                                AudioNoteView currentView = audioViews.get(audio);
-                                if (currentView != null) currentView.setTranscribing(false);
-                                if (!workingAudios.contains(audio)) return;
-                                String error = getString(
-                                        R.string.comment_audio_transcribe_failed);
-                                if (message != null && !message.trim().isEmpty()) {
-                                    error += ": " + message;
-                                }
-                                PillNotifications.makeText(ViewerActivity.this, error,
-                                        PillNotifications.LENGTH_LONG).show();
-                            }
-                        });
-            }
-        };
-
-        updateHeaderRef[0] = () -> {
-            expandButton.setImageResource(listExpanded[0]
-                    ? R.drawable.ic_chevron_down : R.drawable.ic_chevron_up);
-        };
-        final Runnable syncAudios = () -> {
-            DocumentComment target = targetComment[0];
-            if (target == null || target.id <= 0) return;
-            CommentStore.syncCommentAudio(this, target.id, null, workingAudios);
-            target.audios = new ArrayList<>(workingAudios);
-            updateCommentOverlays();
-        };
-        rebuildListRef[0] = () -> {
-            audioViews.clear();
-            audioList.removeAllViews();
-            if (workingAudios.isEmpty()) {
-                TextView empty = new TextView(this);
-                empty.setText(R.string.comment_audio_empty);
-                empty.setTextColor(color(R.color.text_secondary));
-                empty.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
-                empty.setGravity(android.view.Gravity.CENTER);
-                empty.setPadding(0, dp(12), 0, dp(12));
-                audioList.addView(empty, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT));
-            } else {
-                for (CommentAudio audio : workingAudios) {
-                    final AudioNoteView noteView = new AudioNoteView(this, audio, noteListenerRef[0]);
-                    noteView.setTranscribing(transcribingAudios.contains(audio));
-                    LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, cardHeight);
-                    cardParams.bottomMargin = cardGap;
-                    audioList.addView(noteView, cardParams);
-                    audioViews.put(audio, noteView);
-                    if (audio.waveform == null || audio.waveform.trim().isEmpty()) {
-                        final CommentAudio targetAudio = audio;
-                        AudioWaveform.resolveAsync(new File(audio.path), waveform -> {
-                            if (waveform == null || waveform.isEmpty()) return;
-                            targetAudio.waveform = waveform;
-                            if (noteView.getParent() != null) noteView.setWaveform(waveform);
-                        });
-                    }
-                }
-            }
-            refreshPlaybackRef[0].run();
-        };
-        updateListHeightRef[0] = () -> {
-            if (!listExpanded[0]) return;
-            int preferred = workingAudios.isEmpty() ? dp(56)
-                    : Math.min(maxListHeight,
-                    workingAudios.size() * (cardHeight + cardGap) + dp(8));
-            int limit = commentAudioListLimit(content, handleArea, audioHeaderRow,
-                    audioHeaderParams.topMargin, inputMinHeight, maxListHeight);
-            int desired = Math.min(preferred, limit);
-            AppLog.log("COMMENT_EDITOR", "list height update items="
-                    + workingAudios.size() + " desired=" + desired
-                    + " preferred=" + preferred + " limit=" + limit
-                    + " current=" + audioScrollParams.height
-                    + " input=" + input.getWidth() + "x" + input.getHeight()
-                    + " content=" + content.getWidth() + "x" + content.getHeight());
-            if (listAnimator[0] != null) listAnimator[0].cancel();
-            listAnimator[0] = animateViewHeight(audioScroll, audioScrollParams,
-                    audioScrollParams.height, desired, 200L, null);
-        };
-        deleteAudioRef[0] = audio -> {
-            if (audio == null) return;
-            transcribingAudios.remove(audio);
-            if (audioPlayer.isCurrent(audio.path)) audioPlayer.stop();
-            if (audio.id <= 0) {
-                CommentStore.deleteAudioFile(this, audio.path);
-            }
-            workingAudios.remove(audio);
-            audioViews.remove(audio);
-            syncAudios.run();
-            updateHeaderRef[0].run();
-            if (listExpanded[0]) {
-                rebuildListRef[0].run();
-                updateListHeightRef[0].run();
-            }
-        };
-
-        expandButton.setOnClickListener(v -> {
-            AppLog.log("COMMENT_EDITOR", "expand click expanded=" + !listExpanded[0]
-                    + " items=" + workingAudios.size()
-                    + " input=" + input.getWidth() + "x" + input.getHeight()
-                    + " content=" + content.getWidth() + "x" + content.getHeight()
-                    + " maxList=" + maxListHeight + " ime=" + imeBottomInset);
-            if (listExpanded[0]) {
-                listExpanded[0] = false;
-                editorState.listExpanded = false;
-                updateHeaderRef[0].run();
-                if (listAnimator[0] != null) listAnimator[0].cancel();
-                listAnimator[0] = animateViewHeight(audioScroll, audioScrollParams,
-                        audioScrollParams.height, 0, 200L,
-                        () -> {
-                            if (!listExpanded[0]) audioScroll.setVisibility(View.GONE);
-                        });
-            } else {
-                listExpanded[0] = true;
-                editorState.listExpanded = true;
-                updateHeaderRef[0].run();
-                rebuildListRef[0].run();
-                int preferred = workingAudios.isEmpty() ? dp(56)
-                        : Math.min(maxListHeight,
-                        workingAudios.size() * (cardHeight + cardGap) + dp(8));
-                int limit = commentAudioListLimit(content, handleArea, audioHeaderRow,
-                        audioHeaderParams.topMargin, inputMinHeight, maxListHeight);
-                int desired = Math.min(preferred, limit);
-                AppLog.log("COMMENT_EDITOR", "expand desired=" + desired
-                        + " preferred=" + preferred + " limit=" + limit
-                        + " content=" + content.getHeight()
-                        + " handle=" + handleArea.getHeight()
-                        + " header=" + audioHeaderRow.getHeight()
-                        + " headerMargin=" + audioHeaderParams.topMargin
-                        + " inputMin=" + inputMinHeight);
-                audioScrollParams.height = 0;
-                audioScroll.setVisibility(View.VISIBLE);
-                audioScroll.setLayoutParams(audioScrollParams);
-                audioScroll.requestLayout();
-                if (listAnimator[0] != null) listAnimator[0].cancel();
-                listAnimator[0] = animateViewHeight(audioScroll, audioScrollParams,
-                        0, desired, 200L, null);
-            }
-        });
-
-        final List<Integer> recordingSamples = new ArrayList<>();
-        final boolean[] recordDragging = {false};
-        final float[] recordDownRawX = {0f};
-        final float[] recordDownRawY = {0f};
-        final float[] recordScaleTarget = {1.2f};
-        final AudioPulseDrawable[] recordPulse = {null};
-        final ValueAnimator[] recordScaleAnimator = {null};
-        final Runnable[] samplerRef = new Runnable[1];
-        samplerRef[0] = () -> {
-            if (audioRecorder != null && audioRecorder.isRecording()) {
-                int amplitude = audioRecorder.getMaxAmplitude();
-                recordingSamples.add(amplitude);
-                if (recordDragging[0] && recordPulse[0] != null) {
-                    float normalized = Math.max(0f, Math.min(1f, amplitude / 32767f));
-                    float level = (float) Math.sqrt(normalized);
-                    float target = 1.2f + 0.8f * level;
-                    target = Math.max(1.2f, Math.min(2f, target));
-                    if (Math.abs(target - recordScaleTarget[0]) >= 0.02f) {
-                        recordScaleTarget[0] = target;
-                        if (recordScaleAnimator[0] != null) {
-                            recordScaleAnimator[0].cancel();
-                            recordScaleAnimator[0] = null;
-                        }
-                        float from = recordPulse[0].getScale();
-                        ValueAnimator animator = ValueAnimator.ofFloat(from, target);
-                        animator.setDuration(150L);
-                        animator.setInterpolator(
-                                new android.view.animation.DecelerateInterpolator());
-                        animator.addUpdateListener(animation -> {
-                            if (recordPulse[0] != null) {
-                                recordPulse[0].setScale((Float) animation.getAnimatedValue());
-                            }
-                        });
-                        recordScaleAnimator[0] = animator;
-                        animator.start();
-                    }
-                }
-                audioHandler.postDelayed(samplerRef[0], 70L);
-            }
-        };
-
-        final Runnable startRecording = () -> {
-            if (destroyed || !dialog.isShowing()) return;
-            if (audioRecorder != null && audioRecorder.isRecording()) return;
-            audioPlayer.stop();
-            refreshPlaybackRef[0].run();
-            try {
-                File file = CommentStore.newAudioFile(ViewerActivity.this);
-                CommentAudioRecorder recorder = new CommentAudioRecorder();
-                if (recorder.start(file)) {
-                    audioRecorder = recorder;
-                    recordingSamples.clear();
-                    audioHandler.postDelayed(samplerRef[0], 70L);
-                    AppLog.log("COMMENT_EDITOR", "record start items="
-                            + workingAudios.size() + " expanded=" + listExpanded[0]
-                            + " input=" + input.getWidth() + "x" + input.getHeight()
-                            + " content=" + content.getWidth() + "x" + content.getHeight()
-                            + " ime=" + imeBottomInset);
-                } else {
-                    PillNotifications.makeText(ViewerActivity.this,
-                            R.string.comment_audio_recording_failed,
-                            PillNotifications.LENGTH_SHORT).show();
-                }
-            } catch (Exception e) {
-                PillNotifications.makeText(ViewerActivity.this,
-                        R.string.comment_audio_recording_failed,
-                        PillNotifications.LENGTH_SHORT).show();
-            }
-        };
-
-        final Runnable stopRecordingAndAppend = () -> {
-            if (audioRecorder == null || !audioRecorder.isRecording()) return;
-            audioHandler.removeCallbacks(samplerRef[0]);
-            File recordedFile = audioRecorder.getOutputFile();
-            long duration = audioRecorder.stop();
-            audioRecorder = null;
-            recordButton.setAlpha(1f);
-            if (duration >= 0 && recordedFile != null && recordedFile.isFile()) {
-                String waveform = buildWaveformString(recordingSamples);
-                CommentAudio audio = new CommentAudio(0, 0,
-                        recordedFile.getAbsolutePath(), duration, waveform,
-                        System.currentTimeMillis());
-                workingAudios.add(audio);
-                syncAudios.run();
-                updateHeaderRef[0].run();
-                AppLog.log("COMMENT_EDITOR", "record stop items="
-                        + workingAudios.size() + " expanded=" + listExpanded[0]
-                        + " input=" + input.getWidth() + "x" + input.getHeight()
-                        + " content=" + content.getWidth() + "x" + content.getHeight()
-                        + " ime=" + imeBottomInset);
-                if (listExpanded[0]) {
-                    rebuildListRef[0].run();
-                    updateListHeightRef[0].run();
-                } else {
-                    expandButton.performClick();
-                }
-            } else {
-                PillNotifications.makeText(ViewerActivity.this,
-                        R.string.comment_audio_recording_failed,
-                        PillNotifications.LENGTH_SHORT).show();
-            }
-        };
-
-        recordButton.setOnTouchListener((v, event) -> {
-            int action = event.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_DOWN) {
-                v.setPressed(true);
-                vibrateAudioButton();
-                if (v.getParent() != null) {
-                    v.getParent().requestDisallowInterceptTouchEvent(true);
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                        && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                        != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
-                            REQUEST_RECORD_AUDIO);
-                    return true;
-                }
-                startRecording.run();
-                if (audioRecorder != null && audioRecorder.isRecording()) {
-                    recordDragging[0] = true;
-                    recordDownRawX[0] = event.getRawX();
-                    recordDownRawY[0] = event.getRawY();
-                    if (recordScaleAnimator[0] != null) {
-                        recordScaleAnimator[0].cancel();
-                        recordScaleAnimator[0] = null;
-                    }
-                    AudioPulseDrawable pulse = new AudioPulseDrawable(color(R.color.danger));
-                    pulse.setScale(1.2f);
-                    recordPulse[0] = pulse;
-                    recordScaleTarget[0] = 1.2f;
-                    recordButton.setBackground(pulse);
-                    recordButton.setColorFilter(Color.WHITE);
-                    recordButton.setAlpha(1f);
-                    recordButton.setElevation(dp(12));
-                    recordButton.setTranslationX(0f);
-                    recordButton.setTranslationY(0f);
-                    recordButton.setScaleX(1f);
-                    recordButton.setScaleY(1f);
-                }
-                return true;
-            }
-            if (action == android.view.MotionEvent.ACTION_MOVE) {
-                if (recordDragging[0]) {
-                    v.setTranslationX(event.getRawX() - recordDownRawX[0]);
-                    v.setTranslationY(event.getRawY() - recordDownRawY[0]);
-                }
-                return true;
-            }
-            if (action == android.view.MotionEvent.ACTION_UP
-                    || action == android.view.MotionEvent.ACTION_CANCEL) {
-                v.setPressed(false);
-                vibrateAudioButton();
-                if (v.getParent() != null) {
-                    v.getParent().requestDisallowInterceptTouchEvent(false);
-                }
-                stopRecordingAndAppend.run();
-                if (recordScaleAnimator[0] != null) {
-                    recordScaleAnimator[0].cancel();
-                    recordScaleAnimator[0] = null;
-                }
-                recordPulse[0] = null;
-                recordScaleTarget[0] = 1.2f;
-                recordDragging[0] = false;
-                recordButton.setTranslationX(0f);
-                recordButton.setTranslationY(0f);
-                recordButton.setScaleX(1f);
-                recordButton.setScaleY(1f);
-                recordButton.setElevation(dp(3));
-                recordButton.setBackgroundResource(R.drawable.mic_button_background);
-                recordButton.clearColorFilter();
-                recordButton.setAlpha(1f);
-                return true;
-            }
-            return true;
-        });
-        updateHeaderRef[0].run();
-
-        final Runnable logAudioOverlap = () -> {
-            int[] scrollLoc = new int[2];
-            int[] headerLoc = new int[2];
-            audioScroll.getLocationOnScreen(scrollLoc);
-            audioHeaderRow.getLocationOnScreen(headerLoc);
-            int sw = audioScroll.getWidth();
-            int sh = audioScroll.getHeight();
-            int hw = audioHeaderRow.getWidth();
-            int hh = audioHeaderRow.getHeight();
-            android.graphics.Rect scrollRect = new android.graphics.Rect(
-                    scrollLoc[0], scrollLoc[1], scrollLoc[0] + sw, scrollLoc[1] + sh);
-            android.graphics.Rect headerRect = new android.graphics.Rect(
-                    headerLoc[0], headerLoc[1], headerLoc[0] + hw, headerLoc[1] + hh);
-            boolean overlap = android.graphics.Rect.intersects(scrollRect, headerRect);
-            int overlapHeight = Math.max(0,
-                    Math.min(scrollRect.bottom, headerRect.bottom)
-                            - Math.max(scrollRect.top, headerRect.top));
-            int scrollRange = Math.max(0, audioList.getHeight() - sh);
-            AppLog.log("COMMENT_EDITOR", "audio overlap scrollY="
-                    + audioScroll.getScrollY() + " range=" + scrollRange
-                    + " scroll=" + scrollLoc[0] + "," + scrollLoc[1]
-                    + " " + sw + "x" + sh
-                    + " header=" + headerLoc[0] + "," + headerLoc[1]
-                    + " " + hw + "x" + hh
-                    + " overlap=" + overlap + " overlapH=" + overlapHeight
-                    + " vis=" + audioScroll.getVisibility()
-                    + " expanded=" + listExpanded[0]
-                    + " contentY=" + Math.round(content.getY()) + " contentTy="
-                    + Math.round(content.getTranslationY())
-                    + " contentH=" + content.getHeight()
-                    + " inputH=" + input.getHeight()
-                    + " ime=" + imeBottomInset);
-        };
-
-        final Runnable logEditorMetrics = () -> {
-            View decor = dialog.getWindow() == null ? null
-                    : dialog.getWindow().getDecorView();
-            AppLog.log("COMMENT_EDITOR", "metrics showing=" + dialog.isShowing()
-                    + " content=" + content.getWidth() + "x" + content.getHeight()
-                    + " input=" + input.getWidth() + "x" + input.getHeight()
-                    + " inputMeasured=" + input.getMeasuredWidth() + "x"
-                    + input.getMeasuredHeight() + " inputMin=" + inputMinHeight
-                    + " header=" + audioHeaderRow.getWidth() + "x"
-                    + audioHeaderRow.getHeight()
-                    + " audioScroll=" + audioScroll.getWidth() + "x"
-                    + audioScroll.getHeight() + " vis=" + audioScroll.getVisibility()
-                    + " expanded=" + listExpanded[0]
-                    + " items=" + workingAudios.size()
-                    + " scrollParams=" + audioScrollParams.width + "x"
-                    + audioScrollParams.height
-                    + " list=" + audioList.getWidth() + "x" + audioList.getHeight()
-                    + " decor=" + (decor == null ? "null"
-                    : decor.getWidth() + "x" + decor.getHeight())
-                    + " ime=" + imeBottomInset);
-        };
-        content.addOnLayoutChangeListener((v, left, top, right, bottom,
-                                           oldLeft, oldTop, oldRight, oldBottom) -> {
-            int newHeight = bottom - top;
-            int oldHeight = oldBottom - oldTop;
-            AppLog.log("COMMENT_EDITOR", "content layout "
-                    + (right - left) + "x" + newHeight
-                    + " old=" + (oldRight - oldLeft) + "x"
-                    + oldHeight + " ime=" + imeBottomInset);
-            if (newHeight != oldHeight && listExpanded[0]
-                    && audioScroll.getVisibility() == View.VISIBLE) {
-                int limit = commentAudioListLimit(content, handleArea, audioHeaderRow,
-                        audioHeaderParams.topMargin, inputMinHeight, maxListHeight);
-                if (audioScrollParams.height > limit) {
-                    if (listAnimator[0] != null) {
-                        listAnimator[0].cancel();
-                        listAnimator[0] = null;
-                    }
-                    audioScrollParams.height = limit;
-                    audioScroll.setLayoutParams(audioScrollParams);
-                }
-                input.post(updateListHeightRef[0]);
-            }
-        });
-        input.addOnLayoutChangeListener((v, left, top, right, bottom,
-                                         oldLeft, oldTop, oldRight, oldBottom) -> {
-            AppLog.log("COMMENT_EDITOR", "input layout "
-                    + (right - left) + "x" + (bottom - top)
-                    + " old=" + (oldRight - oldLeft) + "x"
-                    + (oldBottom - oldTop) + " measured="
-                    + input.getMeasuredWidth() + "x" + input.getMeasuredHeight()
-                    + " content=" + content.getHeight() + " ime=" + imeBottomInset);
-        });
-        audioScroll.addOnLayoutChangeListener((v, left, top, right, bottom,
-                                               oldLeft, oldTop, oldRight, oldBottom) -> {
-            AppLog.log("COMMENT_EDITOR", "audio layout "
-                    + (right - left) + "x" + (bottom - top)
-                    + " old=" + (oldRight - oldLeft) + "x"
-                    + (oldBottom - oldTop) + " vis=" + audioScroll.getVisibility()
-                    + " expanded=" + listExpanded[0]
-                    + " input=" + input.getHeight()
-                    + " content=" + content.getHeight()
-                    + " list=" + audioList.getWidth() + "x" + audioList.getHeight()
-                    + " ime=" + imeBottomInset);
-            logAudioOverlap.run();
-        });
-        audioHeaderRow.addOnLayoutChangeListener((v, left, top, right, bottom,
-                                                 oldLeft, oldTop, oldRight, oldBottom) -> {
-            AppLog.log("COMMENT_EDITOR", "header layout "
-                    + (right - left) + "x" + (bottom - top)
-                    + " old=" + (oldRight - oldLeft) + "x"
-                    + (oldBottom - oldTop) + " alpha="
-                    + String.format(java.util.Locale.US, "%.2f", audioHeaderRow.getAlpha())
-                    + " contentTy=" + Math.round(content.getTranslationY()));
-            logAudioOverlap.run();
-        });
-        audioScroll.setOnScrollChangeListener((v, scrollX, scrollY,
-                                               oldScrollX, oldScrollY) -> {
-            AppLog.log("COMMENT_EDITOR", "audio scroll y=" + oldScrollY
-                    + "->" + scrollY + " range="
-                    + Math.max(0, audioList.getHeight() - audioScroll.getHeight())
-                    + " input=" + input.getHeight() + " content="
-                    + content.getHeight() + " ime=" + imeBottomInset);
-            logAudioOverlap.run();
-        });
-
-        dialog.setOnDismissListener(d -> {
-            textSaveHandler.removeCallbacks(saveTextNow);
-            if (!suppressDismissSave[0] && targetComment[0] != null
-                    && !isChangingConfigurations()) {
-                saveTextNow.run();
-            }
-            audioHandler.removeCallbacksAndMessages(null);
-            if (recordScaleAnimator[0] != null) {
-                recordScaleAnimator[0].cancel();
-                recordScaleAnimator[0] = null;
-            }
-            if (audioRecorder != null) {
-                audioRecorder.cancel();
-                audioRecorder = null;
-            }
-            audioPlayer.stop();
-            if (listAnimator[0] != null) listAnimator[0].cancel();
-            if (activeCommentEditor == editorState) activeCommentEditor = null;
-            if (!isChangingConfigurations()) {
-                for (CommentAudio audio : workingAudios) {
-                    if (audio != null && audio.id <= 0) {
-                        CommentStore.deleteAudioFile(ViewerActivity.this, audio.path);
-                    }
-                }
-                updateCommentOverlays();
-            }
-        });
-        hideEditorRef[0] = () -> {
-            textSaveHandler.removeCallbacks(saveTextNow);
-            audioPlayer.stop();
-            if (!keepSaved[0]) {
-                suppressDismissSave[0] = true;
-                DocumentComment target = targetComment[0];
-                targetComment[0] = null;
-                if (target != null) {
-                    int index = comments.indexOf(target);
-                    if (index >= 0) deleteCommentAt(index);
-                }
-            } else if (targetComment[0] != null) {
-                saveTextNow.run();
-            }
-            dialog.dismiss();
-        };
-        content.setOnDismissListener(() -> {
-            if (hideEditorRef[0] != null) hideEditorRef[0].run();
-        });
-        dialog.setCanceledOnTouchOutside(false);
-        dialog.setOnKeyListener((d, keyCode, event) -> {
-            if (keyCode == KeyEvent.KEYCODE_BACK && event != null
-                    && event.getAction() == KeyEvent.ACTION_UP) {
-                if (hideEditorRef[0] != null) hideEditorRef[0].run();
-                return true;
-            }
-            return false;
-        });
-
-        FrameLayout dialogRoot = new FrameLayout(this);
-        dialogRoot.setClipChildren(false);
-        dialogRoot.setClipToPadding(false);
-        int margin = dp(16);
-        dialogRoot.setPadding(margin, margin, margin, margin);
-        dialogRoot.addView(content, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        content.setAlpha(1f);
-        content.setTranslationY(getResources().getDisplayMetrics().heightPixels);
-        dialog.setContentView(dialogRoot, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        dialog.show();
-        ButtonHints.install(dialog);
-        prepareCommentEditorAppear(dialog, dialogRoot, content);
-        logEditorMetrics.run();
-        logAudioOverlap.run();
-        content.post(logEditorMetrics);
-        input.postDelayed(logEditorMetrics, 250L);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
-                    Color.TRANSPARENT));
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setDimAmount(0.3f);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setGravity(Gravity.CENTER);
-            window.setSoftInputMode(
-                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                            | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-        }
-        input.requestFocus();
-        input.post(() -> {
-            if (destroyed || !dialog.isShowing()) return;
-            InputMethodManager imm = (InputMethodManager) getSystemService(
-                    Context.INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
-            }
-        });
-        updateHeaderRef[0].run();
-        if (restoreExpanded) {
-            expandButton.post(() -> {
-                if (!destroyed && dialog.isShowing()) expandButton.performClick();
-            });
-        }
+        new CommentEditorDialog(this).show(editIndex, start, end, quote, occurrence,
+                existing, anchorPage, anchorX, anchorY);
     }
 
     private void openCommentEditorForComment(final DocumentComment comment) {
@@ -8198,7 +6074,7 @@ public class ViewerActivity extends Activity {
         return false;
     }
 
-    private void deleteCommentAt(int index) {
+    void deleteCommentAt(int index) {
         if (index < 0 || index >= comments.size()) return;
         DocumentComment removed = comments.remove(index);
         if (removed != null) {
@@ -8229,394 +6105,24 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void buildMarkdownFormatBar(LinearLayout bar) {
-        if (bar == null) return;
-        addMarkdownFormatButton(bar, R.drawable.ic_format_bold, R.string.note_bold,
-                () -> applyMarkdownInline("**"));
-        addMarkdownFormatButton(bar, R.drawable.ic_format_italic, R.string.note_italic,
-                () -> applyMarkdownInline("*"));
-        addMarkdownHeadingControl(bar);
-        addMarkdownFormatButton(bar, R.drawable.ic_format_bullet_list,
-                R.string.note_bullet_list, () -> applyMarkdownLineStyle("bullet"));
-        addMarkdownFormatButton(bar, R.drawable.ic_format_numbered_list,
-                R.string.note_numbered_list, () -> applyMarkdownLineStyle("numbered"));
-        addMarkdownFormatButton(bar, R.drawable.ic_format_quote, R.string.note_quote,
-                () -> applyMarkdownLineStyle("quote"));
-        addMarkdownFormatButton(bar, R.drawable.ic_format_code, R.string.note_code,
-                this::applyMarkdownCodeBlock);
-        addMarkdownFormatButton(bar, R.drawable.ic_format_todo, R.string.note_todo,
-                () -> applyMarkdownLineStyle("todo"));
-        addMarkdownFormatButton(bar, R.drawable.ic_format_table, R.string.note_table,
-                this::applyMarkdownTable);
-        addMarkdownFormatButton(bar, R.drawable.ic_format_link, R.string.note_link,
-                this::showMarkdownLinkDialog);
-    }
-
-    private void addMarkdownHeadingControl(LinearLayout bar) {
-        IconStepSliderView control = new IconStepSliderView(this);
-        control.setRange(0, 6, 1);
-        control.setValue(0);
-        control.setAcceleratingRepeat(true);
-        control.setOnValueChangeListener(level -> {
-            updateMarkdownHeadingControl(level);
-            applyMarkdownHeading(level);
-        });
-        bar.addView(control, new LinearLayout.LayoutParams(dp(54), dp(40)));
-        markdownHeadingControl = control;
-        updateMarkdownHeadingControl(0);
-    }
-
-    private void updateMarkdownHeadingControl(int level) {
-        if (markdownHeadingControl == null) return;
-        level = Math.max(0, Math.min(6, level));
-        markdownHeadingControl.setValue(level);
-        markdownHeadingControl.setTextLabel(level == 0 ? "P" : "H" + level);
-        markdownHeadingControl.setContentDescription(level == 0
-                ? getString(R.string.note_paragraph)
-                : getString(R.string.note_heading_level, level));
-    }
-
-    private void addMarkdownFormatButton(LinearLayout bar, int iconRes,
-                                         int descriptionRes, Runnable action) {
-        ImageButton button = new ImageButton(this);
-        button.setImageResource(iconRes);
-        button.setColorFilter(color(R.color.text_primary));
-        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int padding = dp(9);
-        button.setPadding(padding, padding, padding, padding);
-        button.setContentDescription(getString(descriptionRes));
-        android.util.TypedValue ripple = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless,
-                ripple, true)) {
-            button.setBackgroundResource(ripple.resourceId);
-        }
-        button.setFocusable(false);
-        button.setClickable(true);
-        button.setOnClickListener(v -> action.run());
-        bar.addView(button, new LinearLayout.LayoutParams(dp(42), dp(40)));
-    }
-
-    private boolean canFormatMarkdownSource() {
-        return !destroyed && loaded != null && kind == Kind.MARKDOWN
-                && showsTextEditor() && !saving && !loading;
-    }
-
-    private int[] markdownSelection(Editable text) {
-        int length = text.length();
-        int start = editor.getSelectionStart();
-        int end = editor.getSelectionEnd();
-        if (start < 0) start = length;
-        if (end < 0) end = length;
-        start = Math.max(0, Math.min(length, start));
-        end = Math.max(0, Math.min(length, end));
-        if (start > end) {
-            int swap = start;
-            start = end;
-            end = swap;
-        }
-        return new int[]{start, end};
-    }
-
-    private void applyMarkdownEdit(MarkdownSourceFormatter.Edit edit) {
-        if (edit == null || !canFormatMarkdownSource()) return;
-        ensureEditorInitialized();
-        Editable text = editor.getText();
-        int length = text.length();
-        int replaceStart = Math.max(0, Math.min(length, edit.replaceStart));
-        int replaceEnd = Math.max(replaceStart, Math.min(length, edit.replaceEnd));
-        text.replace(replaceStart, replaceEnd, edit.replacement);
-        int newLength = text.length();
-        int selectionStart = Math.max(0, Math.min(newLength, edit.selectionStart));
-        int selectionEnd = Math.max(0, Math.min(newLength, edit.selectionEnd));
-        Selection.setSelection(text, selectionStart, selectionEnd);
-        if (!editor.hasFocus()) editor.requestFocus();
-        syncMarkdownHeadingControlFromCursor();
-    }
-
-    private void applyMarkdownInline(String marker) {
-        if (!canFormatMarkdownSource()) return;
-        Editable text = editor.getText();
-        int[] selection = markdownSelection(text);
-        applyMarkdownEdit(MarkdownSourceFormatter.inline(
-                text.toString(), selection[0], selection[1], marker));
-    }
-
-    private boolean handleMarkdownEditorEnter() {
-        if (!canFormatMarkdownSource() || editor == null) return false;
-        Editable text = editor.getText();
-        if (text == null) return false;
-        int start = editor.getSelectionStart();
-        int end = editor.getSelectionEnd();
-        if (start < 0 || end < 0 || start != end) return false;
-        MarkdownSourceFormatter.Edit edit =
-                MarkdownSourceFormatter.enterTaskLine(text.toString(), start);
-        if (edit == null) return false;
-        applyMarkdownEdit(edit);
-        return true;
-    }
-
-    private void applyMarkdownHeading(int level) {
-        if (!canFormatMarkdownSource()) return;
-        Editable text = editor.getText();
-        int[] selection = markdownSelection(text);
-        applyMarkdownEdit(MarkdownSourceFormatter.heading(
-                text.toString(), selection[0], selection[1], level));
-    }
-
-    private void applyMarkdownLineStyle(String kind) {
-        if (!canFormatMarkdownSource()) return;
-        Editable text = editor.getText();
-        int[] selection = markdownSelection(text);
-        applyMarkdownEdit(MarkdownSourceFormatter.lineStyle(
-                text.toString(), selection[0], selection[1], kind));
-    }
-
-    private void applyMarkdownCodeBlock() {
-        if (!canFormatMarkdownSource()) return;
-        Editable text = editor.getText();
-        int[] selection = markdownSelection(text);
-        applyMarkdownEdit(MarkdownSourceFormatter.codeBlock(
-                text.toString(), selection[0], selection[1]));
-    }
-
-    private void applyMarkdownTable() {
-        if (!canFormatMarkdownSource()) return;
-        Editable text = editor.getText();
-        int[] selection = markdownSelection(text);
-        applyMarkdownEdit(MarkdownSourceFormatter.table(
-                text.toString(), selection[0], selection[1]));
-    }
-
-    private void showMarkdownLinkDialog() {
-        if (!canFormatMarkdownSource()) return;
-        Editable text = editor.getText();
-        final int[] selection = markdownSelection(text);
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setHint("https://");
-        FrameLayout wrapper = new FrameLayout(this);
-        int pad = dp(20);
-        wrapper.setPadding(pad, dp(6), pad, 0);
-        wrapper.addView(input, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.note_link)
-                .setView(wrapper)
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    String url = input.getText() == null
-                            ? "" : input.getText().toString().trim();
-                    if (url.isEmpty() || !canFormatMarkdownSource()) return;
-                    Editable current = editor.getText();
-                    applyMarkdownEdit(MarkdownSourceFormatter.link(
-                            current.toString(), selection[0], selection[1], url));
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
-    }
-
-    private void syncMarkdownHeadingControlFromCursor() {
-        if (!markdownToolbarShown || markdownHeadingControl == null
-                || editor == null || editor.getText() == null) {
-            return;
-        }
-        int offset = editor.getSelectionStart();
-        if (offset < 0) offset = 0;
-        int level = MarkdownSourceFormatter.headingLevelAt(
-                editor.getText().toString(), offset);
-        updateMarkdownHeadingControl(level);
-    }
-
     private void showSavedNotification() {
         if (destroyed) return;
         PillNotifications.makeText(this, R.string.save_success,
                 PillNotifications.LENGTH_SHORT).show();
     }
 
-    private boolean hasRunningBubbleIconAnimations() {
-        for (ValueAnimator animator : bubbleIconAnimators.values()) {
-            if (animator != null && animator.isRunning()) return true;
-        }
-        return false;
-    }
-
-    private void runAfterBubbleIconAnimations(final Runnable action) {
-        if (!hasRunningBubbleIconAnimations()) {
-            action.run();
-            return;
-        }
-        bubbleIconHandler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (destroyed) return;
-                if (!hasRunningBubbleIconAnimations()) {
-                    action.run();
-                } else {
-                    bubbleIconHandler.postDelayed(this, 16L);
-                }
-            }
-        }, 16L);
-    }
-
-    private int bubbleIconFullWidth(View button) {
-        Integer cached = bubbleIconFullWidths.get(button);
-        if (cached != null && cached > 0) return cached;
-        ViewGroup.LayoutParams params = button.getLayoutParams();
-        int width = params != null && params.width > 0 ? params.width : 0;
-        if (width <= 0 && button.getWidth() > 0) width = button.getWidth();
-        if (width <= 0 && button.getMeasuredWidth() > 0) {
-            width = button.getMeasuredWidth();
-        }
-        if (width <= 0) width = dp(44);
-        bubbleIconFullWidths.put(button, width);
-        return width;
-    }
-
-    private void cancelBubbleIconAnimation(View button, boolean resetWidth) {
-        bubbleIconAnimatorTargets.remove(button);
-        ValueAnimator animator = bubbleIconAnimators.remove(button);
-        if (animator == null) return;
-        animator.cancel();
-        if (resetWidth) {
-            ViewGroup.LayoutParams params = button.getLayoutParams();
-            int fullWidth = bubbleIconFullWidth(button);
-            if (params != null && params.width != fullWidth) {
-                params.width = fullWidth;
-                button.setLayoutParams(params);
-            }
-        }
-    }
-
-    private void updateBubbleIcon(final ImageButton button, final boolean visible,
-                                  final boolean enabled, final float visibleAlpha,
-                                  final boolean animate) {
-        if (button == null) return;
-        button.setEnabled(enabled);
-        final int fullWidth = bubbleIconFullWidth(button);
-        final boolean isVisible = button.getVisibility() == View.VISIBLE;
-        ValueAnimator running = bubbleIconAnimators.get(button);
-        Boolean runningTarget = bubbleIconAnimatorTargets.get(button);
-        if (!animate) {
-            cancelBubbleIconAnimation(button, false);
-            ViewGroup.LayoutParams params = button.getLayoutParams();
-            if (params != null) {
-                params.width = fullWidth;
-                button.setLayoutParams(params);
-            }
-            button.setVisibility(visible ? View.VISIBLE : View.GONE);
-            button.setAlpha(visible ? visibleAlpha : 0f);
-            return;
-        }
-        if (running != null && runningTarget != null && runningTarget == visible) {
-            return;
-        }
-        if (running == null && isVisible == visible) {
-            if (visible) {
-                ViewGroup.LayoutParams params = button.getLayoutParams();
-                if (params != null && params.width != fullWidth) {
-                    params.width = fullWidth;
-                    button.setLayoutParams(params);
-                }
-                button.setAlpha(visibleAlpha);
-            } else {
-                ViewGroup.LayoutParams params = button.getLayoutParams();
-                if (params != null && params.width != fullWidth) {
-                    params.width = fullWidth;
-                    button.setLayoutParams(params);
-                }
-                button.setAlpha(visibleAlpha);
-            }
-            return;
-        }
-        ViewGroup.LayoutParams params = button.getLayoutParams();
-        if (params == null) return;
-        int startWidth = params.width > 0 ? params.width : (isVisible ? fullWidth : 0);
-        float startAlpha = button.getAlpha();
-        if (!isVisible && visible) {
-            startWidth = 0;
-            startAlpha = 0f;
-            button.setVisibility(View.VISIBLE);
-            params.width = 0;
-            button.setLayoutParams(params);
-            button.setAlpha(0f);
-        }
-        cancelBubbleIconAnimation(button, false);
-        final int endWidth = visible ? fullWidth : 0;
-        final float endAlpha = visible ? visibleAlpha : 0f;
-        final int fromWidth = startWidth;
-        final float fromAlpha = startAlpha;
-        if (fromWidth == endWidth && Math.abs(fromAlpha - endAlpha) < 0.01f) {
-            ViewGroup.LayoutParams current = button.getLayoutParams();
-            if (current != null) {
-                current.width = fullWidth;
-                button.setLayoutParams(current);
-            }
-            button.setVisibility(visible ? View.VISIBLE : View.GONE);
-            button.setAlpha(visibleAlpha);
-            return;
-        }
-        final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(BUBBLE_ICON_ANIM_MS);
-        animator.setInterpolator(new DecelerateInterpolator());
-        animator.addUpdateListener(animation -> {
-            float fraction = (Float) animation.getAnimatedValue();
-            int width = Math.round(fromWidth + (endWidth - fromWidth) * fraction);
-            float alpha = fromAlpha + (endAlpha - fromAlpha) * fraction;
-            ViewGroup.LayoutParams current = button.getLayoutParams();
-            if (current != null && current.width != width) {
-                current.width = width;
-                button.setLayoutParams(current);
-            }
-            button.setAlpha(alpha);
-        });
-        animator.addListener(new AnimatorListenerAdapter() {
-            private boolean canceled;
-
-            @Override
-            public void onAnimationCancel(Animator animation) {
-                canceled = true;
-            }
-
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (bubbleIconAnimators.get(button) == animator) {
-                    bubbleIconAnimators.remove(button);
-                    bubbleIconAnimatorTargets.remove(button);
-                }
-                if (canceled) return;
-                ViewGroup.LayoutParams current = button.getLayoutParams();
-                if (current != null) {
-                    current.width = fullWidth;
-                    button.setLayoutParams(current);
-                }
-                button.setVisibility(visible ? View.VISIBLE : View.GONE);
-                button.setAlpha(visibleAlpha);
-            }
-        });
-        bubbleIconAnimators.put(button, animator);
-        bubbleIconAnimatorTargets.put(button, visible);
-        animator.start();
-    }
-
     private void updateEditorControls() {
         boolean dirty = isDirty();
         boolean canUndoNow = canUndo();
         boolean canRedoNow = canRedo();
-        boolean showReload = documentChangeDetected && loaded != null && !loading;
+        boolean showReload = isDocumentChangeDetected() && loaded != null && !loading;
         boolean showMarkdownToolbar = loaded != null && !loading
                 && kind == Kind.MARKDOWN && showsTextEditor();
-        if (showMarkdownToolbar != markdownToolbarShown) {
-            markdownToolbarShown = showMarkdownToolbar;
-            if (markdownToolbar != null) {
-                markdownToolbar.setVisibility(
-                        showMarkdownToolbar ? View.VISIBLE : View.GONE);
-            }
+        if (showMarkdownToolbar != markdownToolbarController.isShown()) {
+            markdownToolbarController.setVisible(showMarkdownToolbar);
             if (bubbleContainer != null) {
                 bubbleContainer.setTranslationY(showMarkdownToolbar ? -dp(49) : 0f);
             }
-            if (showMarkdownToolbar) syncMarkdownHeadingControlFromCursor();
             applyTextReadingMetrics();
         }
         boolean wasBubbleVisible = bubbleContainer != null
@@ -8628,13 +6134,13 @@ public class ViewerActivity extends Activity {
         if (bubbleContainer != null) {
             bubbleContainer.setVisibility(showBubble ? View.VISIBLE : View.GONE);
         }
-        updateBubbleIcon(saveButton, dirty, !saving && !loading, 1f,
+        bubbleIconController.update(saveButton, dirty, !saving && !loading, 1f,
                 animateBubbleIcons);
-        updateBubbleIcon(reloadButton, showReload, showReload && !saving && !loading,
+        bubbleIconController.update(reloadButton, showReload, showReload && !saving && !loading,
                 showReload && !saving && !loading ? 1f : 0.35f, animateBubbleIcons);
-        updateBubbleIcon(undoButton, canUndoNow, canUndoNow && !saving && !loading,
+        bubbleIconController.update(undoButton, canUndoNow, canUndoNow && !saving && !loading,
                 canUndoNow ? 1f : 0.35f, animateBubbleIcons);
-        updateBubbleIcon(redoButton, canRedoNow, canRedoNow && !saving && !loading,
+        bubbleIconController.update(redoButton, canRedoNow, canRedoNow && !saving && !loading,
                 canRedoNow ? 1f : 0.35f, animateBubbleIcons);
         editor.setEnabled(!loading);
         if (webView != null) {
@@ -8646,7 +6152,7 @@ public class ViewerActivity extends Activity {
             boolean showHeadings = loaded != null && !loading
                     && (kind == Kind.MARKDOWN || kind == Kind.FB2
                     || kind == Kind.DOCX || kind == Kind.RTF)
-                    && isPreviewActive() && imagePreviewWebView == null;
+                    && isPreviewActive() && !imagePreviewController.isShowing();
             headingButton.setVisibility(showHeadings ? View.VISIBLE : View.GONE);
             headingButton.setEnabled(showHeadings && !saving);
         }
@@ -8659,237 +6165,6 @@ public class ViewerActivity extends Activity {
         }
         if (loaded != null) updateHeader();
         updatePageControl();
-    }
-
-    private static boolean containsExternalReferences(String text) {
-        return !extractExternalResourceReferences(text).isEmpty();
-    }
-
-    private String documentPermissionKey() {
-        if (uri != null) return "uri:" + uri.toString();
-        if (openedLocalFile != null) {
-            try {
-                return "file:" + openedLocalFile.getCanonicalPath();
-            } catch (IOException ignored) {
-                return "file:" + openedLocalFile.getAbsolutePath();
-            }
-        }
-        return null;
-    }
-
-    private boolean isExternalResourcesPersisted() {
-        String key = documentPermissionKey();
-        if (key == null) return false;
-        Set<String> allowed = getSharedPreferences(DOCUMENT_PERMISSIONS_PREFS, MODE_PRIVATE)
-                .getStringSet(KEY_ALLOW_EXTERNAL_RESOURCES, Collections.emptySet());
-        return allowed != null && allowed.contains(key);
-    }
-
-    private void persistExternalResourcesPermission() {
-        String key = documentPermissionKey();
-        if (key == null) return;
-        SharedPreferences preferences = getSharedPreferences(
-                DOCUMENT_PERMISSIONS_PREFS, MODE_PRIVATE);
-        Set<String> allowed = new HashSet<>(preferences.getStringSet(
-                KEY_ALLOW_EXTERNAL_RESOURCES, Collections.emptySet()));
-        if (allowed.add(key)) {
-            preferences.edit()
-                    .putStringSet(KEY_ALLOW_EXTERNAL_RESOURCES, allowed)
-                    .apply();
-        }
-    }
-
-    private static void addExternalReference(List<String> references, Set<String> seen,
-                                             String rawValue) {
-        if (rawValue == null) return;
-        String value = rawValue.trim();
-        String lower = value.toLowerCase(Locale.US);
-        if (!lower.startsWith("http://") && !lower.startsWith("https://")
-                && !value.startsWith("//")) {
-            return;
-        }
-        while (value.endsWith(".") || value.endsWith(",") || value.endsWith(";")) {
-            value = value.substring(0, value.length() - 1);
-        }
-        if (!value.isEmpty() && seen.add(value)) {
-            references.add(value);
-        }
-    }
-
-    private static String firstMatchedGroup(Matcher matcher) {
-        for (int i = 1; i <= matcher.groupCount(); i++) {
-            String value = matcher.group(i);
-            if (value != null && !value.trim().isEmpty()) return value;
-        }
-        return null;
-    }
-
-    private static List<String> extractExternalResourceReferences(String text) {
-        List<String> references = new ArrayList<>();
-        if (text == null || text.isEmpty()) return references;
-        String lower = text.toLowerCase(Locale.US);
-        if (!lower.contains("http://") && !lower.contains("https://")
-                && !text.contains("//")) {
-            return references;
-        }
-        Set<String> seen = new HashSet<>();
-        Matcher matcher = RESOURCE_SRC_PATTERN.matcher(text);
-        while (matcher.find()) {
-            addExternalReference(references, seen, firstMatchedGroup(matcher));
-        }
-        matcher = RESOURCE_LINK_HREF_PATTERN.matcher(text);
-        while (matcher.find()) {
-            addExternalReference(references, seen, firstMatchedGroup(matcher));
-        }
-        matcher = RESOURCE_POSTER_DATA_PATTERN.matcher(text);
-        while (matcher.find()) {
-            addExternalReference(references, seen, firstMatchedGroup(matcher));
-        }
-        matcher = RESOURCE_SRCSET_PATTERN.matcher(text);
-        while (matcher.find()) {
-            String srcset = firstMatchedGroup(matcher);
-            if (srcset == null) continue;
-            Matcher urlMatcher = SRCSET_URL_PATTERN.matcher(srcset);
-            while (urlMatcher.find()) {
-                addExternalReference(references, seen, urlMatcher.group());
-            }
-        }
-        matcher = MARKDOWN_IMAGE_PATTERN.matcher(text);
-        while (matcher.find()) {
-            addExternalReference(references, seen, matcher.group(1));
-        }
-        matcher = CSS_URL_PATTERN.matcher(text);
-        while (matcher.find()) {
-            addExternalReference(references, seen, matcher.group(1));
-        }
-        matcher = CSS_IMPORT_STRING_PATTERN.matcher(text);
-        while (matcher.find()) {
-            addExternalReference(references, seen, firstMatchedGroup(matcher));
-        }
-        Map<String, String> definitions = new HashMap<>();
-        matcher = MARKDOWN_REF_DEFINITION_PATTERN.matcher(text);
-        while (matcher.find()) {
-            definitions.put(matcher.group(1).trim().toLowerCase(Locale.US),
-                    matcher.group(2));
-        }
-        if (!definitions.isEmpty()) {
-            matcher = MARKDOWN_IMAGE_REF_PATTERN.matcher(text);
-            while (matcher.find()) {
-                String id = matcher.group(1) == null
-                        ? "" : matcher.group(1).trim().toLowerCase(Locale.US);
-                if (!id.isEmpty()) {
-                    addExternalReference(references, seen, definitions.get(id));
-                }
-            }
-        }
-        return references;
-    }
-
-    private static String normalizeExternalReferenceUrl(String reference) {
-        if (reference.startsWith("//")) return "https:" + reference;
-        return reference;
-    }
-
-    private void showExternalResourcesDialog() {
-        if (loaded == null) return;
-        String source = previewText != null ? previewText : loaded.text;
-        final List<String> references = extractExternalResourceReferences(source);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(4), dp(20), 0);
-
-        TextView help = new TextView(this);
-        help.setText(R.string.allow_external_resources_help);
-        help.setTextColor(color(R.color.text_primary));
-        help.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
-        content.addView(help);
-
-        final AlertDialog[] dialogHolder = new AlertDialog[1];
-        if (!references.isEmpty()) {
-            TextView header = new TextView(this);
-            header.setText(R.string.external_resources_list_header);
-            header.setTextColor(color(R.color.text_secondary));
-            header.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f);
-            LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            headerParams.topMargin = dp(12);
-            headerParams.bottomMargin = dp(4);
-            content.addView(header, headerParams);
-
-            ScrollView scroll = new ScrollView(this);
-            scroll.setVerticalScrollBarEnabled(true);
-            scroll.setFillViewport(false);
-            LinearLayout list = new LinearLayout(this);
-            list.setOrientation(LinearLayout.VERTICAL);
-            int shown = 0;
-            for (final String reference : references) {
-                if (shown >= MAX_LISTED_EXTERNAL_RESOURCES) {
-                    TextView more = new TextView(this);
-                    more.setText("…");
-                    more.setTextColor(color(R.color.text_secondary));
-                    list.addView(more);
-                    break;
-                }
-                TextView link = new TextView(this);
-                link.setText(reference);
-                link.setTextColor(color(R.color.accent));
-                link.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f);
-                link.setPaintFlags(link.getPaintFlags()
-                        | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-                android.util.TypedValue ripple = new android.util.TypedValue();
-                if (getTheme().resolveAttribute(
-                        android.R.attr.selectableItemBackground, ripple, true)
-                        && ripple.resourceId != 0) {
-                    link.setBackgroundResource(ripple.resourceId);
-                }
-                link.setClickable(true);
-                link.setPadding(0, dp(10), 0, dp(10));
-                link.setOnClickListener(v -> {
-                    if (dialogHolder[0] != null) dialogHolder[0].dismiss();
-                    openExternalLink(normalizeExternalReferenceUrl(reference));
-                });
-                list.addView(link);
-                shown++;
-            }
-            scroll.addView(list);
-            int desired = references.size() * dp(42) + dp(8);
-            int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.38f);
-            maxHeight = Math.max(dp(120), Math.min(dp(320), maxHeight));
-            LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Math.min(maxHeight, desired));
-            content.addView(scroll, scrollParams);
-        }
-
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle(R.string.external_resources_title)
-                .setView(content)
-                .setNegativeButton(android.R.string.cancel, null);
-        if (allowExternalResources) {
-            builder.setPositiveButton(android.R.string.ok, null);
-        } else {
-            builder.setPositiveButton(R.string.allow_once,
-                    (dialog, which) -> enableExternalResources(false));
-            builder.setNeutralButton(R.string.allow_always,
-                    (dialog, which) -> enableExternalResources(true));
-        }
-        AlertDialog dialog = builder.create();
-        dialogHolder[0] = dialog;
-        dialog.show();
-    }
-
-    private void enableExternalResources(boolean remember) {
-        if (!hasExternalReferences || allowExternalResources) return;
-        if (remember) persistExternalResourcesPermission();
-        allowExternalResources = true;
-        if (kind == Kind.MARKDOWN && loaded != null) {
-            String source = previewText != null ? previewText : loaded.text;
-            previewHtml = PreviewHtml.markdown(source, darkTheme, loadedEditable, true);
-        }
-        previewLoaded = false;
-        updateEditorControls();
-        renderContent(false);
-        PillNotifications.makeText(this, R.string.external_resources_allowed,
-                PillNotifications.LENGTH_SHORT).show();
     }
 
     private boolean refreshDraftPreview() {
@@ -8918,7 +6193,7 @@ public class ViewerActivity extends Activity {
             highlightedText = prepared.html != null ? null
                     : makeHighlightedText(language, previewText);
         }
-        hasExternalReferences = containsExternalReferences(previewText);
+        hasExternalReferences = ExternalReferences.contains(previewText);
         return true;
     }
 
@@ -8955,403 +6230,6 @@ public class ViewerActivity extends Activity {
         webView.evaluateJavascript("window.todoApplySource && window.todoApplySource("
                 + JSONObject.quote(text) + ")", null);
         return true;
-    }
-
-    private void showMarkdownHeadings() {
-        if (loaded == null || loading || !isPreviewActive() || webView == null) {
-            return;
-        }
-        if (kind == Kind.PDF) {
-            List<PdfTextExtractor.OutlineItem> outline = pdfSession == null
-                    ? Collections.emptyList() : pdfSession.getOutline();
-            if (outline.isEmpty()) {
-                PillNotifications.makeText(this, R.string.markdown_no_headings,
-                        PillNotifications.LENGTH_SHORT).show();
-                return;
-            }
-            List<HeadingNode> roots = buildPdfHeadingTree(outline);
-            HeadingNode current = findCurrentPdfHeading(roots, pageCurrentPage);
-            if (current != null) markHeadingPath(roots, current);
-            showHeadingsTreeDialog(roots);
-            return;
-        }
-        if (kind != Kind.MARKDOWN && kind != Kind.FB2 && kind != Kind.EPUB
-                && kind != Kind.DOCX && kind != Kind.RTF) {
-            return;
-        }
-        String script = "(function(){"
-                + "var hs=window.markdownGetHeadings?window.markdownGetHeadings():[];"
-                + "var current='';"
-                + "try{"
-                + "var vh=window.innerHeight||document.documentElement.clientHeight||0;"
-                + "var threshold=Math.min(120,Math.max(32,vh*0.18));"
-                + "for(var i=0;i<hs.length;i++){"
-                + "var el=document.getElementById(hs[i].id);"
-                + "if(!el)continue;"
-                + "var r=el.getBoundingClientRect();"
-                + "if(r.width===0&&r.height===0)continue;"
-                + "if(r.top<=threshold)current=hs[i].id;else break;"
-                + "}"
-                + "if(!current&&hs.length)current=hs[0].id;"
-                + "}catch(e){}"
-                + "return JSON.stringify({headings:hs,currentId:current});"
-                + "})()";
-        webView.evaluateJavascript(script, value -> {
-            if (destroyed || (kind != Kind.MARKDOWN && kind != Kind.FB2
-                    && kind != Kind.EPUB && kind != Kind.DOCX && kind != Kind.RTF)
-                    || !isPreviewActive()) return;
-            List<String[]> headings = Collections.emptyList();
-            String currentId = "";
-            try {
-                String decoded = decodeEvaluateString(value);
-                JSONObject payload = new JSONObject(decoded == null ? "" : decoded);
-                headings = parseHeadingArray(payload.optJSONArray("headings"));
-                currentId = payload.optString("currentId", "");
-            } catch (Exception ignored) {
-                headings = parseMarkdownHeadings(value);
-            }
-            if (headings.isEmpty()) {
-                PillNotifications.makeText(this, R.string.markdown_no_headings,
-                        PillNotifications.LENGTH_SHORT).show();
-                return;
-            }
-            List<HeadingNode> roots = buildHeadingTree(headings);
-            if (!markHeadingPath(roots, currentId) && !roots.isEmpty()) {
-                markHeadingPath(roots, roots.get(0));
-            }
-            showHeadingsTreeDialog(roots);
-        });
-    }
-
-    private static final class HeadingNode {
-        final String id;
-        final String text;
-        final int level;
-        int depth;
-        int pdfPage;
-        final List<HeadingNode> children = new ArrayList<>();
-        boolean expanded;
-        boolean current;
-        View rowView;
-
-        HeadingNode(String id, String text, int level) {
-            this.id = id;
-            this.text = text;
-            this.level = level;
-        }
-    }
-
-    private static List<HeadingNode> buildPdfHeadingTree(
-            List<PdfTextExtractor.OutlineItem> items) {
-        List<HeadingNode> roots = new ArrayList<>();
-        addPdfHeadingNodes(items, 0, roots);
-        return roots;
-    }
-
-    private static void addPdfHeadingNodes(List<PdfTextExtractor.OutlineItem> items,
-                                           int depth, List<HeadingNode> out) {
-        if (items == null) return;
-        for (PdfTextExtractor.OutlineItem item : items) {
-            if (item == null || item.title == null || item.title.trim().isEmpty()
-                    || item.page <= 0) {
-                continue;
-            }
-            HeadingNode node = new HeadingNode("", item.title.trim(),
-                    Math.min(6, depth + 1));
-            node.depth = depth;
-            node.pdfPage = item.page;
-            node.expanded = depth == 0;
-            addPdfHeadingNodes(item.children, depth + 1, node.children);
-            out.add(node);
-        }
-    }
-
-    private static List<HeadingNode> buildHeadingTree(List<String[]> headings) {
-        List<HeadingNode> roots = new ArrayList<>();
-        List<HeadingNode> stack = new ArrayList<>();
-        for (String[] heading : headings) {
-            int level = 1;
-            try {
-                level = Math.max(1, Math.min(6, Integer.parseInt(heading[2])));
-            } catch (Exception ignored) {
-                level = 1;
-            }
-            HeadingNode node = new HeadingNode(heading[0], heading[1], level);
-            while (!stack.isEmpty()
-                    && stack.get(stack.size() - 1).level >= level) {
-                stack.remove(stack.size() - 1);
-            }
-            if (stack.isEmpty()) {
-                node.depth = 0;
-                roots.add(node);
-            } else {
-                HeadingNode parent = stack.get(stack.size() - 1);
-                node.depth = parent.depth + 1;
-                parent.children.add(node);
-            }
-            stack.add(node);
-        }
-        for (HeadingNode root : roots) setDefaultHeadingExpansion(root);
-        return roots;
-    }
-
-    private static void setDefaultHeadingExpansion(HeadingNode node) {
-        node.expanded = node.depth == 0;
-        for (HeadingNode child : node.children) setDefaultHeadingExpansion(child);
-    }
-
-    private static HeadingNode findCurrentPdfHeading(List<HeadingNode> roots, int page) {
-        List<HeadingNode> flat = new ArrayList<>();
-        collectHeadingNodes(roots, flat);
-        HeadingNode best = null;
-        for (HeadingNode node : flat) {
-            if (node.pdfPage > 0 && node.pdfPage <= page) best = node;
-        }
-        if (best == null && !flat.isEmpty()) best = flat.get(0);
-        return best;
-    }
-
-    private static void collectHeadingNodes(List<HeadingNode> nodes,
-                                            List<HeadingNode> out) {
-        if (nodes == null) return;
-        for (HeadingNode node : nodes) {
-            out.add(node);
-            collectHeadingNodes(node.children, out);
-        }
-    }
-
-    private static boolean markHeadingPath(List<HeadingNode> nodes, String id) {
-        if (nodes == null || id == null || id.isEmpty()) return false;
-        for (HeadingNode node : nodes) {
-            if (id.equals(node.id)) {
-                node.current = true;
-                return true;
-            }
-            if (markHeadingPath(node.children, id)) {
-                node.expanded = true;
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean markHeadingPath(List<HeadingNode> nodes, HeadingNode target) {
-        if (nodes == null || target == null) return false;
-        for (HeadingNode node : nodes) {
-            if (node == target) {
-                node.current = true;
-                return true;
-            }
-            if (markHeadingPath(node.children, target)) {
-                node.expanded = true;
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static View findCurrentHeadingRow(List<HeadingNode> roots) {
-        if (roots == null) return null;
-        for (HeadingNode node : roots) {
-            if (node.current && node.rowView != null) return node.rowView;
-            View child = findCurrentHeadingRow(node.children);
-            if (child != null) return child;
-        }
-        return null;
-    }
-
-    private void showHeadingsTreeDialog(final List<HeadingNode> roots) {
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        final int padding = dp(10);
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setBackgroundResource(R.drawable.dialog_background);
-        container.setPadding(padding, padding, padding, padding);
-
-        ScrollView scroll = new ScrollView(this) {
-            @Override
-            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                int maxHeight = Math.max(dp(120),
-                        (int) (getResources().getDisplayMetrics().heightPixels * 0.62f));
-                int mode = View.MeasureSpec.getMode(heightMeasureSpec);
-                if (mode != View.MeasureSpec.EXACTLY) {
-                    heightMeasureSpec = View.MeasureSpec.makeMeasureSpec(
-                            maxHeight, View.MeasureSpec.AT_MOST);
-                }
-                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-            }
-        };
-        scroll.setFillViewport(false);
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(list, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        addHeadingRows(dialog, list, roots);
-        for (HeadingNode root : roots) updateHeadingVisibility(root, true);
-        container.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        dialog.setContentView(container);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
-                    Color.TRANSPARENT));
-            window.setGravity(android.view.Gravity.CENTER);
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setDimAmount(0.25f);
-        }
-        dialog.setCanceledOnTouchOutside(true);
-        dialog.show();
-        ButtonHints.install(dialog);
-        if (window != null) {
-            int width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(32),
-                    dp(520));
-            window.setLayout(Math.max(dp(220), width),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            window.setGravity(android.view.Gravity.CENTER);
-        }
-        final View currentRow = findCurrentHeadingRow(roots);
-        if (currentRow != null) {
-            scroll.postDelayed(() -> {
-                if (!dialog.isShowing()) return;
-                int top = Math.max(0, currentRow.getTop() - dp(24));
-                scroll.smoothScrollTo(0, top);
-            }, 80L);
-        }
-    }
-
-    private void addHeadingRows(final Dialog dialog, LinearLayout list,
-                                List<HeadingNode> nodes) {
-        android.util.TypedValue ripple = new android.util.TypedValue();
-        int rowRipple = 0;
-        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
-                ripple, true) && ripple.resourceId != 0) {
-            rowRipple = ripple.resourceId;
-        }
-        int toggleRipple = 0;
-        if (getTheme().resolveAttribute(
-                android.R.attr.selectableItemBackgroundBorderless, ripple, true)
-                && ripple.resourceId != 0) {
-            toggleRipple = ripple.resourceId;
-        }
-        int primaryColor = color(R.color.text_primary);
-        int accentColor = color(R.color.accent);
-        int secondaryColor = color(R.color.text_secondary);
-        for (final HeadingNode node : nodes) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(40));
-            row.setClickable(true);
-            row.setFocusable(true);
-            row.setPadding(dp(2) + node.depth * dp(16), 0, dp(4), 0);
-            if (node.current) {
-                GradientDrawable highlight = new GradientDrawable();
-                highlight.setColor(Color.argb(28, Color.red(accentColor),
-                        Color.green(accentColor), Color.blue(accentColor)));
-                highlight.setCornerRadius(dp(8));
-                row.setBackground(new RippleDrawable(
-                        ColorStateList.valueOf(Color.argb(48,
-                                Color.red(accentColor), Color.green(accentColor),
-                                Color.blue(accentColor))),
-                        highlight, null));
-            } else if (rowRipple != 0) {
-                row.setBackgroundResource(rowRipple);
-            }
-            row.setOnClickListener(v -> {
-                dialog.dismiss();
-                if (node.pdfPage > 0) jumpToPage(node.pdfPage);
-                else jumpToMarkdownHeading(node.id);
-            });
-
-            if (!node.children.isEmpty()) {
-                final ImageButton toggle = new ImageButton(this);
-                toggle.setImageResource(R.drawable.ic_chevron_down);
-                toggle.setColorFilter(node.current ? accentColor : secondaryColor);
-                toggle.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                toggle.setPadding(dp(5), dp(5), dp(5), dp(5));
-                if (toggleRipple != 0) toggle.setBackgroundResource(toggleRipple);
-                toggle.setRotation(node.expanded ? 0f : -90f);
-                toggle.setContentDescription(node.text);
-                toggle.setOnClickListener(v -> {
-                    node.expanded = !node.expanded;
-                    toggle.animate()
-                            .rotation(node.expanded ? 0f : -90f)
-                            .setDuration(120L)
-                            .start();
-                    for (HeadingNode child : node.children) {
-                        updateHeadingVisibility(child, node.expanded);
-                    }
-                });
-                row.addView(toggle, new LinearLayout.LayoutParams(dp(28), dp(32)));
-            } else {
-                row.addView(new View(this), new LinearLayout.LayoutParams(dp(28), dp(1)));
-            }
-
-            TextView text = new TextView(this);
-            text.setText(node.text);
-            text.setTextColor(node.current ? accentColor : primaryColor);
-            text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
-                    node.level <= 1 ? 15f : 14f);
-            if (node.current || node.level <= 1) {
-                text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            }
-            text.setPadding(dp(4), dp(8), 0, dp(8));
-            text.setMaxLines(2);
-            text.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            row.addView(text, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            node.rowView = row;
-            list.addView(row, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-            if (!node.children.isEmpty()) addHeadingRows(dialog, list, node.children);
-        }
-    }
-
-    private static void updateHeadingVisibility(HeadingNode node, boolean visible) {
-        if (node.rowView != null) {
-            node.rowView.setVisibility(visible ? View.VISIBLE : View.GONE);
-        }
-        boolean childrenVisible = visible && node.expanded;
-        for (HeadingNode child : node.children) {
-            updateHeadingVisibility(child, childrenVisible);
-        }
-    }
-
-    private static List<String[]> parseMarkdownHeadings(String json) {
-        List<String[]> headings = new ArrayList<>();
-        if (json == null) return headings;
-        try {
-            String value = json.trim();
-            if (value.startsWith("\"")) {
-                Object decoded = new JSONTokener(value).nextValue();
-                if (decoded instanceof String) value = ((String) decoded).trim();
-            }
-            if (!value.startsWith("[")) return headings;
-            return parseHeadingArray(new JSONArray(value));
-        } catch (Exception ignored) {
-            // Invalid heading payload: behave as if the document has no headings.
-        }
-        return headings;
-    }
-
-    private static List<String[]> parseHeadingArray(JSONArray array) {
-        List<String[]> headings = new ArrayList<>();
-        if (array == null) return headings;
-        for (int i = 0; i < array.length(); i++) {
-            JSONObject item = array.optJSONObject(i);
-            if (item == null) continue;
-            String id = item.optString("id", "");
-            String text = item.optString("text", "").trim();
-            if (id == null || id.isEmpty() || text.isEmpty()) continue;
-            int level = item.optInt("level", 1);
-            headings.add(new String[]{id, text, String.valueOf(level)});
-        }
-        return headings;
     }
 
     private void jumpToMarkdownHeading(String id) {
@@ -9585,7 +6463,7 @@ public class ViewerActivity extends Activity {
             pageSlider.setVerticalActionIcon(R.drawable.ic_chapters, () -> {
                 if ((kind == Kind.PDF || kind == Kind.EPUB)
                         && !destroyed && !isFinishing()) {
-                    showMarkdownHeadings();
+                    markdownHeadingsController.show();
                 }
             });
             pageActionPdf = true;
@@ -9739,8 +6617,8 @@ public class ViewerActivity extends Activity {
                 }
                 editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
                 editorDragStarted = false;
-                if (markdownToolbarShown) {
-                    v.post(ViewerActivity.this::syncMarkdownHeadingControlFromCursor);
+                if (markdownToolbarController.isShown()) {
+                    v.post(markdownToolbarController::syncHeadingFromCursor);
                 }
                 return false;
             }
@@ -9824,7 +6702,7 @@ public class ViewerActivity extends Activity {
                 + " webVisible=" + (webView != null
                 && webView.getVisibility() == View.VISIBLE));
         if (loaded == null || saving || modeTogglePending) return;
-        closeImagePreview();
+        imagePreviewController.close();
         if (!canToggleMode()) {
             AppLog.log("VIEW", "toggleEditor cannot toggle mode");
             return;
@@ -9956,7 +6834,7 @@ public class ViewerActivity extends Activity {
                 }
                 handled[0] = true;
                 modeTogglePending = false;
-                String anchorJson = decodeEvaluateString(value);
+                String anchorJson = DocumentSupport.decodeEvaluateString(value);
                 rememberPreviewViewport(anchorJson);
                 float ratio = parseAnchorRatio(anchorJson, estimateWebScrollRatio());
                 AppLog.log("VIEW", "webAnchor captured ratio=" + ratio
@@ -10232,7 +7110,7 @@ public class ViewerActivity extends Activity {
         final int generation = ++toggleScrollGeneration;
         editing = !editing;
         saveCurrentDocumentMode();
-        loadFontSettingsForCurrentMode();
+        fontSettings.loadForCurrentMode();
         applyFontSettings();
         previewLoaded = false;
         if (!editing) {
@@ -10260,7 +7138,7 @@ public class ViewerActivity extends Activity {
         } else {
             applyPlainScrollRatio(anchor.ratio, generation, 0);
         }
-        refreshSearchIfVisible();
+        searchController.refreshIfVisible();
     }
 
     private void applyToggleAnchorToEditor(final ToggleScrollAnchor anchor,
@@ -10434,7 +7312,7 @@ public class ViewerActivity extends Activity {
         @JavascriptInterface
         public void openImage(String src, String title) {
             cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> openMarkdownImagePreview(src, title));
+            runOnUiThread(() -> imagePreviewController.openMarkdownImage(src, title));
         }
     }
 
@@ -10443,617 +7321,6 @@ public class ViewerActivity extends Activity {
         public void toggle(int line, boolean checked) {
             cancelPendingToolbarTapToggle();
             runOnUiThread(() -> toggleMarkdownTask(line, checked));
-        }
-    }
-
-    private interface TodoPillOptionListener {
-        void onSelected(String value);
-    }
-
-    private void showTodoPillOptionsDialog(int titleRes, final String[] values,
-                                           String[] labels, int[] icons, String current,
-                                           final TodoPillOptionListener listener) {
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(8), dp(6), dp(8), dp(8));
-        int ripple = 0;
-        android.util.TypedValue rippleValue = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
-                rippleValue, true)) {
-            ripple = rippleValue.resourceId;
-        }
-        final AlertDialog[] dialogHolder = new AlertDialog[1];
-        for (int i = 0; i < values.length; i++) {
-            final String value = values[i];
-            boolean selected = value.equals(current);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(48));
-            row.setPadding(dp(12), dp(8), dp(12), dp(8));
-            if (ripple != 0) row.setBackgroundResource(ripple);
-
-            ImageView icon = new ImageView(this);
-            icon.setImageResource(icons[i]);
-            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            icon.setColorFilter(color(selected ? R.color.accent : R.color.text_secondary));
-            row.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
-
-            TextView label = new TextView(this);
-            label.setText(labels[i]);
-            label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f);
-            label.setTextColor(color(selected ? R.color.accent : R.color.text_primary));
-            label.setTypeface(Typeface.create(selected
-                    ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
-            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            labelParams.leftMargin = dp(14);
-            row.addView(label, labelParams);
-
-            row.setOnClickListener(v -> {
-                if (dialogHolder[0] != null) dialogHolder[0].dismiss();
-                if (listener != null) listener.onSelected(value);
-            });
-            list.addView(row, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(list);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(titleRes)
-                .setView(scroll)
-                .create();
-        dialogHolder[0] = dialog;
-        dialog.show();
-    }
-
-    private void showTodoPillFilterMenu() {
-        final String[] values = {"open", "all", "today", "done"};
-        int[] labels = {R.string.todo_filter_open, R.string.todo_filter_all,
-                R.string.todo_filter_today, R.string.todo_filter_done};
-        int[] icons = {R.drawable.ic_circle_outline, R.drawable.ic_format_bullet_list,
-                R.drawable.ic_reminder, R.drawable.ic_canvas_done};
-        String[] labelStrings = new String[labels.length];
-        for (int i = 0; i < labels.length; i++) {
-            labelStrings[i] = getString(labels[i]);
-        }
-        showTodoPillOptionsDialog(R.string.todo_pill_filter, values, labelStrings, icons,
-                todoPillFilter, selected -> {
-                    todoPillFilter = selected;
-                    if (webView != null) {
-                        webView.evaluateJavascript(
-                                "window.todoSetFilter && window.todoSetFilter("
-                                        + JSONObject.quote(todoPillFilter) + ")", null);
-                    }
-                    AppLog.log("TODO", "pill filter=" + todoPillFilter);
-                });
-    }
-
-    private void showTodoPillSortMenu() {
-        final String[] values = {"file", "priority", "due", "newest", "oldest", "alpha"};
-        int[] labels = {R.string.todo_sort_file, R.string.todo_sort_priority,
-                R.string.todo_sort_due, R.string.todo_sort_newest,
-                R.string.todo_sort_oldest, R.string.todo_sort_alpha};
-        int[] icons = {R.drawable.ic_format_bullet_list, R.drawable.ic_flag,
-                R.drawable.ic_calendar, R.drawable.ic_chevron_down,
-                R.drawable.ic_chevron_up, R.drawable.ic_sort_alpha};
-        String[] labelStrings = new String[labels.length];
-        for (int i = 0; i < labels.length; i++) {
-            labelStrings[i] = getString(labels[i]);
-        }
-        showTodoPillOptionsDialog(R.string.todo_pill_sort, values, labelStrings, icons,
-                todoPillSort, selected -> {
-                    todoPillSort = selected;
-                    if (webView != null) {
-                        webView.evaluateJavascript(
-                                "window.todoSetSort && window.todoSetSort("
-                                        + JSONObject.quote(todoPillSort) + ")", null);
-                    }
-                    AppLog.log("TODO", "pill sort=" + todoPillSort);
-                });
-    }
-
-    private void applyTodoPillStateToWeb() {
-        if (webView == null) return;
-        webView.evaluateJavascript(
-                "window.todoSetFilter && window.todoSetFilter("
-                        + JSONObject.quote(todoPillFilter) + ");"
-                        + "window.todoSetSort && window.todoSetSort("
-                        + JSONObject.quote(todoPillSort) + ");"
-                        + "window.todoSetSearch && window.todoSetSearch("
-                        + JSONObject.quote(todoPillQuery) + ");", null);
-    }
-
-    private float todoPillLayoutIme() {
-        return Math.max(0f, imeBottomInset - systemBarBottomInset);
-    }
-
-    private void applyTodoPillImeTranslation() {
-        if (todoPill == null || !todoPillImeTracking) return;
-        todoPill.setTranslationY(todoPillLayoutIme() - todoPillImeAnimatedHeight);
-    }
-
-    private void cancelTodoPillImeFallback() {
-        ValueAnimator animator = todoPillImeFallbackAnimator;
-        todoPillImeFallbackAnimator = null;
-        if (animator != null) animator.cancel();
-    }
-
-    private void startTodoPillImeFallback(final float target) {
-        cancelTodoPillImeFallback();
-        final float from = todoPillImeAnimatedHeight;
-        AppLog.log("TODO", "search ime fallback start from=" + Math.round(from)
-                + " to=" + Math.round(target)
-                + " active=" + todoPillSearchActive
-                + " rootH=" + (screenRoot != null ? screenRoot.getHeight() : 0)
-                + " baseline=" + todoPillImeBaselineHeight);
-        if (Math.abs(target - from) < 1f) {
-            todoPillImeAnimatedHeight = target;
-            applyTodoPillImeTranslation();
-            if (!todoPillSearchActive) finishTodoPillImeTracking();
-            return;
-        }
-        // Compensate the layout resize in the very same frame before the first
-        // animator tick, otherwise the pill flashes at the new position.
-        applyTodoPillImeTranslation();
-        final ValueAnimator animator = ValueAnimator.ofFloat(from, target);
-        animator.setDuration(260L);
-        animator.setInterpolator(
-                new android.view.animation.PathInterpolator(0.2f, 0.2f, 0f, 1f));
-        animator.addUpdateListener(a -> {
-            if (todoPillImeFallbackAnimator != a) return;
-            todoPillImeAnimatedHeight = (Float) a.getAnimatedValue();
-            applyTodoPillImeTranslation();
-        });
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (todoPillImeFallbackAnimator != animation) return;
-                todoPillImeFallbackAnimator = null;
-                todoPillImeAnimatedHeight = target;
-                applyTodoPillImeTranslation();
-                AppLog.log("TODO", "search ime fallback end animated="
-                        + Math.round(todoPillImeAnimatedHeight)
-                        + " trans=" + Math.round(todoPill != null
-                        ? todoPill.getTranslationY() : 0f));
-                if (!todoPillSearchActive) finishTodoPillImeTracking();
-            }
-        });
-        todoPillImeFallbackAnimator = animator;
-        animator.start();
-    }
-
-    private void onTodoPillRootLayoutChanged() {
-        if (!todoPillImeTracking || screenRoot == null) return;
-        float layoutIme = todoPillLayoutIme();
-        AppLog.log("TODO", "search layout rootH=" + screenRoot.getHeight()
-                + " layoutIme=" + Math.round(layoutIme)
-                + " animated=" + Math.round(todoPillImeAnimatedHeight)
-                + " trans=" + Math.round(todoPill != null
-                ? todoPill.getTranslationY() : 0f)
-                + " active=" + todoPillSearchActive
-                + " progress=" + todoPillImeGotProgress);
-        if (todoPillSearchActive) {
-            if (layoutIme <= 2f && todoPillImeAnimatedHeight > dp(80)) {
-                // Back (or another keyboard dismiss) hid the IME while the
-                // search field was still open: cancel the search together
-                // with the keyboard.
-                AppLog.log("TODO", "search ime hidden while active, close"
-                        + " animated=" + Math.round(todoPillImeAnimatedHeight));
-                closeTodoPillSearch();
-                if (todoPillImeTracking) {
-                    if (!todoPillImeGotProgress) {
-                        startTodoPillImeFallback(0f);
-                    } else {
-                        applyTodoPillImeTranslation();
-                    }
-                }
-                return;
-            }
-            if (todoPillImeGotProgress) {
-                if (layoutIme >= todoPillImeAnimatedHeight - 0.5f) {
-                    todoPillImeAnimatedHeight = layoutIme;
-                    todoPillImeTargetHeight = Math.max(todoPillImeTargetHeight, layoutIme);
-                }
-                applyTodoPillImeTranslation();
-            } else if (Math.abs(layoutIme - todoPillImeAnimatedHeight) > 1f) {
-                // Keyboard shown, hidden or resized while search stays active.
-                startTodoPillImeFallback(layoutIme);
-            } else {
-                applyTodoPillImeTranslation();
-            }
-        } else if (!todoPillImeGotProgress && todoPillImeAnimatedHeight > 1f
-                && layoutIme < todoPillImeAnimatedHeight - 1f) {
-            startTodoPillImeFallback(0f);
-        } else {
-            applyTodoPillImeTranslation();
-        }
-    }
-
-    private void finishTodoPillImeTracking() {
-        if (todoPillImeTracking) {
-            AppLog.log("TODO", "search ime tracking finish animated="
-                    + Math.round(todoPillImeAnimatedHeight)
-                    + " trans=" + Math.round(todoPill != null
-                    ? todoPill.getTranslationY() : 0f)
-                    + " rootH=" + (screenRoot != null ? screenRoot.getHeight() : 0));
-        }
-        cancelTodoPillImeFallback();
-        todoPillImeTracking = false;
-        todoPillImeGotProgress = false;
-        todoPillImeAnimatedHeight = 0f;
-        todoPillImeTargetHeight = 0f;
-        todoPillImeBaselineHeight = 0;
-        if (todoPill != null) {
-            todoPill.removeCallbacks(todoPillImeStopRunnable);
-            todoPill.setTranslationY(0f);
-        }
-        if (screenRoot != null) {
-            screenRoot.setWindowInsetsAnimationCallback(null);
-        }
-    }
-
-    private void startTodoPillImeTracking() {
-        if (screenRoot == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
-        finishTodoPillImeTracking();
-        todoPillImeBaselineHeight = screenRoot.getHeight();
-        todoPillImeAnimStartMs = SystemClock.uptimeMillis();
-        todoPillImeSamples = 0;
-        AppLog.log("TODO", "search ime tracking start rootH=" + todoPillImeBaselineHeight
-                + " overlayW=" + (todoPillOverlay != null
-                ? todoPillOverlay.getWidth() : 0)
-                + " pillW=" + (todoPill != null ? todoPill.getWidth() : 0));
-        todoPillImeAnimatedHeight = 0f;
-        todoPillImeTargetHeight = 0f;
-        todoPillImeTracking = true;
-        todoPillImeGotProgress = false;
-        if (todoPillImeCallback == null) {
-            todoPillImeCallback = new WindowInsetsAnimation.Callback(
-                    WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
-                @Override
-                public WindowInsetsAnimation.Bounds onStart(
-                        WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
-                    if (todoPillImeTracking
-                            && (animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
-                        todoPillImeAnimStartMs = SystemClock.uptimeMillis();
-                        todoPillImeSamples = 0;
-                        AppLog.log("TODO", "search ime anim start duration="
-                                + animation.getDurationMillis() + "ms"
-                                + " rootH=" + (screenRoot != null
-                                ? screenRoot.getHeight() : 0)
-                                + " layoutIme=" + Math.round(todoPillLayoutIme())
-                                + " animated=" + Math.round(todoPillImeAnimatedHeight)
-                                + " trans=" + Math.round(todoPill != null
-                                ? todoPill.getTranslationY() : 0f)
-                                + " frac=" + String.format(Locale.US, "%.3f",
-                                animation.getFraction())
-                                + " interp=" + String.format(Locale.US, "%.3f",
-                                animation.getInterpolatedFraction()));
-                    }
-                    return bounds;
-                }
-
-                @Override
-                public WindowInsets onProgress(WindowInsets insets,
-                                               List<WindowInsetsAnimation> runningAnimations) {
-                    if (!todoPillImeTracking) return insets;
-                    WindowInsetsAnimation imeAnim = null;
-                    for (WindowInsetsAnimation animation : runningAnimations) {
-                        if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
-                            imeAnim = animation;
-                            break;
-                        }
-                    }
-                    if (imeAnim != null) {
-                        todoPillImeGotProgress = true;
-                        cancelTodoPillImeFallback();
-                        todoPillImeAnimatedHeight = insets.getInsets(
-                                WindowInsets.Type.ime()).bottom;
-                        todoPillImeTargetHeight = Math.max(todoPillImeTargetHeight,
-                                todoPillImeAnimatedHeight);
-                        applyTodoPillImeTranslation();
-                        if (todoPillImeSamples < 100) {
-                            long elapsed = Math.max(0L,
-                                    SystemClock.uptimeMillis() - todoPillImeAnimStartMs);
-                            AppLog.log("TODO", "search ime progress t=" + elapsed + "ms"
-                                    + " frac=" + String.format(Locale.US, "%.3f",
-                                    imeAnim.getFraction())
-                                    + " interp=" + String.format(Locale.US, "%.3f",
-                                    imeAnim.getInterpolatedFraction())
-                                    + " ime=" + Math.round(todoPillImeAnimatedHeight)
-                                    + " layoutIme=" + Math.round(todoPillLayoutIme())
-                                    + " trans=" + Math.round(todoPill != null
-                                    ? todoPill.getTranslationY() : 0f)
-                                    + " rootH=" + (screenRoot != null
-                                    ? screenRoot.getHeight() : 0));
-                        }
-                        todoPillImeSamples++;
-                    }
-                    return insets;
-                }
-
-                @Override
-                public void onEnd(WindowInsetsAnimation animation) {
-                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
-                    if (!todoPillImeTracking) return;
-                    long elapsed = Math.max(0L,
-                            SystemClock.uptimeMillis() - todoPillImeAnimStartMs);
-                    AppLog.log("TODO", "search ime anim end t=" + elapsed + "ms"
-                            + " samples=" + todoPillImeSamples
-                            + " active=" + todoPillSearchActive
-                            + " ime=" + Math.round(todoPillImeAnimatedHeight)
-                            + " layoutIme=" + Math.round(todoPillLayoutIme())
-                            + " trans=" + Math.round(todoPill != null
-                            ? todoPill.getTranslationY() : 0f)
-                            + " rootH=" + (screenRoot != null
-                            ? screenRoot.getHeight() : 0));
-                    if (!todoPillSearchActive) {
-                        todoPillImeAnimatedHeight = 0f;
-                        applyTodoPillImeTranslation();
-                        finishTodoPillImeTracking();
-                    } else {
-                        applyTodoPillImeTranslation();
-                    }
-                }
-            };
-        }
-        screenRoot.setWindowInsetsAnimationCallback(todoPillImeCallback);
-        if (todoPill != null) todoPill.setTranslationY(0f);
-    }
-
-    private void cancelTodoPillWidthAnimation() {
-        ValueAnimator animator = todoPillWidthAnimator;
-        todoPillWidthAnimator = null;
-        if (animator != null) {
-            AppLog.log("TODO", "search width anim cancel w="
-                    + (todoPill != null ? todoPill.getWidth() : 0));
-            animator.cancel();
-        }
-    }
-
-    private void animateTodoPillWidth(int from, int to, final boolean opening,
-                                      final Runnable endAction) {
-        if (todoPill == null) return;
-        cancelTodoPillWidthAnimation();
-        FrameLayout.LayoutParams params =
-                (FrameLayout.LayoutParams) todoPill.getLayoutParams();
-        params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        params.leftMargin = 0;
-        params.rightMargin = 0;
-        params.width = from;
-        todoPill.setLayoutParams(params);
-        todoPillWidthAnimStartMs = SystemClock.uptimeMillis();
-        todoPillWidthSamples = 0;
-        AppLog.log("TODO", "search width anim start open=" + opening
-                + " from=" + from + " to=" + to
-                + " rootH=" + (screenRoot != null ? screenRoot.getHeight() : 0)
-                + " trans=" + Math.round(todoPill.getTranslationY()));
-        if (from == to) {
-            params.width = opening ? to : ViewGroup.LayoutParams.WRAP_CONTENT;
-            todoPill.setLayoutParams(params);
-            AppLog.log("TODO", "search width anim immediate width=" + to);
-            if (endAction != null) endAction.run();
-            return;
-        }
-        final ValueAnimator animator = ValueAnimator.ofInt(from, to);
-        animator.setDuration(300L);
-        animator.setInterpolator(
-                new android.view.animation.PathInterpolator(0.2f, 0.2f, 0f, 1f));
-        animator.addUpdateListener(animation -> {
-            if (todoPillWidthAnimator != animation) return;
-            int value = (Integer) animation.getAnimatedValue();
-            FrameLayout.LayoutParams lp =
-                    (FrameLayout.LayoutParams) todoPill.getLayoutParams();
-            lp.width = value;
-            todoPill.setLayoutParams(lp);
-            float fraction = to == from ? 1f
-                    : Math.max(0f, Math.min(1f,
-                    (value - from) / (float) (to - from)));
-            if (todoPillWidthSamples < 100) {
-                long elapsed = Math.max(0L,
-                        SystemClock.uptimeMillis() - todoPillWidthAnimStartMs);
-                AppLog.log("TODO", "search width anim t=" + elapsed + "ms"
-                        + " w=" + value + " frac="
-                        + String.format(Locale.US, "%.3f", fraction)
-                        + " trans=" + Math.round(todoPill.getTranslationY())
-                        + " rootH=" + (screenRoot != null
-                        ? screenRoot.getHeight() : 0));
-            }
-            todoPillWidthSamples++;
-            if (!opening) {
-                if (todoPillSearchInput != null) {
-                    todoPillSearchInput.setAlpha(1f - fraction);
-                    todoPillSearchInput.setTranslationX(dp(16) * fraction);
-                }
-                if (todoPillFilterButton != null) todoPillFilterButton.setAlpha(fraction);
-                if (todoPillSortButton != null) todoPillSortButton.setAlpha(fraction);
-                if (todoPillAddButton != null) todoPillAddButton.setAlpha(fraction);
-            }
-        });
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (todoPillWidthAnimator != animator) return;
-                todoPillWidthAnimator = null;
-                FrameLayout.LayoutParams lp =
-                        (FrameLayout.LayoutParams) todoPill.getLayoutParams();
-                lp.width = opening ? to : ViewGroup.LayoutParams.WRAP_CONTENT;
-                todoPill.setLayoutParams(lp);
-                long elapsed = Math.max(0L,
-                        SystemClock.uptimeMillis() - todoPillWidthAnimStartMs);
-                AppLog.log("TODO", "search width anim end open=" + opening
-                        + " t=" + elapsed + "ms w=" + todoPill.getWidth()
-                        + " samples=" + todoPillWidthSamples
-                        + " trans=" + Math.round(todoPill.getTranslationY())
-                        + " rootH=" + (screenRoot != null
-                        ? screenRoot.getHeight() : 0));
-                if (endAction != null) endAction.run();
-            }
-        });
-        todoPillWidthAnimator = animator;
-        animator.start();
-    }
-
-    private int todoPillTargetWidth() {
-        int overlayWidth = todoPillOverlay != null ? todoPillOverlay.getWidth() : 0;
-        if (overlayWidth <= 0) {
-            overlayWidth = getResources().getDisplayMetrics().widthPixels;
-        }
-        return Math.max(dp(160), overlayWidth - dp(16));
-    }
-
-    private void openTodoPillSearch() {
-        if (todoPillSearchActive || todoPill == null || todoPillSearchInput == null) return;
-        todoPillSearchActive = true;
-        int currentWidth = todoPill.getWidth() > 0 ? todoPill.getWidth()
-                : todoPill.getMeasuredWidth();
-        if (currentWidth <= 0) currentWidth = dp(168);
-        todoPillCollapsedWidth = currentWidth;
-        if (todoPillFilterButton != null) todoPillFilterButton.setVisibility(View.GONE);
-        if (todoPillSortButton != null) todoPillSortButton.setVisibility(View.GONE);
-        if (todoPillAddButton != null) todoPillAddButton.setVisibility(View.GONE);
-        todoPillSearchUpdating = true;
-        todoPillSearchInput.setText(todoPillQuery);
-        todoPillSearchInput.setSelection(todoPillSearchInput.length());
-        todoPillSearchUpdating = false;
-        todoPillSearchInput.setVisibility(View.VISIBLE);
-        todoPillSearchInput.setAlpha(1f);
-        todoPillSearchInput.setTranslationX(0f);
-        if (todoPillSearchButton != null) {
-            todoPillSearchButton.setImageResource(R.drawable.ic_close);
-            todoPillSearchButton.setContentDescription(getString(R.string.search_close));
-            todoPillSearchButton.setPadding(dp(12), dp(12), dp(12), dp(12));
-        }
-        final int targetWidth = todoPillTargetWidth();
-        AppLog.log("TODO", "search open currentW=" + currentWidth
-                + " targetW=" + targetWidth
-                + " rootH=" + (screenRoot != null ? screenRoot.getHeight() : 0)
-                + " overlayW=" + (todoPillOverlay != null
-                ? todoPillOverlay.getWidth() : 0)
-                + " collapsedW=" + todoPillCollapsedWidth);
-        startTodoPillImeTracking();
-        animateTodoPillWidth(currentWidth, targetWidth, true, null);
-        boolean focused = todoPillSearchInput.requestFocus();
-        InputMethodManager imm = (InputMethodManager) getSystemService(
-                INPUT_METHOD_SERVICE);
-        boolean shown = imm != null
-                && imm.showSoftInput(todoPillSearchInput,
-                InputMethodManager.SHOW_IMPLICIT);
-        AppLog.log("TODO", "search open keyboard request focused=" + focused
-                + " requested=" + shown);
-    }
-
-    private void closeTodoPillSearch() {
-        if (!todoPillSearchActive) return;
-        todoPillSearchActive = false;
-        AppLog.log("TODO", "search close w=" + (todoPill != null
-                ? todoPill.getWidth() : 0)
-                + " rootH=" + (screenRoot != null ? screenRoot.getHeight() : 0)
-                + " ime=" + Math.round(todoPillImeAnimatedHeight)
-                + " trans=" + Math.round(todoPill != null
-                ? todoPill.getTranslationY() : 0f));
-        cancelTodoPillWidthAnimation();
-        if (todoPillSearchInput != null) {
-            todoPillSearchUpdating = true;
-            todoPillSearchInput.setText("");
-            todoPillSearchUpdating = false;
-            InputMethodManager imm = (InputMethodManager) getSystemService(
-                    INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.hideSoftInputFromWindow(todoPillSearchInput.getWindowToken(), 0);
-            }
-            AppLog.log("TODO", "search close keyboard hide requested");
-            todoPillSearchInput.clearFocus();
-            todoPillSearchInput.setAlpha(1f);
-            todoPillSearchInput.setTranslationX(0f);
-        }
-        if (!todoPillQuery.isEmpty()) {
-            todoPillQuery = "";
-            if (webView != null) {
-                webView.evaluateJavascript(
-                        "window.todoSetSearch && window.todoSetSearch('')", null);
-            }
-        }
-        if (todoPill != null) {
-            if (todoPillFilterButton != null) {
-                todoPillFilterButton.setVisibility(View.VISIBLE);
-                todoPillFilterButton.setAlpha(0f);
-            }
-            if (todoPillSortButton != null) {
-                todoPillSortButton.setVisibility(View.VISIBLE);
-                todoPillSortButton.setAlpha(0f);
-            }
-            if (todoPillAddButton != null) {
-                todoPillAddButton.setVisibility(loadedEditable
-                        ? View.VISIBLE : View.GONE);
-                todoPillAddButton.setAlpha(0f);
-            }
-            if (todoPillSearchButton != null) {
-                todoPillSearchButton.setImageResource(R.drawable.ic_search);
-                todoPillSearchButton.setContentDescription(
-                        getString(R.string.todo_pill_search_hint));
-                todoPillSearchButton.setPadding(dp(12), dp(12), dp(12), dp(12));
-            }
-            int currentWidth = todoPill.getWidth() > 0 ? todoPill.getWidth()
-                    : todoPill.getMeasuredWidth();
-            int targetWidth = todoPillCollapsedWidth > 0
-                    ? todoPillCollapsedWidth : dp(168);
-            animateTodoPillWidth(currentWidth, targetWidth, false, () -> {
-                if (todoPillSearchInput != null) {
-                    todoPillSearchInput.setVisibility(View.GONE);
-                    todoPillSearchInput.setAlpha(1f);
-                    todoPillSearchInput.setTranslationX(0f);
-                }
-                if (todoPillFilterButton != null) todoPillFilterButton.setAlpha(1f);
-                if (todoPillSortButton != null) todoPillSortButton.setAlpha(1f);
-                if (todoPillAddButton != null) todoPillAddButton.setAlpha(1f);
-            });
-            todoPill.removeCallbacks(todoPillImeStopRunnable);
-            todoPill.postDelayed(todoPillImeStopRunnable, 450L);
-        }
-    }
-
-    private void updateTodoPillVisibility() {
-        if (todoPillOverlay == null) return;
-        boolean show = kind == Kind.TODO && isPreviewActive() && webView != null
-                && webView.getVisibility() == View.VISIBLE && !todoSubpageOpen && !loading;
-        if (!show) {
-            todoPillOverlay.setVisibility(View.GONE);
-            if (todoPillSearchActive) closeTodoPillSearch();
-            return;
-        }
-        todoPillOverlay.setVisibility(View.VISIBLE);
-        if (todoPillSearchActive) {
-            if (todoPillFilterButton != null) todoPillFilterButton.setVisibility(View.GONE);
-            if (todoPillSortButton != null) todoPillSortButton.setVisibility(View.GONE);
-            if (todoPillAddButton != null) todoPillAddButton.setVisibility(View.GONE);
-            if (todoPillSearchInput != null) {
-                todoPillSearchInput.setVisibility(View.VISIBLE);
-            }
-            if (todoPillSearchButton != null) {
-                todoPillSearchButton.setImageResource(R.drawable.ic_close);
-                todoPillSearchButton.setContentDescription(getString(R.string.search_close));
-            }
-        } else {
-            if (todoPillFilterButton != null) {
-                todoPillFilterButton.setVisibility(View.VISIBLE);
-            }
-            if (todoPillSortButton != null) {
-                todoPillSortButton.setVisibility(View.VISIBLE);
-            }
-            if (todoPillAddButton != null) {
-                todoPillAddButton.setVisibility(loadedEditable
-                        ? View.VISIBLE : View.GONE);
-            }
-            if (todoPillSearchInput != null) {
-                todoPillSearchInput.setVisibility(View.GONE);
-            }
-            if (todoPillSearchButton != null) {
-                todoPillSearchButton.setImageResource(R.drawable.ic_search);
-                todoPillSearchButton.setContentDescription(
-                        getString(R.string.todo_pill_search_hint));
-            }
         }
     }
 
@@ -11072,28 +7339,12 @@ public class ViewerActivity extends Activity {
         @JavascriptInterface
         public void page(boolean open) {
             cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> {
-                todoSubpageOpen = open;
-                updateTodoPillVisibility();
-            });
+            runOnUiThread(() -> todoDocumentController.setSubpageOpen(open));
         }
 
         @JavascriptInterface
         public void composer(boolean open) {
-            runOnUiThread(() -> {
-                if (todoComposerOpen == open) return;
-                todoComposerOpen = open;
-                cancelPendingTodoImeClose();
-                if (open) {
-                    todoComposerCloseAfterImeAnimation = false;
-                    todoComposerCloseAnimationRequested = false;
-                    startTodoComposerImeTracking();
-                } else {
-                    cancelPendingTodoBackClose();
-                    finishTodoComposerImeTracking();
-                }
-                AppLog.log("TODO", "composer state open=" + open);
-            });
+            runOnUiThread(() -> todoDocumentController.setComposerOpen(open));
         }
 
         @JavascriptInterface
@@ -11104,20 +7355,20 @@ public class ViewerActivity extends Activity {
         @JavascriptInterface
         public void cardMenu(int line, boolean completed, String dueDate) {
             cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> showTodoCardMenu(line, completed, dueDate));
+            runOnUiThread(() -> todoDocumentController.showCardMenu(line, completed, dueDate));
         }
 
         @JavascriptInterface
         public void pickDate(String key, String current) {
             cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> showTodoDatePicker(key, current));
+            runOnUiThread(() -> todoDocumentController.showDatePicker(key, current));
         }
 
         @JavascriptInterface
         public void focusInput() {
             cancelPendingToolbarTapToggle();
             AppLog.log("TODO", "composer focusInput bridge");
-            runOnUiThread(ViewerActivity.this::focusTodoComposerInput);
+            runOnUiThread(todoDocumentController::focusInput);
         }
 
         @JavascriptInterface
@@ -11125,153 +7376,9 @@ public class ViewerActivity extends Activity {
             AppLog.log("TODO", "composer hideInput bridge");
             runOnUiThread(() -> {
                 if (destroyed || webView == null) return;
-                hideSoftwareKeyboard();
+                todoDocumentController.hideKeyboard();
             });
         }
-    }
-
-    private void focusTodoComposerInput() {
-        cancelPendingToolbarTapToggle();
-        if (destroyed || isFinishing() || webView == null) return;
-        AppLog.log("TODO", "composer native focus request");
-        if (getWindow() != null) {
-            getWindow().setSoftInputMode(
-                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                            | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-        }
-        Runnable attempt = () -> {
-            if (destroyed || isFinishing() || webView == null) return;
-            AppLog.log("TODO", "composer native focus attempt focused="
-                    + webView.hasWindowFocus() + " h=" + webView.getHeight());
-            webView.evaluateJavascript(
-                    "window.todoFocusComposer && window.todoFocusComposer()", null);
-            webView.requestFocus();
-            try {
-                InputMethodManager imm = (InputMethodManager) getSystemService(
-                        INPUT_METHOD_SERVICE);
-                if (imm != null) {
-                    imm.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT);
-                }
-            } catch (Exception ignored) {
-                // Showing the keyboard is best effort.
-            }
-        };
-        webView.post(attempt);
-        webView.postDelayed(attempt, 140L);
-    }
-
-    private interface TodoDatePickedListener {
-        void onPicked(String date);
-    }
-
-    private void showTodoCardMenu(final int line, boolean completed, final String dueDate) {
-        cancelPendingToolbarTapToggle();
-        if (destroyed || isFinishing()) return;
-        List<IconMenu.Item> actions = new ArrayList<>();
-        actions.add(new IconMenu.Item(getString(R.string.edit), R.drawable.ic_edit,
-                R.color.text_secondary,
-                () -> sendTodoCardMenuAction(line, "edit", null)));
-        actions.add(new IconMenu.Item(
-                getString(completed ? R.string.todo_card_restore
-                        : R.string.todo_card_complete),
-                completed ? R.drawable.ic_undo : R.drawable.ic_canvas_done,
-                R.color.accent,
-                () -> sendTodoCardMenuAction(line, "toggle", null)));
-        actions.add(new IconMenu.Item(getString(R.string.todo_card_move_day),
-                R.drawable.ic_calendar, R.color.text_secondary,
-                () -> showTodoDateDialog(dueDate, date ->
-                        sendTodoCardMenuAction(line, "due", date))));
-        actions.add(new IconMenu.Item(getString(R.string.notes_delete),
-                R.drawable.ic_delete, R.color.danger,
-                () -> sendTodoCardMenuAction(line, "delete", null)));
-        IconMenu.showActions(this, null, actions);
-    }
-
-    private void sendTodoCardMenuAction(int line, String action, String value) {
-        if (destroyed || webView == null) return;
-        String valueJson = value == null ? "null" : JSONObject.quote(value);
-        webView.evaluateJavascript(
-                "window.todoCardMenuAction && window.todoCardMenuAction("
-                        + line + "," + JSONObject.quote(action) + ","
-                        + valueJson + ")", null);
-    }
-
-    private void showTodoDatePicker(final String key, final String current) {
-        cancelPendingToolbarTapToggle();
-        showTodoDateDialog(current, date -> sendTodoDatePicked(key, date));
-    }
-
-    private void showTodoDateDialog(final String current,
-                                    final TodoDatePickedListener listener) {
-        if (destroyed || isFinishing() || webView == null) return;
-        Calendar now = Calendar.getInstance();
-        int year = now.get(Calendar.YEAR);
-        int month = now.get(Calendar.MONTH) + 1;
-        int day = now.get(Calendar.DAY_OF_MONTH);
-        if (current != null && current.matches("\\d{4}-\\d{2}-\\d{2}")) {
-            try {
-                year = Integer.parseInt(current.substring(0, 4));
-                month = Integer.parseInt(current.substring(5, 7));
-                day = Integer.parseInt(current.substring(8, 10));
-            } catch (Exception ignored) {
-                // Keep today's date.
-            }
-        }
-        final DrumDateTimePicker picker = new DrumDateTimePicker(this);
-        picker.setDateOnly(true);
-        picker.setDateTime(year, month, day, false, 0, 0);
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(20), dp(16), dp(20), 0);
-        container.addView(picker, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.todo_pick_date)
-                .setView(container)
-                .setPositiveButton(android.R.string.ok, (d, which) -> {
-                    String date = String.format(Locale.US, "%04d-%02d-%02d",
-                            picker.getYear(), picker.getMonth(), picker.getDay());
-                    if (listener != null) listener.onPicked(date);
-                })
-                .setNegativeButton(android.R.string.cancel, (d, which) -> {
-                    if (listener != null) listener.onPicked(null);
-                })
-                .setNeutralButton(R.string.todo_clear_date, (d, which) -> {
-                    if (listener != null) listener.onPicked("");
-                })
-                .create();
-        try {
-            InputMethodManager imm = (InputMethodManager) getSystemService(
-                    INPUT_METHOD_SERVICE);
-            if (imm != null && webView != null) {
-                imm.hideSoftInputFromWindow(webView.getWindowToken(), 0);
-            }
-        } catch (Exception ignored) {
-            // The keyboard may already be hidden.
-        }
-        dialog.show();
-    }
-
-    private void sendTodoDatePicked(String key, String date) {
-        if (destroyed || webView == null) return;
-        String keyJson = JSONObject.quote(key == null ? "" : key);
-        String dateJson = date == null ? "null" : JSONObject.quote(date);
-        webView.evaluateJavascript("window.todoOnDatePicked && window.todoOnDatePicked("
-                + keyJson + "," + dateJson + ")", null);
-        webView.postDelayed(() -> {
-            if (destroyed || webView == null) return;
-            webView.requestFocus();
-            try {
-                InputMethodManager imm = (InputMethodManager) getSystemService(
-                        INPUT_METHOD_SERVICE);
-                if (imm != null) {
-                    imm.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT);
-                }
-            } catch (Exception ignored) {
-                // Restoring the keyboard is best effort.
-            }
-        }, 100L);
     }
 
     private boolean canWriteDocument(Uri target) {
@@ -11321,7 +7428,7 @@ public class ViewerActivity extends Activity {
         previewText = text;
         applyEditorHighlight(makeHighlightedText(language, text));
         updateEditorControls();
-        refreshSearchIfVisible();
+        searchController.refreshIfVisible();
         if (hasWritePermission() && !restoredConflict) {
             if (!saving) save(false);
         } else if (!saving) {
@@ -11356,7 +7463,7 @@ public class ViewerActivity extends Activity {
         char replacement = checked ? 'x' : ' ';
         editable.replace(offset, offset + 1, String.valueOf(replacement));
         previewText = editable.toString();
-        hasExternalReferences = containsExternalReferences(previewText);
+        hasExternalReferences = ExternalReferences.contains(previewText);
         if (previewHtml != null) {
             previewHtml = PreviewHtml.markdown(previewText, darkTheme, loadedEditable,
                     allowExternalResources);
@@ -11461,235 +7568,26 @@ public class ViewerActivity extends Activity {
         return false;
     }
 
-    private interface SnapshotCallback {
-        void onSnapshot(ImageView snapshot);
-    }
-
-    private ImageView buildSnapshotView(Bitmap bitmap) {
-        if (bitmap == null) return null;
-        ImageView snapshot = new ImageView(this);
-        snapshot.setImageBitmap(bitmap);
-        snapshot.setScaleType(ImageView.ScaleType.FIT_XY);
-        snapshot.setClickable(true);
-        snapshot.setFocusable(false);
-        transitionSnapshotBitmap = bitmap;
-        return snapshot;
-    }
-
-    private ImageView captureSoftwareSnapshot() {
-        if (screenRoot == null) return null;
-        int width = screenRoot.getWidth();
-        int height = screenRoot.getHeight();
-        if (width <= 0 || height <= 0) return null;
-        try {
-            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
-            screenRoot.draw(canvas);
-            return buildSnapshotView(bitmap);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private void captureScreenSnapshotAsync(final SnapshotCallback callback) {
-        if (screenRoot == null) {
-            callback.onSnapshot(null);
-            return;
-        }
-        int width = screenRoot.getWidth();
-        int height = screenRoot.getHeight();
-        if (width <= 0 || height <= 0) {
-            callback.onSnapshot(null);
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            final Bitmap bitmap;
-            try {
-                bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-            } catch (Throwable ignored) {
-                callback.onSnapshot(captureSoftwareSnapshot());
-                return;
-            }
-            final int token = ++transitionToken;
-            int[] location = new int[2];
-            screenRoot.getLocationInWindow(location);
-            Rect source = new Rect(location[0], location[1],
-                    location[0] + width, location[1] + height);
-            try {
-                PixelCopy.request(getWindow(), source, bitmap, result -> {
-                    if (destroyed || token != transitionToken) {
-                        if (!bitmap.isRecycled()) bitmap.recycle();
-                        return;
-                    }
-                    if (result == PixelCopy.SUCCESS) {
-                        callback.onSnapshot(buildSnapshotView(bitmap));
-                    } else {
-                        if (!bitmap.isRecycled()) bitmap.recycle();
-                        callback.onSnapshot(captureSoftwareSnapshot());
-                    }
-                }, new Handler(Looper.getMainLooper()));
-                return;
-            } catch (Throwable ignored) {
-                if (!bitmap.isRecycled()) bitmap.recycle();
-            }
-        }
-        callback.onSnapshot(captureSoftwareSnapshot());
-    }
-
     private void runForwardNavigation(final Runnable navigation) {
-        transitionAnimating = true;
-        captureScreenSnapshotAsync(snapshot -> {
-            if (destroyed) {
-                recycleSnapshot(snapshot);
-                return;
-            }
-            transitionAnimating = false;
-            if (snapshot != null) prepareForwardTransition(snapshot);
-            navigation.run();
-            if (snapshot != null) startForwardTransition(snapshot);
-        });
+        screenTransition.runForward(navigation);
     }
 
     private void runBackNavigation(final Runnable navigation) {
-        transitionAnimating = true;
-        captureScreenSnapshotAsync(snapshot -> {
-            if (destroyed) {
-                recycleSnapshot(snapshot);
-                return;
-            }
-            transitionAnimating = false;
-            if (snapshot != null) prepareBackTransition(snapshot);
-            navigation.run();
-            if (snapshot != null) startBackTransition(snapshot);
-        });
-    }
-
-    private void recycleSnapshot(ImageView snapshot) {
-        if (snapshot != null && snapshot == transitionSnapshotView) {
-            finishScreenTransition();
-        } else if (transitionSnapshotBitmap != null) {
-            if (!transitionSnapshotBitmap.isRecycled()) transitionSnapshotBitmap.recycle();
-            transitionSnapshotBitmap = null;
-        }
-        if (snapshot != null) snapshot.setImageDrawable(null);
-        transitionAnimating = false;
-    }
-
-    private void prepareForwardTransition(ImageView snapshot) {
-        if (screenRoot == null || snapshot == null) return;
-        if (!(screenRoot.getParent() instanceof ViewGroup)) return;
-        ViewGroup parent = (ViewGroup) screenRoot.getParent();
-        transitionSnapshotView = snapshot;
-        parent.addView(snapshot, parent.indexOfChild(screenRoot),
-                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT));
-        transitionAnimating = true;
-        screenRoot.setTranslationY(screenRoot.getHeight());
-    }
-
-    private void startForwardTransition(final ImageView snapshot) {
-        if (snapshot == null || screenRoot == null) return;
-        int height = screenRoot.getHeight();
-        if (height <= 0) {
-            finishScreenTransition();
-            return;
-        }
-        final ValueAnimator animator = ValueAnimator.ofFloat(height, 0f);
-        animator.setDuration(320L);
-        animator.setInterpolator(new DecelerateInterpolator());
-        animator.addUpdateListener(animation -> {
-            if (screenRoot != null) {
-                screenRoot.setTranslationY((Float) animation.getAnimatedValue());
-            }
-        });
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (transitionAnimator != animator) return;
-                transitionAnimator = null;
-                finishScreenTransition();
-            }
-        });
-        transitionAnimator = animator;
-        animator.start();
-    }
-
-    private void prepareBackTransition(ImageView snapshot) {
-        if (screenRoot == null || snapshot == null) return;
-        if (!(screenRoot.getParent() instanceof ViewGroup)) return;
-        ViewGroup parent = (ViewGroup) screenRoot.getParent();
-        transitionSnapshotView = snapshot;
-        snapshot.setTranslationY(0f);
-        parent.addView(snapshot, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        transitionAnimating = true;
-    }
-
-    private void startBackTransition(final ImageView snapshot) {
-        if (snapshot == null || screenRoot == null) return;
-        int height = screenRoot.getHeight();
-        if (height <= 0) {
-            finishScreenTransition();
-            return;
-        }
-        final ValueAnimator animator = ValueAnimator.ofFloat(0f, height);
-        animator.setDuration(280L);
-        animator.setInterpolator(new DecelerateInterpolator());
-        animator.addUpdateListener(animation -> snapshot.setTranslationY(
-                (Float) animation.getAnimatedValue()));
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (transitionAnimator != animator) return;
-                transitionAnimator = null;
-                finishScreenTransition();
-            }
-        });
-        transitionAnimator = animator;
-        animator.start();
-    }
-
-    private void finishScreenTransition() {
-        View snapshot = transitionSnapshotView;
-        transitionSnapshotView = null;
-        if (snapshot != null && snapshot.getParent() instanceof ViewGroup) {
-            ((ViewGroup) snapshot.getParent()).removeView(snapshot);
-        }
-        if (snapshot instanceof ImageView) {
-            ((ImageView) snapshot).setImageDrawable(null);
-        }
-        Bitmap bitmap = transitionSnapshotBitmap;
-        transitionSnapshotBitmap = null;
-        if (bitmap != null && !bitmap.isRecycled()) {
-            bitmap.recycle();
-        }
-        if (screenRoot != null) {
-            screenRoot.setTranslationX(0f);
-            screenRoot.setTranslationY(0f);
-        }
-        transitionAnimating = false;
+        screenTransition.runBack(navigation);
     }
 
     private void cancelScreenTransition() {
-        transitionToken++;
-        ValueAnimator animator = transitionAnimator;
-        transitionAnimator = null;
-        if (animator != null) animator.cancel();
-        if (transitionSnapshotView != null || transitionSnapshotBitmap != null) {
-            finishScreenTransition();
-        }
-        if (screenRoot != null) {
-            screenRoot.setTranslationX(0f);
-            screenRoot.setTranslationY(0f);
-        }
-        transitionAnimating = false;
+        if (screenTransition != null) screenTransition.cancel();
+    }
+
+    private boolean isTransitionAnimating() {
+        return screenTransition != null && screenTransition.isAnimating();
     }
 
     private void openLinkedLocalDocument(final File file, final File root) {
-        if (saving || loading || transitionAnimating) return;
+        if (saving || loading || isTransitionAnimating()) return;
         Runnable navigate = () -> {
-            if (saving || loading || transitionAnimating) return;
+            if (saving || loading || isTransitionAnimating()) return;
             runForwardNavigation(() -> {
                 String targetKey = documentKeyForFile(file);
                 saveReadingPosition();
@@ -11863,10 +7761,9 @@ public class ViewerActivity extends Activity {
         loadToken++;
         loading = false;
         clearDocumentWatch();
-        closeImagePreview();
-        if (isSearchVisible()) closeSearch();
-        todoSubpageOpen = false;
-        todoComposerOpen = false;
+        imagePreviewController.close();
+        if (searchController.isVisible()) searchController.close();
+        todoDocumentController.clearPageFlags();
         if (historyEntry != null) {
             pendingRestore = historyEntry;
             uri = historyEntry.uri;
@@ -11888,7 +7785,7 @@ public class ViewerActivity extends Activity {
         restoredSourceHash = null;
         restoredConflict = false;
         loadedFallbackCopy = null;
-        allowExternalResources = isExternalResourcesPersisted();
+        allowExternalResources = externalResourcesController.isPersisted();
         pendingCachedRestore = cached;
         pendingCachedEditingMode = cached.editing;
         webDocumentTopFreeSpacePx = cached.webTopFreeSpacePx;
@@ -11923,43 +7820,6 @@ public class ViewerActivity extends Activity {
                 relatedDirHint, scrollX, scrollY, mode);
     }
 
-    private static String serializeReloadPosition(ReloadPosition position) {
-        if (position == null || position.fallback == null) return null;
-        try {
-            JSONObject object = new JSONObject();
-            object.put("mode", position.fallback.mode);
-            object.put("x", position.fallback.x);
-            object.put("y", position.fallback.y);
-            object.put("snippet", position.textSnippet == null ? "" : position.textSnippet);
-            object.put("oldOffset", position.oldTextOffset);
-            object.put("oldLength", position.oldTextLength);
-            object.put("lineDelta", position.lineDelta);
-            object.put("webAnchor", position.webAnchorJson == null ? "" : position.webAnchorJson);
-            return object.toString();
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private static ReloadPosition parseReloadPosition(String json) {
-        if (json == null || json.isEmpty()) return null;
-        try {
-            JSONObject object = new JSONObject(json);
-            ScrollState state = new ScrollState(object.optInt("mode", 0),
-                    object.optInt("x", 0), object.optInt("y", 0));
-            String snippet = object.optString("snippet", "");
-            String webAnchor = object.optString("webAnchor", "");
-            return new ReloadPosition(state,
-                    snippet.isEmpty() ? null : snippet,
-                    object.optInt("oldOffset", 0),
-                    object.optInt("oldLength", 0),
-                    object.optInt("lineDelta", 0),
-                    webAnchor.isEmpty() ? null : webAnchor);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
     private void saveReadingPosition() {
         if (loaded == null || loading || destroyed) return;
         String key = currentCommentKey();
@@ -11979,7 +7839,7 @@ public class ViewerActivity extends Activity {
         }
         ReloadPosition position = captureReloadPosition(fallback, null);
         if (position == null) return;
-        String data = serializeReloadPosition(position);
+        String data = ReloadPositionCodec.serialize(position);
         if (data != null) CommentStore.saveDocumentPosition(this, key, data);
         if (kind == Kind.EPUB) {
             AppLog.log("EPUB", "save fallback key=" + key
@@ -12001,23 +7861,23 @@ public class ViewerActivity extends Activity {
             final ObservableWebView saveView = webView;
             try {
                 saveView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
-                    String anchor = decodeEvaluateString(value);
+                    String anchor = DocumentSupport.decodeEvaluateString(value);
                     if (epubSave) {
                         AppLog.log("EPUB", "save anchor capture token=" + saveToken
                                 + "/" + loadToken + " kindNow=" + kind
                                 + " currentView=" + (webView == saveView)
                                 + " key=" + savedKey
                                 + " savedKeyNow=" + currentCommentKey()
-                                + " anchor=" + summarizeWebAnchor(anchor));
+                                + " anchor=" + DocumentSupport.summarizeWebAnchor(anchor));
                     }
                     if (anchor == null) return;
-                    String updated = serializeReloadPosition(base.withWebAnchor(anchor));
+                    String updated = ReloadPositionCodec.serialize(base.withWebAnchor(anchor));
                     if (updated != null) {
                         CommentStore.saveDocumentPosition(
                                 getApplicationContext(), savedKey, updated);
                         if (epubSave) {
                             AppLog.log("EPUB", "save anchor written key=" + savedKey
-                                    + " anchor=" + summarizeWebAnchor(anchor));
+                                    + " anchor=" + DocumentSupport.summarizeWebAnchor(anchor));
                         }
                     }
                 });
@@ -12034,7 +7894,7 @@ public class ViewerActivity extends Activity {
         String key = currentCommentKey();
         if (key == null) return;
         String rawSaved = CommentStore.loadDocumentPosition(this, key);
-        ReloadPosition saved = parseReloadPosition(rawSaved);
+        ReloadPosition saved = ReloadPositionCodec.parse(rawSaved);
         boolean epub = kind == Kind.EPUB;
         if (epub) {
             AppLog.log("EPUB", "restore lookup key=" + key
@@ -12069,7 +7929,7 @@ public class ViewerActivity extends Activity {
             }
         }
         if (kind == Kind.PDF && currentMode == 1) {
-            int targetPage = pdfPageFromWebAnchor(saved.webAnchorJson);
+            int targetPage = DocumentSupport.pdfPageFromWebAnchor(saved.webAnchorJson);
             if (targetPage > 0) prewarmPdfPage(targetPage);
         }
         if (state.y > dp(2)) {
@@ -12086,7 +7946,7 @@ public class ViewerActivity extends Activity {
                     + " previewLoaded=" + previewLoaded
                     + " previewPageReady=" + previewPageReady
                     + " web=" + (webView != null)
-                    + " anchor=" + summarizeWebAnchor(saved.webAnchorJson));
+                    + " anchor=" + DocumentSupport.summarizeWebAnchor(saved.webAnchorJson));
         }
         if (currentMode == 1) {
             if (saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty()) {
@@ -12275,7 +8135,7 @@ public class ViewerActivity extends Activity {
                 AppLog.log("EPUB", "anchor skipped web=" + (webView != null)
                         + " position=" + (position != null)
                         + " anchor=" + (position == null ? "none"
-                        : summarizeWebAnchor(position.webAnchorJson)));
+                        : DocumentSupport.summarizeWebAnchor(position.webAnchorJson)));
             }
             if (position != null) restoreScrollState(position.fallback, smooth);
             return;
@@ -12292,7 +8152,7 @@ public class ViewerActivity extends Activity {
                     + " previewPageReady=" + previewPageReady
                     + " commentsReady=" + previewCommentsReady
                     + " commentsScriptReady=" + previewCommentsScriptReady
-                    + " anchor=" + summarizeWebAnchor(position.webAnchorJson));
+                    + " anchor=" + DocumentSupport.summarizeWebAnchor(position.webAnchorJson));
             if (previewLoaded && previewPageReady && previewCommentsReady
                     && previewCommentsScriptReady) {
                 final ObservableWebView target = webView;
@@ -12420,7 +8280,7 @@ public class ViewerActivity extends Activity {
         if (layout == null || content == null) return position.fallback.y;
         int targetY = -1;
         if (position.textSnippet != null && !position.textSnippet.isEmpty()) {
-            int newOffset = findReloadTextMatch(content.toString(), position.textSnippet,
+            int newOffset = ReloadPositionCodec.findReloadTextMatch(content.toString(), position.textSnippet,
                     position.oldTextOffset, position.oldTextLength);
             if (newOffset >= 0) {
                 int safeOffset = Math.min(newOffset, Math.max(0, content.length() - 1));
@@ -12453,78 +8313,6 @@ public class ViewerActivity extends Activity {
         applyRestoreScroll(mode, position.fallback.x, targetY);
     }
 
-    private static int findReloadTextMatch(String newText, String snippet,
-                                           int oldOffset, int oldLength) {
-        if (newText == null || snippet == null || snippet.isEmpty()) return -1;
-        double expected = oldLength > 0
-                ? oldOffset * (double) newText.length() / oldLength : oldOffset;
-        int found = findTextOccurrence(newText, snippet, expected);
-        if (found >= 0) return found;
-        String lowerNew = newText.toLowerCase(Locale.ROOT);
-        String lowerNeedle = snippet.toLowerCase(Locale.ROOT);
-        if (lowerNew.length() == newText.length()
-                && lowerNeedle.length() == snippet.length()) {
-            found = findTextOccurrence(lowerNew, lowerNeedle, expected);
-            if (found >= 0) return found;
-        }
-        if (snippet.length() > 16) {
-            String prefix = snippet.substring(0, Math.min(48, snippet.length()));
-            found = findTextOccurrence(newText, prefix, expected);
-            if (found >= 0) return found;
-        }
-        return -1;
-    }
-
-    private static int findSelectionStartOffset(String source, String quote,
-                                                int occurrence, double ratio) {
-        if (source == null || quote == null || quote.isEmpty()) return -1;
-        List<Integer> matches = new ArrayList<>();
-        int from = 0;
-        while (matches.size() < 5000) {
-            int index = source.indexOf(quote, from);
-            if (index < 0) break;
-            matches.add(index);
-            from = index + Math.max(1, quote.length());
-        }
-        if (matches.isEmpty()) return -1;
-        int chosen = Math.max(0, Math.min(matches.size() - 1, occurrence));
-        if (ratio >= 0d && ratio <= 1d) {
-            double expected = ratio * source.length();
-            int chosenPosition = matches.get(chosen);
-            double tolerance = Math.max(256d, source.length() * 0.15d);
-            if (Math.abs(chosenPosition - expected) > tolerance) {
-                double bestDistance = Double.MAX_VALUE;
-                for (int i = 0; i < matches.size(); i++) {
-                    double distance = Math.abs(matches.get(i) - expected);
-                    if (distance < bestDistance) {
-                        bestDistance = distance;
-                        chosen = i;
-                    }
-                }
-            }
-        }
-        return matches.get(chosen);
-    }
-
-    private static int findTextOccurrence(String text, String needle, double expected) {
-        int best = -1;
-        double bestDistance = Double.MAX_VALUE;
-        int from = 0;
-        int matches = 0;
-        while (from <= text.length() - needle.length()) {
-            int index = text.indexOf(needle, from);
-            if (index < 0) break;
-            double distance = Math.abs(index - expected);
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                best = index;
-            }
-            from = index + Math.max(1, needle.length());
-            if (++matches >= 100) break;
-        }
-        return best;
-    }
-
     private void applyPendingWebScroll() {
         if (!pendingWebScroll || webView == null || loaded == null) return;
         if (kind == Kind.EPUB) {
@@ -12551,7 +8339,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void navigateBackInHistory() {
-        if (history.isEmpty() || transitionAnimating) return;
+        if (history.isEmpty() || isTransitionAnimating()) return;
         HistoryEntry entry = history.remove(history.size() - 1);
         String targetKey = historyEntryKey(entry);
         saveReadingPosition();
@@ -12574,7 +8362,7 @@ public class ViewerActivity extends Activity {
             restoredSourceHash = null;
             restoredConflict = false;
             editing = false;
-            allowExternalResources = isExternalResourcesPersisted();
+            allowExternalResources = externalResourcesController.isPersisted();
             resetHeader();
             loadFile();
         });
@@ -12591,7 +8379,7 @@ public class ViewerActivity extends Activity {
         restoredConflict = false;
         displayName = file.getName();
         allowMarkdownPreview = true;
-        allowExternalResources = isExternalResourcesPersisted();
+        allowExternalResources = externalResourcesController.isPersisted();
         resetHeader();
         loadFile();
     }
@@ -12705,28 +8493,20 @@ public class ViewerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (transitionAnimating) return;
-        if (imagePreviewWebView != null) {
-            closeImagePreview();
+        if (isTransitionAnimating()) return;
+        if (imagePreviewController.isShowing()) {
+            imagePreviewController.close();
             return;
         }
-        if (todoPillSearchActive) {
-            closeTodoPillSearch();
+        if (todoPillController != null && todoPillController.isSearchActive()) {
+            todoPillController.closeSearch();
             return;
         }
-        if (isSearchVisible()) {
-            closeSearch();
+        if (searchController.isVisible()) {
+            searchController.close();
             return;
         }
-        if ((todoComposerOpen || todoSubpageOpen) && kind == Kind.TODO
-                && isPreviewActive() && webView != null) {
-            AppLog.log("TODO", "back close composer=" + todoComposerOpen
-                    + " subpage=" + todoSubpageOpen + " ime=" + imeBottomInset);
-            if (todoComposerOpen && imeBottomInset > 0) {
-                waitForKeyboardHideThenCloseTodo("back");
-                return;
-            }
-            closeTodoComposerFromNative("back");
+        if (todoDocumentController.handleBackPressed()) {
             return;
         }
         if (!history.isEmpty()) {
@@ -12734,219 +8514,6 @@ public class ViewerActivity extends Activity {
             return;
         }
         confirmSaveChanges(super::onBackPressed);
-    }
-
-    private void closeTodoComposerOnImeHidden() {
-        if (destroyed || !todoComposerOpen || kind != Kind.TODO
-                || !isPreviewActive() || webView == null) {
-            return;
-        }
-        final boolean pending = todoBackClosePending;
-        cancelPendingTodoBackClose();
-        todoComposerCloseAfterImeAnimation = true;
-        AppLog.log("TODO", "ime hidden wait animation pending=" + pending
-                + " ime=" + imeBottomInset + " animationRequested="
-                + todoComposerCloseAnimationRequested);
-        startTodoComposerAnimatedClose("ime-hidden", 300);
-    }
-
-    private void startTodoComposerAnimatedClose(String source, long durationMs) {
-        if (destroyed || !todoComposerOpen || webView == null) return;
-        if (todoComposerCloseAnimationRequested) return;
-        todoComposerCloseAnimationRequested = true;
-        final long duration = Math.max(80L, Math.min(600L, durationMs));
-        AppLog.log("TODO", "composer close animation start source=" + source
-                + " duration=" + duration + " ime=" + imeBottomInset);
-        webView.evaluateJavascript(
-                "window.todoCloseComposerAnimated && "
-                        + "window.todoCloseComposerAnimated('back',"
-                        + duration + ")", null);
-        final ObservableWebView target = webView;
-        cancelPendingTodoImeClose();
-        Runnable fallback = () -> {
-            if (destroyed || webView != target || !todoComposerOpen
-                    || kind != Kind.TODO || !isPreviewActive()) {
-                return;
-            }
-            todoImeCloseRunnable = null;
-            AppLog.log("TODO", "composer animated close fallback source=" + source
-                    + " ime=" + imeBottomInset);
-            if (webView != null) {
-                webView.evaluateJavascript(
-                        "window.todoForceCloseComposer && "
-                                + "window.todoForceCloseComposer()", null);
-            }
-        };
-        todoImeCloseRunnable = fallback;
-        target.postDelayed(fallback, duration + 400L);
-    }
-
-    private void scheduleTodoComposerImeCloseFallback(String source, long delayMs) {
-        if (destroyed || webView == null) return;
-        cancelPendingTodoImeClose();
-        final ObservableWebView target = webView;
-        AppLog.log("TODO", "composer schedule close fallback source=" + source
-                + " delay=" + delayMs + " ime=" + imeBottomInset
-                + " closeAfter=" + todoComposerCloseAfterImeAnimation);
-        Runnable close = () -> {
-            if (destroyed || webView != target || !todoComposerOpen
-                    || kind != Kind.TODO || !isPreviewActive()) {
-                return;
-            }
-            todoImeCloseRunnable = null;
-            AppLog.log("TODO", "composer close fallback source=" + source
-                    + " ime=" + imeBottomInset);
-            closeTodoComposerFromNative(source);
-        };
-        todoImeCloseRunnable = close;
-        target.postDelayed(close, delayMs);
-    }
-
-    private void startTodoComposerImeTracking() {
-        if (screenRoot == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
-        if (todoComposerImeCallback == null) {
-            todoComposerImeCallback = new WindowInsetsAnimation.Callback(
-                    WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
-                private int samples;
-
-                @Override
-                public WindowInsetsAnimation.Bounds onStart(
-                        WindowInsetsAnimation animation,
-                        WindowInsetsAnimation.Bounds bounds) {
-                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
-                        samples = 0;
-                        AppLog.log("TODO", "composer ime anim start duration="
-                                + animation.getDurationMillis() + "ms"
-                                + " ime=" + imeBottomInset
-                                + " closeAfter=" + todoComposerCloseAfterImeAnimation
-                                + " requested=" + todoComposerCloseAnimationRequested);
-                        if (todoComposerOpen && imeBottomInset == 0) {
-                            todoComposerCloseAfterImeAnimation = true;
-                            startTodoComposerAnimatedClose("ime-animation-start",
-                                    animation.getDurationMillis());
-                        }
-                    }
-                    return bounds;
-                }
-
-                @Override
-                public WindowInsets onProgress(WindowInsets insets,
-                                               List<WindowInsetsAnimation> runningAnimations) {
-                    for (WindowInsetsAnimation animation : runningAnimations) {
-                        if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) continue;
-                        int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                        if (samples < 120 && (samples % 5 == 0)) {
-                            AppLog.log("TODO", "composer ime anim progress"
-                                    + " sample=" + samples
-                                    + " ime=" + ime
-                                    + " frac=" + String.format(Locale.US, "%.3f",
-                                    animation.getFraction())
-                                    + " interp=" + String.format(Locale.US, "%.3f",
-                                    animation.getInterpolatedFraction())
-                                    + " layoutIme=" + imeBottomInset);
-                        }
-                        samples++;
-                        break;
-                    }
-                    return insets;
-                }
-
-                @Override
-                public void onEnd(WindowInsetsAnimation animation) {
-                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
-                    boolean closeAfter = todoComposerCloseAfterImeAnimation;
-                    AppLog.log("TODO", "composer ime anim end samples=" + samples
-                            + " ime=" + imeBottomInset
-                            + " composer=" + todoComposerOpen
-                            + " closeAfter=" + closeAfter);
-                    if (todoComposerOpen && imeBottomInset == 0 && closeAfter) {
-                        AppLog.log("TODO", "composer ime animation finished"
-                                + " requested=" + todoComposerCloseAnimationRequested);
-                    }
-                }
-            };
-        }
-        screenRoot.setWindowInsetsAnimationCallback(todoComposerImeCallback);
-    }
-
-    private void finishTodoComposerImeTracking() {
-        todoComposerCloseAfterImeAnimation = false;
-        todoComposerCloseAnimationRequested = false;
-        if (screenRoot != null && todoComposerImeCallback != null
-                && !todoPillImeTracking) {
-            screenRoot.setWindowInsetsAnimationCallback(null);
-        }
-    }
-
-    private void cancelPendingTodoImeClose() {
-        if (webView != null && todoImeCloseRunnable != null) {
-            webView.removeCallbacks(todoImeCloseRunnable);
-        }
-        todoImeCloseRunnable = null;
-    }
-
-    private void closeTodoComposerFromNative(String source) {
-        if (destroyed || !isPreviewActive() || webView == null) return;
-        AppLog.log("TODO", source + " request close composer");
-        webView.evaluateJavascript(
-                "window.todoClosePage && window.todoClosePage()", null);
-    }
-
-    private void waitForKeyboardHideThenCloseTodo(String source) {
-        if (destroyed || webView == null) return;
-        cancelPendingTodoBackClose();
-        final ObservableWebView target = webView;
-        todoBackClosePending = true;
-        AppLog.log("TODO", source + " wait keyboard hide ime=" + imeBottomInset);
-        hideSoftwareKeyboard();
-        Runnable fallback = () -> {
-            if (destroyed || webView != target || !todoComposerOpen
-                    || !todoBackClosePending) {
-                return;
-            }
-            AppLog.log("TODO", source + " close fallback timeout");
-            todoBackClosePending = false;
-            todoBackCloseRunnable = null;
-            closeTodoComposerFromNative(source + "-fallback");
-        };
-        todoBackCloseRunnable = fallback;
-        target.postDelayed(fallback, 500L);
-    }
-
-    private void cancelPendingTodoBackClose() {
-        if (webView != null && todoBackCloseRunnable != null) {
-            webView.removeCallbacks(todoBackCloseRunnable);
-        }
-        todoBackCloseRunnable = null;
-        todoBackClosePending = false;
-    }
-
-    private boolean handleTodoPreImeBack() {
-        if (destroyed || kind != Kind.TODO || !isPreviewActive() || webView == null) {
-            return false;
-        }
-        if (!todoComposerOpen) return false;
-        AppLog.log("TODO", "pre-ime back composer=true subpage="
-                + todoSubpageOpen + " ime=" + imeBottomInset);
-        if (imeBottomInset > 0) {
-            waitForKeyboardHideThenCloseTodo("pre-ime-back");
-        } else {
-            closeTodoComposerFromNative("pre-ime-back");
-        }
-        return true;
-    }
-
-    private void hideSoftwareKeyboard() {
-        if (webView == null) return;
-        try {
-            InputMethodManager imm = (InputMethodManager) getSystemService(
-                    INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.hideSoftInputFromWindow(webView.getWindowToken(), 0);
-            }
-        } catch (Exception ignored) {
-            // Hiding the keyboard is best effort.
-        }
     }
 
     private void save(boolean saveAs) {
@@ -13114,7 +8681,7 @@ public class ViewerActivity extends Activity {
                         uri = target;
                         openedLocalFile = null;
                         resolvedDocumentFile = null;
-                        displayName = sanitizeDisplayName(Util.queryDisplayName(this, target));
+                        displayName = DocumentSupport.sanitizeDisplayName(Util.queryDisplayName(this, target));
                         restoredConflict = false;
                         if (!comments.isEmpty()) persistComments();
                         if (webView != null && kind == Kind.MARKDOWN) {
@@ -13279,165 +8846,6 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private String fontSettingsDocumentKey() {
-        String key = currentCommentKey();
-        return key == null || key.isEmpty() ? "default" : key;
-    }
-
-    private String documentFontKeyPrefix() {
-        return "doc:" + fontSettingsDocumentKey() + ":";
-    }
-
-    private static String normalizeFontFamily(String value) {
-        if ("sans".equals(value) || "serif".equals(value)
-                || "monospace".equals(value) || FONT_FAMILY_DEFAULT.equals(value)) {
-            return value;
-        }
-        return FONT_FAMILY_DEFAULT;
-    }
-
-    private static int clampFontSizeValue(int value) {
-        return Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, value));
-    }
-
-    private static int clampLineSpacingValue(int value) {
-        if (value <= 0) return 0;
-        return Math.max(MIN_LINE_SPACING, Math.min(MAX_LINE_SPACING, value));
-    }
-
-    private static int clampPageMarginValue(int value) {
-        if (value <= 0) return 0;
-        return Math.max(MIN_PAGE_MARGIN, Math.min(MAX_PAGE_MARGIN, value));
-    }
-
-    private void migrateFontSettingsIfNeeded(SharedPreferences prefs) {
-        if (prefs.getInt(KEY_FONT_SETTINGS_VERSION, 1) >= FONT_SETTINGS_VERSION) return;
-        SharedPreferences.Editor editor = prefs.edit();
-        editor.remove(KEY_FONT_FAMILY).remove(KEY_LINE_SPACING)
-                .remove(KEY_PAGE_MARGIN)
-                .putInt(KEY_FONT_SETTINGS_VERSION, FONT_SETTINGS_VERSION)
-                .apply();
-        SharedPreferences docPrefs = getSharedPreferences(FONT_PREFS, MODE_PRIVATE);
-        Map<String, ?> all = new HashMap<>(docPrefs.getAll());
-        SharedPreferences.Editor docEditor = null;
-        for (String key : all.keySet()) {
-            if (key != null && (key.endsWith(":" + DOC_LINE_SPACING)
-                    || key.endsWith(":" + DOC_PAGE_MARGIN))) {
-                if (docEditor == null) docEditor = docPrefs.edit();
-                docEditor.remove(key);
-            }
-        }
-        if (docEditor != null) docEditor.apply();
-    }
-
-    private void loadFontSettingsForCurrentMode() {
-        if (editing) {
-            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-            fontSize = clampFontSizeValue(prefs.getInt(KEY_FONT_SIZE, DEFAULT_FONT_SIZE));
-            fontFamily = FONT_FAMILY_DEFAULT;
-            lineSpacingPercent = DEFAULT_LINE_SPACING;
-            pageMarginDp = DEFAULT_PAGE_MARGIN;
-        } else {
-            SharedPreferences prefs = getSharedPreferences(FONT_PREFS, MODE_PRIVATE);
-            String prefix = kind == Kind.MARKDOWN
-                    ? MARKDOWN_FONT_PREFIX : documentFontKeyPrefix();
-            fontSize = clampFontSizeValue(
-                    prefs.getInt(prefix + DOC_FONT_SIZE, DEFAULT_FONT_SIZE));
-            fontFamily = normalizeFontFamily(defaultFontFamily(prefs, prefix));
-            lineSpacingPercent = clampLineSpacingValue(
-                    prefs.getInt(prefix + DOC_LINE_SPACING, DEFAULT_LINE_SPACING));
-            pageMarginDp = clampPageMarginValue(
-                    prefs.getInt(prefix + DOC_PAGE_MARGIN, DEFAULT_PAGE_MARGIN));
-        }
-    }
-
-    private String defaultFontFamily(SharedPreferences prefs, String prefix) {
-        String value = prefs.getString(prefix + DOC_FONT_FAMILY, FONT_FAMILY_DEFAULT);
-        return value == null ? FONT_FAMILY_DEFAULT : value;
-    }
-
-    private void saveFontSettings() {
-        int size = clampFontSizeValue(Math.round(fontSize));
-        if (editing) {
-            getSharedPreferences(PREFS, MODE_PRIVATE)
-                    .edit()
-                    .putInt(KEY_FONT_SIZE, size)
-                    .apply();
-        } else {
-            String prefix = kind == Kind.MARKDOWN
-                    ? MARKDOWN_FONT_PREFIX : documentFontKeyPrefix();
-            getSharedPreferences(FONT_PREFS, MODE_PRIVATE)
-                    .edit()
-                    .putInt(prefix + DOC_FONT_SIZE, size)
-                    .putString(prefix + DOC_FONT_FAMILY, fontFamily)
-                    .putInt(prefix + DOC_LINE_SPACING, lineSpacingPercent)
-                    .putInt(prefix + DOC_PAGE_MARGIN, pageMarginDp)
-                    .apply();
-        }
-    }
-
-    private ImageButton makeFontSettingsButton(int iconRes, int descriptionRes) {
-        ImageButton button = new ImageButton(this);
-        button.setImageResource(iconRes);
-        button.setColorFilter(color(R.color.text_primary));
-        button.setContentDescription(getString(descriptionRes));
-        android.util.TypedValue ripple = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(
-                android.R.attr.selectableItemBackgroundBorderless, ripple, true)
-                && ripple.resourceId != 0) {
-            button.setBackgroundResource(ripple.resourceId);
-        }
-        button.setPadding(dp(4), dp(10), dp(4), dp(10));
-        button.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        return button;
-    }
-
-    private ImageButton addFontSettingsButton(LinearLayout row, int iconRes,
-                                              int descriptionRes) {
-        ImageButton button = makeFontSettingsButton(iconRes, descriptionRes);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, dp(48), 1f);
-        row.addView(button, params);
-        return button;
-    }
-
-    private TextView makeFontSettingsTextButton(CharSequence text, Typeface typeface,
-                                                float sizeSp, int descriptionRes) {
-        TextView button = new TextView(this);
-        button.setText(text);
-        button.setTypeface(typeface);
-        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sizeSp);
-        button.setTextColor(color(R.color.text_primary));
-        button.setGravity(android.view.Gravity.CENTER);
-        button.setIncludeFontPadding(false);
-        button.setContentDescription(getString(descriptionRes));
-        android.util.TypedValue ripple = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(
-                android.R.attr.selectableItemBackgroundBorderless, ripple, true)
-                && ripple.resourceId != 0) {
-            button.setBackgroundResource(ripple.resourceId);
-        }
-        button.setClickable(true);
-        button.setFocusable(true);
-        return button;
-    }
-
-    private TextView addFontSettingsTextButton(LinearLayout row, CharSequence text,
-                                               Typeface typeface, float sizeSp,
-                                               int descriptionRes) {
-        TextView button = makeFontSettingsTextButton(text, typeface, sizeSp,
-                descriptionRes);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, dp(48), 1f);
-        row.addView(button, params);
-        return button;
-    }
-
-    private void addFontSettingsSpacer(LinearLayout row) {
-        View spacer = new View(this);
-        row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-    }
-
     private boolean supportsFontSettingsKind() {
         switch (kind) {
             case TEXT:
@@ -13454,190 +8862,6 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void showFontSettingsDialog() {
-        if (editing || !supportsFontSettingsKind()) return;
-        hideHeader();
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setBackgroundResource(R.drawable.dialog_background);
-        container.setPadding(0, dp(10), 0, dp(10));
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        addFontSettingsSpacer(row);
-
-        final String[] familyValues = {"sans", "serif", "monospace"};
-        final int[] familyDescriptions = {
-                R.string.font_family_sans, R.string.font_family_serif,
-                R.string.font_family_monospace
-        };
-        final Typeface[] familyTypefaces = {
-                Typeface.SANS_SERIF, Typeface.SERIF, monospaceTypeface()
-        };
-        LinearLayout familyGroup = new LinearLayout(this);
-        familyGroup.setOrientation(LinearLayout.HORIZONTAL);
-        familyGroup.setBackgroundResource(R.drawable.font_family_group_background);
-        familyGroup.setPadding(dp(4), dp(4), dp(4), dp(4));
-        LinearLayout.LayoutParams familyGroupParams =
-                new LinearLayout.LayoutParams(0, dp(36));
-        familyGroupParams.width = dp(28) * familyValues.length + dp(8);
-        row.addView(familyGroup, familyGroupParams);
-        addFontSettingsSpacer(row);
-
-        final TextView[] familyButtons = new TextView[familyValues.length];
-        for (int i = 0; i < familyValues.length; i++) {
-            TextView option = makeFontSettingsTextButton("Aa", familyTypefaces[i],
-                    15f, familyDescriptions[i]);
-            option.setBackground(null);
-            option.setPadding(0, 0, 0, 0);
-            LinearLayout.LayoutParams optionParams =
-                    new LinearLayout.LayoutParams(dp(28),
-                            ViewGroup.LayoutParams.MATCH_PARENT);
-            familyGroup.addView(option, optionParams);
-            familyButtons[i] = option;
-        }
-
-        final IconStepSliderView fontSizeControl = new IconStepSliderView(this);
-        fontSizeControl.setIconResource(R.drawable.ic_font_settings);
-        fontSizeControl.setRange(MIN_FONT_SIZE, MAX_FONT_SIZE, 1);
-        fontSizeControl.setValue(Math.round(fontSize));
-        fontSizeControl.setOnValueChangeListener(value -> {
-            fontSize = clampFontSizeValue(value);
-            saveFontSettings();
-            applyFontSettingsWithAnchor();
-        });
-        LinearLayout.LayoutParams fontSizeParams =
-                new LinearLayout.LayoutParams(dp(54), dp(48));
-        row.addView(fontSizeControl, fontSizeParams);
-        addFontSettingsSpacer(row);
-
-        final IconStepSliderView lineSpacingControl = new IconStepSliderView(this);
-        lineSpacingControl.setIconResource(R.drawable.ic_line_spacing_decrease);
-        lineSpacingControl.setContentDescription(
-                getString(R.string.font_line_spacing_label));
-        lineSpacingControl.setRange(MIN_LINE_SPACING, MAX_LINE_SPACING,
-                LINE_SPACING_STEP);
-        lineSpacingControl.setValue(lineSpacingPercent > 0
-                ? lineSpacingPercent : BASE_LINE_SPACING);
-        lineSpacingControl.setOnValueChangeListener(value -> {
-            lineSpacingPercent = clampLineSpacingValue(value);
-            saveFontSettings();
-            applyFontSettingsWithAnchor();
-        });
-        LinearLayout.LayoutParams lineParams =
-                new LinearLayout.LayoutParams(dp(54), dp(48));
-        row.addView(lineSpacingControl, lineParams);
-        addFontSettingsSpacer(row);
-
-        final IconStepSliderView marginControl = new IconStepSliderView(this);
-        marginControl.setIconResource(R.drawable.ic_margin_decrease);
-        marginControl.setContentDescription(getString(R.string.font_margin_label));
-        marginControl.setRange(MIN_PAGE_MARGIN, MAX_PAGE_MARGIN, PAGE_MARGIN_STEP);
-        marginControl.setValue(pageMarginDp > 0 ? pageMarginDp : BASE_PAGE_MARGIN);
-        marginControl.setOnValueChangeListener(value -> {
-            pageMarginDp = clampPageMarginValue(value);
-            saveFontSettings();
-            applyFontSettingsWithAnchor();
-        });
-        LinearLayout.LayoutParams marginParams =
-                new LinearLayout.LayoutParams(dp(54), dp(48));
-        row.addView(marginControl, marginParams);
-        addFontSettingsSpacer(row);
-
-        final View resetButton = new View(this);
-        resetButton.setBackgroundResource(R.drawable.reset_circle_background);
-        resetButton.setClickable(true);
-        resetButton.setFocusable(true);
-        resetButton.setContentDescription(getString(R.string.font_settings_reset));
-        LinearLayout.LayoutParams resetParams =
-                new LinearLayout.LayoutParams(dp(28), dp(28));
-        row.addView(resetButton, resetParams);
-        addFontSettingsSpacer(row);
-
-        container.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
-
-        final Runnable updateFontControls = new Runnable() {
-            @Override
-            public void run() {
-                fontSizeControl.setValue(Math.round(fontSize));
-                lineSpacingControl.setValue(lineSpacingPercent > 0
-                        ? lineSpacingPercent : BASE_LINE_SPACING);
-                marginControl.setValue(pageMarginDp > 0
-                        ? pageMarginDp : BASE_PAGE_MARGIN);
-
-                int activeFamily = -1;
-                for (int i = 0; i < familyValues.length; i++) {
-                    if (familyValues[i].equals(fontFamily)) activeFamily = i;
-                }
-                for (int i = 0; i < familyButtons.length; i++) {
-                    boolean selected = i == activeFamily;
-                    familyButtons[i].setTextColor(color(selected
-                            ? R.color.surface : R.color.text_secondary));
-                    familyButtons[i].setBackgroundResource(selected
-                            ? R.drawable.font_family_selected_background : 0);
-                }
-            }
-        };
-        for (int i = 0; i < familyButtons.length; i++) {
-            final int index = i;
-            familyButtons[i].setOnClickListener(v -> {
-                String value = familyValues[index];
-                if (value.equals(fontFamily)) return;
-                fontFamily = value;
-                saveFontSettings();
-                applyFontSettingsWithAnchor();
-                updateFontControls.run();
-            });
-        }
-        updateFontControls.run();
-        resetButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle(R.string.font_settings_reset)
-                .setMessage(R.string.font_settings_reset_message)
-                .setPositiveButton(R.string.font_settings_reset_action,
-                        (confirmDialog, which) -> {
-                            fontSize = DEFAULT_FONT_SIZE;
-                            fontFamily = FONT_FAMILY_DEFAULT;
-                            lineSpacingPercent = DEFAULT_LINE_SPACING;
-                            pageMarginDp = DEFAULT_PAGE_MARGIN;
-                            updateFontControls.run();
-                            saveFontSettings();
-                            applyFontSettingsWithAnchor();
-                        })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show());
-
-        dialog.setContentView(container);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
-                    Color.TRANSPARENT));
-            window.setGravity(android.view.Gravity.BOTTOM);
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setDimAmount(0.25f);
-        }
-        dialog.setCanceledOnTouchOutside(true);
-        dialog.setOnDismissListener(d -> {
-            if (!destroyed && !isFinishing()) showHeader();
-        });
-        dialog.show();
-        ButtonHints.install(dialog);
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            window.setGravity(android.view.Gravity.BOTTOM);
-        }
-        container.setTranslationY(dp(90));
-        container.animate()
-                .translationY(0f)
-                .setDuration(220L)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
-    }
-
     private boolean isOcrSupportedKind() {
         return kind == Kind.IMAGE || kind == Kind.COMIC;
     }
@@ -13647,29 +8871,6 @@ public class ViewerActivity extends Activity {
                 .getString(KEY_OCR_LANGUAGE, null);
         if (saved != null) return PaddleOcr.Language.fromCode(saved);
         return PaddleOcr.Language.AUTO;
-    }
-
-    private void resetOcrState() {
-        ocrGeneration++;
-        synchronized (ocrLock) {
-            ocrQueue.clear();
-            ocrQueuedPages.clear();
-        }
-        ocrDonePages.clear();
-        ocrLayerPayloads.clear();
-        ocrImagePayload = null;
-        ocrEnabled = false;
-        ocrLanguage = null;
-        ocrTargetKind = null;
-        ocrComicFiles = Collections.emptyList();
-        ocrImageBytes = null;
-        ocrImageFile = null;
-        ocrUiPage = 1;
-        ocrUiPrepare = 0;
-        ocrUiDetect = 0;
-        ocrUiRecognizeCurrent = 0;
-        ocrUiRecognizeTotal = 0;
-        ocrUiApply = 0;
     }
 
     private void showOcrLanguageDialog() {
@@ -13704,298 +8905,11 @@ public class ViewerActivity extends Activity {
                     () -> {
                         getSharedPreferences(PREFS, MODE_PRIVATE)
                                 .edit().putString(KEY_OCR_LANGUAGE, chosen.code).apply();
-                        startOcr(chosen);
+                        ocrController.start(chosen);
                     }));
         }
         IconMenu.showChoices(this, getString(R.string.ocr_language_title),
                 choices, checked);
-    }
-
-    private void startOcr(PaddleOcr.Language language) {
-        startOcrForPage(language, kind == Kind.COMIC ? pageCurrentPage : 1);
-    }
-
-    private void startOcrForPage(PaddleOcr.Language language, int page) {
-        if (language == null || !isOcrSupportedKind() || loaded == null || loading
-                || !isPreviewActive() || webView == null) {
-            return;
-        }
-        Kind targetKind = kind;
-        int targetPage = targetKind == Kind.COMIC ? page : 1;
-        if (targetKind == Kind.COMIC && (targetPage < 1 || targetPage > pageTotalPages)) {
-            return;
-        }
-        resetOcrState();
-        PaddleOcr.resetAutoDetection();
-        ocrEnabled = true;
-        ocrLanguage = language;
-        ocrTargetKind = targetKind;
-        ocrComicFiles = targetKind == Kind.COMIC
-                ? new ArrayList<>(comicPageFiles) : Collections.emptyList();
-        if (targetKind == Kind.IMAGE) {
-            ocrImageBytes = loaded.data;
-            ocrImageFile = resolvedDocumentFile != null
-                    ? resolvedDocumentFile : openedLocalFile;
-        }
-        int generation = ocrGeneration;
-        webView.evaluateJavascript(
-                "window.__appClearOcrLayers && window.__appClearOcrLayers();", null);
-        enqueueOcrPage(targetPage, generation);
-    }
-
-    private boolean blockFootnoteForOcr(Kind targetKind, int page) {
-        if (!isOcrSupportedKind() || kind != targetKind) return false;
-        if (loaded == null || loading || !isPreviewActive() || webView == null) return false;
-        if (page <= 0) return false;
-        if (!ocrEnabled || ocrTargetKind != targetKind || ocrLanguage == null) {
-            startOcrForPage(loadOcrLanguage(),
-                    targetKind == Kind.COMIC ? page : 1);
-            return true;
-        }
-        boolean pageDone = ocrDonePages.contains(page);
-        boolean pageQueued = ocrQueuedPages.contains(page);
-        if (!pageDone || pageQueued || !ocrQueuedPages.isEmpty()) {
-            if (!pageDone && !pageQueued) {
-                enqueueOcrPage(page, ocrGeneration);
-            }
-            showOcrProgressUi();
-            return true;
-        }
-        return false;
-    }
-
-    private void enqueueOcrPage(int page, int generation) {
-        if (generation != ocrGeneration || !ocrEnabled || ocrTargetKind == null) return;
-        if (ocrTargetKind == Kind.COMIC) {
-            if (page < 1 || page > pageTotalPages) return;
-        } else if (ocrTargetKind == Kind.IMAGE) {
-            if (page != 1) return;
-        } else {
-            return;
-        }
-        boolean startWorker = false;
-        synchronized (ocrLock) {
-            if (generation != ocrGeneration || !ocrEnabled) return;
-            if (ocrDonePages.contains(page) || ocrQueuedPages.contains(page)) return;
-            ocrQueuedPages.add(page);
-            ocrQueue.addLast(new int[]{generation, page});
-            if (!ocrWorkerRunning) {
-                ocrWorkerRunning = true;
-                startWorker = true;
-            }
-        }
-        showOcrProgressUi();
-        if (startWorker) {
-            Thread worker = new Thread(this::runOcrWorker, "paddle-ocr");
-            ocrWorkerThread = worker;
-            worker.start();
-        }
-    }
-
-    private List<ProcessingProgressView.Task> buildOcrProgressTasks() {
-        List<ProcessingProgressView.Task> tasks = new ArrayList<>(4);
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.ocr_task_prepare),
-                Math.max(0, Math.min(100, ocrUiPrepare)), 100));
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.ocr_task_detect),
-                Math.max(0, Math.min(100, ocrUiDetect)), 100));
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.ocr_task_recognize),
-                Math.max(0, ocrUiRecognizeCurrent),
-                Math.max(1, ocrUiRecognizeTotal)));
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.ocr_task_apply), ocrUiApply, 1));
-        return tasks;
-    }
-
-    private void showOcrProgressUi() {
-        if (progress == null || destroyed) return;
-        if (progress.getVisibility() != View.VISIBLE) progress.showIndicator();
-        progress.setTasks(buildOcrProgressTasks());
-    }
-
-    private void startOcrPageProgress(int generation, int page) {
-        if (destroyed || generation != ocrGeneration) return;
-        ocrUiPage = page;
-        ocrUiPrepare = 0;
-        ocrUiDetect = 0;
-        ocrUiRecognizeCurrent = 0;
-        ocrUiRecognizeTotal = 0;
-        ocrUiApply = 0;
-        showOcrProgressUi();
-    }
-
-    private void onOcrProgress(int generation, int stage, int current, int total) {
-        if (destroyed || generation != ocrGeneration) return;
-        if (stage == PaddleOcr.ProgressListener.STAGE_PREPARE) {
-            ocrUiPrepare = Math.max(0, Math.min(100, current));
-        } else if (stage == PaddleOcr.ProgressListener.STAGE_DETECT) {
-            ocrUiDetect = Math.max(0, Math.min(100, current));
-        } else if (stage == PaddleOcr.ProgressListener.STAGE_RECOGNIZE) {
-            ocrUiRecognizeCurrent = Math.max(0, current);
-            ocrUiRecognizeTotal = Math.max(1, total);
-        }
-        showOcrProgressUi();
-    }
-
-    private void runOcrWorker() {
-        Context appContext = getApplicationContext();
-        while (true) {
-            int[] request;
-            synchronized (ocrLock) {
-                if (ocrQueue.isEmpty()) {
-                    ocrWorkerRunning = false;
-                    ocrWorkerThread = null;
-                    request = null;
-                } else {
-                    request = ocrQueue.pollFirst();
-                }
-            }
-            if (request == null) {
-                runOnUiThread(this::onOcrWorkerIdle);
-                return;
-            }
-            final int generation = request[0];
-            final int page = request[1];
-            if (generation != ocrGeneration || !ocrEnabled) continue;
-            final Kind targetKind = ocrTargetKind;
-            final PaddleOcr.Language language = ocrLanguage;
-            if (targetKind == null || language == null) continue;
-            runOnUiThread(() -> startOcrPageProgress(generation, page));
-            final PaddleOcr.ProgressListener progressListener = (stage, current, total) -> {
-                if (generation != ocrGeneration) return;
-                runOnUiThread(() -> onOcrProgress(generation, stage, current, total));
-            };
-            String payload = null;
-            int lineCount = 0;
-            Exception failure = null;
-            try {
-                PaddleOcr.Result result;
-                if (targetKind == Kind.COMIC) {
-                    List<File> files = ocrComicFiles;
-                    if (page < 1 || page > files.size()) {
-                        throw new IOException("Comic page is unavailable");
-                    }
-                    result = PaddleOcr.recognizeFile(appContext, files.get(page - 1),
-                            language, progressListener);
-                } else {
-                    result = PaddleOcr.recognizeBytes(appContext, ocrImageBytes,
-                            ocrImageFile, language, progressListener);
-                }
-                lineCount = result.lines.size();
-                payload = buildOcrPayload(
-                        targetKind == Kind.COMIC ? "comic" : "image", page, result);
-            } catch (Throwable error) {
-                failure = error instanceof Exception ? (Exception) error
-                        : new Exception(error.toString(), error);
-                AppLog.log("OCR", "failed kind=" + targetKind + " page=" + page
-                        + " error=" + error);
-            }
-            final String finalPayload = payload;
-            final int finalLineCount = lineCount;
-            final Exception finalFailure = failure;
-            runOnUiThread(() -> finishOcrPage(generation, page, targetKind,
-                    finalPayload, finalLineCount, finalFailure));
-        }
-    }
-
-    private void onOcrWorkerIdle() {
-        if (destroyed) return;
-        if (kind != Kind.IMAGE && kind != Kind.COMIC) return;
-        if (!ocrEnabled || ocrQueuedPages.isEmpty()) {
-            if (progress != null) progress.hideIndicator();
-        } else {
-            showOcrProgressUi();
-        }
-    }
-
-    private void finishOcrPage(int generation, int page, Kind targetKind,
-                               String payload, int lineCount, Exception failure) {
-        if (destroyed || generation != ocrGeneration) return;
-        if (failure != null) {
-            ocrQueuedPages.remove(page);
-            ocrDonePages.add(page);
-            PillNotifications.makeText(this, R.string.ocr_failed, PillNotifications.LENGTH_SHORT).show();
-            if (ocrQueuedPages.isEmpty()) {
-                if (progress != null) progress.hideIndicator();
-            } else {
-                showOcrProgressUi();
-            }
-            return;
-        }
-        if (payload != null) {
-            if (targetKind == Kind.COMIC) {
-                ocrLayerPayloads.put(page, payload);
-            } else {
-                ocrImagePayload = payload;
-            }
-            ocrUiPrepare = 100;
-            ocrUiDetect = 100;
-            if (ocrUiRecognizeTotal <= 0) {
-                ocrUiRecognizeTotal = Math.max(1, lineCount);
-            }
-            ocrUiRecognizeCurrent = ocrUiRecognizeTotal;
-            ocrUiApply = 0;
-            showOcrProgressUi();
-            applyOcrPayload(payload);
-            ocrUiApply = 1;
-            showOcrProgressUi();
-            if (targetKind == Kind.IMAGE && lineCount == 0) {
-                PillNotifications.makeText(this, R.string.ocr_no_text, PillNotifications.LENGTH_SHORT).show();
-            }
-        }
-        ocrQueuedPages.remove(page);
-        ocrDonePages.add(page);
-        if (ocrQueuedPages.isEmpty()) {
-            if (progress != null) progress.hideIndicator();
-        } else {
-            showOcrProgressUi();
-        }
-    }
-
-    private static String buildOcrPayload(String kind, int page, PaddleOcr.Result result)
-            throws Exception {
-        JSONObject root = new JSONObject();
-        root.put("kind", kind);
-        root.put("page", page);
-        JSONArray lines = new JSONArray();
-        for (PaddleOcr.Line line : result.lines) {
-            if (line == null || line.text == null || line.text.isEmpty()) continue;
-            JSONObject item = new JSONObject();
-            item.put("text", line.text);
-            item.put("x", line.x);
-            item.put("y", line.y);
-            item.put("w", line.width);
-            item.put("h", line.height);
-            item.put("angle", line.angle);
-            lines.put(item);
-        }
-        root.put("lines", lines);
-        return root.toString();
-    }
-
-    private void applyOcrPayload(String payload) {
-        if (payload == null || webView == null || destroyed || !isPreviewActive()
-                || !previewCommentsReady) {
-            return;
-        }
-        webView.evaluateJavascript(
-                "window.__appApplyOcrLayer && window.__appApplyOcrLayer("
-                        + JSONObject.quote(payload) + ");", null);
-    }
-
-    private void reapplyOcrLayersIfReady() {
-        if (destroyed || webView == null || !isPreviewActive() || !previewCommentsReady) {
-            return;
-        }
-        if (kind == Kind.IMAGE && ocrImagePayload != null) {
-            applyOcrPayload(ocrImagePayload);
-        } else if (kind == Kind.COMIC && !ocrLayerPayloads.isEmpty()) {
-            for (Map.Entry<Integer, String> entry : ocrLayerPayloads.entrySet()) {
-                applyOcrPayload(entry.getValue());
-            }
-        }
     }
 
     private void showViewerMenu(View anchor) {
@@ -14028,7 +8942,7 @@ public class ViewerActivity extends Activity {
                 .setVisible(loaded != null && !loading
                         && (uri != null || openedLocalFile != null))
                 .setEnabled(loaded != null && !loading && !saving)
-                .setTitle(documentChangeDetected
+                .setTitle(isDocumentChangeDetected()
                         ? R.string.menu_reload_changed : R.string.menu_reload);
         popup.getMenu().findItem(R.id.action_storage_access)
                 .setVisible(loaded != null && (!StorageAccess.hasAccess(this)
@@ -14066,7 +8980,7 @@ public class ViewerActivity extends Activity {
             return true;
         }
         if (id == R.id.action_find) {
-            showSearch();
+            searchController.show();
             return true;
         }
         if (id == R.id.action_font_settings) {
@@ -14133,7 +9047,7 @@ public class ViewerActivity extends Activity {
             return true;
         }
         if (id == R.id.action_external_resources) {
-            showExternalResourcesDialog();
+            externalResourcesController.showDialog();
             return true;
         }
         if (id == R.id.action_syntax) {
@@ -14169,412 +9083,6 @@ public class ViewerActivity extends Activity {
             startActivity(Intent.createChooser(send, getString(R.string.share)));
         } catch (Exception e) {
             PillNotifications.makeText(this, R.string.share_failed, PillNotifications.LENGTH_SHORT).show();
-        }
-    }
-
-    private boolean isSearchVisible() {
-        return searchBar != null && searchBar.getVisibility() == View.VISIBLE;
-    }
-
-    private boolean isWebSearchMode() {
-        return loaded != null && (isPreviewActive() || isHexEditing());
-    }
-
-    private void showSearch() {
-        if (loaded == null || loading || searchBar == null) return;
-        searchBar.setVisibility(View.VISIBLE);
-        searchInput.requestFocus();
-        searchInput.post(() -> {
-            if (searchInput == null) return;
-            InputMethodManager imm = (InputMethodManager)
-                    getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
-            }
-            if (searchInput.getText().length() > 0) {
-                searchInput.selectAll();
-                scheduleSearchRefresh(false);
-            }
-        });
-    }
-
-    private void closeSearch() {
-        if (searchBar == null) return;
-        cancelPendingSearch();
-        searchBar.setVisibility(View.GONE);
-        searchUpdating = true;
-        if (searchInput != null) searchInput.setText("");
-        searchUpdating = false;
-        if (searchInput != null) {
-            searchInput.clearFocus();
-            InputMethodManager imm = (InputMethodManager)
-                    getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
-            }
-        }
-        clearSearchHighlights();
-        searchMatches.clear();
-        searchCurrentIndex = -1;
-        searchTruncated = false;
-        searchQuery = "";
-        searchWebMode = false;
-        if (searchCount != null) searchCount.setText("");
-    }
-
-    private void cancelPendingSearch() {
-        if (searchBar != null) searchBar.removeCallbacks(searchRefreshRunnable);
-        searchRefreshPending = false;
-    }
-
-    private void scheduleSearchRefresh(boolean preserveCurrent) {
-        if (!isSearchVisible() || searchBar == null) return;
-        searchBar.removeCallbacks(searchRefreshRunnable);
-        searchRefreshPending = true;
-        searchRefreshPreserve = preserveCurrent;
-        searchBar.postDelayed(searchRefreshRunnable, 160L);
-    }
-
-    private void refreshSearchIfVisible() {
-        if (isSearchVisible() && searchInput != null && searchInput.length() > 0) {
-            scheduleSearchRefresh(true);
-        }
-    }
-
-    private void refreshSearchNow(boolean preserveCurrent) {
-        if (!isSearchVisible() || loaded == null || searchInput == null) return;
-        String query = searchInput.getText().toString();
-        if (query.isEmpty()) {
-            searchQuery = "";
-            searchMatches.clear();
-            searchCurrentIndex = -1;
-            searchTruncated = false;
-            searchWebMode = false;
-            clearSearchHighlights();
-            if (searchCount != null) searchCount.setText("");
-            return;
-        }
-        if (showsTextEditor()) {
-            searchQuery = query;
-            searchWebMode = false;
-            runTextSearch(editor.getText().toString(), query, true, preserveCurrent);
-        } else if (isWebSearchMode()) {
-            searchQuery = query;
-            searchWebMode = true;
-            clearTextSearchHighlights();
-            searchMatches.clear();
-            searchCurrentIndex = -1;
-            searchTruncated = false;
-            if (searchCount != null) searchCount.setText("…");
-            if (webView != null) {
-                clearDocumentUserScrollState();
-                webView.clearMatches();
-                webView.findAllAsync(query);
-            }
-        } else {
-            searchQuery = query;
-            searchWebMode = false;
-            CharSequence text = contentView.getText();
-            runTextSearch(text == null ? "" : text.toString(), query, false, preserveCurrent);
-        }
-    }
-
-    private void runTextSearch(String text, String query, boolean editorMode,
-                               boolean preserveCurrent) {
-        int previousIndex = searchCurrentIndex;
-        clearSearchHighlights();
-        searchMatches.clear();
-        searchCurrentIndex = -1;
-        searchTruncated = false;
-        findSearchMatches(text, query);
-        if (!searchMatches.isEmpty()) {
-            if (preserveCurrent && previousIndex >= 0) {
-                searchCurrentIndex = Math.min(previousIndex, searchMatches.size() - 1);
-            } else {
-                searchCurrentIndex = 0;
-            }
-            applyTextSearchHighlights(editorMode);
-        }
-        updateTextSearchCount();
-        if (searchCurrentIndex >= 0) {
-            scrollToSearchMatch(editorMode);
-        }
-    }
-
-    private void findSearchMatches(String text, String query) {
-        int queryLength = query.length();
-        if (queryLength == 0 || text.isEmpty()) return;
-        String lowerText = text.toLowerCase(Locale.ROOT);
-        String lowerQuery = query.toLowerCase(Locale.ROOT);
-        if (lowerText.length() == text.length() && lowerQuery.length() == queryLength) {
-            int from = 0;
-            while (from <= text.length() - queryLength) {
-                int index = lowerText.indexOf(lowerQuery, from);
-                if (index < 0) break;
-                searchMatches.add(new int[]{index, index + queryLength});
-                if (searchMatches.size() >= MAX_SEARCH_MATCHES) {
-                    searchTruncated = true;
-                    break;
-                }
-                from = index + Math.max(1, queryLength);
-            }
-            return;
-        }
-        for (int i = 0; i + queryLength <= text.length(); i++) {
-            if (text.regionMatches(true, i, query, 0, queryLength)) {
-                searchMatches.add(new int[]{i, i + queryLength});
-                if (searchMatches.size() >= MAX_SEARCH_MATCHES) {
-                    searchTruncated = true;
-                    break;
-                }
-                i += queryLength - 1;
-            }
-        }
-    }
-
-    private void updateTextSearchCount() {
-        if (searchCount == null) return;
-        if (searchQuery == null || searchQuery.isEmpty()) {
-            searchCount.setText("");
-            return;
-        }
-        if (searchMatches.isEmpty()) {
-            searchCount.setText("0/0");
-            return;
-        }
-        String total = searchMatches.size() + (searchTruncated ? "+" : "");
-        searchCount.setText((searchCurrentIndex + 1) + "/" + total);
-    }
-
-    private void clearSearchHighlights() {
-        clearTextSearchHighlights();
-        if (webView != null) webView.clearMatches();
-    }
-
-    private void clearTextSearchHighlights() {
-        clearEditorSearchSpans();
-        clearContentSearchSpans();
-    }
-
-    private void clearEditorSearchSpans() {
-        if (editor != null) {
-            Editable text = editor.getText();
-            if (text != null) {
-                for (Object span : editorSearchSpans) text.removeSpan(span);
-            }
-        }
-        editorSearchSpans.clear();
-    }
-
-    private void clearContentSearchSpans() {
-        if (contentView != null) {
-            CharSequence text = contentView.getText();
-            if (text instanceof Spannable) {
-                for (Object span : contentSearchSpans) {
-                    ((Spannable) text).removeSpan(span);
-                }
-            }
-        }
-        contentSearchSpans.clear();
-    }
-
-    private void applyTextSearchHighlights(boolean editorMode) {
-        if (editorMode) {
-            clearEditorSearchSpans();
-            Editable text = editor.getText();
-            int length = text.length();
-            for (int i = 0; i < searchMatches.size(); i++) {
-                int[] match = searchMatches.get(i);
-                int start = Math.max(0, Math.min(match[0], length));
-                int end = Math.max(start, Math.min(match[1], length));
-                if (end <= start) continue;
-                BackgroundColorSpan span = new BackgroundColorSpan(
-                        color(i == searchCurrentIndex
-                                ? R.color.search_current : R.color.search_match));
-                text.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                editorSearchSpans.add(span);
-            }
-            return;
-        }
-        clearContentSearchSpans();
-        CharSequence current = contentView.getText();
-        if (!(current instanceof Spannable)) {
-            contentView.setText(current == null ? "" : current,
-                    TextView.BufferType.SPANNABLE);
-            current = contentView.getText();
-        }
-        if (!(current instanceof Spannable)) return;
-        Spannable text = (Spannable) current;
-        int length = text.length();
-        for (int i = 0; i < searchMatches.size(); i++) {
-            int[] match = searchMatches.get(i);
-            int start = Math.max(0, Math.min(match[0], length));
-            int end = Math.max(start, Math.min(match[1], length));
-            if (end <= start) continue;
-            BackgroundColorSpan span = new BackgroundColorSpan(
-                    color(i == searchCurrentIndex
-                            ? R.color.search_current : R.color.search_match));
-            text.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            contentSearchSpans.add(span);
-        }
-    }
-
-    private void scrollToSearchMatch(boolean editorMode) {
-        if (searchCurrentIndex < 0 || searchCurrentIndex >= searchMatches.size()) return;
-        clearDocumentUserScrollState();
-        int[] match = searchMatches.get(searchCurrentIndex);
-        if (editorMode) {
-            scrollEditorToMatch(match[0]);
-        } else {
-            scrollTextViewToMatch(match[0]);
-        }
-    }
-
-    private void scrollEditorToMatch(int offset) {
-        clearDocumentUserScrollState();
-        editor.post(() -> {
-            if (!showsTextEditor()) {
-                AppLog.log("COMMENTS", "scrollEditor skipped offset=" + offset
-                        + " modeChanged editing=" + editing);
-                return;
-            }
-            Editable text = editor.getText();
-            int position = Math.max(0, Math.min(offset, text.length()));
-            Layout layout = editor.getLayout();
-            if (layout == null) {
-                AppLog.log("COMMENTS", "scrollEditor fallback offset=" + offset
-                        + " layout=null");
-                editor.bringPointIntoView(position);
-                return;
-            }
-            int margin = dp(48);
-            int line = layout.getLineForOffset(position);
-            int padTop = editor.getTotalPaddingTop();
-            int padBottom = editor.getTotalPaddingBottom();
-            int viewHeight = Math.max(1,
-                    editor.getHeight() - padTop - padBottom);
-            int lineTop = padTop + layout.getLineTop(line);
-            int lineBottom = padTop + layout.getLineBottom(line);
-            int scrollY = editor.getScrollY();
-            int targetY = scrollY;
-            if (lineTop < scrollY + margin) {
-                targetY = Math.max(0, lineTop - margin);
-            } else if (lineBottom > scrollY + viewHeight - margin) {
-                targetY = lineBottom - viewHeight + margin;
-            }
-            int maxY = Math.max(0,
-                    layout.getHeight() + padTop + padBottom - editor.getHeight());
-            targetY = Math.max(0, Math.min(maxY, targetY));
-
-            int padLeft = editor.getTotalPaddingLeft();
-            int viewWidth = Math.max(1,
-                    editor.getWidth() - padLeft - editor.getTotalPaddingRight());
-            int charX = padLeft + Math.round(layout.getPrimaryHorizontal(position));
-            int scrollX = editor.getScrollX();
-            int targetX = scrollX;
-            if (charX < scrollX + margin) {
-                targetX = Math.max(0, charX - margin);
-            } else if (charX > scrollX + viewWidth - margin) {
-                targetX = charX - viewWidth + margin;
-            }
-            int maxX = Math.max(0,
-                    (int) Math.ceil(layout.getLineRight(line)) + padLeft - editor.getWidth());
-            targetX = Math.max(0, Math.min(maxX, targetX));
-            editor.scrollTo(targetX, targetY);
-            AppLog.log("COMMENTS", "scrollEditor offset=" + offset
-                    + " line=" + line + " targetY=" + targetY
-                    + " scrollYBefore=" + scrollY + " scrollYAfter=" + editor.getScrollY()
-                    + " targetX=" + targetX + " scrollXAfter=" + editor.getScrollX()
-                    + " maxY=" + maxY);
-        });
-    }
-
-    private void scrollTextViewToMatch(int offset) {
-        clearDocumentUserScrollState();
-        contentView.post(() -> {
-            if (showsTextEditor() || isPreviewActive() || isHexEditing()) {
-                AppLog.log("COMMENTS", "scrollText skipped offset=" + offset
-                        + " editing=" + showsTextEditor()
-                        + " preview=" + isPreviewActive()
-                        + " hex=" + isHexEditing());
-                return;
-            }
-            CharSequence text = contentView.getText();
-            if (text == null) return;
-            int position = Math.max(0, Math.min(offset, text.length()));
-            Layout layout = contentView.getLayout();
-            if (layout == null) {
-                AppLog.log("COMMENTS", "scrollText fallback offset=" + offset
-                        + " layout=null");
-                return;
-            }
-            int margin = dp(48);
-            int line = layout.getLineForOffset(position);
-            int textTop = horizontalScroll.getTop() + contentView.getTop()
-                    + contentView.getTotalPaddingTop();
-            int lineTop = textTop + layout.getLineTop(line);
-            int lineBottom = textTop + layout.getLineBottom(line);
-            int viewHeight = verticalScroll.getHeight();
-            int scrollY = verticalScroll.getScrollY();
-            int targetY = scrollY;
-            if (lineTop < scrollY + margin) {
-                targetY = Math.max(0, lineTop - margin);
-            } else if (lineBottom > scrollY + viewHeight - margin) {
-                targetY = lineBottom - viewHeight + margin;
-            }
-            int maxY = Math.max(0, horizontalScroll.getHeight() - verticalScroll.getHeight());
-            verticalScroll.scrollTo(0, Math.max(0, Math.min(maxY, targetY)));
-
-            int textLeft = contentView.getLeft() + contentView.getTotalPaddingLeft();
-            int charX = textLeft + Math.round(layout.getPrimaryHorizontal(position));
-            int viewWidth = horizontalScroll.getWidth();
-            int scrollX = horizontalScroll.getScrollX();
-            int targetX = scrollX;
-            if (charX < scrollX + margin) {
-                targetX = Math.max(0, charX - margin);
-            } else if (charX > scrollX + viewWidth - margin) {
-                targetX = charX - viewWidth + margin;
-            }
-            int maxX = Math.max(0,
-                    contentView.getWidth() + contentView.getLeft() - horizontalScroll.getWidth());
-            int finalTargetX = Math.max(0, Math.min(maxX, targetX));
-            horizontalScroll.scrollTo(finalTargetX, 0);
-            AppLog.log("COMMENTS", "scrollText offset=" + offset
-                    + " line=" + line + " targetY=" + targetY
-                    + " scrollYBefore=" + scrollY
-                    + " scrollYAfter=" + verticalScroll.getScrollY()
-                    + " targetX=" + finalTargetX
-                    + " scrollXAfter=" + horizontalScroll.getScrollX()
-                    + " maxY=" + maxY);
-        });
-    }
-
-    private void navigateSearch(boolean forward) {
-        if (!isSearchVisible() || searchInput == null) return;
-        String query = searchInput.getText().toString();
-        if (query.isEmpty()) return;
-        if (!query.equals(searchQuery)) {
-            cancelPendingSearch();
-            refreshSearchNow(false);
-            return;
-        }
-        if (showsTextEditor() || !isWebSearchMode()) {
-            if (searchMatches.isEmpty()) return;
-            int size = searchMatches.size();
-            if (searchCurrentIndex < 0) {
-                searchCurrentIndex = 0;
-            } else {
-                searchCurrentIndex = forward
-                        ? (searchCurrentIndex + 1) % size
-                        : (searchCurrentIndex - 1 + size) % size;
-            }
-            boolean editorMode = showsTextEditor();
-            applyTextSearchHighlights(editorMode);
-            updateTextSearchCount();
-            scrollToSearchMatch(editorMode);
-        } else if (webView != null) {
-            clearDocumentUserScrollState();
-            webView.findNext(forward);
         }
     }
 
@@ -14616,7 +9124,7 @@ public class ViewerActivity extends Activity {
         view.setOverScrollMode(View.OVER_SCROLL_NEVER);
         view.setVisibility(View.GONE);
         view.setOnScrollListener(scrollY -> {
-            if (webView == view && isPreviewActive() && !imageZoomDragging
+            if (webView == view && isPreviewActive() && !imagePreviewController.isDragging()
                     && !pinching) {
                 logEpubScroll(view, scrollY);
                 updateEpubPageFromScroll(view, scrollY);
@@ -14634,18 +9142,9 @@ public class ViewerActivity extends Activity {
                 requestPreviewEditComment(observableWebView, mode);
             }
         });
-        view.setFindListener((activeMatchOrdinal, numberOfMatches, isDoneCounting) -> {
-            if (!isDoneCounting || !isSearchVisible() || !isWebSearchMode()) return;
-            String query = searchInput == null ? "" : searchInput.getText().toString();
-            if (query.isEmpty() || !query.equals(searchQuery)) return;
-            if (searchCount != null) {
-                if (numberOfMatches <= 0) {
-                    searchCount.setText("0/0");
-                } else {
-                    searchCount.setText((activeMatchOrdinal + 1) + "/" + numberOfMatches);
-                }
-            }
-        });
+        view.setFindListener((activeMatchOrdinal, numberOfMatches, isDoneCounting) ->
+                searchController.onFindResult(isDoneCounting, activeMatchOrdinal,
+                        numberOfMatches));
         view.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView, String url) {
@@ -14680,8 +9179,8 @@ public class ViewerActivity extends Activity {
                 AppLog.log("WEB", "onPageFinished kind=" + kind);
                 previewPageReady = true;
                 if (kind == Kind.TODO) {
-                    applyTodoPillStateToWeb();
-                    updateTodoPillVisibility();
+                    todoPillController.applyStateToWeb();
+                    todoPillController.updateVisibility();
                 }
                 if (kind == Kind.EPUB && view instanceof ObservableWebView) {
                     final ObservableWebView target = (ObservableWebView) view;
@@ -14740,12 +9239,12 @@ public class ViewerActivity extends Activity {
                         || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2
                         || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.RTF
                         || kind == Kind.COMIC)
-                        && imagePreviewWebView == null) {
+                        && !imagePreviewController.isShowing()) {
                     previewCommentsReady = true;
                     previewCommentsScriptReady = false;
                     view.postDelayed(ViewerActivity.this::refreshPreviewComments, 80L);
                     if (kind == Kind.IMAGE || kind == Kind.COMIC) {
-                        view.postDelayed(ViewerActivity.this::reapplyOcrLayersIfReady, 220L);
+                        view.postDelayed(() -> { if (ocrController != null) ocrController.reapplyIfReady(); }, 220L);
                     }
                 }
                 if (kind == Kind.PDF) {
@@ -14778,19 +9277,7 @@ public class ViewerActivity extends Activity {
                     view.postDelayed(applyAnchor, 80L);
                     view.postDelayed(applyAnchor, 350L);
                 }
-                if (isSearchVisible() && isWebSearchMode() && searchInput != null) {
-                    String query = searchInput.getText().toString();
-                    if (!query.isEmpty()) {
-                        searchQuery = query;
-                        searchWebMode = true;
-                        searchMatches.clear();
-                        searchCurrentIndex = -1;
-                        if (searchCount != null) searchCount.setText("…");
-                        clearDocumentUserScrollState();
-                        view.clearMatches();
-                        view.findAllAsync(query);
-                    }
-                }
+                searchController.onPageFinished(view);
             }
         });
         webView = view;
@@ -14824,7 +9311,7 @@ public class ViewerActivity extends Activity {
                     || path.equals("/__document.html")) {
                 return true;
             }
-            File file = resolveHtmlResource(root, path);
+            File file = HtmlResourcePolicy.resolveResource(root, path);
             if (file == null) {
                 File linked = resolveRelativeLinkFile(root, path);
                 if (linked != null && isAllowedLinkTarget(linked)) file = linked;
@@ -14842,11 +9329,6 @@ public class ViewerActivity extends Activity {
         return true;
     }
 
-    private static WebResourceResponse blockedResourceResponse() {
-        return new WebResourceResponse("text/plain", "utf-8",
-                new ByteArrayInputStream(new byte[0]));
-    }
-
     private WebResourceResponse interceptHtmlResource(WebResourceRequest request) {
         if (request == null) return null;
         return interceptHtmlResource(request.getUrl(), request);
@@ -14855,44 +9337,44 @@ public class ViewerActivity extends Activity {
     private WebResourceResponse interceptPdfPreviewResource(Uri uri,
                                                             WebResourceRequest request) {
         if (request != null && request.isForMainFrame()) {
-            return blockedResourceResponse();
+            return HtmlResourcePolicy.blockedResponse();
         }
         String path = uri.getPath();
-        if (path == null) return blockedResourceResponse();
+        if (path == null) return HtmlResourcePolicy.blockedResponse();
         if ("/preview.css".equals(path) || "/i18n.js".equals(path)
                 || "/preview_comments.js".equals(path)
                 || "/fonts/JetBrainsMono-Regular.ttf".equals(path)) {
             String asset = path.substring(1);
             try {
-                String mime = mimeTypeForName(asset);
+                String mime = HtmlResourcePolicy.mimeTypeForName(asset);
                 String encoding = "preview.css".equals(asset) ? "utf-8" : "UTF-8";
                 java.util.Map<String, String> headers = new java.util.HashMap<>();
                 headers.put("Cache-Control", "no-store");
                 return new WebResourceResponse(mime, encoding, 200, "OK", headers,
                         getAssets().open(asset));
             } catch (Exception e) {
-                return blockedResourceResponse();
+                return HtmlResourcePolicy.blockedResponse();
             }
         }
         if (path.startsWith("/pages/") || path.startsWith("/thumbs/")) {
             PdfPreview.Session session = pdfSession;
-            if (session == null) return blockedResourceResponse();
+            if (session == null) return HtmlResourcePolicy.blockedResponse();
             boolean preview = path.startsWith("/thumbs/");
             String prefix = preview ? "/thumbs/" : "/pages/";
             String name = path.substring(prefix.length());
             if (!name.matches("page-[0-9]{1,7}")) {
-                return blockedResourceResponse();
+                return HtmlResourcePolicy.blockedResponse();
             }
             int pageNumber;
             try {
                 pageNumber = Integer.parseInt(name.substring("page-".length()));
             } catch (Exception e) {
-                return blockedResourceResponse();
+                return HtmlResourcePolicy.blockedResponse();
             }
             File file = preview
                     ? session.previewPageFile(pageNumber)
                     : session.pageFile(pageNumber);
-            if (file == null || !file.isFile()) return blockedResourceResponse();
+            if (file == null || !file.isFile()) return HtmlResourcePolicy.blockedResponse();
             try {
                 String mime = file.getName().endsWith(".png")
                         ? "image/png" : "image/jpeg";
@@ -14902,10 +9384,10 @@ public class ViewerActivity extends Activity {
                 return new WebResourceResponse(mime, null, 200, "OK", headers,
                         new FileInputStream(file));
             } catch (Exception e) {
-                return blockedResourceResponse();
+                return HtmlResourcePolicy.blockedResponse();
             }
         }
-        return blockedResourceResponse();
+        return HtmlResourcePolicy.blockedResponse();
     }
 
     private WebResourceResponse interceptHtmlResource(Uri uri, WebResourceRequest request) {
@@ -14922,29 +9404,29 @@ public class ViewerActivity extends Activity {
                 && HTML_DOCUMENT_HOST.equalsIgnoreCase(uri.getHost());
         if (!localDocument) {
             if (allowExternalResources) return null;
-            return blockedResourceResponse();
+            return HtmlResourcePolicy.blockedResponse();
         }
         if (request != null) {
-            if (request.isForMainFrame() || !isAllowedHtmlResourceRequest(request)) {
-                return blockedResourceResponse();
+            if (request.isForMainFrame() || !HtmlResourcePolicy.isAllowedRequest(request)) {
+                return HtmlResourcePolicy.blockedResponse();
             }
         }
         String path = uri.getPath();
         File root = htmlResourceRoot;
         if (root != null) {
-            File file = resolveHtmlResource(root, path);
-            if (file != null && isAllowedHtmlResourceName(file.getName())) {
+            File file = HtmlResourcePolicy.resolveResource(root, path);
+            if (file != null && HtmlResourcePolicy.isAllowedResourceName(file.getName())) {
                 try {
-                    return new WebResourceResponse(mimeTypeForName(file.getName()),
+                    return new WebResourceResponse(HtmlResourcePolicy.mimeTypeForName(file.getName()),
                             "UTF-8", new FileInputStream(file));
                 } catch (Exception e) {
-                    return blockedResourceResponse();
+                    return HtmlResourcePolicy.blockedResponse();
                 }
             }
         }
         WebResourceResponse asset = previewAssetResponse(path);
         if (asset != null) return asset;
-        return blockedResourceResponse();
+        return HtmlResourcePolicy.blockedResponse();
     }
 
     /** Serves the bundled preview stylesheet/scripts for HTML/EPUB preview pages. */
@@ -14959,128 +9441,10 @@ public class ViewerActivity extends Activity {
             return null;
         }
         try {
-            String mime = mimeTypeForName(asset);
+            String mime = HtmlResourcePolicy.mimeTypeForName(asset);
             String encoding = "preview.css".equals(asset) ? "utf-8" : "UTF-8";
             return new WebResourceResponse(mime, encoding, getAssets().open(asset));
         } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /** Only ordinary page subresources may be loaded from the document folder. */
-    private static boolean isAllowedHtmlResourceRequest(WebResourceRequest request) {
-        String destination = requestHeader(request, "Sec-Fetch-Dest");
-        if (destination != null && !destination.trim().isEmpty()) {
-            switch (destination.trim().toLowerCase(Locale.US)) {
-                case "image":
-                case "script":
-                case "style":
-                case "font":
-                case "audio":
-                case "video":
-                case "track":
-                    return true;
-                default:
-                    // Blocks fetch()/XHR ("empty"), documents, frames, workers,
-                    // embeds and other ways to read local files as data.
-                    return false;
-            }
-        }
-        // XHR requests from WebView carry this header. Older WebViews may not
-        // send Sec-Fetch-Dest, so reject them explicitly as well.
-        return requestHeader(request, "X-Requested-With") == null;
-    }
-
-    private static String requestHeader(WebResourceRequest request, String name) {
-        try {
-            Map<String, String> headers = request.getRequestHeaders();
-            if (headers == null) return null;
-            for (Map.Entry<String, String> entry : headers.entrySet()) {
-                if (name.equalsIgnoreCase(entry.getKey())) {
-                    return entry.getValue();
-                }
-            }
-        } catch (Exception ignored) {
-            // Fall back to the extension allowlist below.
-        }
-        return null;
-    }
-
-    /** Allowlist of static subresource types that a local HTML page may use. */
-    private static boolean isAllowedHtmlResourceName(String name) {
-        if (name == null) return false;
-        int dot = name.lastIndexOf('.');
-        if (dot < 0 || dot == name.length() - 1) return false;
-        String extension = name.substring(dot + 1).toLowerCase(Locale.US);
-        switch (extension) {
-            case "css":
-            case "js":
-            case "mjs":
-            case "wasm":
-            case "png":
-            case "jpg":
-            case "jpeg":
-            case "gif":
-            case "webp":
-            case "bmp":
-            case "svg":
-            case "ico":
-            case "avif":
-            case "woff":
-            case "woff2":
-            case "ttf":
-            case "otf":
-            case "eot":
-            case "mp4":
-            case "webm":
-            case "ogg":
-            case "oga":
-            case "mp3":
-            case "wav":
-            case "m4a":
-            case "vtt":
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    private static String mimeTypeForName(String name) {
-        if (name != null) {
-            int dot = name.lastIndexOf('.');
-            if (dot >= 0 && dot < name.length() - 1) {
-                String ext = name.substring(dot + 1).toLowerCase(Locale.US);
-                if ("css".equals(ext)) return "text/css";
-                if ("js".equals(ext) || "mjs".equals(ext)) return "application/javascript";
-                if ("svg".equals(ext)) return "image/svg+xml";
-                if ("avif".equals(ext)) return "image/avif";
-                if ("json".equals(ext)) return "application/json";
-                if ("wasm".equals(ext)) return "application/wasm";
-                if ("ttf".equals(ext)) return "font/ttf";
-                if ("otf".equals(ext)) return "font/otf";
-                if ("woff".equals(ext)) return "font/woff";
-                if ("woff2".equals(ext)) return "font/woff2";
-                String detected = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
-                if (detected != null) return detected;
-            }
-        }
-        return "application/octet-stream";
-    }
-
-    private static File resolveHtmlResource(File root, String path) {
-        if (root == null || path == null) return null;
-        String relative = path;
-        while (relative.startsWith("/")) relative = relative.substring(1);
-        if (relative.isEmpty() || relative.indexOf('\0') >= 0) return null;
-        try {
-            File rootCanonical = root.getCanonicalFile();
-            File candidate = new File(rootCanonical, relative);
-            String candidateCanonical = candidate.getCanonicalPath();
-            if (!candidateCanonical.startsWith(rootCanonical.getPath() + File.separator)) {
-                return null;
-            }
-            return candidate.isFile() ? candidate : null;
-        } catch (IOException e) {
             return null;
         }
     }
@@ -15152,28 +9516,17 @@ public class ViewerActivity extends Activity {
                 return false;
             }
         }
-        if (markdownToolbar != null && markdownToolbar.getVisibility() == View.VISIBLE) {
-            float top = markdownToolbar.getTop() + markdownToolbar.getTranslationY();
-            if (y >= top) return false;
-        }
-        if (todoPill != null && todoPillOverlay != null
-                && todoPillOverlay.getVisibility() == View.VISIBLE) {
-            int[] pillAt = new int[2];
-            todoPill.getLocationOnScreen(pillAt);
-            float left = pillAt[0] - rootLocation[0] + todoPill.getTranslationX();
-            float top = pillAt[1] - rootLocation[1] + todoPill.getTranslationY();
-            float right = left + todoPill.getWidth();
-            float bottom = top + todoPill.getHeight();
-            if (x >= left && x <= right && y >= top && y <= bottom) return false;
-        }
+        if (markdownToolbarController != null
+                && markdownToolbarController.containsTouchAt(y)) return false;
+        if (todoPillController != null
+                && todoPillController.containsScreenPoint(x, y, rootLocation)) return false;
         if (headerOverlay != null) {
             float headerBottom = headerOverlay.getTop()
                     + headerOverlay.getHeight() - headerCollapseOffset;
             if (headerBottom > 0f && y < headerBottom) return false;
         }
         boolean documentVisible = (webView != null && webView.getVisibility() == View.VISIBLE)
-                || (imagePreviewWebView != null
-                && imagePreviewWebView.getVisibility() == View.VISIBLE)
+                || imagePreviewController.isOverlayVisible()
                 || (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE)
                 || (verticalScroll != null && verticalScroll.getVisibility() == View.VISIBLE);
         return documentVisible;
@@ -15215,7 +9568,7 @@ public class ViewerActivity extends Activity {
                 && webView.isUserScrollActive()) {
             return true;
         }
-        if (imagePreviewWebView != null && imagePreviewWebView.isUserScrollActive()) {
+        if (imagePreviewController.isUserScrollActive()) {
             return true;
         }
         return isNativeUserScrollActive();
@@ -15223,7 +9576,7 @@ public class ViewerActivity extends Activity {
 
     private void clearDocumentUserScrollState() {
         if (webView != null) webView.clearUserScrollState();
-        if (imagePreviewWebView != null) imagePreviewWebView.clearUserScrollState();
+        imagePreviewController.clearUserScrollState();
         nativeDocumentTouchTracking = false;
         nativeUserScrollTouching = false;
         nativeUserScrollMoved = false;
@@ -15448,7 +9801,7 @@ public class ViewerActivity extends Activity {
             scrollUpAmount = 0;
             return;
         }
-        if (kind == Kind.IMAGE || imagePreviewWebView != null) {
+        if (kind == Kind.IMAGE || imagePreviewController.isShowing()) {
             if (headerHidden || headerCollapseOffset != 0 || headerAnimator != null) {
                 resetHeader();
             }
@@ -15490,7 +9843,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void hideHeaderInstantlyForPositionRestore(int timeoutMs) {
-        if (kind == Kind.IMAGE || imagePreviewWebView != null) {
+        if (kind == Kind.IMAGE || imagePreviewController.isShowing()) {
             resetHeader();
             suppressHeaderDuringPositionRestore = false;
             if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
@@ -15582,7 +9935,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void trackPdfPinchGesture(MotionEvent event) {
-        if (!(kind == Kind.PDF && isPreviewActive() && imagePreviewWebView == null)) {
+        if (!(kind == Kind.PDF && isPreviewActive() && !imagePreviewController.isShowing())) {
             return;
         }
         int action = event.getActionMasked();
@@ -15758,7 +10111,7 @@ public class ViewerActivity extends Activity {
         scrollUpAmount = 0;
     }
 
-    private int dp(int value) {
+    int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
@@ -15790,7 +10143,7 @@ public class ViewerActivity extends Activity {
 
     private boolean isContinuousPreviewScrollKind() {
         if (loaded == null || loading || editing || isHexEditing()
-                || imagePreviewWebView != null) {
+                || imagePreviewController.isShowing()) {
             return false;
         }
         switch (kind) {
@@ -15841,7 +10194,7 @@ public class ViewerActivity extends Activity {
                 + "catch(e){return '0';}})()";
         webView.evaluateJavascript(script, value -> {
             if (destroyed || webView == null) return;
-            String decoded = decodeEvaluateString(value);
+            String decoded = DocumentSupport.decodeEvaluateString(value);
             if (decoded == null && value != null) {
                 decoded = value.replace("\"", "").trim();
             }
@@ -15862,7 +10215,7 @@ public class ViewerActivity extends Activity {
                 && !showsTextEditor() && !isHexEditing();
     }
 
-    private void cancelPendingToolbarTapToggle() {
+    void cancelPendingToolbarTapToggle() {
         final Runnable pending = pendingToolbarTapToggle;
         pendingToolbarTapToggle = null;
         toolbarTapGeneration++;
@@ -15886,8 +10239,7 @@ public class ViewerActivity extends Activity {
             pendingToolbarTapToggle = null;
             if (destroyed || isFinishing() || !canToggleToolbarByTap()) return;
             if (webView != null && webView.shouldSuppressBackgroundClick()) return;
-            if (imagePreviewWebView != null
-                    && imagePreviewWebView.shouldSuppressBackgroundClick()) return;
+            if (imagePreviewController.shouldSuppressBackgroundClick()) return;
             if (pdfTextSelectionActive) return;
             if (activeCommentEditor != null) return;
             int full = headerFullHeight > 0
@@ -15912,7 +10264,7 @@ public class ViewerActivity extends Activity {
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         int touchAction = event.getActionMasked();
-        if (transitionAnimating && touchAction == MotionEvent.ACTION_DOWN) {
+        if (isTransitionAnimating() && touchAction == MotionEvent.ACTION_DOWN) {
             transitionSwallowTouch = true;
         }
         if (transitionSwallowTouch) {
@@ -16015,11 +10367,11 @@ public class ViewerActivity extends Activity {
             windowOffsetY = event.getRawY() - event.getY();
         }
         trackPdfPinchGesture(event);
-        if (isZoomableImagePreview()) {
-            if (handleImageZoomGesture(event)) return true;
+        if (imagePreviewController.isZoomableImagePreview()) {
+            if (imagePreviewController.handleZoomGesture(event)) return true;
             return super.dispatchTouchEvent(event);
         }
-        if (isImagePreview() || isDotPreview()) {
+        if (imagePreviewController.isImagePreview() || isDotPreview()) {
             // The WebView handles pinch zoom and panning of images/graphs itself.
             return super.dispatchTouchEvent(event);
         }
@@ -16060,7 +10412,10 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        savePendingCommentEditor(outState);
+        String commentEditorJson = PendingCommentEditorCodec.toJson(activeCommentEditor);
+        if (commentEditorJson != null) {
+            outState.putString("comment_editor_state", commentEditorJson);
+        }
         if (!isDirty()) return;
         try {
             File next = File.createTempFile("draft-", ".txt", getCacheDir());
@@ -16089,14 +10444,7 @@ public class ViewerActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
-        ocrGeneration++;
-        synchronized (ocrLock) {
-            ocrQueue.clear();
-        }
-        if (ocrWorkerThread != null) {
-            ocrWorkerThread.interrupt();
-            ocrWorkerThread = null;
-        }
+        if (ocrController != null) ocrController.destroy();
         cancelScreenTransition();
         cancelRestoreScrollAnimation();
         clearFontSnapshot();
@@ -16119,18 +10467,9 @@ public class ViewerActivity extends Activity {
             audioRecorder.cancel();
             audioRecorder = null;
         }
-        documentWatchGeneration++;
-        if (documentWatchHandler != null) {
-            documentWatchHandler.removeCallbacks(documentWatchRunnable);
-            documentWatchHandler = null;
-        bubbleIconHandler.removeCallbacksAndMessages(null);
-        for (ValueAnimator animator : bubbleIconAnimators.values()) {
-            if (animator != null) animator.cancel();
-        }
-        bubbleIconAnimators.clear();
-        bubbleIconAnimatorTargets.clear();
-        }
-        cancelPendingSearch();
+        if (documentWatcher != null) documentWatcher.destroy();
+        bubbleIconController.cancelAll();
+        searchController.cancelPending();
         if (relatedImages != null) {
             relatedImages.disable();
             relatedImages = null;
@@ -16144,16 +10483,7 @@ public class ViewerActivity extends Activity {
             headerAnimator.cancel();
             headerAnimator = null;
         }
-        if (imagePreviewWebView != null) {
-            ObservableWebView overlay = imagePreviewWebView;
-            imagePreviewWebView = null;
-            imagePreviewTitle = null;
-            overlay.stopLoading();
-            if (overlay.getParent() instanceof ViewGroup) {
-                ((ViewGroup) overlay.getParent()).removeView(overlay);
-            }
-            overlay.destroy();
-        }
+        if (imagePreviewController != null) imagePreviewController.release();
         ObservableWebView activeWebView = webView;
         if (activeWebView != null) {
             activeWebView.stopLoading();
@@ -16200,7 +10530,7 @@ public class ViewerActivity extends Activity {
     }
 
     @SuppressWarnings("deprecation")
-    private int color(int resourceId) {
+    int color(int resourceId) {
         return getColor(resourceId);
     }
 }
