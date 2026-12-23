@@ -269,11 +269,11 @@ public class MainActivity extends NotesActivity {
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
         pageHeaders = new View[]{recentToolbar, notesToolbarContainer,
-                commentsToolbar, rssToolbar, aboutToolbar};
+                rssToolbar, commentsToolbar, aboutToolbar};
         bottomChromes = new View[]{recentActionPill, actionPill,
-                commentsActionPill, null, aboutInfoPill};
+                null, commentsActionPill, aboutInfoPill};
         pageScrolls = new ScrollView[]{recentScroll, scroll,
-                commentsScroll, rssScroll, aboutScroll};
+                rssScroll, commentsScroll, aboutScroll};
         if (pageDots != null) pageDots.setPageCount(PAGE_COUNT);
         for (int i = 0; i < PAGE_COUNT; i++) {
             final int page = i;
@@ -463,7 +463,7 @@ public class MainActivity extends NotesActivity {
 
     private void applyBottomTranslation(int page) {
         View bottom = bottomChromes == null ? null : bottomChromes[page];
-        if (bottom == null) return;
+        if (bottom == null || PillNotifications.isForegroundHiddenPill(bottom)) return;
         float distance = Math.max(chromeProgress[page], pagerPillDistance[page]);
         float slide = bottomSlideDistance(page);
         if (page == PAGE_NOTES) {

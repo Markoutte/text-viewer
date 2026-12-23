@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -47,6 +48,12 @@ final class PillNotificationState {
     Activity foregroundHiddenPillActivity;
     int foregroundHiddenPillVisibility;
     float foregroundHiddenPillTranslationY;
+    float foregroundHiddenPillCenterY;
+
+    View layoutWaitView;
+    Activity layoutWaitActivity;
+    ViewTreeObserver.OnGlobalLayoutListener layoutWaitListener;
+    Runnable layoutWaitTimeout;
 
     Activity resumedActivity;
     CharSequence pendingMessage;

@@ -33,10 +33,27 @@ final class PillNotificationAnimator {
         state.foregroundHiddenPillVisibility = pill.getVisibility();
         state.foregroundHiddenPillTranslationY = pill.getTranslationY();
         final float startY = pill.getTranslationY();
-        final float targetY = Math.max(startY, 0f)
-                + Math.max(1, pill.getHeight()) + PillNotifications.dp(activity, 48);
+        int[] location = new int[2];
+        pill.getLocationOnScreen(location);
+        state.foregroundHiddenPillCenterY = location[1]
+                + Math.max(1, pill.getHeight()) / 2f;
+        int bottom = location[1] + Math.max(1, pill.getHeight());
+        View root = pill.getRootView();
+        if (root != null && root.getHeight() > 0) {
+            int[] rootLocation = new int[2];
+            root.getLocationOnScreen(rootLocation);
+            bottom = Math.max(bottom, rootLocation[1] + root.getHeight());
+        }
+        int displayHeight = pill.getResources().getDisplayMetrics().heightPixels;
+        if (displayHeight > 0) bottom = Math.max(bottom, displayHeight);
+        float travel = Math.max(Math.max(1, pill.getHeight())
+                        + PillNotifications.dp(activity, 48),
+                bottom - location[1] + PillNotifications.dp(activity, 8));
+        final float targetY = Math.max(startY, 0f) + Math.max(0f, travel);
         PillNotifications.log("foreground slide out start", "pill=" + PillNotifications.viewInfo(pill)
-                + " targetTy=" + Math.round(targetY));
+                + " targetTy=" + Math.round(targetY) + " bottom=" + bottom
+                + " displayH=" + displayHeight
+                + " centerY=" + Math.round(state.foregroundHiddenPillCenterY));
         pill.animate().cancel();
         pill.animate()
                 .translationY(targetY)
@@ -80,6 +97,7 @@ final class PillNotificationAnimator {
         state.foregroundHiddenPillActivity = null;
         state.foregroundHiddenPillVisibility = View.VISIBLE;
         state.foregroundHiddenPillTranslationY = 0f;
+        state.foregroundHiddenPillCenterY = 0f;
         try {
             pill.animate().cancel();
             boolean canAnimate = animate && activity != null
@@ -579,11 +597,26 @@ final class PillNotificationAnimator {
         container.setScaleY(riseFromBottom ? 1f : 0.94f);
         container.post(() -> {
             if (expectedGeneration != state.generation) return;
+            float baseTranslationY = 0f;
+            float anchorCenterY = state.foregroundHiddenPill == null
+                    ? 0f : state.foregroundHiddenPillCenterY;
+            if (anchorCenterY > 0f && root.getHeight() > 0) {
+                int[] rootLocation = new int[2];
+                root.getLocationOnScreen(rootLocation);
+                int margin = PillNotifications.dp(activity, 8);
+                int desiredTop = Math.round(anchorCenterY - rootLocation[1]
+                        - container.getHeight() / 2f);
+                int maxTop = Math.max(0, root.getHeight() - container.getHeight() - margin);
+                desiredTop = Math.max(margin, Math.min(maxTop, desiredTop));
+                baseTranslationY = desiredTop - container.getTop();
+            }
             PillNotifications.log("overlay post layout", "container=" + PillNotifications.viewInfo(container)
                     + " text=" + PillNotifications.viewInfo(text)
                     + " textMeasured=" + text.getMeasuredWidth()
                     + "x" + text.getMeasuredHeight()
-                    + " riseFromBottom=" + riseFromBottom);
+                    + " riseFromBottom=" + riseFromBottom
+                    + " anchorY=" + Math.round(anchorCenterY)
+                    + " baseTy=" + Math.round(baseTranslationY));
             if (riseFromBottom) {
                 int hiddenOffset = container.getHeight()
                         + root.getPaddingBottom() + PillNotifications.dp(activity, 8);
@@ -591,14 +624,14 @@ final class PillNotificationAnimator {
                 text.setAlpha(1f);
                 text.setTranslationY(0f);
                 container.setAlpha(1f);
-                container.setTranslationY(hiddenOffset);
+                container.setTranslationY(baseTranslationY + hiddenOffset);
                 container.setScaleX(1f);
                 container.setScaleY(1f);
                 PillNotifications.log("overlay rise start", "offset=" + hiddenOffset
                         + " container=" + PillNotifications.viewInfo(container)
                         + " text=" + PillNotifications.viewInfo(text));
                 container.animate()
-                        .translationY(0f)
+                        .translationY(baseTranslationY)
                         .setDuration(PillNotifications.OVERLAY_APPEAR_DURATION_MS)
                         .setInterpolator(new DecelerateInterpolator())
                         .withEndAction(() -> {
@@ -613,7 +646,7 @@ final class PillNotificationAnimator {
             }
             container.animate()
                     .alpha(1f)
-                    .translationY(0f)
+                    .translationY(baseTranslationY)
                     .scaleX(1f)
                     .scaleY(1f)
                     .setDuration(PillNotifications.OVERLAY_APPEAR_DURATION_MS)

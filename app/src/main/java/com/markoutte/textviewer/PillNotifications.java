@@ -17,6 +17,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -70,6 +71,10 @@ final class PillNotifications {
     static void log(String stage, String details) {
         AppLog.log("PILL", "notify " + stage + (details == null || details.isEmpty()
                 ? "" : " " + details));
+    }
+
+    static boolean isForegroundHiddenPill(View view) {
+        return view != null && STATE.foregroundHiddenPill == view;
     }
 
     static String viewInfo(View view) {
@@ -188,6 +193,7 @@ final class PillNotifications {
     }
 
     static void onActivityPaused(Activity activity) {
+        if (STATE.layoutWaitActivity == activity) clearLayoutWait();
         if (STATE.resumedActivity == activity) STATE.resumedActivity = null;
         boolean activeHere = (STATE.reusedPillActivity == activity && STATE.reusedPill != null)
                 || (STATE.pillActivity == activity && STATE.pillDialog != null)
@@ -204,6 +210,7 @@ final class PillNotifications {
     }
 
     static void onActivityDestroyed(Activity activity) {
+        if (STATE.layoutWaitActivity == activity) clearLayoutWait();
         if (STATE.resumedActivity == activity) STATE.resumedActivity = null;
         boolean activeHere = (STATE.reusedPillActivity == activity && STATE.reusedPill != null)
                 || (STATE.pillActivity == activity && STATE.pillDialog != null)
@@ -305,6 +312,69 @@ final class PillNotifications {
     }
 
     private static void startNextOnActivity(Activity activity) {
+        if (hasActiveDisplay() || STATE.queue.isEmpty()) return;
+        if (!isActivityLaidOut(activity)) {
+            waitForActivityLayout(activity);
+            return;
+        }
+        startNextOnActivityNow(activity);
+    }
+
+    private static boolean isActivityLaidOut(Activity activity) {
+        if (activity == null || activity.getWindow() == null) return false;
+        View decor = activity.getWindow().getDecorView();
+        return decor != null && decor.isLaidOut()
+                && decor.getWidth() > 0 && decor.getHeight() > 0;
+    }
+
+    private static void waitForActivityLayout(final Activity activity) {
+        if (STATE.layoutWaitView != null) return;
+        if (activity == null || activity.getWindow() == null) return;
+        final View decor = activity.getWindow().getDecorView();
+        if (decor == null) return;
+        final ViewTreeObserver observer = decor.getViewTreeObserver();
+        if (!observer.isAlive()) return;
+        log("wait layout", "activity=" + activity.getClass().getSimpleName());
+        final ViewTreeObserver.OnGlobalLayoutListener listener =
+                new ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        if (STATE.layoutWaitView != decor) return;
+                        clearLayoutWait();
+                        startNextOnActivity(activity);
+                    }
+                };
+        STATE.layoutWaitView = decor;
+        STATE.layoutWaitActivity = activity;
+        STATE.layoutWaitListener = listener;
+        observer.addOnGlobalLayoutListener(listener);
+        STATE.layoutWaitTimeout = () -> {
+            if (STATE.layoutWaitView != decor) return;
+            clearLayoutWait();
+            if (STATE.resumedActivity == activity && !activity.isFinishing()
+                    && !activity.isDestroyed()) {
+                startNextOnActivityNow(activity);
+            }
+        };
+        MAIN.postDelayed(STATE.layoutWaitTimeout, 400L);
+    }
+
+    private static void clearLayoutWait() {
+        View decor = STATE.layoutWaitView;
+        ViewTreeObserver.OnGlobalLayoutListener listener = STATE.layoutWaitListener;
+        Runnable timeout = STATE.layoutWaitTimeout;
+        STATE.layoutWaitView = null;
+        STATE.layoutWaitActivity = null;
+        STATE.layoutWaitListener = null;
+        STATE.layoutWaitTimeout = null;
+        if (timeout != null) MAIN.removeCallbacks(timeout);
+        if (decor != null && listener != null) {
+            ViewTreeObserver observer = decor.getViewTreeObserver();
+            if (observer.isAlive()) observer.removeOnGlobalLayoutListener(listener);
+        }
+    }
+
+    private static void startNextOnActivityNow(Activity activity) {
         if (hasActiveDisplay() || STATE.queue.isEmpty()) return;
         if (activity instanceof NotesActivity) {
             ((NotesActivity) activity).onBeforePillNotification();
@@ -706,6 +776,7 @@ final class PillNotifications {
                 + " reused=" + viewInfo(STATE.reusedPill)
                 + " overlay=" + viewInfo(STATE.pillContainer));
         STATE.generation++;
+        clearLayoutWait();
         ANIMATOR.cancelHideAndAnimators();
         STATE.foregroundPreludeActive = false;
         STATE.foregroundPreludeActivity = null;
