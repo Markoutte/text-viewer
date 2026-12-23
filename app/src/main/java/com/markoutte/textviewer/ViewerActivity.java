@@ -123,9 +123,9 @@ public class ViewerActivity extends Activity {
 
     private static final String PREFS = "viewer_settings";
     private static final String HTML_BASE_URL = "https://document.local/__document.html";
-    private static final String HTML_DOCUMENT_HOST = "document.local";
+    static final String HTML_DOCUMENT_HOST = "document.local";
     private static final String PDF_PREVIEW_BASE_URL = "https://pdf-preview.local/";
-    private static final String PDF_PREVIEW_HOST = "pdf-preview.local";
+    static final String PDF_PREVIEW_HOST = "pdf-preview.local";
     private static final String KEY_WRAP = "wrap";
     private static final String KEY_WHITESPACE = "show_whitespace";
     private static final String KEY_LINE_NUMBERS = "line_numbers";
@@ -133,13 +133,13 @@ public class ViewerActivity extends Activity {
     private static final String KEY_OCR_LANGUAGE = "ocr_language";
     private static final float EDITOR_LINE_SPACING_MULTIPLIER = 1.3f;
     // Images and hex dumps are embedded in the page as base64, so they are capped.
-    private static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
-    private static final int FB2_MAX_BYTES = 16 * 1024 * 1024;
-    private static final int EPUB_MAX_BYTES = 32 * 1024 * 1024;
-    private static final int DOCX_MAX_BYTES = 32 * 1024 * 1024;
-    private static final int HEX_MAX_BYTES = 1024 * 1024;
-    private static final long RECENT_COPY_MAX_BYTES = 500L * 1024L * 1024L;
-    private static final int REQUEST_SAVE_AS = 2002;
+    static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
+    static final int FB2_MAX_BYTES = 16 * 1024 * 1024;
+    static final int EPUB_MAX_BYTES = 32 * 1024 * 1024;
+    static final int DOCX_MAX_BYTES = 32 * 1024 * 1024;
+    static final int HEX_MAX_BYTES = 1024 * 1024;
+    static final long RECENT_COPY_MAX_BYTES = 500L * 1024L * 1024L;
+    static final int REQUEST_SAVE_AS = 2002;
     static final int REQUEST_RECORD_AUDIO = 2004;
     static final String EXTRA_COMMENT_ID = "com.markoutte.textviewer.extra.COMMENT_ID";
     static final String EXTRA_LOCAL_PATH = "com.markoutte.textviewer.extra.LOCAL_PATH";
@@ -148,106 +148,108 @@ public class ViewerActivity extends Activity {
     static final String EXTRA_START_EDITING = "com.markoutte.textviewer.extra.START_EDITING";
     private static final long DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000L;
     private static final long LEGACY_GESTURE_WINDOW_MS = 1000L;
-    private static final Set<String> ACTIVE_DRAFTS = Collections.synchronizedSet(new HashSet<>());
+    static final Set<String> ACTIVE_DRAFTS = Collections.synchronizedSet(new HashSet<>());
 
-    private TextView contentView;
-    private WhitespaceLayout whitespaceLayout;
-    private TextView banner;
+    TextView contentView;
+    WhitespaceLayout whitespaceLayout;
+    TextView banner;
     private TextView errorText;
-    private TextView titleView;
-    private TextView subtitleView;
-    private View headerView;
-    private View headerOverlay;
-    private ScrollView verticalScroll;
-    private WrapHorizontalScrollView horizontalScroll;
-    private WrapHorizontalScrollView editorScroll;
-    private FrameLayout contentArea;
-    private View screenRoot;
+    TextView titleView;
+    TextView subtitleView;
+    View headerView;
+    View headerOverlay;
+    ScrollView verticalScroll;
+    WrapHorizontalScrollView horizontalScroll;
+    WrapHorizontalScrollView editorScroll;
+    FrameLayout contentArea;
+    View screenRoot;
     private boolean transitionSwallowTouch;
     private ViewerScreenTransition screenTransition;
-    private ObservableWebView webView;
-    private ImagePreviewController imagePreviewController;
-    private ProcessingProgressView progress;
-    private View errorBox;
+    ObservableWebView webView;
+    ImagePreviewController imagePreviewController;
+    ProcessingProgressView progress;
+    View errorBox;
     private View retryButton;
-    private View overflowButton;
+    View overflowButton;
     private ImageButton saveButton;
     private ImageButton reloadButton;
-    private ImageButton headingButton;
-    private ImageButton externalWarningButton;
+    ImageButton headingButton;
+    ImageButton externalWarningButton;
     private View bubbleContainer;
     private ImageButton undoButton;
     private ImageButton redoButton;
     private BubbleIconController bubbleIconController;
-    private ViewerSearchController searchController;
-    private EditText editor;
-    private TodoPillController todoPillController;
-    private TodoDocumentController todoDocumentController;
-    private WhitespaceLayout editorLayout;
+    ViewerSearchController searchController;
+    CommentController commentController;
+    EditText editor;
+    HeaderScrollController headerScrollController;
+    TodoPillController todoPillController;
+    TodoDocumentController todoDocumentController;
+    WhitespaceLayout editorLayout;
     private final List<Object> editorSyntaxSpans = new ArrayList<>();
     private int highlightGeneration;
-    private byte[] draftBytes;
-    private RelatedImages relatedImages;
-    private boolean editing;
-    private MarkdownToolbarController markdownToolbarController;
+    byte[] draftBytes;
+    RelatedImages relatedImages;
+    boolean editing;
+    MarkdownToolbarController markdownToolbarController;
     private MarkdownHeadingsController markdownHeadingsController;
-    private ExternalResourcesController externalResourcesController;
+    ExternalResourcesController externalResourcesController;
     private int baseEditorPaddingBottom;
-    private boolean saving;
-    private Runnable pendingSaveAsAction;
-    private boolean loading;
+    boolean saving;
+    Runnable pendingSaveAsAction;
+    boolean loading;
     private boolean settingEditor;
-    private boolean editorInitialized;
-    private boolean loadedEditable;
-    private String savedEditorText;
-    private String restoredDraft;
+    boolean editorInitialized;
+    boolean loadedEditable;
+    String savedEditorText;
+    String restoredDraft;
     private boolean restoredEditing;
-    private File draftFile;
-    private File loadedFallbackCopy;
-    private String currentDocumentHash;
-    private boolean currentUriPersisted;
-    private String previewText;
-    private byte[] restoredSourceHash;
-    private boolean restoredConflict;
+    File draftFile;
+    File loadedFallbackCopy;
+    String currentDocumentHash;
+    boolean currentUriPersisted;
+    String previewText;
+    byte[] restoredSourceHash;
+    boolean restoredConflict;
 
     String displayName;
-    private Uri uri;
-    private File openedLocalFile;
-    private volatile File resolvedDocumentFile;
-    private volatile File relatedDirHint;
-    private TextLoader.Result loaded;
+    Uri uri;
+    File openedLocalFile;
+    volatile File resolvedDocumentFile;
+    volatile File relatedDirHint;
+    TextLoader.Result loaded;
     private float appliedFontSize = FontSettingsStore.DEFAULT_FONT_SIZE;
-    private FontSettingsStore fontSettings;
+    FontSettingsStore fontSettings;
     private int baseContentPaddingLeft;
-    private int baseContentPaddingTop;
+    int baseContentPaddingTop;
     private int baseContentPaddingRight;
     private int baseContentPaddingBottom;
     private float baseContentLineSpacingExtra;
     private float baseContentLineSpacingMultiplier = 1f;
     private Typeface jetBrainsMonoTypeface;
-    private OverScroller editorFlingScroller;
-    private VelocityTracker editorVelocityTracker;
-    private int editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
-    private float editorDownY;
-    private boolean editorDragStarted;
-    private boolean editorFlingActive;
+    OverScroller editorFlingScroller;
+    VelocityTracker editorVelocityTracker;
+    int editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
+    float editorDownY;
+    boolean editorDragStarted;
+    boolean editorFlingActive;
     private boolean wrap;
     private boolean showWhitespace;
     private boolean showLineNumbers;
     private boolean syntaxEnabled;
     // Set to false for content pushed by another app via ACTION_SEND. The
     // JavaScript preview is only auto-loaded for files the user opened.
-    private boolean allowMarkdownPreview = true;
-    private boolean darkTheme;
-    private boolean previewLoaded;
-    private boolean previewPageReady;
-    private SyntaxHighlighter.Language language = SyntaxHighlighter.Language.PLAIN;
-    private Kind kind = Kind.TEXT;
-    private CharSequence highlightedText;
-    private String previewHtml;
+    boolean allowMarkdownPreview = true;
+    boolean darkTheme;
+    boolean previewLoaded;
+    boolean previewPageReady;
+    SyntaxHighlighter.Language language = SyntaxHighlighter.Language.PLAIN;
+    Kind kind = Kind.TEXT;
+    CharSequence highlightedText;
+    String previewHtml;
     SyntaxHighlighter.Palette palette;
     private ScaleGestureDetector scaleDetector;
-    private boolean pinching;
+    boolean pinching;
     private boolean zoomAnchorValid;
     private boolean zoomAnchorEditor;
     private int zoomAnchorOffset;
@@ -278,107 +280,34 @@ public class ViewerActivity extends Activity {
     private float nativeUserScrollDownX;
     private float nativeUserScrollDownY;
     private long nativeUserScrollEndAt;
-    private long lastUserGestureTime;
+    long lastUserGestureTime;
     private float legacyTouchDownX;
     private float legacyTouchDownY;
     private long legacyTouchDownTime;
-    private boolean toolbarTapCandidate;
-    private float toolbarTapDownX;
-    private float toolbarTapDownY;
-    private long toolbarTapDownTime;
-    private volatile Runnable pendingToolbarTapToggle;
-    private volatile double headerVisibleCssHeight = 64d;
-    private volatile int toolbarTapGeneration;
     private DocumentWatcher documentWatcher;
     private boolean activityResumed;
-    private int headerFullHeight;
-    private boolean headerHidden;
-    private boolean statusBarHidden;
-    private int webDocumentTopFreeSpacePx;
-    private int systemBarBottomInset;
+    int systemBarBottomInset;
     int imeBottomInset;
-    private int loggedInsetLeft = Integer.MIN_VALUE;
-    private int loggedInsetTop = Integer.MIN_VALUE;
-    private int loggedInsetRight = Integer.MIN_VALUE;
-    private int loggedInsetBottom = Integer.MIN_VALUE;
-    private int loggedInsetIme = Integer.MIN_VALUE;
-    private int insetLeft;
-    private int insetTop;
-    private int insetRight;
-    private int insetBottom;
-    private int insetIme;
-    private int appliedPadLeft = -1;
-    private int appliedPadTop = -1;
-    private int appliedPadRight = -1;
-    private int appliedPadBottom = -1;
-    private boolean loggedStatusVisible;
 
 
-    private boolean suppressHeaderDuringPositionRestore;
-    private boolean suppressHeaderDuringFontSettings;
-    private int headerCollapseOffset;
-    private int baseHeaderPaddingTop;
-    private int headerTrayInset;
-    private final List<View> headerIconViews = new ArrayList<>();
-    private float headerIconAlpha = 1f;
-    private final Runnable endHeaderRestoreRunnable = () -> {
-        suppressHeaderDuringPositionRestore = false;
-        lastScrollY = -1;
-        scrollDownAmount = 0;
-        scrollUpAmount = 0;
-    };
-    private final Runnable endFontSettingsHeaderSuppression = () -> {
-        suppressHeaderDuringFontSettings = false;
-        lastScrollY = -1;
-        scrollDownAmount = 0;
-        scrollUpAmount = 0;
-    };
-    private ValueAnimator headerAnimator;
-    private int lastScrollY = -1;
     private long lastEpubScrollLogAt;
     private int lastEpubScrollLogY = Integer.MIN_VALUE;
-    private int scrollDownAmount;
-    private int scrollUpAmount;
-    private boolean pdfPinchActive;
-    private float pdfZoomHeaderRemainder;
-    private float pdfPinchLastDistance;
-    private int pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
-    private int pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
     volatile boolean destroyed;
-    private int loadToken;
-    private final List<HistoryEntry> history = new ArrayList<>();
-    final List<DocumentComment> comments = new ArrayList<>();
-    private boolean previewCommentsReady;
-    private boolean previewCommentsScriptReady;
-    private String previewCommentsScript;
-    private long pendingCommentId = -1;
     private boolean pendingStartEditing;
     private Runnable pendingRecordAudioAction;
     PendingCommentEditor activeCommentEditor;
     PendingCommentEditor pendingCommentEditorRestore;
     CommentAudioRecorder audioRecorder;
     final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
-    private final Map<String, CachedDocument> documentCache = new HashMap<>();
-    private CachedDocument pendingCachedRestore;
-    private Boolean pendingCachedEditingMode;
-    private HistoryEntry pendingRestore;
-    private ReloadPosition pendingReloadPosition;
-    private Kind pendingReloadKind;
-    private int pendingWebScrollX;
-    private int pendingWebScrollY;
-    private boolean pendingWebScroll;
-    private boolean pendingWebScrollSmooth;
-    private boolean smoothWebRestoreActive;
-    private boolean modeTogglePending;
-    private int modeToggleToken;
-    private int toggleScrollGeneration;
-    private float pendingToggleWebRatio = -1f;
-    private float lastPreviewCssViewportHeight;
-    private String pendingToggleWebAnchorJson;
-    private int pendingToggleWebGeneration = -1;
-    private boolean pendingToggleWebApplied;
-    private long pendingToggleGestureBaseline;
-    private int restoreScrollGeneration;
+    boolean modeTogglePending;
+    int modeToggleToken;
+    int toggleScrollGeneration;
+    float pendingToggleWebRatio = -1f;
+    float lastPreviewCssViewportHeight;
+    String pendingToggleWebAnchorJson;
+    int pendingToggleWebGeneration = -1;
+    boolean pendingToggleWebApplied;
+    long pendingToggleGestureBaseline;
     private ValueAnimator restoreScrollAnimator;
     private ValueAnimator epubPageScrollAnimator;
     private ImageView fontSnapshotView;
@@ -388,37 +317,40 @@ public class ViewerActivity extends Activity {
     private long lastFontSettingsChangeAt;
     private ViewTreeObserver.OnPreDrawListener fontSnapshotPreDrawListener;
     private final Runnable fontSnapshotHideRunnable = this::clearFontSnapshot;
-    private String pendingWebAnchorScript;
-    private ReloadPosition pendingEpubRestorePosition;
-    private boolean pendingEpubRestoreSmooth;
-    private boolean pendingEpubRestoreLayoutReady;
-    private volatile File htmlResourceRoot;
-    private volatile File epubResourceRoot;
-    private final Set<File> epubResourceRoots =
+    volatile File htmlResourceRoot;
+    volatile File epubResourceRoot;
+    final Set<File> epubResourceRoots =
             Collections.synchronizedSet(new HashSet<>());
-    private volatile PdfPreview.Session pdfSession;
-    private volatile int pdfPriorityPage = 1;
+    PdfPreview.Session pdfSession;
+    int pdfPriorityPage = 1;
     private View pageControl;
     private IconStepSliderView pageSlider;
-    private int pageCurrentPage = 1;
-    private int pageTotalPages;
-    private boolean pageControlDragging;
+    int pageCurrentPage = 1;
+    int pageTotalPages;
+    boolean pageControlDragging;
     private boolean pageControlLandscape;
     private boolean pageControlLandscapeConfigured;
     private boolean pageActionPdf;
-    private List<File> comicPageFiles = Collections.emptyList();
-    private PaddleOcrController ocrController;
-    private final Runnable pdfSelectionExtractionResume = () -> {
+    List<File> comicPageFiles = Collections.emptyList();
+    final DocumentSession documentSession = new DocumentSession();
+    DocumentLoader documentLoader;
+    DocumentSessionController documentSessionController;
+    DocumentSaveController documentSaveController;
+    EditorModeController editorModeController;
+    WebPreviewController webPreviewController;
+    PdfProcessingController pdfProcessingController;
+    PaddleOcrController ocrController;
+    final Runnable pdfSelectionExtractionResume = () -> {
         PdfPreview.Session session = pdfSession;
         if (session != null) session.setTextExtractionPaused(false);
         AppLog.log("PDF", "selection extraction pause timeout");
     };
-    private final Set<Integer> appliedPdfTextPages = new HashSet<>();
-    private boolean pdfProgressCompleteLogged;
-    private boolean pdfTextUiScheduled;
-    private boolean pdfTextRefreshScheduled;
-    private volatile boolean pdfTextSelectionActive;
-    private final Runnable pdfTextUiRunnable = () -> {
+    final Set<Integer> appliedPdfTextPages = new HashSet<>();
+    boolean pdfProgressCompleteLogged;
+    boolean pdfTextUiScheduled;
+    boolean pdfTextRefreshScheduled;
+    volatile boolean pdfTextSelectionActive;
+    final Runnable pdfTextUiRunnable = () -> {
         pdfTextUiScheduled = false;
         if (destroyed || kind != Kind.PDF) return;
         updateEditorControls();
@@ -426,13 +358,13 @@ public class ViewerActivity extends Activity {
         updatePdfProcessingTasks();
         maybeFinishPdfProgress();
     };
-    private final Runnable pdfTextRefreshRunnable = () -> {
+    final Runnable pdfTextRefreshRunnable = () -> {
         pdfTextRefreshScheduled = false;
         if (destroyed || kind != Kind.PDF || !isPreviewActive()) return;
-        if (!comments.isEmpty()) refreshPreviewComments();
+        if (!commentController.comments.isEmpty()) refreshPreviewComments();
         searchController.refreshIfVisible();
     };
-    private final Runnable processingProgressPoller = new Runnable() {
+    final Runnable processingProgressPoller = new Runnable() {
         @Override
         public void run() {
             if (destroyed || progress == null || progress.getVisibility() != View.VISIBLE) {
@@ -449,12 +381,12 @@ public class ViewerActivity extends Activity {
             }
         }
     };
-    private volatile boolean htmlPreviewActive;
+    volatile boolean htmlPreviewActive;
     private boolean hadStorageAccess;
-    private boolean hasExternalReferences;
-    private volatile boolean allowExternalResources;
+    boolean hasExternalReferences;
+    volatile boolean allowExternalResources;
     private static final int MAX_HISTORY = 100;
-    private static final int MAX_CACHED_DOCUMENTS = 8;
+    static final int MAX_CACHED_DOCUMENTS = 8;
     private final List<TextEdit> textUndoStack = new ArrayList<>();
     private final List<TextEdit> textRedoStack = new ArrayList<>();
     private final List<HexEdit> hexUndoStack = new ArrayList<>();
@@ -493,6 +425,7 @@ public class ViewerActivity extends Activity {
                     + Integer.toHexString(getWindow().getAttributes().flags));
             enforceFullscreenStatusBar();
         }
+        headerScrollController = new HeaderScrollController(this);
         ViewGroup contentParent = findViewById(android.R.id.content);
         if (contentParent != null && contentParent.getChildCount() > 0) {
             screenRoot = contentParent.getChildAt(0);
@@ -506,7 +439,7 @@ public class ViewerActivity extends Activity {
         headerView = findViewById(R.id.viewer_header);
         headerOverlay = headerView != null && headerView.getParent() instanceof View
                 ? (View) headerView.getParent() : headerView;
-        baseHeaderPaddingTop = headerView != null ? headerView.getPaddingTop() : 0;
+        headerScrollController.baseHeaderPaddingTop = headerView != null ? headerView.getPaddingTop() : 0;
         if (screenRoot != null) {
             screenRoot.post(this::updateStatusBarVisibility);
         }
@@ -521,7 +454,7 @@ public class ViewerActivity extends Activity {
                 boolean statusVisible = insets.isVisible(WindowInsets.Type.statusBars());
                 int trayInset = Math.max(
                         Math.max(statusBars.top, stableStatus.top), cutout.top);
-                if (trayInset > headerTrayInset) {
+                if (trayInset > headerScrollController.headerTrayInset) {
                     applyHeaderTrayInset(trayInset);
                 }
                 int previousImeBottom = imeBottomInset;
@@ -533,23 +466,23 @@ public class ViewerActivity extends Activity {
                         && kind == Kind.TODO && isPreviewActive() && webView != null) {
                     webView.post(todoDocumentController::closeComposerOnImeHidden);
                 }
-                insetLeft = Math.max(cutout.left, navBars.left);
-                insetTop = 0;
-                insetRight = Math.max(cutout.right, navBars.right);
-                insetBottom = Math.max(cutout.bottom, navBars.bottom);
-                insetIme = imeBottom;
+                headerScrollController.insetLeft = Math.max(cutout.left, navBars.left);
+                headerScrollController.insetTop = 0;
+                headerScrollController.insetRight = Math.max(cutout.right, navBars.right);
+                headerScrollController.insetBottom = Math.max(cutout.bottom, navBars.bottom);
+                headerScrollController.insetIme = imeBottom;
                 applyRootInsetsPadding(v);
-                if (cutout.left != loggedInsetLeft || cutout.top != loggedInsetTop
-                        || cutout.right != loggedInsetRight
-                        || systemBarBottomInset != loggedInsetBottom
-                        || imeBottom != loggedInsetIme
-                        || statusVisible != loggedStatusVisible) {
-                    loggedInsetLeft = cutout.left;
-                    loggedInsetTop = cutout.top;
-                    loggedInsetRight = cutout.right;
-                    loggedInsetBottom = systemBarBottomInset;
-                    loggedInsetIme = imeBottom;
-                    loggedStatusVisible = statusVisible;
+                if (cutout.left != headerScrollController.loggedInsetLeft || cutout.top != headerScrollController.loggedInsetTop
+                        || cutout.right != headerScrollController.loggedInsetRight
+                        || systemBarBottomInset != headerScrollController.loggedInsetBottom
+                        || imeBottom != headerScrollController.loggedInsetIme
+                        || statusVisible != headerScrollController.loggedStatusVisible) {
+                    headerScrollController.loggedInsetLeft = cutout.left;
+                    headerScrollController.loggedInsetTop = cutout.top;
+                    headerScrollController.loggedInsetRight = cutout.right;
+                    headerScrollController.loggedInsetBottom = systemBarBottomInset;
+                    headerScrollController.loggedInsetIme = imeBottom;
+                    headerScrollController.loggedStatusVisible = statusVisible;
                     int[] location = new int[2];
                     v.getLocationOnScreen(location);
                     AppLog.log("VIEW", "insets fullscreen cutout="
@@ -696,6 +629,13 @@ public class ViewerActivity extends Activity {
         reloadButton = findViewById(R.id.viewer_reload);
         reloadButton.setOnClickListener(v -> requestReload());
         documentWatcher = createDocumentWatcher();
+        commentController = new CommentController(this);
+        documentLoader = new DocumentLoader(this);
+        documentSessionController = new DocumentSessionController(this);
+        documentSaveController = new DocumentSaveController(this);
+        editorModeController = new EditorModeController(this);
+        webPreviewController = new WebPreviewController(this);
+        pdfProcessingController = new PdfProcessingController(this);
         ocrController = createOcrController();
         searchController = createSearchController();
         searchController.attach();
@@ -760,7 +700,7 @@ public class ViewerActivity extends Activity {
                 }
                 if (!settingEditor) {
                     if (!applyingHistory && loaded != null && !loaded.isBinary()
-                            && !comments.isEmpty()) {
+                            && !commentController.comments.isEmpty()) {
                         applyCommentEdit(start, before, count, s.toString());
                     }
                     updateEditorControls();
@@ -860,9 +800,9 @@ public class ViewerActivity extends Activity {
                                 zoomAnchorValid = false;
                             }
                         }, 200L);
-                        lastScrollY = -1;
-                        scrollDownAmount = 0;
-                        scrollUpAmount = 0;
+                        headerScrollController.lastScrollY = -1;
+                        headerScrollController.scrollDownAmount = 0;
+                        headerScrollController.scrollUpAmount = 0;
                     }
                 });
         applyFontSettings();
@@ -871,7 +811,7 @@ public class ViewerActivity extends Activity {
         applyLineNumbers();
 
         headerView.post(() -> {
-            headerFullHeight = headerView.getHeight();
+            headerScrollController.headerFullHeight = headerView.getHeight();
             applyTextReadingMetrics();
             applyWebHeaderHeightVariable(true);
         });
@@ -973,7 +913,7 @@ public class ViewerActivity extends Activity {
             if (uri != null && loaded.originalBytes != null
                     && (resolvedDocumentFile == null || !resolvedDocumentFile.isFile())
                     && kind != Kind.IMAGE) {
-                startDocumentPathSearch(loaded, displayName, uri, loadToken);
+                startDocumentPathSearch(loaded, displayName, uri, documentSession.loadToken);
             }
         }
         hadStorageAccess = access;
@@ -992,8 +932,8 @@ public class ViewerActivity extends Activity {
         String key = currentCommentKey();
         if (key == null) return;
         List<DocumentComment> fresh = CommentStore.load(this, key);
-        comments.clear();
-        comments.addAll(fresh);
+        commentController.comments.clear();
+        commentController.comments.addAll(fresh);
         if (!loaded.isBinary() && kind != Kind.IMAGE) {
             String text = showsTextEditor() ? editor.getText().toString()
                     : (previewText != null ? previewText : loaded.text);
@@ -1021,7 +961,7 @@ public class ViewerActivity extends Activity {
             showError(getString(R.string.error_no_file));
             return;
         }
-        pendingCommentId = intent.getLongExtra(EXTRA_COMMENT_ID, -1);
+        commentController.pendingCommentId = intent.getLongExtra(EXTRA_COMMENT_ID, -1);
         pendingStartEditing = intent.getBooleanExtra(EXTRA_START_EDITING, false);
         String relatedDir = intent.getStringExtra(EXTRA_RELATED_DIR);
         relatedDirHint = relatedDir == null || relatedDir.trim().isEmpty()
@@ -1034,7 +974,7 @@ public class ViewerActivity extends Activity {
                 + " flags=0x" + Integer.toHexString(intent.getFlags())
                 + " clip=" + (intent.getClipData() != null)
                 + " uriPermission=" + persistedUriPermissionState(intent.getData())
-                + " commentId=" + pendingCommentId
+                + " commentId=" + commentController.pendingCommentId
                 + " storageAccess=" + StorageAccess.hasAccess(this));
 
         String action = intent.getAction();
@@ -1433,7 +1373,7 @@ public class ViewerActivity extends Activity {
             @Override public boolean isLoading() { return loading; }
             @Override public boolean hasDocument() { return loaded != null; }
             @Override public boolean isPreviewActive() { return isPreviewActive(); }
-            @Override public boolean isPreviewReady() { return previewCommentsReady; }
+            @Override public boolean isPreviewReady() { return commentController.previewCommentsReady; }
             @Override public PaddleOcrController.Target currentTarget() {
                 if (kind == Kind.IMAGE) return PaddleOcrController.Target.IMAGE;
                 if (kind == Kind.COMIC) return PaddleOcrController.Target.COMIC;
@@ -1481,7 +1421,7 @@ public class ViewerActivity extends Activity {
         });
     }
 
-    private void clearDocumentWatch() {
+    void clearDocumentWatch() {
         if (documentWatcher != null) documentWatcher.clear();
     }
 
@@ -1508,7 +1448,7 @@ public class ViewerActivity extends Activity {
      * real file. Rebase metadata for that file without forgetting that the
      * document may already have changed while the lookup was running.
      */
-    private void rebaseDocumentWatchOnResolvedFile(final File resolvedFile) {
+    void rebaseDocumentWatchOnResolvedFile(final File resolvedFile) {
         if (documentWatcher == null || loaded == null || resolvedFile == null) return;
         final boolean metadataOnly = kind == Kind.COMIC;
         byte[] snapshotBytes = !metadataOnly && !loaded.truncated
@@ -1598,22 +1538,22 @@ public class ViewerActivity extends Activity {
         final ReloadPosition basePosition = captureReloadPosition(fallback, null);
         final boolean captureWebAnchor = fallback != null && fallback.mode == 1
                 && webView != null && (isPreviewActive() || isHexEditing());
-        final int capturedLoadToken = loadToken;
+        final int capturedLoadToken = documentSession.loadToken;
         final String[] capturedAnchor = {null};
         final Runnable proceed = () -> {
             if (destroyed) return;
             final ReloadPosition position = basePosition == null ? null
                     : basePosition.withWebAnchor(capturedAnchor[0]);
             confirmSaveChanges(() -> {
-                pendingReloadKind = kind;
-                pendingReloadPosition = position;
+                documentSession.pendingReloadKind = kind;
+                documentSession.pendingReloadPosition = position;
                 restoredConflict = false;
                 loadFile(true);
             });
         };
         if (captureWebAnchor) {
             webView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
-                if (destroyed || capturedLoadToken != loadToken) return;
+                if (destroyed || capturedLoadToken != documentSession.loadToken) return;
                 capturedAnchor[0] = DocumentSupport.decodeEvaluateString(value);
                 proceed.run();
             });
@@ -1622,7 +1562,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private ScrollState captureReloadScrollState() {
+    ScrollState captureReloadScrollState() {
         if (loaded == null) return null;
         // A standalone image preview uses WebView zoom/pan state that is not
         // preserved across a reload, so restoring pixel offsets is misleading.
@@ -1633,7 +1573,7 @@ public class ViewerActivity extends Activity {
         return state;
     }
 
-    private ReloadPosition captureReloadPosition(ScrollState fallback,
+    ReloadPosition captureReloadPosition(ScrollState fallback,
                                                  String webAnchorJson) {
         if (fallback == null) return null;
         String snippet = null;
@@ -1679,7 +1619,7 @@ public class ViewerActivity extends Activity {
                 lineDelta, webAnchorJson);
     }
 
-    private void logEpubDiagnostics(final ObservableWebView target, final String stage,
+    void logEpubDiagnostics(final ObservableWebView target, final String stage,
                                     final int generation) {
         if (target == null || destroyed) return;
         try {
@@ -1688,7 +1628,7 @@ public class ViewerActivity extends Activity {
                 String data = DocumentSupport.decodeEvaluateString(value);
                 if (data == null) data = value;
                 AppLog.log("EPUB", "diag " + stage + " kind=" + kind
-                        + " gen=" + generation + "/" + restoreScrollGeneration
+                        + " gen=" + generation + "/" + documentSession.restoreScrollGeneration
                         + " currentView=" + (webView == target)
                         + " previewReady=" + previewPageReady
                         + " data=" + data);
@@ -1698,7 +1638,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void logEpubScroll(ObservableWebView view, int scrollY) {
+    void logEpubScroll(ObservableWebView view, int scrollY) {
         if (kind != Kind.EPUB || view == null || destroyed) return;
         long now = SystemClock.uptimeMillis();
         if (lastEpubScrollLogAt > 0 && now - lastEpubScrollLogAt < 100L) return;
@@ -1710,14 +1650,14 @@ public class ViewerActivity extends Activity {
                 + " extent=" + view.contentScrollExtent()
                 + " offset=" + view.contentScrollOffset()
                 + " user=" + view.isUserScrollActive()
-                + " restoring=" + suppressHeaderDuringPositionRestore
-                + " pendingAnchor=" + (pendingWebAnchorScript != null)
-                + " pendingScroll=" + pendingWebScroll
-                + " smooth=" + smoothWebRestoreActive
-                + " generation=" + restoreScrollGeneration);
+                + " restoring=" + headerScrollController.suppressHeaderDuringPositionRestore
+                + " pendingAnchor=" + (documentSession.pendingWebAnchorScript != null)
+                + " pendingScroll=" + documentSession.pendingWebScroll
+                + " smooth=" + documentSession.smoothWebRestoreActive
+                + " generation=" + documentSession.restoreScrollGeneration);
     }
 
-    private static int savedPdfPageForOpen(Context context, Uri target, File localFile) {
+    static int savedPdfPageForOpen(Context context, Uri target, File localFile) {
         String key = DocumentSupport.documentKeyForOpen(target, localFile);
         if (key == null) return 0;
         try {
@@ -1729,7 +1669,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void prewarmPdfPage(int page) {
+    void prewarmPdfPage(int page) {
         final PdfPreview.Session session = pdfSession;
         if (session == null || page <= 0) return;
         session.setPriorityPage(page - 1);
@@ -1742,903 +1682,7 @@ public class ViewerActivity extends Activity {
         }, "pdf-page-prewarm").start();
     }
 
-    private void loadFile() {
-        loadFile(false);
-    }
-
-    private void loadFile(boolean keepReloadScroll) {
-        cancelRestoreScrollAnimation();
-        if (!keepReloadScroll) {
-            pendingReloadPosition = null;
-            pendingReloadKind = null;
-            pendingWebAnchorScript = null;
-        }
-        if ((uri == null && openedLocalFile == null)
-                || (uri != null && "file".equalsIgnoreCase(uri.getScheme()))) {
-            return;
-        }
-        clearDocumentWatch();
-        final int token = ++loadToken;
-        pendingToggleWebRatio = -1f;
-        pendingToggleWebAnchorJson = null;
-        pendingToggleWebGeneration = -1;
-        pendingToggleWebApplied = false;
-        loadedFallbackCopy = null;
-        loading = true;
-        imagePreviewController.close();
-        if (searchController.isVisible()) {
-            searchController.close();
-        }
-        todoDocumentController.resetForNewDocument();
-        todoPillController.updateVisibility();
-        updateEditorControls();
-        progress.showIndicator();
-        showInitialProcessingTasks();
-        startProcessingProgressPoller();
-        errorBox.setVisibility(View.GONE);
-        verticalScroll.setVisibility(View.INVISIBLE);
-        if (webView != null) {
-            webView.setVisibility(View.GONE);
-        }
-        editorLayout.setVisibility(View.GONE);
-        previewLoaded = false;
-        webDocumentTopFreeSpacePx = 0;
-        banner.setVisibility(View.GONE);
-        titleView.setText(displayName != null ? displayName : getString(R.string.app_name));
-        subtitleView.setText(R.string.loading);
-        subtitleView.setVisibility(View.VISIBLE);
-        resetHeader();
-
-        AppLog.log("FILE", "open name=" + displayName + " uri=" + uri
-                + " local=" + openedLocalFile
-                + " uriPersisted=" + currentUriPersisted
-                + " relatedHint=" + relatedDirHint
-                + " storageAccess=" + StorageAccess.hasAccess(this));
-        final Uri target = uri;
-        final File localTarget = openedLocalFile;
-        final boolean allowExternalAtLoad = allowExternalResources;
-        final android.content.Context appContext = getApplicationContext();
-        final String name = displayName;
-        if (DocumentSupport.mightUsePreview(name)) {
-            contentArea.post(() -> {
-                if (!destroyed && webView == null) ensureWebView();
-            });
-        }
-        new Thread(() -> {
-            final long loadStartedAt = System.currentTimeMillis();
-            Prepared prepared = null;
-            Exception failure = null;
-            File resolvedPath = localTarget;
-            File fallbackCopy = null;
-            if (target != null) {
-                try {
-                    boolean raster = DocumentKind.isRasterImageName(name);
-                    boolean pdf = DocumentSupport.isPdfDocument(appContext, name, target);
-                    boolean fb2 = DocumentKind.isFb2Name(name);
-                    boolean epub = DocumentKind.isEpubName(name);
-                    boolean docx = DocumentKind.isDocxName(name);
-                    boolean cbz = DocumentKind.isCbzName(name) || DocumentSupport.isCbzMime(appContext, target);
-                    if (cbz) {
-                        resolvedPath = Util.documentFile(appContext, target);
-                        if (!currentUriPersisted) {
-                            fallbackCopy = writeRecentCopy(appContext, target, resolvedPath,
-                                    name, null);
-                            AppLog.log("FILE", "fallback copy path=" + fallbackCopy
-                                    + " uri=" + target);
-                        }
-                        CbzParser.Result parsed = CbzParser.parse(appContext, target, null,
-                                darkTheme);
-                        epubResourceRoots.add(parsed.resourceRoot);
-                        TextLoader.Result result = TextLoader.archiveResult(parsed.archiveSize);
-                        prepared = new Prepared(result, Kind.COMIC, parsed.html, false,
-                                null, parsed.resourceRoot, parsed.pageCount, parsed.pageFiles);
-                    } else {
-                        int maxBytes = pdf ? HEX_MAX_BYTES
-                                : (raster ? IMAGE_MAX_BYTES
-                                : (docx ? DOCX_MAX_BYTES
-                                : (epub ? EPUB_MAX_BYTES
-                                : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES))));
-                        AppLog.log("FILE", "load uri target=" + target
-                                + " name=" + name + " maxBytes=" + maxBytes
-                                + " uriPersisted=" + currentUriPersisted);
-                        TextLoader.Result result = TextLoader.load(appContext, target,
-                                maxBytes, raster || pdf);
-                        AppLog.log("FILE", "loaded uri bytes=" + result.totalSize
-                                + " truncated=" + result.truncated
-                                + " binary=" + result.isBinary() + " target=" + target);
-                        resolvedPath = Util.documentFile(appContext, target);
-                        if (!currentUriPersisted) {
-                            fallbackCopy = writeRecentCopy(appContext, target, resolvedPath,
-                                    name, result);
-                            AppLog.log("FILE", "fallback copy path=" + fallbackCopy
-                                    + " uri=" + target + " truncated=" + result.truncated);
-                        }
-                        boolean editable = canEdit(result);
-                        if (pdf) {
-                            int preferredPage = savedPdfPageForOpen(appContext, target, null);
-                            prepared = preparePdf(name, result, target, resolvedPath, editable,
-                                    preferredPage);
-                        } else {
-                            prepared = prepare(name, result, allowMarkdownPreview, editable,
-                                    allowExternalAtLoad);
-                        }
-                    }
-                } catch (Throwable e) {
-                    AppLog.log("FILE", "load exception target=" + target
-                            + " localTarget=" + localTarget + " error=" + e
-                            + " at=" + DocumentSupport.firstStackFrame(e instanceof Exception
-                            ? (Exception) e : null));
-                    failure = e instanceof Exception ? (Exception) e
-                            : new RuntimeException(e.toString(), e);
-                }
-            } else if (localTarget != null) {
-                try {
-                    boolean raster = DocumentKind.isRasterImageName(localTarget.getName());
-                    boolean pdf = DocumentKind.isPdfName(localTarget.getName())
-                            || DocumentKind.isPdfName(name);
-                    boolean fb2 = DocumentKind.isFb2Name(localTarget.getName())
-                            || DocumentKind.isFb2Name(name);
-                    boolean epub = DocumentKind.isEpubName(localTarget.getName())
-                            || DocumentKind.isEpubName(name);
-                    boolean docx = DocumentKind.isDocxName(localTarget.getName())
-                            || DocumentKind.isDocxName(name);
-                    boolean cbz = DocumentKind.isCbzName(localTarget.getName())
-                            || DocumentKind.isCbzName(name);
-                    if (cbz) {
-                        CbzParser.Result parsed = CbzParser.parse(appContext, null,
-                                localTarget, darkTheme);
-                        epubResourceRoots.add(parsed.resourceRoot);
-                        TextLoader.Result result = TextLoader.archiveResult(parsed.archiveSize);
-                        prepared = new Prepared(result, Kind.COMIC, parsed.html, false,
-                                null, parsed.resourceRoot, parsed.pageCount, parsed.pageFiles);
-                    } else {
-                        int maxBytes = pdf ? HEX_MAX_BYTES
-                                : (raster ? IMAGE_MAX_BYTES
-                                : (docx ? DOCX_MAX_BYTES
-                                : (epub ? EPUB_MAX_BYTES
-                                : (fb2 ? FB2_MAX_BYTES : TextLoader.MAX_BYTES))));
-                        TextLoader.Result result = TextLoader.loadFile(localTarget,
-                                maxBytes, raster || pdf);
-                        boolean editable = canEdit(result);
-                        if (pdf) {
-                            int preferredPage = savedPdfPageForOpen(appContext, null, localTarget);
-                            prepared = preparePdf(name, result, null, localTarget, editable,
-                                    preferredPage);
-                        } else {
-                            prepared = prepare(name, result, allowMarkdownPreview, editable,
-                                    allowExternalAtLoad);
-                        }
-                    }
-                } catch (Throwable e) {
-                    AppLog.log("FILE", "load exception localTarget=" + localTarget
-                            + " name=" + name + " error=" + e
-                            + " at=" + DocumentSupport.firstStackFrame(e instanceof Exception
-                            ? (Exception) e : null));
-                    failure = e instanceof Exception ? (Exception) e
-                            : new RuntimeException(e.toString(), e);
-                }
-            }
-            final Prepared finalPrepared = prepared;
-            final File finalResolvedPath = resolvedPath;
-            final File finalFallbackCopy = fallbackCopy;
-            final String finalRecentHash;
-            if (finalPrepared != null) {
-                byte[] hashBytes = null;
-                if (finalPrepared.kind != Kind.COMIC
-                        && finalPrepared.result != null
-                        && !finalPrepared.result.truncated) {
-                    hashBytes = finalPrepared.result.originalBytes != null
-                            ? finalPrepared.result.originalBytes
-                            : finalPrepared.result.data;
-                }
-                finalRecentHash = RecentFiles.computeHash(appContext, target,
-                        localTarget != null ? localTarget : finalResolvedPath,
-                        finalFallbackCopy, hashBytes);
-            } else {
-                finalRecentHash = null;
-            }
-            final SyntaxHighlighter.Language finalLanguage = prepared != null
-                    && !prepared.result.isBinary()
-                    ? SyntaxHighlighter.detect(name) : SyntaxHighlighter.Language.PLAIN;
-            final CharSequence finalHighlighted = prepared != null
-                    && !prepared.result.isBinary() && prepared.kind == Kind.TEXT
-                    ? makeHighlightedText(finalLanguage, prepared.result.text) : null;
-            final Exception finalFailure = failure;
-            runOnUiThread(() -> {
-                if (destroyed || isFinishing() || token != loadToken) {
-                    return;
-                }
-                resolvedDocumentFile = finalResolvedPath;
-                loadedFallbackCopy = finalFallbackCopy;
-                AppLog.log("FILE", "resolved target=" + target
-                        + " localTarget=" + localTarget
-                        + " resolvedPath=" + finalResolvedPath
-                        + " fallbackCopy=" + finalFallbackCopy
-                        + " relatedHint=" + relatedDirHint);
-                if (finalPrepared != null) {
-                    AppLog.log("FILE", "loaded kind=" + finalPrepared.kind
-                            + " bytes=" + (finalPrepared.result == null ? -1
-                            : finalPrepared.result.totalSize)
-                            + " loadMs=" + (System.currentTimeMillis() - loadStartedAt));
-                    bind(finalPrepared.result, finalLanguage, finalHighlighted,
-                            finalPrepared.kind, finalPrepared.html, finalPrepared.editable,
-                            false, finalPrepared.pdfSession, finalPrepared.resourceRoot,
-                            finalPrepared.comicPageCount, 1, finalPrepared.comicPageFiles,
-                            finalRecentHash);
-                    if (target != null
-                            && (finalResolvedPath == null || !finalResolvedPath.isFile())
-                            && finalPrepared.kind != Kind.IMAGE
-                            && StorageAccess.hasAccess(appContext)) {
-                        startDocumentPathSearch(finalPrepared.result, name, target, token);
-                    }
-                    if (localTarget != null && isRecentFallbackCopy(localTarget)
-                            && (relatedDirHint == null || !relatedDirHint.isDirectory())
-                            && (finalPrepared.kind == Kind.MARKDOWN
-                            || finalPrepared.kind == Kind.HTML)
-                            && StorageAccess.hasAccess(appContext)) {
-                        startLocalRelatedDirSearch(finalPrepared.result, name, localTarget, token);
-                    }
-                } else {
-                    AppLog.log("FILE", "load failed name=" + name
-                            + " target=" + target + " localTarget=" + localTarget
-                            + " resolvedPath=" + finalResolvedPath
-                            + " fallbackCopy=" + finalFallbackCopy
-                            + " error=" + finalFailure
-                            + " at=" + DocumentSupport.firstStackFrame(finalFailure));
-                    showError(describeFailure(finalFailure));
-                }
-            });
-        }, "text-loader").start();
-    }
-
-    /**
-     * Shared text comes from another app and is not a file the user picked.
-     * Never auto-load the JavaScript Markdown preview for it: the sender
-     * controls both the content and the display name used to detect the
-     * language.
-     */
-    private void bindSharedText(TextLoader.Result result) {
-        SyntaxHighlighter.Language detected = SyntaxHighlighter.detect(displayName);
-        if (detected == SyntaxHighlighter.Language.MARKDOWN) {
-            detected = SyntaxHighlighter.Language.PLAIN;
-        }
-        bind(result, detected, makeHighlightedText(detected, result.text), Kind.TEXT,
-                null, canEdit(result), false, null, null, 0, 1, null,
-                result.originalBytes == null ? null
-                        : RecentFiles.sha256Hex(result.originalBytes));
-    }
-
-    private static File writeRecentCopy(Context context, Uri uri, File sourceFile,
-                                        String name, TextLoader.Result result) {
-        if (context == null || (uri == null && (sourceFile == null
-                || !sourceFile.isFile()))) {
-            return null;
-        }
-        File temp = null;
-        try {
-            String identity = uri != null ? uri.toString() : sourceFile.getAbsolutePath();
-            byte[] digest = sha256((identity + "|" + (name == null ? "" : name))
-                    .getBytes(StandardCharsets.UTF_8));
-            StringBuilder keyBuilder = new StringBuilder();
-            for (int i = 0; i < Math.min(8, digest.length); i++) {
-                keyBuilder.append(String.format(Locale.US, "%02x", digest[i] & 0xff));
-            }
-            File root = new File(context.getFilesDir(), "shared-docs");
-            File dir = new File(root, keyBuilder.toString());
-            if (!dir.isDirectory() && !dir.mkdirs()) return null;
-            String safeName = name == null ? "document" : name;
-            safeName = safeName.replace('/', '_').replace('\\', '_').trim();
-            if (safeName.isEmpty() || ".".equals(safeName) || "..".equals(safeName)) {
-                safeName = "document";
-            }
-            if (safeName.length() > 140) safeName = safeName.substring(0, 140);
-            File target = new File(dir, safeName);
-            temp = new File(dir, "." + safeName + ".tmp");
-            byte[] bytes = null;
-            if (result != null && !result.truncated) {
-                bytes = result.originalBytes != null ? result.originalBytes : result.data;
-            }
-            if (bytes != null && bytes.length > 0) {
-                if (bytes.length > RECENT_COPY_MAX_BYTES) {
-                    AppLog.log("FILE", "fallback copy too large uri=" + uri
-                            + " bytes=" + bytes.length);
-                    return null;
-                }
-                try (FileOutputStream out = new FileOutputStream(temp)) {
-                    out.write(bytes);
-                    out.flush();
-                }
-            } else {
-                InputStream input = null;
-                if (sourceFile != null && sourceFile.isFile()) {
-                    input = new FileInputStream(sourceFile);
-                } else if (uri != null) {
-                    input = context.getContentResolver().openInputStream(uri);
-                }
-                if (input == null) {
-                    AppLog.log("FILE", "fallback copy stream null uri=" + uri
-                            + " source=" + sourceFile);
-                    return null;
-                }
-                try (InputStream in = input;
-                     FileOutputStream out = new FileOutputStream(temp)) {
-                    byte[] buffer = new byte[32 * 1024];
-                    long total = 0L;
-                    int read;
-                    while ((read = in.read(buffer)) != -1) {
-                        total += read;
-                        if (total > RECENT_COPY_MAX_BYTES) {
-                            AppLog.log("FILE", "fallback copy too large uri=" + uri
-                                    + " bytes>" + RECENT_COPY_MAX_BYTES);
-                            //noinspection ResultOfMethodCallIgnored
-                            temp.delete();
-                            return null;
-                        }
-                        out.write(buffer, 0, read);
-                    }
-                    out.flush();
-                }
-            }
-            if (target.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                target.delete();
-            }
-            if (!temp.renameTo(target)) {
-                AppLog.log("FILE", "fallback copy rename failed uri=" + uri
-                        + " temp=" + temp + " target=" + target);
-                //noinspection ResultOfMethodCallIgnored
-                temp.delete();
-                return null;
-            }
-            AppLog.log("FILE", "fallback copy written path=" + target
-                    + " bytes=" + target.length() + " uri=" + uri
-                    + " source=" + (sourceFile != null && sourceFile.isFile()
-                    ? "file" : "uri"));
-            return target;
-        } catch (Exception e) {
-            AppLog.log("FILE", "fallback copy failed uri=" + uri
-                    + " name=" + name + " error=" + e);
-            if (temp != null) {
-                //noinspection ResultOfMethodCallIgnored
-                temp.delete();
-            }
-            return null;
-        }
-    }
-
-    private void startDocumentPathSearch(final TextLoader.Result result,
-                                         final String name, final Uri target,
-                                         final int token) {
-        final byte[] expected = result.originalBytes;
-        if (expected == null) return;
-        AppLog.log("FILE", "pathSearch start name=" + name + " target=" + target
-                + " bytes=" + expected.length);
-        new Thread(() -> {
-            File found = Util.searchExternalStorageForDocument(name, expected);
-            AppLog.log("FILE", "pathSearch result name=" + name + " found=" + found);
-            if (found == null) return;
-            runOnUiThread(() -> {
-                if (destroyed || token != loadToken || uri == null || !uri.equals(target)) {
-                    AppLog.log("FILE", "pathSearch ignored token/uri mismatch name=" + name);
-                    return;
-                }
-                if (resolvedDocumentFile != null && resolvedDocumentFile.isFile()) return;
-                resolvedDocumentFile = found;
-                RecentFiles.updateUriLocation(this, target, found);
-                rebaseDocumentWatchOnResolvedFile(found);
-                if (webView == null) return;
-                if (kind == Kind.MARKDOWN) {
-                    refreshRelatedImages(webView);
-                } else if (kind == Kind.HTML) {
-                    previewLoaded = false;
-                    renderContent(false);
-                }
-            });
-        }, "document-path-search").start();
-    }
-
-    private boolean isRecentFallbackCopy(File file) {
-        if (file == null) return false;
-        try {
-            File root = new File(getFilesDir(), "shared-docs").getCanonicalFile();
-            String path = file.getCanonicalPath();
-            return path.startsWith(root.getPath() + File.separator);
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    private void startLocalRelatedDirSearch(final TextLoader.Result result,
-                                            final String name, final File localFile,
-                                            final int token) {
-        if (result == null || result.originalBytes == null) return;
-        AppLog.log("FILE", "localDirSearch start name=" + name
-                + " localCopy=" + localFile + " hint=" + relatedDirHint
-                + " bytes=" + result.originalBytes.length);
-        new Thread(() -> {
-            File found = Util.searchExternalStorageForDocument(name, result.originalBytes);
-            AppLog.log("FILE", "localDirSearch result name=" + name + " found=" + found);
-            if (found == null) return;
-            final File original = found;
-            runOnUiThread(() -> {
-                if (destroyed || token != loadToken) return;
-                if (openedLocalFile == null || !openedLocalFile.equals(localFile)) return;
-                File parent = original.getParentFile();
-                if (parent == null || !parent.isDirectory() || !parent.canRead()) return;
-                relatedDirHint = parent;
-                AppLog.log("FILE", "localDirSearch applied hint=" + parent);
-                RecentFiles.updateLocalCopy(ViewerActivity.this, localFile, original,
-                        parent.getAbsolutePath());
-                if (kind == Kind.MARKDOWN && webView != null) {
-                    refreshRelatedImages(webView);
-                } else if (kind == Kind.HTML) {
-                    previewLoaded = false;
-                    renderContent(false);
-                }
-            });
-        }, "local-related-dir-search").start();
-    }
-
-    private CharSequence makeHighlightedText(SyntaxHighlighter.Language target,
-                                             String text) {
-        if (target == SyntaxHighlighter.Language.PLAIN || palette == null
-                || text == null || text.length() > SyntaxHighlighter.MAX_HIGHLIGHT_CHARS) {
-            return null;
-        }
-        try {
-            return SyntaxHighlighter.highlight(text, target, palette);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    /** Picks the preview for a loaded file. Runs on the loader thread. */
-    private Prepared prepare(String name, TextLoader.Result result, boolean allowPreview,
-                             boolean editable, boolean allowExternalPreview) {
-        try {
-            if (result.isBinary()) {
-                if (DocumentKind.isDocxName(name)) {
-                    try {
-                        return prepareDocx(result);
-                    } catch (Exception ignored) {
-                        return prepareBinary(name, result, editable);
-                    }
-                }
-                if (DocumentKind.isEpubName(name)) {
-                    try {
-                        return prepareEpub(result);
-                    } catch (Exception ignored) {
-                        return prepareBinary(name, result, editable);
-                    }
-                }
-                return prepareBinary(name, result, editable);
-            }
-            if (DocumentKind.isFb2Name(name) && !result.truncated) {
-                try {
-                    return new Prepared(result, Kind.FB2,
-                            Fb2Parser.toHtml(result.text, darkTheme), false);
-                } catch (Exception ignored) {
-                    // Fall through to plain text for malformed FB2.
-                }
-            }
-            if (DocumentKind.isRtfName(name) && !result.truncated) {
-                try {
-                    byte[] raw = result.originalBytes != null
-                            ? result.originalBytes
-                            : result.text.getBytes(StandardCharsets.ISO_8859_1);
-                    String content = RtfParser.parseContent(raw);
-                    return new Prepared(result, Kind.RTF,
-                            PreviewHtml.rtf(content, darkTheme), false);
-                } catch (Exception ignored) {
-                    // Fall through to plain text for malformed RTF.
-                }
-            }
-            if (!allowPreview || result.text.length() > SyntaxHighlighter.MAX_HIGHLIGHT_CHARS) {
-                return new Prepared(result, Kind.TEXT, null, editable);
-            }
-            if (DocumentKind.isSvgName(name) && !result.truncated) {
-                byte[] svg = result.text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                return new Prepared(result, Kind.IMAGE,
-                        PreviewHtml.image(svg, "image/svg+xml", darkTheme), editable);
-            }
-            if (DocumentKind.isTodoName(name)) {
-                return new Prepared(result, Kind.TODO,
-                        PreviewHtml.todo(result.text, darkTheme, editable), editable);
-            }
-            if (DocumentKind.isHtmlName(name) && !result.truncated) {
-                return new Prepared(result, Kind.HTML, result.text, editable);
-            }
-            if (DocumentKind.isDotName(name) && !result.truncated) {
-                return new Prepared(result, Kind.DOT,
-                        PreviewHtml.dot(result.text, darkTheme), editable);
-            }
-            if (DocumentKind.isCsvName(name) && !result.truncated) {
-                return new Prepared(result, Kind.CSV,
-                        PreviewHtml.csv(result.text, darkTheme,
-                                DocumentKind.isTsvName(name)), editable);
-            }
-            if (SyntaxHighlighter.detect(name) == SyntaxHighlighter.Language.MARKDOWN) {
-                return new Prepared(result, Kind.MARKDOWN,
-                        PreviewHtml.markdown(result.text, darkTheme, editable,
-                                allowExternalPreview), editable);
-            }
-        } catch (Exception ignored) {
-            // Fall back to the plain text view below.
-        }
-        return new Prepared(result, Kind.TEXT, null, editable);
-    }
-
-    private Prepared preparePdf(String name, TextLoader.Result result, Uri sourceUri,
-                                File sourceFile, boolean editable, int preferredPage) {
-        try {
-            byte[] data = null;
-            if (!result.truncated && result.data != null
-                    && result.data.length <= HEX_MAX_BYTES) {
-                data = result.data;
-            }
-            String cacheKey = DocumentSupport.documentKeyForOpen(sourceUri, sourceFile);
-            String cacheFingerprint = DocumentSupport.pdfSourceFingerprint(result, sourceFile);
-            PdfPreview.Result rendered = PdfPreview.renderHtml(
-                    getApplicationContext(), data, sourceUri, sourceFile, darkTheme,
-                    preferredPage, cacheKey, name, cacheFingerprint);
-            return new Prepared(result, Kind.PDF, rendered.html, editable,
-                    rendered.session);
-        } catch (Throwable failure) {
-            String message = getApplicationContext().getString(R.string.pdf_render_failed);
-            String detail = failure.getMessage();
-            if ((detail == null || detail.trim().isEmpty())
-                    && failure instanceof OutOfMemoryError) {
-                detail = "out of memory";
-            }
-            if (detail != null && !detail.trim().isEmpty()) {
-                message += ": " + detail;
-            }
-            return new Prepared(result, Kind.PDF,
-                    PreviewHtml.pdfError(message, darkTheme), editable);
-        }
-    }
-
-    private Prepared prepareDocx(TextLoader.Result result) throws Exception {
-        if (result.data == null || result.truncated) {
-            throw new IOException("DOCX is incomplete");
-        }
-        DocxParser.Result parsed = DocxParser.parse(result.data, darkTheme);
-        TextLoader.Result decoded = TextLoader.fromSharedText(parsed.plainText, null);
-        return new Prepared(decoded, Kind.DOCX, parsed.html, false);
-    }
-
-    private Prepared prepareEpub(TextLoader.Result result) throws Exception {
-        if (result.data == null || result.truncated) {
-            throw new IOException("EPUB is incomplete");
-        }
-        AppLog.log("EPUB", "prepare start bytes=" + result.data.length);
-        long startedAt = SystemClock.uptimeMillis();
-        EpubParser.Result parsed;
-        try {
-            parsed = EpubParser.parse(
-                    getApplicationContext(), result.data, darkTheme);
-        } catch (Exception e) {
-            AppLog.log("EPUB", "prepare failed ms="
-                    + (SystemClock.uptimeMillis() - startedAt) + " error=" + e);
-            throw e;
-        }
-        epubResourceRoots.add(parsed.resourceRoot);
-        TextLoader.Result decoded = TextLoader.fromSharedText(parsed.plainText, null);
-        AppLog.log("EPUB", "prepare done ms="
-                + (SystemClock.uptimeMillis() - startedAt)
-                + " htmlLen=" + (parsed.html == null ? -1 : parsed.html.length())
-                + " plainLen=" + (parsed.plainText == null ? -1 : parsed.plainText.length())
-                + " resourceRoot=" + parsed.resourceRoot);
-        return new Prepared(decoded, Kind.EPUB, parsed.html, false, null,
-                parsed.resourceRoot);
-    }
-
-    private Prepared prepareBinary(String name, TextLoader.Result result, boolean editable) {
-        if (DocumentKind.isPdfName(name)) {
-            return preparePdf(name, result, null, null, editable, 0);
-        }
-        byte[] data = result.data;
-        if (!result.truncated) {
-            String mime = DocumentKind.sniffImageMime(data);
-            if (mime == null && name != null && name.toLowerCase(java.util.Locale.US)
-                    .endsWith(".ico")) {
-                mime = "image/x-icon";
-            }
-            if (mime != null) {
-                return new Prepared(result, Kind.IMAGE,
-                        PreviewHtml.image(data, mime, darkTheme), editable);
-            }
-        }
-        boolean truncated = result.truncated || data.length > HEX_MAX_BYTES;
-        if (data.length > HEX_MAX_BYTES) {
-            data = java.util.Arrays.copyOf(data, HEX_MAX_BYTES);
-        }
-        TextLoader.Result capped = TextLoader.binaryResult(data, truncated);
-        return new Prepared(capped, Kind.HEX, PreviewHtml.hex(data, data.length, darkTheme),
-                editable);
-    }
-
-    private String describeFailure(Exception failure) {
-        String message = failure != null ? failure.getMessage() : null;
-        if (failure instanceof SecurityException) {
-            return (message != null && !message.trim().isEmpty()
-                    ? message : getString(R.string.error_read_failed))
-                    + "\n\n" + getString(R.string.error_permission);
-        }
-        if (message == null || message.trim().isEmpty()) {
-            return getString(R.string.error_read_failed);
-        }
-        if (message.startsWith("Unsupported file location")) {
-            return getString(R.string.error_unsupported_location);
-        }
-        if (message.startsWith("No file was supplied")) {
-            return getString(R.string.error_no_file);
-        }
-        if (message.startsWith("The file could not be opened")
-                || message.startsWith("The file could not be read")) {
-            return getString(R.string.error_read_failed);
-        }
-        return message;
-    }
-
-    private boolean canKeepRenderedPreview() {
-        return previewLoaded && webView != null
-                && webView.getVisibility() == View.VISIBLE
-                && (isPreviewActive() || isHexEditing());
-    }
-
-    private void adoptPdfSession(PdfPreview.Session next) {
-        if (pdfSession != null && pdfSession != next) {
-            PdfPreview.Session old = pdfSession;
-            pdfSession = null;
-            if (!isPdfSessionCached(old)) {
-                old.close();
-                PdfPreview.deleteDirectory(old.pageDir);
-            }
-        }
-        pdfSession = next;
-        pageTotalPages = next == null ? 0 : next.getPageCount();
-        if (next != null && pageTotalPages > 0) {
-            pageCurrentPage = Math.max(1,
-                    Math.min(pageTotalPages, next.getPriorityPage() + 1));
-        } else {
-            pageCurrentPage = 1;
-        }
-        pageControlDragging = false;
-        pdfPriorityPage = pageCurrentPage;
-        appliedPdfTextPages.clear();
-        pdfProgressCompleteLogged = false;
-        pdfTextUiScheduled = false;
-        pdfTextRefreshScheduled = false;
-        pdfTextSelectionActive = false;
-        if (contentArea != null) {
-            contentArea.removeCallbacks(pdfSelectionExtractionResume);
-            contentArea.removeCallbacks(pdfTextUiRunnable);
-            contentArea.removeCallbacks(pdfTextRefreshRunnable);
-        }
-        if (next != null) {
-            next.setTextListener(session -> runOnUiThread(() -> {
-                if (destroyed || pdfSession != session || kind != Kind.PDF) return;
-                if (!pdfTextUiScheduled) {
-                    pdfTextUiScheduled = true;
-                    if (contentArea != null) {
-                        contentArea.postDelayed(pdfTextUiRunnable, 120L);
-                    } else {
-                        pdfTextUiRunnable.run();
-                    }
-                }
-            }));
-        }
-    }
-
-    private void maybeLoadPdfVisibleImages() {
-        if (kind != Kind.PDF || webView == null || !isPreviewActive()
-                || !previewPageReady) {
-            return;
-        }
-        final ObservableWebView target = webView;
-        boolean restoring = pendingWebScroll || pendingWebAnchorScript != null;
-        long delay = restoring ? 140L : 40L;
-        target.postDelayed(() -> {
-            if (destroyed || webView != target || kind != Kind.PDF
-                    || !isPreviewActive()) {
-                return;
-            }
-            try {
-                target.evaluateJavascript(
-                        "window.__appPdfLoadVisibleImages && window.__appPdfLoadVisibleImages()",
-                        null);
-            } catch (Exception ignored) {
-                // Page may already be gone.
-            }
-        }, delay);
-    }
-
-    private void schedulePdfTextRefresh(PdfPreview.Session session) {
-        if (destroyed || pdfSession != session) return;
-        if (pdfTextRefreshScheduled) return;
-        pdfTextRefreshScheduled = true;
-        if (contentArea != null) {
-            contentArea.postDelayed(pdfTextRefreshRunnable, 280L);
-        } else {
-            pdfTextRefreshRunnable.run();
-        }
-    }
-
-    private void maybeApplyPdfTextLayers() {
-        if (kind != Kind.PDF || pdfSession == null || webView == null
-                || !isPreviewActive() || !previewPageReady
-                || pdfTextSelectionActive) {
-            return;
-        }
-        final PdfPreview.Session session = pdfSession;
-        List<PdfTextExtractor.PageText> pages = session.getPageTexts();
-        if (pages == null || pages.isEmpty() || webView == null) return;
-        try {
-            final int maxLayers = 6;
-            List<JSONObject> layers = new ArrayList<>();
-            int total = pages.size();
-            int priorityPage = pdfPriorityPage;
-            if (priorityPage > 0) {
-                int center = priorityPage - 1;
-                int start = Math.max(0, center - 3);
-                int end = Math.min(total, center + 4);
-                collectPdfTextLayers(pages, start, end, maxLayers, layers);
-            }
-            if (layers.size() < maxLayers) {
-                collectPdfTextLayers(pages, 0, total, maxLayers, layers);
-            }
-            boolean more = hasUnappliedPdfTextPages(pages);
-            if (layers.isEmpty()) {
-                if (more) scheduleNextPdfTextBatch();
-                return;
-            }
-            JSONArray chunk = new JSONArray();
-            for (int i = 0; i < layers.size(); i++) chunk.put(layers.get(i));
-            webView.evaluateJavascript(
-                    "window.__appSetPdfTextLayers && window.__appSetPdfTextLayers("
-                            + chunk.toString() + ")", null);
-            if (more) {
-                scheduleNextPdfTextBatch();
-            } else {
-                schedulePdfTextRefresh(session);
-            }
-        } catch (Exception ignored) {
-            // Text layer injection is an enhancement.
-        }
-    }
-
-    private void collectPdfTextLayers(List<PdfTextExtractor.PageText> pages,
-                                      int start, int end, int maxLayers,
-                                      List<JSONObject> layers) throws Exception {
-        for (int i = start; i < end && layers.size() < maxLayers; i++) {
-            PdfTextExtractor.PageText pageText = pages.get(i);
-            if (pageText == null) continue;
-            int pageNumber = i + 1;
-            if (appliedPdfTextPages.contains(pageNumber)) continue;
-            appliedPdfTextPages.add(pageNumber);
-            String layerHtml = PreviewHtml.pdfTextLayerHtml(pageText);
-            if (layerHtml == null || layerHtml.isEmpty()) continue;
-            JSONObject item = new JSONObject();
-            item.put("page", pageNumber);
-            item.put("html", layerHtml);
-            layers.add(item);
-        }
-    }
-
-    private boolean hasUnappliedPdfTextPages(List<PdfTextExtractor.PageText> pages) {
-        for (int i = 0; i < pages.size(); i++) {
-            if (pages.get(i) != null && !appliedPdfTextPages.contains(i + 1)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void scheduleNextPdfTextBatch() {
-        if (destroyed || pdfTextUiScheduled) return;
-        pdfTextUiScheduled = true;
-        if (contentArea != null) {
-            contentArea.postDelayed(pdfTextUiRunnable, 35L);
-        } else {
-            pdfTextUiRunnable.run();
-        }
-    }
-
-    private void startProcessingProgressPoller() {
-        if (contentArea == null) return;
-        contentArea.removeCallbacks(processingProgressPoller);
-        contentArea.postDelayed(processingProgressPoller, 120L);
-    }
-
-    private void showInitialProcessingTasks() {
-        List<ProcessingProgressView.Task> tasks = new ArrayList<>(1);
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.processing_task_read), 0, 1));
-        progress.setTasks(tasks);
-    }
-
-    private void showCompletedInitialTasks() {
-        List<ProcessingProgressView.Task> tasks = new ArrayList<>(1);
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.processing_task_read), 1, 1));
-        progress.setTasks(tasks);
-    }
-
-    private void updatePdfProcessingTasks() {
-        if (destroyed || loading || kind != Kind.PDF) return;
-        PdfPreview.Session session = pdfSession;
-        if (session == null || session.isClosed()) return;
-        int total = Math.max(0, session.getPageCount());
-        int extracted = Math.min(total, session.getExtractedPageCount());
-        int applied = Math.min(total, appliedPdfTextPages.size());
-        int outline = session.isOutlineReady() ? 1 : 0;
-        List<ProcessingProgressView.Task> tasks = new ArrayList<>(7);
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.processing_task_read), 1, 1));
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.processing_task_parse),
-                session.getParseProgress(), 100));
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.processing_task_streams),
-                session.getStreamProgress(), 100));
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.processing_task_pages),
-                session.getPageTreeProgress(), 100));
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.processing_task_outline), outline, 1));
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.processing_task_text), extracted, total));
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.processing_task_layers), applied, total));
-        tasks.add(new ProcessingProgressView.Task(
-                getString(R.string.processing_task_cache), session.getCacheProgress(), 100));
-        progress.setTasks(tasks);
-    }
-
-    private void maybeFinishPdfProgress() {
-        if (destroyed || loading || !previewPageReady || kind != Kind.PDF) return;
-        final PdfPreview.Session session = pdfSession;
-        if (session == null || session.isClosed()) {
-            progress.hideIndicator();
-            return;
-        }
-        if (!session.isTextFinished() || !session.isOutlineReady()
-                || !session.isCacheFinished()
-                || pdfTextUiScheduled || pdfTextSelectionActive) {
-            return;
-        }
-        List<PdfTextExtractor.PageText> pages = session.getPageTexts();
-        if (pages == null) return;
-        for (int i = 0; i < pages.size(); i++) {
-            if (pages.get(i) != null && !appliedPdfTextPages.contains(i + 1)) {
-                return;
-            }
-        }
-        if (!pdfProgressCompleteLogged) {
-            pdfProgressCompleteLogged = true;
-            AppLog.log("PDF", "progress complete pages=" + pages.size()
-                    + " textFinished=" + session.isTextFinished());
-        }
-        progress.hideIndicator();
-    }
-
-    private boolean isPdfSessionCached(PdfPreview.Session session) {
-        if (session == null) return false;
-        for (CachedDocument cached : documentCache.values()) {
-            if (cached != null && cached.pdfSession == session) return true;
-        }
-        return false;
-    }
-
-    private void closeCachedPdfSession(PdfPreview.Session session) {
-        if (session == null || session == pdfSession || isPdfSessionCached(session)) return;
-        PdfPreview.Session old = session;
-        old.close();
-        PdfPreview.deleteDirectory(old.pageDir);
-    }
-
-    private void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
+    void bind(TextLoader.Result result, SyntaxHighlighter.Language detected,
                       CharSequence highlighted, Kind newKind, String html, boolean editable,
                       boolean preserveState, PdfPreview.Session previewSession,
                       File resourceRoot, int comicPageCount, int comicPage,
@@ -2653,7 +1697,7 @@ public class ViewerActivity extends Activity {
         if (resourceRoot != null) epubResourceRoots.add(resourceRoot);
         boolean preserve = preserveState && loaded != null;
         boolean keepPreview = preserve && canKeepRenderedPreview();
-        CachedDocument restoreCache = pendingCachedRestore;
+        CachedDocument restoreCache = documentSession.pendingCachedRestore;
         boolean cachedPreview = restoreCache != null && restoreCache.webView != null
                 && restoreCache.previewLoaded;
         adoptPdfSession(newKind == Kind.PDF ? previewSession : null);
@@ -2686,8 +1730,8 @@ public class ViewerActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT));
             relatedImages = restoreCache.relatedImages;
             previewPageReady = restoreCache.previewPageReady;
-            previewCommentsReady = restoreCache.previewCommentsReady;
-            previewCommentsScriptReady = restoreCache.previewCommentsScriptReady;
+            commentController.previewCommentsReady = restoreCache.previewCommentsReady;
+            commentController.previewCommentsScriptReady = restoreCache.previewCommentsScriptReady;
             if (newKind == Kind.PDF && pdfSession != null
                     && !pdfSession.isTextFinished()) {
                 progress.showIndicator();
@@ -2703,12 +1747,12 @@ public class ViewerActivity extends Activity {
             clearHistory();
             editorInitialized = false;
             historyEnabled = false;
-            comments.clear();
+            commentController.comments.clear();
             if (!result.isBinary() || kind == Kind.PDF || kind == Kind.IMAGE
                     || kind == Kind.COMIC) {
                 String commentKey = currentCommentKey();
                 if (commentKey != null) {
-                    comments.addAll(CommentStore.load(this, commentKey));
+                    commentController.comments.addAll(CommentStore.load(this, commentKey));
                 }
             }
         }
@@ -2769,15 +1813,15 @@ public class ViewerActivity extends Activity {
             }
             if (!preserve && !startEditing && editable && !result.isBinary()
                     && !hadRestoredDraft) {
-                if (pendingCachedEditingMode != null) {
-                    editing = pendingCachedEditingMode;
+                if (documentSession.pendingCachedEditingMode != null) {
+                    editing = documentSession.pendingCachedEditingMode;
                 } else {
                     int savedMode = CommentStore.loadDocumentMode(
                             this, currentCommentKey());
                     if (savedMode >= 0) editing = savedMode != 0;
                 }
             }
-            pendingCachedEditingMode = null;
+            documentSession.pendingCachedEditingMode = null;
             if (!preserve && editorInitialized && isDirty() && !editing
                     && !refreshDraftPreview()) {
                 editing = true;
@@ -2836,30 +1880,30 @@ public class ViewerActivity extends Activity {
         }
         updateCommentOverlays();
         boolean restoreStoredPosition = !preserve && !startEditing
-                && pendingCommentId < 0 && pendingRestore == null
-                && pendingReloadPosition == null;
+                && commentController.pendingCommentId < 0 && documentSession.pendingRestore == null
+                && documentSession.pendingReloadPosition == null;
         if (kind == Kind.EPUB) {
             AppLog.log("EPUB", "bind key=" + currentCommentKey()
                     + " preserve=" + preserve + " cachedPreview=" + cachedPreview
                     + " restoreStored=" + restoreStoredPosition
-                    + " pendingRestore=" + (pendingRestore != null)
-                    + " pendingReload=" + (pendingReloadPosition != null)
-                    + " pendingComment=" + (pendingCommentId >= 0)
+                    + " documentSession.pendingRestore=" + (documentSession.pendingRestore != null)
+                    + " pendingReload=" + (documentSession.pendingReloadPosition != null)
+                    + " pendingComment=" + (commentController.pendingCommentId >= 0)
                     + " editing=" + editing + " previewLoaded=" + previewLoaded
                     + " previewPageReady=" + previewPageReady
                     + " web=" + (webView != null)
                     + " resourceRoot=" + epubResourceRoot);
         }
-        AppLog.log("COMMENTS", "bind kind=" + kind + " comments=" + comments.size()
-                + " pendingId=" + pendingCommentId + " editing=" + editing
+        AppLog.log("COMMENTS", "bind kind=" + kind + " commentController.comments=" + commentController.comments.size()
+                + " pendingId=" + commentController.pendingCommentId + " editing=" + editing
                 + " previewActive=" + isPreviewActive()
-                + " previewReady=" + previewCommentsReady
+                + " previewReady=" + commentController.previewCommentsReady
                 + " web=" + (webView != null));
         maybeOpenPendingComment();
         maybeRestorePendingCommentEditor();
         schedulePendingScrollRestore();
         if (restoreStoredPosition) restoreSavedReadingPosition();
-        if (headerHidden && !suppressHeaderDuringPositionRestore) {
+        if (headerScrollController.headerHidden && !headerScrollController.suppressHeaderDuringPositionRestore) {
             resetHeader();
         }
         resetDocumentWatchBaseline();
@@ -2883,7 +1927,7 @@ public class ViewerActivity extends Activity {
         maybeApplyPdfTextLayers();
     }
 
-    private void ensureEditorInitialized() {
+    void ensureEditorInitialized() {
         if (editorInitialized) return;
         editorInitialized = true;
         if (savedEditorText == null) return;
@@ -2896,7 +1940,7 @@ public class ViewerActivity extends Activity {
         if (!previousHistory) clearHistory();
         applyEditorHighlight(null);
         scheduleEditorHighlight();
-        if (!comments.isEmpty()) {
+        if (!commentController.comments.isEmpty()) {
             reconcileComments(editor.getText().toString());
         }
     }
@@ -2909,7 +1953,7 @@ public class ViewerActivity extends Activity {
         pendingHistoryBefore = null;
     }
 
-    private ScrollState captureScrollState() {
+    ScrollState captureScrollState() {
         if (webView != null && webView.getVisibility() == View.VISIBLE
                 && (isPreviewActive() || isHexEditing())) {
             return new ScrollState(1, webView.getScrollX(), webView.getScrollY());
@@ -2921,11 +1965,11 @@ public class ViewerActivity extends Activity {
         return new ScrollState(0, horizontalScroll.getScrollX(), verticalScroll.getScrollY());
     }
 
-    private static int restoreScrollDuration(int distance) {
+    static int restoreScrollDuration(int distance) {
         return Math.min(650, Math.max(360, 320 + Math.abs(distance) / 10));
     }
 
-    private void applyRestoreScroll(int mode, int x, int y) {
+    void applyRestoreScroll(int mode, int x, int y) {
         if (mode == 1) {
             if (webView != null) webView.scrollTo(x, y);
         } else if (mode == 2) {
@@ -2936,7 +1980,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void animateRestoreScroll(final ScrollState target, int duration) {
+    void animateRestoreScroll(final ScrollState target, int duration) {
         if (target == null) return;
         ValueAnimator old = restoreScrollAnimator;
         restoreScrollAnimator = null;
@@ -2990,15 +2034,15 @@ public class ViewerActivity extends Activity {
         if (animator != null) animator.cancel();
     }
 
-    private void cancelRestoreScrollAnimation() {
+    void cancelRestoreScrollAnimation() {
         cancelEpubPageScrollAnimation();
-        restoreScrollGeneration++;
-        pendingWebScroll = false;
-        pendingWebScrollSmooth = false;
-        pendingWebAnchorScript = null;
-        pendingEpubRestorePosition = null;
-        pendingEpubRestoreSmooth = false;
-        pendingEpubRestoreLayoutReady = false;
+        documentSession.restoreScrollGeneration++;
+        documentSession.pendingWebScroll = false;
+        documentSession.pendingWebScrollSmooth = false;
+        documentSession.pendingWebAnchorScript = null;
+        documentSession.pendingEpubRestorePosition = null;
+        documentSession.pendingEpubRestoreSmooth = false;
+        documentSession.pendingEpubRestoreLayoutReady = false;
         ValueAnimator animator = restoreScrollAnimator;
         restoreScrollAnimator = null;
         if (animator != null) animator.cancel();
@@ -3012,16 +2056,16 @@ public class ViewerActivity extends Activity {
                 // The page may already be gone.
             }
         }
-        smoothWebRestoreActive = false;
+        documentSession.smoothWebRestoreActive = false;
     }
 
     private void scheduleSmoothRestoreScroll(final ScrollState state, final int attempts,
                                              final int generation) {
-        if (state == null || destroyed || generation != restoreScrollGeneration) return;
+        if (state == null || destroyed || generation != documentSession.restoreScrollGeneration) return;
         final int mode = state.mode;
         final View targetView = mode == 2 ? editor : verticalScroll;
         final Runnable start = () -> {
-            if (destroyed || loaded == null || generation != restoreScrollGeneration) return;
+            if (destroyed || loaded == null || generation != documentSession.restoreScrollGeneration) return;
             if (mode == 2 && !showsTextEditor()) return;
             if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
             boolean ready = mode == 2
@@ -3050,15 +2094,15 @@ public class ViewerActivity extends Activity {
         targetView.postDelayed(start, 60L);
     }
 
-    private void restoreScrollState(final ScrollState state) {
+    void restoreScrollState(final ScrollState state) {
         restoreScrollState(state, false);
     }
 
-    private void restoreScrollState(final ScrollState state, final boolean smooth) {
+    void restoreScrollState(final ScrollState state, final boolean smooth) {
         clearDocumentUserScrollState();
         if (state == null) return;
         if (smooth && state.mode != 1) {
-            scheduleSmoothRestoreScroll(state, 0, restoreScrollGeneration);
+            scheduleSmoothRestoreScroll(state, 0, documentSession.restoreScrollGeneration);
             return;
         }
         if (!smooth && isLargeDocument() && state.mode != 1) {
@@ -3067,49 +2111,49 @@ public class ViewerActivity extends Activity {
         }
         if (state.mode == 1) {
             if (webView == null) return;
-            pendingWebScrollX = state.x;
-            pendingWebScrollY = state.y;
-            pendingWebScroll = true;
-            pendingWebScrollSmooth = smooth;
+            documentSession.pendingWebScrollX = state.x;
+            documentSession.pendingWebScrollY = state.y;
+            documentSession.pendingWebScroll = true;
+            documentSession.pendingWebScrollSmooth = smooth;
             if (smooth) {
-                smoothWebRestoreActive = true;
-                final int generation = restoreScrollGeneration;
+                documentSession.smoothWebRestoreActive = true;
+                final int generation = documentSession.restoreScrollGeneration;
                 Runnable applySmooth = () -> {
-                    if (generation != restoreScrollGeneration) return;
+                    if (generation != documentSession.restoreScrollGeneration) return;
                     applyPendingWebScroll();
                 };
                 webView.post(applySmooth);
                 webView.postDelayed(applySmooth, 80L);
                 webView.postDelayed(applySmooth, 250L);
                 webView.postDelayed(() -> {
-                    if (generation != restoreScrollGeneration) return;
-                    if (!pendingWebScrollSmooth) return;
+                    if (generation != documentSession.restoreScrollGeneration) return;
+                    if (!documentSession.pendingWebScrollSmooth) return;
                     applyPendingWebScroll();
                     if (previewPageReady) {
-                        pendingWebScroll = false;
-                        pendingWebScrollSmooth = false;
+                        documentSession.pendingWebScroll = false;
+                        documentSession.pendingWebScrollSmooth = false;
                     }
                 }, 800L);
             } else {
-                final int generation = restoreScrollGeneration;
+                final int generation = documentSession.restoreScrollGeneration;
                 Runnable apply = () -> {
-                    if (generation != restoreScrollGeneration) return;
+                    if (generation != documentSession.restoreScrollGeneration) return;
                     applyPendingWebScroll();
                 };
                 webView.post(apply);
                 webView.postDelayed(apply, 80L);
                 webView.postDelayed(apply, 250L);
                 webView.postDelayed(() -> {
-                    if (generation != restoreScrollGeneration) return;
+                    if (generation != documentSession.restoreScrollGeneration) return;
                     applyPendingWebScroll();
-                    pendingWebScroll = false;
-                    pendingWebScrollSmooth = false;
+                    documentSession.pendingWebScroll = false;
+                    documentSession.pendingWebScrollSmooth = false;
                 }, 800L);
             }
         } else if (state.mode == 2) {
-            final int generation = restoreScrollGeneration;
+            final int generation = documentSession.restoreScrollGeneration;
             Runnable apply = () -> {
-                if (generation != restoreScrollGeneration) return;
+                if (generation != documentSession.restoreScrollGeneration) return;
                 if (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE) {
                     editor.scrollTo(state.x, state.y);
                 }
@@ -3117,9 +2161,9 @@ public class ViewerActivity extends Activity {
             editor.post(apply);
             editor.postDelayed(apply, 120L);
         } else {
-            final int generation = restoreScrollGeneration;
+            final int generation = documentSession.restoreScrollGeneration;
             Runnable apply = () -> {
-                if (generation != restoreScrollGeneration) return;
+                if (generation != documentSession.restoreScrollGeneration) return;
                 horizontalScroll.scrollTo(state.x, 0);
                 verticalScroll.scrollTo(0, state.y);
             };
@@ -3128,11 +2172,11 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private boolean isLargeDocument() {
+    boolean isLargeDocument() {
         return loaded != null && loaded.lines > 1000;
     }
 
-    private void applyWebInstantScrollFlag() {
+    void applyWebInstantScrollFlag() {
         if (webView == null) return;
         try {
             webView.evaluateJavascript(
@@ -3150,12 +2194,12 @@ public class ViewerActivity extends Activity {
             if (webView != null) webView.scrollTo(state.x, state.y);
             return;
         }
-        final int generation = restoreScrollGeneration;
+        final int generation = documentSession.restoreScrollGeneration;
         final int[] attempts = {0};
         final View targetView = mode == 2 ? editor : verticalScroll;
         final Runnable[] task = new Runnable[1];
         task[0] = () -> {
-            if (destroyed || loaded == null || generation != restoreScrollGeneration) return;
+            if (destroyed || loaded == null || generation != documentSession.restoreScrollGeneration) return;
             if (mode == 2 && !showsTextEditor()) return;
             if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
             boolean ready = mode == 2
@@ -3177,15 +2221,15 @@ public class ViewerActivity extends Activity {
         targetView.post(task[0]);
     }
 
-    private void applyReloadTextAnchorInstant(final ReloadPosition position,
+    void applyReloadTextAnchorInstant(final ReloadPosition position,
                                               final TextView view) {
         if (position == null || position.fallback == null) return;
         final int mode = position.fallback.mode;
-        final int generation = restoreScrollGeneration;
+        final int generation = documentSession.restoreScrollGeneration;
         final int[] attempts = {0};
         final Runnable[] task = new Runnable[1];
         task[0] = () -> {
-            if (destroyed || loaded == null || generation != restoreScrollGeneration) return;
+            if (destroyed || loaded == null || generation != documentSession.restoreScrollGeneration) return;
             if (mode == 2 && !showsTextEditor()) return;
             if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
             if (view.getLayout() == null || view.getText() == null) {
@@ -3206,12 +2250,12 @@ public class ViewerActivity extends Activity {
         if (loaded == null || loading) return;
         clearDocumentUserScrollState();
         cancelRestoreScrollAnimation();
-        pendingWebScroll = false;
-        pendingWebScrollSmooth = false;
-        pendingWebAnchorScript = null;
-        suppressHeaderDuringPositionRestore = false;
-        if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
-        if (headerHidden) showHeader();
+        documentSession.pendingWebScroll = false;
+        documentSession.pendingWebScrollSmooth = false;
+        documentSession.pendingWebAnchorScript = null;
+        headerScrollController.suppressHeaderDuringPositionRestore = false;
+        if (contentArea != null) contentArea.removeCallbacks(headerScrollController.endHeaderRestoreRunnable);
+        if (headerScrollController.headerHidden) showHeader();
         boolean large = isLargeDocument();
         if (webView != null && webView.getVisibility() == View.VISIBLE) {
             if (large) {
@@ -3228,7 +2272,7 @@ public class ViewerActivity extends Activity {
                     // The page may already be gone.
                 }
             } else {
-                smoothWebRestoreActive = true;
+                documentSession.smoothWebRestoreActive = true;
                 try {
                     webView.evaluateJavascript(
                             ReloadAnchorScripts.smoothScrollTo(0, 0), null);
@@ -3254,9 +2298,9 @@ public class ViewerActivity extends Activity {
                 animateRestoreScroll(new ScrollState(0, 0, 0), duration);
             }
         }
-        lastScrollY = 0;
-        scrollDownAmount = 0;
-        scrollUpAmount = 0;
+        headerScrollController.lastScrollY = 0;
+        headerScrollController.scrollDownAmount = 0;
+        headerScrollController.scrollUpAmount = 0;
     }
 
     private boolean canUndo() {
@@ -3304,7 +2348,7 @@ public class ViewerActivity extends Activity {
             applyingHistory = false;
             settingEditor = false;
         }
-        if (!comments.isEmpty()) {
+        if (!commentController.comments.isEmpty()) {
             int redoStart = Math.max(0, Math.min(edit.start, editor.length()));
             int redoRemoved = undo ? edit.after.length() : edit.before.length();
             String redoInsert = undo ? edit.before : edit.after;
@@ -3449,7 +2493,7 @@ public class ViewerActivity extends Activity {
         editor.setText(savedEditorText != null ? savedEditorText : loaded.text);
         settingEditor = false;
         historyEnabled = true;
-        if (!comments.isEmpty()) {
+        if (!commentController.comments.isEmpty()) {
             reconcileComments(editor.getText().toString());
         }
         previewText = loaded.text;
@@ -3473,11 +2517,11 @@ public class ViewerActivity extends Activity {
         restoreScrollState(scrollState);
     }
 
-    private void renderContent(boolean resetScroll) {
+    void renderContent(boolean resetScroll) {
         if (loaded == null) {
             return;
         }
-        if (isToolbarAlwaysVisibleKind() && (headerHidden || headerCollapseOffset != 0)) {
+        if (isToolbarAlwaysVisibleKind() && (headerScrollController.headerHidden || headerScrollController.headerCollapseOffset != 0)) {
             resetHeader();
             resetScroll = false;
         }
@@ -3502,7 +2546,7 @@ public class ViewerActivity extends Activity {
             ensureWebView();
             if (webView != null) {
                 webView.setSelectionCommentsEnabled(canCommentInPreview());
-                webView.setSelectionEditEnabled(canCommentInPreview() && !comments.isEmpty());
+                webView.setSelectionEditEnabled(canCommentInPreview() && !commentController.comments.isEmpty());
             }
             WebSettings webSettings = webView.getSettings();
             boolean zoomable = (kind == Kind.IMAGE || kind == Kind.PDF
@@ -3548,21 +2592,21 @@ public class ViewerActivity extends Activity {
             if (!previewLoaded) {
                 previewLoaded = true;
                 previewPageReady = false;
-                previewCommentsReady = false;
-                previewCommentsScriptReady = false;
-                webDocumentTopFreeSpacePx = 0;
+                commentController.previewCommentsReady = false;
+                commentController.previewCommentsScriptReady = false;
+                headerScrollController.webDocumentTopFreeSpacePx = 0;
                 webView.removeJavascriptInterface("HexEditor");
                 if (isHexEditing()) {
-                    webView.addJavascriptInterface(new HexEditorBridge(), "HexEditor");
+                    webView.addJavascriptInterface(documentSessionController.new HexEditorBridge(), "HexEditor");
                 }
                 webView.removeJavascriptInterface("MarkdownTasks");
                 if (isPreviewActive() && kind == Kind.MARKDOWN) {
-                    webView.addJavascriptInterface(new MarkdownTasksBridge(),
+                    webView.addJavascriptInterface(editorModeController.new MarkdownTasksBridge(),
                             "MarkdownTasks");
                 }
                 webView.removeJavascriptInterface("TodoEditor");
                 if (isPreviewActive() && kind == Kind.TODO) {
-                    webView.addJavascriptInterface(new TodoEditorBridge(), "TodoEditor");
+                    webView.addJavascriptInterface(editorModeController.new TodoEditorBridge(), "TodoEditor");
                 }
                 webView.removeJavascriptInterface("PreviewLinks");
                 webView.removeJavascriptInterface("RelatedImages");
@@ -3570,13 +2614,13 @@ public class ViewerActivity extends Activity {
                 discardRelatedImages();
                 if (isPreviewActive() && kind == Kind.MARKDOWN) {
                     configureRelatedImages(webView);
-                    webView.addJavascriptInterface(new PreviewLinksBridge(), "PreviewLinks");
+                    webView.addJavascriptInterface(editorModeController.new PreviewLinksBridge(), "PreviewLinks");
                 }
                 if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
                         || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2
                         || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.RTF
                         || kind == Kind.COMIC)) {
-                    webView.addJavascriptInterface(new PreviewCommentsBridge(), "PreviewComments");
+                    webView.addJavascriptInterface(commentController.new PreviewCommentsBridge(), "PreviewComments");
                 }
                 String html;
                 String baseUrl;
@@ -3625,7 +2669,7 @@ public class ViewerActivity extends Activity {
             }
             searchController.refreshIfVisible();
         }
-        if (resetScroll && headerHidden) {
+        if (resetScroll && headerScrollController.headerHidden) {
             showHeader();
         }
         updateCommentOverlays();
@@ -3639,18 +2683,18 @@ public class ViewerActivity extends Activity {
                 Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private boolean isPreviewActive() {
+    boolean isPreviewActive() {
         if (editing || previewHtml == null || loaded == null) {
             return false;
         }
         return true;
     }
 
-    private boolean isHexEditing() {
+    boolean isHexEditing() {
         return editing && loaded != null && loaded.isBinary() && draftBytes != null;
     }
 
-    private boolean showsTextEditor() {
+    boolean showsTextEditor() {
         return loaded != null && !loaded.isBinary() && savedEditorText != null && editing;
     }
 
@@ -3710,7 +2754,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private boolean canToggleMode() {
+    boolean canToggleMode() {
         if (loaded == null || (uri == null && openedLocalFile == null)) return false;
         if (loaded.isBinary()) {
             return loadedEditable && (kind == Kind.IMAGE || kind == Kind.PDF);
@@ -3786,16 +2830,16 @@ public class ViewerActivity extends Activity {
         return spannable;
     }
 
-    private void showError(String message) {
+    void showError(String message) {
         imagePreviewController.close();
         adoptPdfSession(null);
         if (ocrController != null) ocrController.reset();
         pageTotalPages = 0;
         pageCurrentPage = 1;
         clearDocumentWatch();
-        pendingReloadPosition = null;
-        pendingReloadKind = null;
-        pendingWebAnchorScript = null;
+        documentSession.pendingReloadPosition = null;
+        documentSession.pendingReloadKind = null;
+        documentSession.pendingWebAnchorScript = null;
         if (searchController.isVisible()) searchController.close();
         todoDocumentController.clearPageFlags();
         loading = false;
@@ -3812,7 +2856,7 @@ public class ViewerActivity extends Activity {
         highlightedText = null;
         previewHtml = null;
         epubResourceRoot = null;
-        comments.clear();
+        commentController.comments.clear();
         updateCommentOverlays();
         kind = Kind.TEXT;
         previewLoaded = false;
@@ -4033,10 +3077,10 @@ public class ViewerActivity extends Activity {
     }
 
     private void performFontSettingsWithAnchor() {
-        suppressHeaderDuringFontSettings = true;
+        headerScrollController.suppressHeaderDuringFontSettings = true;
         if (contentArea != null) {
-            contentArea.removeCallbacks(endFontSettingsHeaderSuppression);
-            contentArea.postDelayed(endFontSettingsHeaderSuppression, 900L);
+            contentArea.removeCallbacks(headerScrollController.endFontSettingsHeaderSuppression);
+            contentArea.postDelayed(headerScrollController.endFontSettingsHeaderSuppression, 900L);
         }
         boolean previewAnchor = false;
         boolean textAnchor = false;
@@ -4092,7 +3136,7 @@ public class ViewerActivity extends Activity {
         return jetBrainsMonoTypeface;
     }
 
-    private void applyFontSettings() {
+    void applyFontSettings() {
         Typeface typeface;
         switch (fontSettings.fontFamily() == null ? FontSettingsStore.FONT_FAMILY_DEFAULT : fontSettings.fontFamily()) {
             case "sans":
@@ -4115,13 +3159,13 @@ public class ViewerActivity extends Activity {
         applyWebFontSettings();
     }
 
-    private void applyTextReadingMetrics() {
+    void applyTextReadingMetrics() {
         boolean customLineSpacing = fontSettings.lineSpacingPercent() > 0;
         float multiplier = customLineSpacing
                 ? Math.max(1.0f, fontSettings.lineSpacingPercent() / 100f) : 1f;
         boolean customMargin = fontSettings.pageMarginDp() > 0;
         int customHorizontal = customMargin ? dp(fontSettings.pageMarginDp()) : 0;
-        int header = headerFullHeight > 0 ? headerFullHeight
+        int header = headerScrollController.headerFullHeight > 0 ? headerScrollController.headerFullHeight
                 : (headerView != null ? headerView.getHeight() : 0);
         if (header <= 0) header = dp(56);
         if (contentView != null) {
@@ -4221,7 +3265,7 @@ public class ViewerActivity extends Activity {
         return script.toString();
     }
 
-    private void applyWebFontSettings() {
+    void applyWebFontSettings() {
         if (webView == null) return;
         try {
             boolean reading = isReadingPreviewKind();
@@ -4232,7 +3276,7 @@ public class ViewerActivity extends Activity {
                 webView.postDelayed(this::refreshEpubPageControlFromView, 480L);
             }
             if (reading && kind == Kind.MARKDOWN && !editing) {
-                for (CachedDocument cached : documentCache.values()) {
+                for (CachedDocument cached : documentSession.documentCache.values()) {
                     if (cached == null || cached.kind != Kind.MARKDOWN
                             || cached.webView == null || cached.webView == webView
                             || !cached.previewLoaded) {
@@ -4250,7 +3294,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void applyWebTextZoom() {
+    void applyWebTextZoom() {
         if (webView != null) {
             int zoom = Math.max(40, Math.min(240, Math.round(fontSettings.fontSize() * 100f / 15f)));
             webView.getSettings().setTextZoom(zoom);
@@ -4626,7 +3670,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private boolean isDirty() {
+    boolean isDirty() {
         if (loaded != null && loaded.isBinary()) {
             return draftBytes != null && !Arrays.equals(draftBytes, loaded.data);
         }
@@ -4634,7 +3678,7 @@ public class ViewerActivity extends Activity {
                 && !savedEditorText.contentEquals(editor.getText());
     }
 
-    private void scheduleEditorHighlight() {
+    void scheduleEditorHighlight() {
         highlightGeneration++;
         editor.removeCallbacks(highlightEditor);
         if (!syntaxEnabled || language == SyntaxHighlighter.Language.PLAIN) {
@@ -4683,1415 +3727,298 @@ public class ViewerActivity extends Activity {
         return null;
     }
 
-    private void persistComments() {
-        if (loaded == null || (loaded.isBinary() && kind != Kind.COMIC)
-                || kind == Kind.IMAGE) return;
-        String key = currentCommentKey();
-        if (key == null) return;
-        CommentStore.syncAnchors(this, key, displayName, comments);
+    void persistComments() {
+        commentController.persistComments();
     }
+    void loadFile() {
+        documentLoader.loadFile();
+    }
+    void ensureWebView() {
+        webPreviewController.ensureWebView();
+    }
+    private void adoptPdfSession(PdfPreview.Session next) {
+        pdfProcessingController.adoptPdfSession(next);
+    }
+
+    void maybeLoadPdfVisibleImages() {
+        pdfProcessingController.maybeLoadPdfVisibleImages();
+    }
+
+    void maybeApplyPdfTextLayers() {
+        pdfProcessingController.maybeApplyPdfTextLayers();
+    }
+
+    void startProcessingProgressPoller() {
+        pdfProcessingController.startProcessingProgressPoller();
+    }
+
+    void showInitialProcessingTasks() {
+        pdfProcessingController.showInitialProcessingTasks();
+    }
+
+    private void showCompletedInitialTasks() {
+        pdfProcessingController.showCompletedInitialTasks();
+    }
+
+    void updatePdfProcessingTasks() {
+        pdfProcessingController.updatePdfProcessingTasks();
+    }
+
+    void maybeFinishPdfProgress() {
+        pdfProcessingController.maybeFinishPdfProgress();
+    }
+
+    void closeCachedPdfSession(PdfPreview.Session session) {
+        pdfProcessingController.closeCachedPdfSession(session);
+    }
+
+
+    private boolean handleWebViewNavigation(String url, boolean hasGesture) {
+        return webPreviewController.handleWebViewNavigation(url, hasGesture);
+    }
+
+    private WebResourceResponse interceptHtmlResource(WebResourceRequest request) {
+        return webPreviewController.interceptHtmlResource(request);
+    }
+
+    private WebResourceResponse interceptHtmlResource(Uri uri, WebResourceRequest request) {
+        return webPreviewController.interceptHtmlResource(uri, request);
+    }
+
+    private void openExternalLink(String url) {
+        webPreviewController.openExternalLink(url);
+    }
+
+    private void launchExternalLink(Uri target) {
+        webPreviewController.launchExternalLink(target);
+    }
+
+    void saveCurrentDocumentMode() {
+        documentSessionController.saveCurrentDocumentMode();
+    }
+
+    byte[] sha256(byte[] input) {
+        return documentSaveController.sha256(input);
+    }
+    void save(boolean saveAs) {
+        documentSaveController.save(saveAs);
+    }
+    private void installEditorFling() {
+        editorModeController.installEditorFling();
+    }
+
+    private void cancelEditorFling() {
+        editorModeController.cancelEditorFling();
+    }
+
+    private void toggleEditor() {
+        editorModeController.toggleEditor();
+    }
+
+    void applyToggleAnchorToWeb(String anchorJson, float ratio) {
+        editorModeController.applyToggleAnchorToWeb(anchorJson, ratio);
+    }
+
+    void scheduleToggleWebRealign(final String anchorJson, final float ratio,
+                                          final int generation, final long baseline,
+                                          final long delayMs) {
+        editorModeController.scheduleToggleWebRealign(anchorJson, ratio, generation,
+                baseline, delayMs);
+    }
+
+
+    void save(boolean saveAs, Runnable onSaved) {
+        documentSaveController.save(saveAs, onSaved);
+    }
+
+    private File temporaryNewDocumentFile() {
+        return documentSaveController.temporaryNewDocumentFile();
+    }
+
+    private void writeDocument(Uri target, File localTarget, boolean saveAs, Runnable onSaved) {
+        documentSaveController.writeDocument(target, localTarget, saveAs, onSaved);
+    }
+
+    private void confirmSaveChanges(Runnable action) {
+        documentSaveController.confirmSaveChanges(action);
+    }
+
+    private void discardDraftFile() {
+        documentSaveController.discardDraftFile();
+    }
+
+
+    private void cacheCurrentDocumentIfClean() {
+        documentSessionController.cacheCurrentDocumentIfClean();
+    }
+
+    private boolean restoreCachedDocument(HistoryEntry historyEntry,
+                                          File localFile, File root) {
+        return documentSessionController.restoreCachedDocument(historyEntry, localFile, root);
+    }
+
+    private void discardRelatedImages() {
+        documentSessionController.discardRelatedImages();
+    }
+
+    private void detachActiveWebViewForSwitch() {
+        documentSessionController.detachActiveWebViewForSwitch();
+    }
+
+    private HistoryEntry captureHistoryEntry() {
+        return documentSessionController.captureHistoryEntry();
+    }
+
+    private void saveReadingPosition() {
+        documentSessionController.saveReadingPosition();
+    }
+
+    private void restoreSavedReadingPosition() {
+        documentSessionController.restoreSavedReadingPosition();
+    }
+
+    private void schedulePendingScrollRestore() {
+        documentSessionController.schedulePendingScrollRestore();
+    }
+
+    void onEpubRestoreLayoutReady(final ObservableWebView target) {
+        documentSessionController.onEpubRestoreLayoutReady(target);
+    }
+
+    private int resolveReloadTextTarget(ReloadPosition position, TextView view) {
+        return documentSessionController.resolveReloadTextTarget(position, view);
+    }
+
+    void applyPendingWebScroll() {
+        documentSessionController.applyPendingWebScroll();
+    }
+
+    private void navigateBackInHistory() {
+        documentSessionController.navigateBackInHistory();
+    }
+
+    private void startLocalDocument(File file, File root) {
+        documentSessionController.startLocalDocument(file, root);
+    }
+
+
+    void loadFile(boolean keepReloadScroll) {
+        documentLoader.loadFile(keepReloadScroll);
+    }
+
+    private void bindSharedText(TextLoader.Result result) {
+        documentLoader.bindSharedText(result);
+    }
+
+    boolean canKeepRenderedPreview() {
+        return documentLoader.canKeepRenderedPreview();
+    }
+
+    CharSequence makeHighlightedText(SyntaxHighlighter.Language target,
+                                             String text) {
+        return documentLoader.makeHighlightedText(target, text);
+    }
+
+    Prepared prepare(String name, TextLoader.Result result, boolean allowPreview,
+                             boolean editable, boolean allowExternalPreview) {
+        return documentLoader.prepare(name, result, allowPreview, editable,
+                allowExternalPreview);
+    }
+
+    private Prepared prepareBinary(String name, TextLoader.Result result, boolean editable) {
+        return documentLoader.prepareBinary(name, result, editable);
+    }
+
+    private void startDocumentPathSearch(final TextLoader.Result result,
+                                         final String name, final Uri target,
+                                         final int token) {
+        documentLoader.startDocumentPathSearch(result, name, target, token);
+    }
+
+    private void startLocalRelatedDirSearch(final TextLoader.Result result,
+                                             final String name, final File localTarget,
+                                             final int token) {
+        documentLoader.startLocalRelatedDirSearch(result, name, localTarget, token);
+    }
+
 
     void updateCommentOverlays() {
-        if (whitespaceLayout != null) whitespaceLayout.setComments(comments);
-        if (editorLayout != null) editorLayout.setComments(comments);
-        if (webView != null) {
-            webView.setSelectionEditEnabled(canCommentInPreview() && !comments.isEmpty());
-        }
-        if (previewCommentsReady) refreshPreviewComments();
-    }
-
-    private boolean canCommentInPreview() {
-        if (loaded == null || loading || !isPreviewActive()
-                || imagePreviewController.isShowing()) {
-            return false;
-        }
-        if (kind == Kind.PDF || kind == Kind.COMIC || kind == Kind.IMAGE) return true;
-        return !loaded.isBinary()
-                && (kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.FB2
-                || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.RTF);
-    }
-
-    private String loadPreviewCommentsScript() {
-        if (previewCommentsScript != null) return previewCommentsScript;
-        try (InputStream input = getAssets().open("preview_comments.js")) {
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                output.write(buffer, 0, read);
-            }
-            previewCommentsScript = new String(output.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
-            previewCommentsScript = "";
-        }
-        return previewCommentsScript;
-    }
-
-    private void putCommentAudioJson(JSONObject item, DocumentComment comment)
-            throws Exception {
-        JSONArray audios = new JSONArray();
-        long totalDuration = 0L;
-        if (comment.audios != null) {
-            for (CommentAudio audio : comment.audios) {
-                if (audio == null || audio.path == null || audio.path.trim().isEmpty()
-                        || !new File(audio.path).isFile()) {
-                    continue;
-                }
-                JSONObject entry = new JSONObject();
-                entry.put("id", audio.id);
-                entry.put("duration", audio.duration);
-                entry.put("durationLabel", CommentStore.formatAudioDuration(audio.duration));
-                entry.put("waveform", audio.waveform == null ? "" : audio.waveform);
-                audios.put(entry);
-                totalDuration += Math.max(0L, audio.duration);
-            }
-        }
-        item.put("hasAudio", audios.length() > 0);
-        item.put("audios", audios);
-        item.put("audioCount", audios.length());
-        item.put("audioDuration", totalDuration);
-        item.put("audioDurationLabel",
-                CommentStore.formatAudioDuration(totalDuration));
-        item.put("audioVoiceLabel", getString(R.string.comment_audio_voice_note));
-        item.put("audioPlayLabel", getString(R.string.comment_audio_play));
-        item.put("audioStopLabel", getString(R.string.comment_audio_stop_playback));
-    }
-
-    private String buildPreviewCommentsJson() {
-        JSONArray array = new JSONArray();
-        for (DocumentComment comment : comments) {
-            if (comment == null || comment.anchorPage > 0
-                    || comment.quote == null || comment.quote.isEmpty()) {
-                continue;
-            }
-            try {
-                JSONObject item = new JSONObject();
-                item.put("id", comment.id);
-                item.put("quote", comment.quote);
-                item.put("comment", comment.comment);
-                item.put("occurrence", comment.occurrence);
-                item.put("anchorBefore", comment.anchorBefore == null ? "" : comment.anchorBefore);
-                item.put("anchorAfter", comment.anchorAfter == null ? "" : comment.anchorAfter);
-                item.put("anchorRatio", comment.anchorRatio);
-                item.put("date", CommentStore.formatTimestamp(this,
-                        comment.createdAt > 0 ? comment.createdAt : comment.updatedAt));
-                item.put("bookmark", getString(R.string.comment_bookmark));
-                item.put("editLabel", getString(R.string.edit));
-                putCommentAudioJson(item, comment);
-                array.put(item);
-            } catch (Exception ignored) {
-                // Skip malformed comment entry.
-            }
-        }
-        return array.toString();
-    }
-
-    private String buildPdfCommentsJson() {
-        JSONArray array = new JSONArray();
-        for (DocumentComment comment : comments) {
-            if (comment == null || comment.anchorPage <= 0) continue;
-            try {
-                JSONObject item = new JSONObject();
-                item.put("id", comment.id);
-                item.put("quote", comment.quote == null ? "" : comment.quote);
-                item.put("occurrence", comment.occurrence);
-                item.put("anchorBefore", comment.anchorBefore == null ? "" : comment.anchorBefore);
-                item.put("anchorAfter", comment.anchorAfter == null ? "" : comment.anchorAfter);
-                item.put("anchorRatio", comment.anchorRatio);
-                item.put("comment", comment.comment == null ? "" : comment.comment);
-                item.put("anchorPage", comment.anchorPage);
-                item.put("anchorX", comment.anchorX);
-                item.put("anchorY", comment.anchorY);
-                item.put("date", CommentStore.formatTimestamp(this,
-                        comment.createdAt > 0 ? comment.createdAt : comment.updatedAt));
-                item.put("bookmark", getString(R.string.comment_bookmark));
-                item.put("editLabel", getString(R.string.edit));
-                putCommentAudioJson(item, comment);
-                array.put(item);
-            } catch (Exception ignored) {
-                // Skip malformed comment entry.
-            }
-        }
-        return array.toString();
-    }
-
-    private void refreshPreviewComments() {
-        if (webView == null || !previewCommentsReady || !isPreviewActive()
-                || imagePreviewController.isShowing()) {
-            return;
-        }
-        if (kind == Kind.PDF) {
-            String quoted = JSONObject.quote(buildPdfCommentsJson());
-            StringBuilder call = new StringBuilder();
-            call.append("window.__appApplyPdfComments && window.__appApplyPdfComments(")
-                    .append(quoted).append(");");
-            long pendingToOpen = -1;
-            if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
-                pendingToOpen = pendingCommentId;
-                call.append(" window.__appOpenComment && window.__appOpenComment(")
-                        .append(pendingCommentId).append(");");
-                pendingCommentId = -1;
-            }
-            final long logId = pendingToOpen;
-            AppLog.log("COMMENTS", "refreshPreview kind=PDF pendingOpen=" + logId
-                    + " ready=" + previewCommentsReady
-                    + " comments=" + comments.size()
-                    + " jsonLen=" + quoted.length());
-            webView.evaluateJavascript(call.toString(), value -> {
-                AppLog.log("COMMENTS", "refreshPreview result kind=PDF value=" + value);
-                if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
-                        + " result=" + value + " source=refreshPdf");
-            });
-            return;
-        }
-        if (kind == Kind.COMIC) {
-            String quoted = JSONObject.quote(buildPdfCommentsJson());
-            StringBuilder call = new StringBuilder();
-            call.append("window.__appApplyComicComments && window.__appApplyComicComments(")
-                    .append(quoted).append(");");
-            long pendingToOpen = -1;
-            if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
-                pendingToOpen = pendingCommentId;
-                call.append(" window.__appOpenComment && window.__appOpenComment(")
-                        .append(pendingCommentId).append(");");
-                pendingCommentId = -1;
-            }
-            final long logId = pendingToOpen;
-            AppLog.log("COMMENTS", "refreshPreview kind=COMIC pendingOpen=" + logId
-                    + " ready=" + previewCommentsReady
-                    + " comments=" + comments.size()
-                    + " jsonLen=" + quoted.length());
-            webView.evaluateJavascript(call.toString(), value -> {
-                AppLog.log("COMMENTS", "refreshPreview result kind=COMIC value=" + value);
-                if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
-                        + " result=" + value + " source=refreshComic");
-            });
-            return;
-        }
-        if (kind == Kind.IMAGE) {
-            String quoted = JSONObject.quote(buildPdfCommentsJson());
-            StringBuilder call = new StringBuilder();
-            call.append("window.__appApplyImageComments && window.__appApplyImageComments(")
-                    .append(quoted).append(");");
-            long pendingToOpen = -1;
-            if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
-                pendingToOpen = pendingCommentId;
-                call.append(" window.__appOpenComment && window.__appOpenComment(")
-                        .append(pendingCommentId).append(");");
-                pendingCommentId = -1;
-            }
-            final long logId = pendingToOpen;
-            AppLog.log("COMMENTS", "refreshPreview kind=IMAGE pendingOpen=" + logId
-                    + " ready=" + previewCommentsReady
-                    + " comments=" + comments.size()
-                    + " jsonLen=" + quoted.length());
-            webView.evaluateJavascript(call.toString(), value -> {
-                AppLog.log("COMMENTS", "refreshPreview result kind=IMAGE value=" + value);
-                if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
-                        + " result=" + value + " source=refreshImage");
-            });
-            return;
-        }
-        if (kind != Kind.MARKDOWN && kind != Kind.HTML && kind != Kind.FB2
-                && kind != Kind.EPUB && kind != Kind.DOCX && kind != Kind.RTF) return;
-        String json = buildPreviewCommentsJson();
-        String quoted = JSONObject.quote(json);
-        StringBuilder applyCall = new StringBuilder();
-        applyCall.append("window.__appApplyComments && window.__appApplyComments(")
-                .append(quoted).append(");");
-        long pendingToOpen = -1;
-        if (pendingCommentId >= 0 && findCommentById(pendingCommentId) != null) {
-            pendingToOpen = pendingCommentId;
-            applyCall.append(" window.__appOpenComment && window.__appOpenComment(")
-                    .append(pendingCommentId).append(");");
-            pendingCommentId = -1;
-        }
-        final long logId = pendingToOpen;
-        AppLog.log("COMMENTS", "refreshPreview kind=" + kind
-                + " pendingOpen=" + logId
-                + " scriptReady=" + previewCommentsScriptReady
-                + " comments=" + comments.size()
-                + " jsonLen=" + json.length());
-        final ObservableWebView previewTarget = webView;
-        if (!previewCommentsScriptReady) {
-            String script = loadPreviewCommentsScript();
-            if (script == null || script.isEmpty()) return;
-            previewCommentsScriptReady = true;
-            previewTarget.evaluateJavascript(script + "\n;(function(){" + applyCall + "})()",
-                    value -> {
-                        AppLog.log("COMMENTS", "refreshPreview result kind=" + kind
-                                + " value=" + value + " source=refreshScript");
-                        if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
-                                + " result=" + value + " source=refreshScript");
-                        if (kind == Kind.EPUB) {
-                            onEpubRestoreLayoutReady(previewTarget);
-                            if (pendingEpubRestorePosition == null) {
-                                previewTarget.postDelayed(ViewerActivity.this
-                                        ::refreshEpubPageControlFromView, 80L);
-                            }
-                        }
-                    });
-        } else {
-            previewTarget.evaluateJavascript(applyCall.toString(), value -> {
-                AppLog.log("COMMENTS", "refreshPreview result kind=" + kind
-                        + " value=" + value + " source=refresh");
-                if (logId >= 0) AppLog.log("COMMENTS", "jsOpen id=" + logId
-                        + " result=" + value + " source=refresh");
-                if (kind == Kind.EPUB) {
-                    onEpubRestoreLayoutReady(previewTarget);
-                    if (pendingEpubRestorePosition == null) {
-                        previewTarget.postDelayed(ViewerActivity.this
-                                ::refreshEpubPageControlFromView, 80L);
-                    }
-                }
-            });
-        }
-    }
-
-    private void notifyAudioPlaybackState(long commentId, boolean playing) {
-        if (webView == null) return;
-        webView.evaluateJavascript(
-                "window.__appAudioState && window.__appAudioState(" + commentId + ","
-                        + (playing ? "true" : "false") + ")", null);
+        commentController.updateCommentOverlays();
     }
 
     DocumentComment findCommentById(long id) {
-        for (DocumentComment comment : comments) {
-            if (comment != null && comment.id == id) return comment;
-        }
-        return null;
-    }
-
-    boolean jumpToStoredComment(String documentKey, long commentId) {
-        String currentKey = currentCommentKey();
-        boolean keyMatch = documentKey != null && documentKey.equals(currentKey);
-        AppLog.log("COMMENTS", "jumpToStored id=" + commentId
-                + " docKey=" + documentKey + " currentKey=" + currentKey
-                + " keyMatch=" + keyMatch + " loaded=" + (loaded != null)
-                + " comments=" + comments.size());
-        if (loaded == null || !keyMatch) return false;
-        DocumentComment target = findCommentById(commentId);
-        if (target == null) {
-            AppLog.log("COMMENTS", "jumpTarget missing id=" + commentId);
-            return false;
-        }
-        AppLog.log("COMMENTS", "jumpTarget found id=" + target.id
-                + " start=" + target.start + " end=" + target.end
-                + " active=" + target.active
-                + " page=" + target.anchorPage
-                + " x=" + target.anchorX + " y=" + target.anchorY
-                + " kind=" + kind + " editing=" + showsTextEditor()
-                + " previewActive=" + isPreviewActive()
-                + " previewReady=" + previewCommentsReady);
-        scrollToComment(target);
-        return true;
-    }
-
-    private void scrollToComment(DocumentComment comment) {
-        if (comment == null) {
-            AppLog.log("COMMENTS", "scrollTo skipped target=null");
-            return;
-        }
-        clearDocumentUserScrollState();
-        boolean preview = isPreviewActive();
-        boolean editorMode = showsTextEditor();
-        AppLog.log("COMMENTS", "scrollTo id=" + comment.id
-                + " start=" + comment.start + " end=" + comment.end
-                + " kind=" + kind + " preview=" + preview
-                + " editing=" + editorMode
-                + " previewReady=" + previewCommentsReady
-                + " web=" + (webView != null)
-                + " pendingBefore=" + pendingCommentId);
-        if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
-                || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB
-                || kind == Kind.DOCX || kind == Kind.RTF || kind == Kind.COMIC)
-                && preview) {
-            if (previewCommentsReady && webView != null) {
-                String script = "window.__appOpenComment && window.__appOpenComment("
-                        + comment.id + ")";
-                webView.evaluateJavascript(script, value ->
-                        AppLog.log("COMMENTS", "jsOpen id=" + comment.id
-                                + " result=" + value + " source=scrollTo"));
-            } else {
-                pendingCommentId = comment.id;
-                AppLog.log("COMMENTS", "scrollTo deferred id=" + comment.id
-                        + " reason=previewReady:" + previewCommentsReady
-                        + " web:" + (webView != null));
-            }
-            return;
-        }
-        if (loaded == null || loaded.isBinary()) {
-            AppLog.log("COMMENTS", "scrollTo skipped id=" + comment.id
-                    + " reason=loadedNullOrBinary loadedNull=" + (loaded == null)
-                    + " binary=" + (loaded != null && loaded.isBinary()));
-            return;
-        }
-        if (editorMode) {
-            searchController.scrollEditorToMatch(Math.max(0, comment.start));
-        } else {
-            searchController.scrollTextViewToMatch(Math.max(0, comment.start));
-        }
-        showCommentDetails(comment);
-    }
-
-    private void maybeOpenPendingComment() {
-        if (pendingCommentId < 0 || loaded == null) return;
-        AppLog.log("COMMENTS", "maybeOpenPending id=" + pendingCommentId
-                + " kind=" + kind + " preview=" + isPreviewActive()
-                + " previewReady=" + previewCommentsReady
-                + " editing=" + showsTextEditor());
-        if ((kind == Kind.MARKDOWN || kind == Kind.HTML || kind == Kind.PDF
-                || kind == Kind.IMAGE || kind == Kind.FB2 || kind == Kind.EPUB
-                || kind == Kind.DOCX || kind == Kind.RTF || kind == Kind.COMIC)
-                && isPreviewActive()) {
-            if (previewCommentsReady) {
-                DocumentComment target = findCommentById(pendingCommentId);
-                AppLog.log("COMMENTS", "maybeOpenPending target found="
-                        + (target != null) + " id=" + pendingCommentId);
-                pendingCommentId = -1;
-                scrollToComment(target);
-            } else {
-                AppLog.log("COMMENTS", "maybeOpenPending waiting previewReady=false id="
-                        + pendingCommentId);
-            }
-            return;
-        }
-        if (!loaded.isBinary()) {
-            DocumentComment target = findCommentById(pendingCommentId);
-            long pending = pendingCommentId;
-            pendingCommentId = -1;
-            AppLog.log("COMMENTS", "maybeOpenPending text target found="
-                    + (target != null) + " active="
-                    + (target != null && target.active) + " id=" + pending);
-            if (target != null && target.active) {
-                if (showsTextEditor()) searchController.scrollEditorToMatch(target.start);
-                else searchController.scrollTextViewToMatch(target.start);
-                showCommentDetails(target);
-            }
-        } else {
-            AppLog.log("COMMENTS", "maybeOpenPending skipped binary id=" + pendingCommentId);
-        }
-    }
-
-    public final class PreviewCommentsBridge {
-        @JavascriptInterface
-        public void setSmoothScrolling(boolean active) {
-            runOnUiThread(() -> {
-                if (!destroyed) smoothWebRestoreActive = active;
-            });
-        }
-
-        @JavascriptInterface
-        public void setPdfPage(String pageText) {
-            runOnUiThread(() -> {
-                if (destroyed || !isPageControlKind()) return;
-                try {
-                    int page = Integer.parseInt(pageText);
-                    if (page <= 0) return;
-                    if (kind == Kind.PDF) {
-                        AppLog.log("PDF", "visible page=" + page);
-                        pdfPriorityPage = page;
-                        PdfPreview.Session session = pdfSession;
-                        if (session != null) session.setPriorityPage(page - 1);
-                    } else {
-                        AppLog.log("COMIC", "visible page=" + page);
-                    }
-                    if (!pageControlDragging) {
-                        if (pageTotalPages > 0) page = Math.min(page, pageTotalPages);
-                        pageCurrentPage = page;
-                        updatePageControl();
-                        if (kind == Kind.COMIC) {
-                            ocrController.enqueuePage(page);
-                        }
-                    }
-                } catch (Exception ignored) {
-                    // Ignore malformed page notifications.
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void setPdfSelecting(String active) {
-            runOnUiThread(() -> {
-                if (destroyed || kind != Kind.PDF) return;
-                boolean selecting = "1".equals(active) || "true".equalsIgnoreCase(active);
-                AppLog.log("PDF", "selecting=" + selecting);
-                pdfTextSelectionActive = selecting;
-                PdfPreview.Session session = pdfSession;
-                if (session != null) session.setTextExtractionPaused(selecting);
-                if (contentArea != null) {
-                    contentArea.removeCallbacks(pdfSelectionExtractionResume);
-                    if (selecting) {
-                        contentArea.postDelayed(pdfSelectionExtractionResume, 60000L);
-                    }
-                }
-                if (!selecting && !pdfTextUiScheduled) {
-                    pdfTextUiScheduled = true;
-                    if (contentArea != null) {
-                        contentArea.post(pdfTextUiRunnable);
-                    } else {
-                        pdfTextUiRunnable.run();
-                    }
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void logEvent(String name, String detail) {
-            AppLog.log("JS/" + (name == null || name.isEmpty() ? "event" : name),
-                    detail == null ? "" : detail);
-        }
-
-        @JavascriptInterface
-        public void edit(String idText) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> {
-                try {
-                    long id = Long.parseLong(idText);
-                    AppLog.log("COMMENTS", "jsEdit request id=" + id);
-                    for (int i = 0; i < comments.size(); i++) {
-                        DocumentComment comment = comments.get(i);
-                        if (comment != null && comment.id == id) {
-                            showCommentEditorDialog(i, comment.start, comment.end,
-                                    comment.quote, comment.occurrence, comment.comment,
-                                    comment.anchorPage, comment.anchorX, comment.anchorY);
-                            return;
-                        }
-                    }
-                } catch (Exception ignored) {
-                    // Invalid comment id from the page.
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void playAudio(String idText) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> {
-                if (destroyed) return;
-                try {
-                    long id = Long.parseLong(idText);
-                    CommentAudio target = null;
-                    for (DocumentComment comment : comments) {
-                        if (comment == null || comment.audios == null) continue;
-                        for (CommentAudio audio : comment.audios) {
-                            if (audio != null && audio.id == id && audio.path != null
-                                    && new File(audio.path).isFile()) {
-                                target = audio;
-                                break;
-                            }
-                        }
-                        if (target != null) break;
-                    }
-                    if (target == null) return;
-                    final String path = target.path;
-                    final long audioId = target.id;
-                    audioPlayer.toggle(path, () -> notifyAudioPlaybackState(
-                            audioId, audioPlayer.isPlaying(path)));
-                } catch (Exception ignored) {
-                    // Invalid audio id from the page.
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void stopAudio() {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> audioPlayer.stop());
-        }
-
-        @JavascriptInterface
-        public void deleteComment(String idText) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> {
-                if (destroyed) return;
-                try {
-                    long id = Long.parseLong(idText);
-                    int index = -1;
-                    for (int i = 0; i < comments.size(); i++) {
-                        DocumentComment comment = comments.get(i);
-                        if (comment != null && comment.id == id) {
-                            index = i;
-                            break;
-                        }
-                    }
-                    if (index < 0) return;
-                    deleteCommentAt(index);
-                } catch (Exception ignored) {
-                    // Invalid comment id from the page.
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void addImage(String xText, String yText) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> {
-                if (loaded == null || kind != Kind.IMAGE || !isPreviewActive()
-                        || loading || imagePreviewController.isShowing()) {
-                    return;
-                }
-                if (webView != null && webView.shouldSuppressBackgroundClick()) return;
-                try {
-                    float x = Float.parseFloat(xText);
-                    float y = Float.parseFloat(yText);
-                    x = Math.max(0f, Math.min(1f, x));
-                    y = Math.max(0f, Math.min(1f, y));
-                    if (ocrController.blockFootnote(PaddleOcrController.Target.IMAGE, 1)) return;
-                    String quote = getString(R.string.image);
-                    showCommentEditorDialog(-1, -1, -1, quote, 0, null, 1, x, y);
-                } catch (Exception ignored) {
-                    // Invalid image annotation coordinates.
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void addPdf(String pageText, String xText, String yText) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> {
-                if (loaded == null || kind != Kind.PDF || !isPreviewActive() || loading) return;
-                if (webView != null && webView.shouldSuppressBackgroundClick()) return;
-                try {
-                    int page = Integer.parseInt(pageText);
-                    float x = Float.parseFloat(xText);
-                    float y = Float.parseFloat(yText);
-                    if (page <= 0) return;
-                    x = Math.max(0f, Math.min(1f, x));
-                    y = Math.max(0f, Math.min(1f, y));
-                    String quote = getString(R.string.pdf_page_alt, page);
-                    showCommentEditorDialog(-1, -1, -1, quote, 0, null, page, x, y);
-                } catch (Exception ignored) {
-                    // Invalid PDF annotation coordinates.
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void addComic(String pageText, String xText, String yText) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> {
-                if (loaded == null || kind != Kind.COMIC || !isPreviewActive() || loading) {
-                    return;
-                }
-                if (webView != null && webView.shouldSuppressBackgroundClick()) return;
-                try {
-                    int page = Integer.parseInt(pageText);
-                    float x = Float.parseFloat(xText);
-                    float y = Float.parseFloat(yText);
-                    if (page <= 0) return;
-                    x = Math.max(0f, Math.min(1f, x));
-                    y = Math.max(0f, Math.min(1f, y));
-                    if (ocrController.blockFootnote(PaddleOcrController.Target.COMIC, page)) return;
-                    String quote = getString(R.string.pdf_page_alt, page);
-                    showCommentEditorDialog(-1, -1, -1, quote, 0, null, page, x, y);
-                } catch (Exception ignored) {
-                    // Invalid comic annotation coordinates.
-                }
-            });
-        }
-
-    }
-
-    private int findCommentIndexForPreviewSelection(String quote, int occurrence) {
-        if (quote == null || quote.isEmpty()) return -1;
-        int fallback = -1;
-        for (int i = 0; i < comments.size(); i++) {
-            DocumentComment comment = comments.get(i);
-            if (comment == null || comment.quote == null || comment.quote.isEmpty()) continue;
-            if (comment.quote.equals(quote)) {
-                if (comment.occurrence == occurrence) return i;
-                if (fallback < 0) fallback = i;
-            }
-        }
-        if (fallback >= 0) return fallback;
-        int best = -1;
-        int bestLength = 0;
-        for (int i = 0; i < comments.size(); i++) {
-            DocumentComment comment = comments.get(i);
-            if (comment == null || comment.quote == null || comment.quote.isEmpty()) continue;
-            if (comment.quote.contains(quote) || quote.contains(comment.quote)) {
-                if (comment.quote.length() > bestLength) {
-                    bestLength = comment.quote.length();
-                    best = i;
-                }
-            }
-        }
-        return best;
-    }
-
-    private int findCommentIndexForPdfSelection(String quote, int occurrence, int page) {
-        if (quote == null || quote.isEmpty()) return -1;
-        int fallback = -1;
-        for (int i = 0; i < comments.size(); i++) {
-            DocumentComment comment = comments.get(i);
-            if (comment == null || comment.anchorPage != page
-                    || comment.quote == null || comment.quote.isEmpty()) {
-                continue;
-            }
-            if (comment.quote.equals(quote)) {
-                if (comment.occurrence == occurrence) return i;
-                if (fallback < 0) fallback = i;
-            }
-        }
-        if (fallback >= 0) return fallback;
-        int best = -1;
-        int bestLength = 0;
-        for (int i = 0; i < comments.size(); i++) {
-            DocumentComment comment = comments.get(i);
-            if (comment == null || comment.anchorPage != page
-                    || comment.quote == null || comment.quote.isEmpty()) {
-                continue;
-            }
-            if (comment.quote.contains(quote) || quote.contains(comment.quote)) {
-                if (comment.quote.length() > bestLength) {
-                    bestLength = comment.quote.length();
-                    best = i;
-                }
-            }
-        }
-        return best;
-    }
-
-    private void clearPreviewSelectionAfterComment() {
-        if (webView == null) return;
-        AppLog.log("COMMENTS", "clearPreviewSelection");
-        try {
-            webView.evaluateJavascript(
-                    "(function(){try{var s=window.getSelection?window.getSelection():null;"
-                            + "if(s&&s.removeAllRanges)s.removeAllRanges();}catch(e){}"
-                            + "return true;})()", null);
-        } catch (Exception ignored) {
-            // The page may already be gone.
-        }
-    }
-
-    private void requestPreviewEditComment(final ObservableWebView view, final ActionMode mode) {
-        if (!canCommentInPreview() || view == null) {
-            if (mode != null) mode.finish();
-            return;
-        }
-        AppLog.log("COMMENTS", "selection edit request kind=" + kind
-                + " comments=" + comments.size());
-        view.evaluateJavascript(
-                "(function(){return window.__appCaptureSelection ? "
-                        + "window.__appCaptureSelection() : '';})()",
-                value -> {
-                    String decoded = DocumentSupport.decodeEvaluateString(value);
-                    if (mode != null) mode.finish();
-                    if (destroyed || decoded == null || decoded.isEmpty()) return;
-                    try {
-                        JSONObject selection = new JSONObject(decoded);
-                        String quote = selection.optString("quote", "").trim();
-                        int occurrence = selection.optInt("occurrence", 0);
-                        int page = selection.optInt("page", 0);
-                        boolean pageAnchored = kind == Kind.PDF
-                                || ((kind == Kind.COMIC || kind == Kind.IMAGE)
-                                && selection.optBoolean("ocr", false));
-                        int index = pageAnchored
-                                ? findCommentIndexForPdfSelection(quote, occurrence, page)
-                                : findCommentIndexForPreviewSelection(quote, occurrence);
-                        if (index >= 0 && index < comments.size()) {
-                            DocumentComment comment = comments.get(index);
-                            showCommentEditorDialog(index, comment.start, comment.end,
-                                    comment.quote, comment.occurrence, comment.comment,
-                                    comment.anchorPage, comment.anchorX, comment.anchorY);
-                        }
-                    } catch (Exception ignored) {
-                        // Invalid selection payload.
-                    }
-                });
-    }
-
-    private void requestPreviewComment(final ObservableWebView view, final ActionMode mode) {
-        if (!canCommentInPreview() || view == null) {
-            if (mode != null) mode.finish();
-            return;
-        }
-        AppLog.log("COMMENTS", "selection add request kind=" + kind
-                + " previewReady=" + previewCommentsReady
-                + " scriptReady=" + previewCommentsScriptReady
-                + " comments=" + comments.size()
-                + " web=" + (webView != null));
-        view.evaluateJavascript(
-                "(function(){return window.__appCaptureSelection ? "
-                        + "window.__appCaptureSelection() : '';})()",
-                value -> {
-                    String decoded = DocumentSupport.decodeEvaluateString(value);
-                    if (mode != null) mode.finish();
-                    AppLog.log("COMMENTS", "selection captured kind=" + kind
-                            + " decodedLen=" + (decoded == null ? -1 : decoded.length())
-                            + " raw=" + (decoded == null ? "null"
-                            : CommentDialogSupport.quoteForLog(decoded)));
-                    if (destroyed || decoded == null || decoded.isEmpty()) return;
-                    try {
-                        JSONObject selection = new JSONObject(decoded);
-                        String quote = selection.optString("quote", "").trim();
-                        int occurrence = selection.optInt("occurrence", 0);
-                        double selectionRatio = selection.optDouble("ratio", -1d);
-                        String domAnchorBefore = selection.optString("anchorBefore", "");
-                        String domAnchorAfter = selection.optString("anchorAfter", "");
-                        if (quote.isEmpty()) return;
-                        boolean pageAnchored = kind == Kind.PDF
-                                || ((kind == Kind.COMIC || kind == Kind.IMAGE)
-                                && selection.optBoolean("ocr", false));
-                        if (pageAnchored) {
-                            int page = selection.optInt("page",
-                                    kind == Kind.IMAGE ? 1 : 0);
-                            if (page <= 0) return;
-                            float x = (float) Math.max(0.0, Math.min(1.0,
-                                    selection.optDouble("x", 0.0)));
-                            float y = (float) Math.max(0.0, Math.min(1.0,
-                                    selection.optDouble("y", 0.0)));
-                            DocumentComment created = createCommentWithoutDialog(-1, -1,
-                                    quote, occurrence, page, x, y);
-                            AppLog.log("COMMENTS", "selection add pageAnchored kind=" + kind
-                                    + " page=" + page + " x=" + x + " y=" + y
-                                    + " created=" + (created == null ? "null"
-                                    : created.id));
-                            clearPreviewSelectionAfterComment();
-                            return;
-                        }
-                        int start = -1;
-                        int end = -1;
-                        String source = previewText != null
-                                ? previewText : (loaded != null ? loaded.text : null);
-                        if (source != null) {
-                            int found = ReloadPositionCodec.findSelectionStartOffset(
-                                    source, quote, occurrence, selectionRatio);
-                            if (found >= 0) {
-                                start = found;
-                                end = found + quote.length();
-                            }
-                        }
-                        DocumentComment created = createCommentWithoutDialog(start, end,
-                                quote, occurrence, 0, 0f, 0f);
-                        if (created != null && (!domAnchorBefore.isEmpty()
-                                || !domAnchorAfter.isEmpty())) {
-                            float domRatio = selectionRatio >= 0d && selectionRatio <= 1d
-                                    ? (float) selectionRatio : created.anchorRatio;
-                            CommentStore.updateCommentAnchorContext(this, created,
-                                    domAnchorBefore, domAnchorAfter, domRatio);
-                            AppLog.log("COMMENTS", "selection anchors updated id="
-                                    + created.id + " ratio=" + domRatio
-                                    + " beforeLen=" + domAnchorBefore.length()
-                                    + " afterLen=" + domAnchorAfter.length());
-                        }
-                        AppLog.log("COMMENTS", "selection add text kind=" + kind
-                                + " occurrence=" + occurrence
-                                + " selectionRatio=" + selectionRatio
-                                + " start=" + start + " end=" + end
-                                + " sourceLen=" + (source == null ? -1 : source.length())
-                                + " quote=\"" + CommentDialogSupport.quoteForLog(quote) + "\""
-                                + " created=" + (created == null ? "null"
-                                : created.id));
-                        clearPreviewSelectionAfterComment();
-                    } catch (Exception ignored) {
-                        // Invalid selection payload.
-                    }
-                });
-    }
-
-    private void reconcileComments(String text) {
-        if (text == null) return;
-        boolean changed = false;
-        for (DocumentComment comment : comments) {
-            comment.active = false;
-            if (comment.quote == null || comment.quote.isEmpty()) continue;
-            if (comment.start >= 0 && comment.end <= text.length()
-                    && comment.end - comment.start == comment.quote.length()
-                    && text.regionMatches(comment.start, comment.quote, 0,
-                    comment.quote.length())) {
-                comment.active = true;
-                continue;
-            }
-            int found = findBestCommentOccurrence(text, comment);
-            if (found >= 0) {
-                comment.start = found;
-                comment.end = found + comment.quote.length();
-                comment.occurrence = countOccurrencesBefore(text, comment.quote, found);
-                comment.active = true;
-            } else {
-                comment.start = -1;
-                comment.end = -1;
-            }
-            changed = true;
-        }
-        if (changed && !comments.isEmpty()) persistComments();
-        updateCommentOverlays();
-    }
-
-    private static int countOccurrencesBefore(String text, String quote, int position) {
-        if (text == null || quote == null || quote.isEmpty() || position <= 0) return 0;
-        int count = 0;
-        int from = 0;
-        while (from < position) {
-            int index = text.indexOf(quote, from);
-            if (index < 0 || index >= position) break;
-            count++;
-            from = index + Math.max(1, quote.length());
-        }
-        return count;
-    }
-
-    private static int commonPrefixLength(String left, String right) {
-        int max = Math.min(left.length(), right.length());
-        int i = 0;
-        while (i < max && left.charAt(i) == right.charAt(i)) i++;
-        return i;
-    }
-
-    private static int commonSuffixLength(String left, String right) {
-        int max = Math.min(left.length(), right.length());
-        int i = 0;
-        while (i < max && left.charAt(left.length() - 1 - i)
-                == right.charAt(right.length() - 1 - i)) i++;
-        return i;
-    }
-
-    private int findBestCommentOccurrence(String text, DocumentComment comment) {
-        String quote = comment.quote;
-        if (text == null || quote == null || quote.isEmpty()) return -1;
-        java.util.List<Integer> matches = new ArrayList<>();
-        int from = 0;
-        while (matches.size() < 1000) {
-            int index = text.indexOf(quote, from);
-            if (index < 0) break;
-            matches.add(index);
-            from = index + Math.max(1, quote.length());
-        }
-        if (matches.isEmpty()) return -1;
-        int chosenOccurrence = Math.max(0, comment.occurrence);
-        if (chosenOccurrence >= matches.size()) chosenOccurrence = matches.size() - 1;
-        String before = comment.anchorBefore;
-        String after = comment.anchorAfter;
-        boolean hasBefore = before != null && !before.isEmpty();
-        boolean hasAfter = after != null && !after.isEmpty();
-        if (!hasBefore && !hasAfter && comment.anchorRatio <= 0f) {
-            return matches.get(chosenOccurrence);
-        }
-        if (matches.size() == 1) return matches.get(0);
-        int best = matches.get(0);
-        double bestScore = -Double.MAX_VALUE;
-        for (int i = 0; i < matches.size(); i++) {
-            int pos = matches.get(i);
-            double score = i == chosenOccurrence ? 3.0 : 0.0;
-            if (hasBefore) {
-                int take = Math.min(before.length(), pos);
-                if (take > 0) {
-                    String actual = text.substring(pos - take, pos);
-                    score += 70.0 * commonSuffixLength(actual, before) / before.length();
-                }
-            }
-            if (hasAfter) {
-                int start = pos + quote.length();
-                int take = Math.min(after.length(), text.length() - start);
-                if (take > 0) {
-                    String actual = text.substring(start, start + take);
-                    score += 70.0 * commonPrefixLength(actual, after) / after.length();
-                }
-            }
-            if (comment.anchorRatio > 0f && text.length() > 0) {
-                double expected = comment.anchorRatio * text.length();
-                double distance = Math.abs(pos - expected) / text.length();
-                score += 25.0 * Math.max(0.0, 1.0 - Math.min(1.0, distance / 0.25));
-            }
-            if (score > bestScore) {
-                bestScore = score;
-                best = pos;
-            }
-        }
-        return best;
-    }
-
-    private String commentAnchorSourceText() {
-        if (editorInitialized && editor != null && editor.getText() != null) {
-            return editor.getText().toString();
-        }
-        if (previewText != null && !previewText.isEmpty()) return previewText;
-        if (contentView != null && contentView.getText() != null) {
-            return contentView.getText().toString();
-        }
-        if (loaded != null && !loaded.isBinary() && loaded.text != null) return loaded.text;
-        return null;
-    }
-
-    void updateCommentAnchorContextFromText(DocumentComment comment,
-                                                    int start, int end) {
-        if (comment == null || comment.quote == null || comment.quote.isEmpty()
-                || start < 0 || end < start) {
-            return;
-        }
-        String source = commentAnchorSourceText();
-        if (source == null || end > source.length()
-                || !source.regionMatches(start, comment.quote, 0,
-                Math.min(comment.quote.length(), end - start))) {
-            return;
-        }
-        int beforeStart = Math.max(0, start - 96);
-        int afterEnd = Math.min(source.length(), end + 96);
-        String before = source.substring(beforeStart, start);
-        String after = source.substring(end, afterEnd);
-        float ratio = source.isEmpty() ? 0f : (float) start / source.length();
-        CommentStore.updateCommentAnchorContext(this, comment, before, after, ratio);
-    }
-
-    private void applyCommentEdit(int changeStart, int removed, int added, String newText) {
-        if (newText == null) return;
-        int delta = added - removed;
-        int changeEnd = changeStart + removed;
-        boolean changed = false;
-        for (DocumentComment comment : comments) {
-            if (!comment.active || comment.start < 0 || comment.end <= comment.start) {
-                continue;
-            }
-            int newStart = comment.start;
-            int newEnd = comment.end;
-            if (changeEnd <= comment.start) {
-                newStart += delta;
-                newEnd += delta;
-            } else if (changeStart >= comment.end) {
-                // Edit is after this comment.
-            } else if (changeStart >= comment.start && changeEnd <= comment.end) {
-                newEnd += delta;
-            } else if (changeStart <= comment.start && changeEnd >= comment.end) {
-                newStart = changeStart;
-                newEnd = changeStart + added;
-            } else if (changeStart <= comment.start) {
-                newStart = changeStart;
-                newEnd = comment.end + delta;
-            } else {
-                newStart = comment.start;
-                newEnd = changeEnd + delta;
-            }
-            newStart = Math.max(0, Math.min(newStart, newText.length()));
-            newEnd = Math.max(newStart, Math.min(newEnd, newText.length()));
-            comment.start = newStart;
-            comment.end = newEnd;
-            if (newEnd > newStart) {
-                comment.quote = newText.substring(newStart, newEnd);
-                comment.active = true;
-            } else {
-                comment.active = false;
-            }
-            changed = true;
-        }
-        if (changed) updateCommentOverlays();
-    }
-
-    private ActionMode.Callback createCommentActionModeCallback(final TextView sourceView) {
-        return new ActionMode.Callback() {
-            @Override
-            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-                Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
-                        getString(R.string.menu_footnote));
-                return true;
-            }
-
-            @Override
-            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-                MenuItem add = Util.ensureActionAfterFirst(menu,
-                        R.id.action_add_comment, getString(R.string.menu_footnote));
-                if (add != null) add.setVisible(canAddCommentFrom(sourceView));
-                return true;
-            }
-
-            @Override
-            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
-                if (item.getItemId() == R.id.action_add_comment) {
-                    addCommentFromSelection(sourceView);
-                    mode.finish();
-                    return true;
-                }
-                return false;
-            }
-
-            @Override
-            public void onDestroyActionMode(ActionMode mode) {
-            }
-        };
-    }
-
-    private int findCommentIndexForSelection(TextView sourceView) {
-        if (sourceView == null || loaded == null || loaded.isBinary()) return -1;
-        int selectionStart = sourceView.getSelectionStart();
-        int selectionEnd = sourceView.getSelectionEnd();
-        if (selectionStart < 0 || selectionEnd <= selectionStart) return -1;
-        if (selectionStart > selectionEnd) {
-            int swap = selectionStart;
-            selectionStart = selectionEnd;
-            selectionEnd = swap;
-        }
-        int bestIndex = -1;
-        int bestOverlap = 0;
-        for (int i = 0; i < comments.size(); i++) {
-            DocumentComment comment = comments.get(i);
-            if (comment == null || !comment.active || comment.start < 0
-                    || comment.end <= comment.start) {
-                continue;
-            }
-            int overlap = Math.min(selectionEnd, comment.end)
-                    - Math.max(selectionStart, comment.start);
-            if (overlap > bestOverlap) {
-                bestOverlap = overlap;
-                bestIndex = i;
-            }
-        }
-        return bestIndex;
-    }
-
-    private boolean canAddCommentFrom(TextView sourceView) {
-        if (sourceView == null || loaded == null || loaded.isBinary() || loading) return false;
-        if (currentCommentKey() == null) return false;
-        int start = sourceView.getSelectionStart();
-        int end = sourceView.getSelectionEnd();
-        return start >= 0 && end > start && end <= sourceView.length();
-    }
-
-    private void addCommentFromSelection(TextView sourceView) {
-        if (sourceView == null || loaded == null || loaded.isBinary()) return;
-        CharSequence content = sourceView.getText();
-        if (content == null || content.length() == 0) return;
-        int start = Math.max(0, Math.min(sourceView.getSelectionStart(), content.length()));
-        int end = Math.max(0, Math.min(sourceView.getSelectionEnd(), content.length()));
-        if (start > end) {
-            int swap = start;
-            start = end;
-            end = swap;
-        }
-        if (start >= end) return;
-        String quote = content.subSequence(start, end).toString();
-        if (quote.trim().isEmpty()) return;
-        AppLog.log("COMMENTS", "native selection start=" + start + " end=" + end
-                + " contentLen=" + content.length()
-                + " source=" + sourceView.getClass().getSimpleName()
-                + " quote=\"" + CommentDialogSupport.quoteForLog(quote) + "\"");
-        DocumentComment created = createCommentWithoutDialog(
-                start, end, quote, 0, 0, 0f, 0f);
-        AppLog.log("COMMENTS", "native selection created="
-                + (created == null ? "null" : created.id));
-        if (sourceView instanceof EditText) {
-            ((EditText) sourceView).setSelection(Math.min(end, content.length()));
-        }
-    }
-
-    private TextView createCommentDialogButton(int textRes, int textColor) {
-        TextView button = new TextView(this);
-        button.setText(textRes);
-        button.setTextColor(textColor);
-        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f);
-        button.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        button.setGravity(android.view.Gravity.CENTER);
-        button.setPadding(dp(12), dp(12), dp(12), dp(12));
-        android.util.TypedValue ripple = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(
-                android.R.attr.selectableItemBackgroundBorderless, ripple, true)
-                && ripple.resourceId != 0) {
-            button.setBackgroundResource(ripple.resourceId);
-        }
-        button.setClickable(true);
-        return button;
-    }
-
-    private void maybeRestorePendingCommentEditor() {
-        PendingCommentEditor state = pendingCommentEditorRestore;
-        if (state == null || loaded == null || loading) return;
-        if (state.editIndex >= 0 && state.editIndex >= comments.size()) {
-            pendingCommentEditorRestore = null;
-            return;
-        }
-        showCommentEditorDialog(state.editIndex, state.start, state.end,
-                state.quote, state.occurrence, state.existing,
-                state.anchorPage, state.anchorX, state.anchorY);
-    }
-
-    private DocumentComment createCommentWithoutDialog(final int start, final int end,
-                                                       final String quote,
-                                                       final int occurrence,
-                                                       final int anchorPage,
-                                                       final float anchorX,
-                                                       final float anchorY) {
-        if (loaded == null || quote == null || quote.trim().isEmpty()) return null;
-        String key = currentCommentKey();
-        if (key == null) return null;
-        AppLog.log("COMMENTS", "create begin kind=" + kind + " key=" + key
-                + " start=" + start + " end=" + end
-                + " occurrence=" + occurrence + " anchorPage=" + anchorPage
-                + " anchorX=" + anchorX + " anchorY=" + anchorY
-                + " quoteLen=" + quote.length()
-                + " quote=\"" + CommentDialogSupport.quoteForLog(quote) + "\""
-                + " beforeComments=" + comments.size()
-                + " previewReady=" + previewCommentsReady
-                + " scriptReady=" + previewCommentsScriptReady);
-        DocumentComment created = CommentStore.addComment(this, key,
-                displayName, start, end, quote, "", occurrence,
-                anchorPage, anchorX, anchorY);
-        boolean dbCreated = created != null;
-        if (created == null) {
-            created = new DocumentComment(System.nanoTime(),
-                    start, end, quote, "");
-            created.occurrence = occurrence;
-            created.anchorPage = anchorPage;
-            created.anchorX = anchorX;
-            created.anchorY = anchorY;
-            created.createdAt = System.currentTimeMillis();
-            created.updatedAt = created.createdAt;
-        }
-        comments.add(created);
-        Collections.sort(comments, (left, right) ->
-                Integer.compare(left.start, right.start));
-        updateCommentAnchorContextFromText(created, start, end);
-        persistComments();
-        updateCommentOverlays();
-        AppLog.log("COMMENTS", "create done id=" + created.id
-                + " dbCreated=" + dbCreated + " active=" + created.active
-                + " page=" + anchorPage + " start=" + start + " end=" + end
-                + " quoteLen=" + quote.length()
-                + " anchorBeforeLen=" + (created.anchorBefore == null ? -1
-                : created.anchorBefore.length())
-                + " anchorAfterLen=" + (created.anchorAfter == null ? -1
-                : created.anchorAfter.length())
-                + " anchorRatio=" + created.anchorRatio
-                + " commentsNow=" + comments.size());
-        return created;
+        return commentController.findCommentById(id);
     }
 
     int commentAudioListLimit(View content, View handle, View header,
                                       int headerTopMargin, int inputMinHeight,
                                       int preferredMax) {
-        if (content == null || content.getHeight() <= 0) return preferredMax;
-        int fixed = content.getPaddingTop() + content.getPaddingBottom()
-                + handle.getHeight() + header.getHeight() + headerTopMargin
-                + inputMinHeight;
-        int available = content.getHeight() - fixed;
-        return Math.max(0, Math.min(preferredMax, available));
+        return commentController.commentAudioListLimit(content, handle, header,
+                headerTopMargin, inputMinHeight, preferredMax);
+    }
+
+    void deleteCommentAt(int index) {
+        commentController.deleteCommentAt(index);
+    }
+
+    void refreshPreviewComments() {
+        commentController.refreshPreviewComments();
     }
 
     private void showCommentEditorDialog(final int editIndex, final int start, final int end,
                                          final String quote, final int occurrence,
                                          final String existing, final int anchorPage,
                                          final float anchorX, final float anchorY) {
-        new CommentEditorDialog(this).show(editIndex, start, end, quote, occurrence,
+        commentController.showCommentEditorDialog(editIndex, start, end, quote, occurrence,
                 existing, anchorPage, anchorX, anchorY);
     }
 
-    private void openCommentEditorForComment(final DocumentComment comment) {
-        cancelPendingToolbarTapToggle();
-        if (comment == null) return;
-        int index = comments.indexOf(comment);
-        if (index < 0) return;
-        showCommentEditorDialog(index, comment.start, comment.end,
-                comment.quote, comment.occurrence, comment.comment,
-                comment.anchorPage, comment.anchorX, comment.anchorY);
-    }
-
-    private void showCommentDetails(final DocumentComment comment) {
-        if (comment == null) return;
-        final int index = comments.indexOf(comment);
-        if (index < 0) return;
-
-        StringBuilder contentText = new StringBuilder();
-        String quote = comment.quote == null ? "" : comment.quote;
-        if (!quote.isEmpty()) {
-            contentText.append("\u201C").append(quote).append("\u201D\n\n");
-        }
-        String body = comment.comment == null ? "" : comment.comment;
-        contentText.append(body.isEmpty()
-                ? getString(R.string.comment_bookmark) : body);
-
-        StringBuilder timeText = new StringBuilder();
-        if (comment.createdAt > 0) {
-            timeText.append(getString(R.string.comment_created,
-                    CommentStore.formatTimestamp(this, comment.createdAt)));
-        }
-        if (comment.updatedAt > comment.createdAt) {
-            if (timeText.length() > 0) timeText.append('\n');
-            timeText.append(getString(R.string.comment_updated,
-                    CommentStore.formatTimestamp(this, comment.updatedAt)));
-        }
-
-        StringBuilder historyText = new StringBuilder();
-        java.util.List<CommentHistory> history = CommentStore.loadHistory(this, comment.id);
-        if (!history.isEmpty()) {
-            historyText.append(getString(R.string.comment_history_label)).append(":\n");
-            for (CommentHistory item : history) {
-                historyText.append("\u2022 ")
-                        .append(CommentStore.formatTimestamp(this, item.changedAt))
-                        .append(" \u2014 ")
-                        .append(CommentStore.historyActionLabel(this, item.action));
-                if ("edited".equals(item.action) && item.oldText != null
-                        && item.newText != null) {
-                    String oldValue = item.oldText.isEmpty()
-                            ? getString(R.string.comment_bookmark) : item.oldText;
-                    String newValue = item.newText.isEmpty()
-                            ? getString(R.string.comment_bookmark) : item.newText;
-                    historyText.append(": ").append(oldValue)
-                            .append(" \u2192 ").append(newValue);
-                }
-                historyText.append('\n');
-            }
-        }
-
-        final java.util.List<CommentAudio> playable = new java.util.ArrayList<>();
-        if (comment.audios != null) {
-            for (CommentAudio audio : comment.audios) {
-                if (audio != null && audio.path != null
-                        && new File(audio.path).isFile()) {
-                    playable.add(audio);
-                }
-            }
-        }
-
-        LinearLayout details = new LinearLayout(this);
-        details.setOrientation(LinearLayout.VERTICAL);
-        details.setPadding(dp(20), dp(8), dp(20), 0);
-
-        LinearLayout contentColumn = new LinearLayout(this);
-        contentColumn.setOrientation(LinearLayout.VERTICAL);
-
-        TextView messageView = new TextView(this);
-        messageView.setText(contentText.toString().trim());
-        messageView.setTextColor(color(R.color.text_primary));
-        messageView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f);
-        contentColumn.addView(messageView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        final AlertDialog[] dialogRef = new AlertDialog[1];
-        {
-            LinearLayout timeRow = new LinearLayout(this);
-            timeRow.setOrientation(LinearLayout.HORIZONTAL);
-            timeRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            TextView timeView = new TextView(this);
-            timeView.setText(timeText);
-            timeView.setTextColor(color(R.color.text_secondary));
-            timeView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
-            timeRow.addView(timeView, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            ImageButton editButton = new ImageButton(this);
-            editButton.setImageResource(R.drawable.ic_edit);
-            editButton.setContentDescription(getString(R.string.edit_comment));
-            editButton.setColorFilter(color(R.color.accent));
-            android.util.TypedValue ripple = new android.util.TypedValue();
-            if (getTheme().resolveAttribute(
-                    android.R.attr.selectableItemBackgroundBorderless, ripple, true)
-                    && ripple.resourceId != 0) {
-                editButton.setBackgroundResource(ripple.resourceId);
-            }
-            editButton.setPadding(dp(8), dp(8), dp(8), dp(8));
-            editButton.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-            editButton.setClickable(true);
-            editButton.setOnClickListener(v -> {
-                if (dialogRef[0] != null) dialogRef[0].dismiss();
-                showCommentEditorDialog(index, comment.start, comment.end,
-                        comment.quote, comment.occurrence, comment.comment,
-                        comment.anchorPage, comment.anchorX, comment.anchorY);
-            });
-            timeRow.addView(editButton, new LinearLayout.LayoutParams(
-                    dp(36), dp(36)));
-            LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            timeParams.topMargin = dp(10);
-            contentColumn.addView(timeRow, timeParams);
-        }
-
-        if (historyText.length() > 0) {
-            TextView historyView = new TextView(this);
-            historyView.setText(historyText.toString().trim());
-            historyView.setTextColor(color(R.color.text_secondary));
-            historyView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
-            LinearLayout.LayoutParams historyParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            historyParams.topMargin = dp(10);
-            contentColumn.addView(historyView, historyParams);
-        }
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(contentColumn, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        details.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        final java.util.List<Runnable> updaters = new java.util.ArrayList<>();
-        final Runnable refreshButtons = () -> {
-            for (Runnable updater : updaters) updater.run();
-        };
-        final String stopText = getString(R.string.comment_audio_stop_playback);
-        for (final CommentAudio audio : playable) {
-            final String playText = getString(R.string.comment_audio_voice_note) + " · "
-                    + CommentStore.formatAudioDuration(audio.duration) + " · "
-                    + getString(R.string.comment_audio_play);
-            final TextView audioButton = createCommentDialogButton(
-                    R.string.comment_audio_play, color(R.color.accent));
-            Runnable updater = () -> audioButton.setText(
-                    audioPlayer.isPlaying(audio.path) ? stopText : playText);
-            updaters.add(updater);
-            audioButton.setOnClickListener(v -> {
-                audioPlayer.toggle(audio.path, refreshButtons);
-                refreshButtons.run();
-            });
-            LinearLayout.LayoutParams audioParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            audioParams.topMargin = dp(4);
-            details.addView(audioButton, audioParams);
-        }
-        refreshButtons.run();
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.comment_label)
-                .setView(details)
-                .setPositiveButton(android.R.string.ok, null)
-                .setNegativeButton(R.string.delete_comment, (d, which) ->
-                        deleteCommentAt(index))
-                .create();
-        dialogRef[0] = dialog;
-        dialog.setOnDismissListener(d -> {
-            for (CommentAudio audio : playable) {
-                if (audioPlayer.isCurrent(audio.path)) {
-                    audioPlayer.stop();
-                    break;
-                }
-            }
-        });
-        dialog.show();
-        ButtonHints.install(dialog);
+    boolean jumpToStoredComment(String documentKey, long commentId) {
+        return commentController.jumpToStoredComment(documentKey, commentId);
     }
 
     boolean removeCommentById(long commentId) {
-        for (int i = 0; i < comments.size(); i++) {
-            DocumentComment comment = comments.get(i);
-            if (comment != null && comment.id == commentId) {
-                deleteCommentAt(i);
-                return true;
-            }
-        }
-        return false;
+        return commentController.removeCommentById(commentId);
     }
 
-    void deleteCommentAt(int index) {
-        if (index < 0 || index >= comments.size()) return;
-        DocumentComment removed = comments.remove(index);
-        if (removed != null) {
-            if (removed.audios != null) {
-                for (CommentAudio audio : removed.audios) {
-                    if (audio != null && audioPlayer.isCurrent(audio.path)) {
-                        audioPlayer.stop();
-                        break;
-                    }
-                }
-            }
-            CommentStore.deleteComment(this, removed.id);
-        }
-        updateCommentOverlays();
+    private void openCommentEditorForComment(DocumentComment comment) {
+        commentController.openCommentEditorForComment(comment);
     }
 
-    private boolean canEdit(TextLoader.Result result) {
+    private ActionMode.Callback createCommentActionModeCallback(TextView sourceView) {
+        return commentController.createCommentActionModeCallback(sourceView);
+    }
+
+    private void applyCommentEdit(int changeStart, int removed, int added, String newText) {
+        commentController.applyCommentEdit(changeStart, removed, added, newText);
+    }
+
+    private void reconcileComments(String text) {
+        commentController.reconcileComments(text);
+    }
+
+    private void maybeOpenPendingComment() {
+        commentController.maybeOpenPendingComment();
+    }
+
+    private void maybeRestorePendingCommentEditor() {
+        commentController.maybeRestorePendingCommentEditor();
+    }
+
+    private boolean canCommentInPreview() {
+        return commentController.canCommentInPreview();
+    }
+
+    void requestPreviewComment(ObservableWebView view, ActionMode mode) {
+        commentController.requestPreviewComment(view, mode);
+    }
+
+    void requestPreviewEditComment(ObservableWebView view, ActionMode mode) {
+        commentController.requestPreviewEditComment(view, mode);
+    }
+
+
+    boolean canEdit(TextLoader.Result result) {
         if ((uri == null && openedLocalFile == null)
                 || result == null || result.truncated || result.originalBytes == null) {
             return false;
@@ -6111,7 +4038,7 @@ public class ViewerActivity extends Activity {
                 PillNotifications.LENGTH_SHORT).show();
     }
 
-    private void updateEditorControls() {
+    void updateEditorControls() {
         boolean dirty = isDirty();
         boolean canUndoNow = canUndo();
         boolean canRedoNow = canRedo();
@@ -6145,7 +4072,7 @@ public class ViewerActivity extends Activity {
         editor.setEnabled(!loading);
         if (webView != null) {
             webView.setSelectionCommentsEnabled(canCommentInPreview());
-            webView.setSelectionEditEnabled(canCommentInPreview() && !comments.isEmpty());
+            webView.setSelectionEditEnabled(canCommentInPreview() && !commentController.comments.isEmpty());
         }
         overflowButton.setEnabled(!loading);
         if (headingButton != null) {
@@ -6167,7 +4094,7 @@ public class ViewerActivity extends Activity {
         updatePageControl();
     }
 
-    private boolean refreshDraftPreview() {
+    boolean refreshDraftPreview() {
         if (!isDirty()) {
             Prepared prepared = prepare(displayName, loaded, allowMarkdownPreview,
                     savedEditorText != null, allowExternalResources);
@@ -6236,9 +4163,9 @@ public class ViewerActivity extends Activity {
         if (webView == null || id == null) return;
         clearDocumentUserScrollState();
         cancelRestoreScrollAnimation();
-        pendingWebAnchorScript = null;
+        documentSession.pendingWebAnchorScript = null;
         boolean large = isLargeDocument();
-        if (!large) smoothWebRestoreActive = true;
+        if (!large) documentSession.smoothWebRestoreActive = true;
         webView.evaluateJavascript(
                 "(function(){return window.markdownJumpToHeading && window.markdownJumpToHeading("
                         + JSONObject.quote(id) + (large ? ",true" : "") + ");})()", null);
@@ -6287,7 +4214,7 @@ public class ViewerActivity extends Activity {
         return Math.max(1, Math.min(total - 1, page));
     }
 
-    private void refreshEpubPageControlFromView() {
+    void refreshEpubPageControlFromView() {
         if (kind != Kind.EPUB || destroyed || webView == null || loading
                 || !isPreviewActive()) {
             return;
@@ -6313,7 +4240,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void updateEpubPageFromScroll(ObservableWebView view, int scrollY) {
+    void updateEpubPageFromScroll(ObservableWebView view, int scrollY) {
         if (kind != Kind.EPUB || destroyed || view == null || view != webView) return;
         int total = computeEpubPageTotal(view);
         if (total <= 0) return;
@@ -6378,7 +4305,7 @@ public class ViewerActivity extends Activity {
         animator.start();
     }
 
-    private boolean isPageControlKind() {
+    boolean isPageControlKind() {
         return kind == Kind.PDF || kind == Kind.COMIC || kind == Kind.EPUB;
     }
 
@@ -6451,7 +4378,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void updatePageControl() {
+    void updatePageControl() {
         if (pageControl == null || pageSlider == null || destroyed) return;
         if (!isPageControlEligible()) {
             pageControl.setVisibility(View.GONE);
@@ -6488,28 +4415,28 @@ public class ViewerActivity extends Activity {
             if (overlayHeight <= 0 && headerView != null) {
                 overlayHeight = measureHeaderFullHeight();
             }
-            visibleHeader = Math.max(0, overlayHeight - headerCollapseOffset);
+            visibleHeader = Math.max(0, overlayHeight - headerScrollController.headerCollapseOffset);
         } else if (headerView != null) {
             int height = headerView.getHeight();
             if (height <= 0) height = measureHeaderFullHeight();
-            visibleHeader = Math.max(0, height - headerCollapseOffset);
+            visibleHeader = Math.max(0, height - headerScrollController.headerCollapseOffset);
         }
         pageSlider.setProgressVerticalTopInset(visibleHeader);
     }
 
-    private void updatePageControlForHeader() {
+    void updatePageControlForHeader() {
         if (pageControl == null || destroyed) return;
         updatePageSliderVerticalInset();
         if (!isPageControlEligible()) {
             pageControl.setVisibility(View.GONE);
             return;
         }
-        if (headerFullHeight <= 0 && headerView != null) {
-            headerFullHeight = measureHeaderFullHeight();
+        if (headerScrollController.headerFullHeight <= 0 && headerView != null) {
+            headerScrollController.headerFullHeight = measureHeaderFullHeight();
         }
-        int full = headerFullHeight > 0 ? headerFullHeight : dp(56);
+        int full = headerScrollController.headerFullHeight > 0 ? headerScrollController.headerFullHeight : dp(56);
         float progress = Math.max(0f, Math.min(1f,
-                headerCollapseOffset / (float) Math.max(1, full)));
+                headerScrollController.headerCollapseOffset / (float) Math.max(1, full)));
         float hiddenDistance;
         if (pageControlLandscape) {
             int width = pageControl.getWidth();
@@ -6545,7 +4472,7 @@ public class ViewerActivity extends Activity {
         if (webView == null || page < 1) return;
         clearDocumentUserScrollState();
         cancelRestoreScrollAnimation();
-        pendingWebAnchorScript = null;
+        documentSession.pendingWebAnchorScript = null;
         if (kind == Kind.EPUB) {
             if (pageTotalPages <= 0) return;
             int targetPage = Math.max(1, Math.min(pageTotalPages, page));
@@ -6558,8 +4485,8 @@ public class ViewerActivity extends Activity {
             animateEpubToScrollY(targetY);
             return;
         }
-        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
-        int visibleHeaderPx = Math.max(0, headerFullHeight - headerCollapseOffset);
+        if (headerScrollController.headerFullHeight <= 0) headerScrollController.headerFullHeight = measureHeaderFullHeight();
+        int visibleHeaderPx = Math.max(0, headerScrollController.headerFullHeight - headerScrollController.headerCollapseOffset);
         float density = getResources().getDisplayMetrics().density;
         float visibleHeaderCss = density > 0f ? visibleHeaderPx / density : 0f;
         String topOffset = String.format(java.util.Locale.US, "%.2f",
@@ -6574,814 +4501,7 @@ public class ViewerActivity extends Activity {
         webView.evaluateJavascript(script, null);
     }
 
-    private void installEditorFling() {
-        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-        final int minFling = ViewConfiguration.get(this).getScaledMinimumFlingVelocity();
-        final int maxFling = ViewConfiguration.get(this).getScaledMaximumFlingVelocity();
-        editor.setOnTouchListener((v, event) -> {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                cancelEditorFling();
-                if (editorVelocityTracker != null) editorVelocityTracker.recycle();
-                editorVelocityTracker = VelocityTracker.obtain();
-                editorVelocityTracker.addMovement(event);
-                editorActivePointerId = event.getPointerId(0);
-                editorDownY = event.getY();
-                editorDragStarted = false;
-                return false;
-            }
-            if (action == MotionEvent.ACTION_MOVE) {
-                if (editorVelocityTracker != null) {
-                    editorVelocityTracker.addMovement(event);
-                    int index = event.findPointerIndex(editorActivePointerId);
-                    if (index >= 0
-                            && Math.abs(event.getY(index) - editorDownY) > touchSlop) {
-                        editorDragStarted = true;
-                    }
-                }
-                return false;
-            }
-            if (action == MotionEvent.ACTION_UP) {
-                if (editorVelocityTracker != null) {
-                    editorVelocityTracker.addMovement(event);
-                    if (editorDragStarted) {
-                        editorVelocityTracker.computeCurrentVelocity(1000, maxFling);
-                        float velocityY = editorVelocityTracker.getYVelocity(
-                                editorActivePointerId);
-                        if (Math.abs(velocityY) >= minFling) {
-                            startEditorFling(velocityY);
-                        }
-                    }
-                    editorVelocityTracker.recycle();
-                    editorVelocityTracker = null;
-                }
-                editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
-                editorDragStarted = false;
-                if (markdownToolbarController.isShown()) {
-                    v.post(markdownToolbarController::syncHeadingFromCursor);
-                }
-                return false;
-            }
-            if (action == MotionEvent.ACTION_CANCEL) {
-                if (editorVelocityTracker != null) {
-                    editorVelocityTracker.recycle();
-                    editorVelocityTracker = null;
-                }
-                editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
-                editorDragStarted = false;
-            }
-            return false;
-        });
-    }
-
-    private final Runnable editorFlingRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!editorFlingActive || editorFlingScroller == null || editor == null) return;
-            if (!editorFlingScroller.computeScrollOffset()) {
-                editorFlingActive = false;
-                return;
-            }
-            int x = editorFlingScroller.getCurrX();
-            int y = editorFlingScroller.getCurrY();
-            if (editor.getScrollX() != x || editor.getScrollY() != y) {
-                editor.scrollTo(x, y);
-                if (editorLayout != null) editorLayout.invalidate();
-            }
-            editor.postOnAnimation(this);
-        }
-    };
-
-    private void startEditorFling(float velocityY) {
-        if (editor == null) return;
-        Layout layout = editor.getLayout();
-        if (layout == null) return;
-        int padding = editor.getTotalPaddingTop() + editor.getTotalPaddingBottom();
-        int maxY = Math.max(0, layout.getHeight() - (editor.getHeight() - padding));
-        if (maxY <= 0 || editor.getLayout() == null) return;
-        if (editorFlingScroller == null) {
-            editorFlingScroller = new OverScroller(this);
-        } else {
-            editorFlingScroller.abortAnimation();
-        }
-        int startY = Math.max(0, Math.min(maxY, editor.getScrollY()));
-        editorFlingScroller.fling(editor.getScrollX(), startY, 0,
-                -Math.round(velocityY), 0, 0, 0, maxY);
-        editorFlingActive = true;
-        editor.removeCallbacks(editorFlingRunnable);
-        editor.postOnAnimation(editorFlingRunnable);
-    }
-
-    private void cancelEditorFling() {
-        if (!editorFlingActive && editorFlingScroller == null) return;
-        editorFlingActive = false;
-        if (editorFlingScroller != null) editorFlingScroller.abortAnimation();
-        if (editor != null) editor.removeCallbacks(editorFlingRunnable);
-    }
-
-    private static final class ToggleScrollAnchor {
-        final String webAnchorJson;
-        final String editorAnchorJson;
-        final float ratio;
-
-        ToggleScrollAnchor(String webAnchorJson, String editorAnchorJson, float ratio) {
-            this.webAnchorJson = webAnchorJson;
-            this.editorAnchorJson = editorAnchorJson;
-            this.ratio = clampRatio(ratio);
-        }
-    }
-
-    private interface ToggleAnchorCallback {
-        void onAnchor(ToggleScrollAnchor anchor);
-    }
-
-    private void toggleEditor() {
-        AppLog.log("VIEW", "toggleEditor start editing=" + editing
-                + " kind=" + kind + " loaded=" + (loaded != null)
-                + " saving=" + saving + " pending=" + modeTogglePending
-                + " webVisible=" + (webView != null
-                && webView.getVisibility() == View.VISIBLE));
-        if (loaded == null || saving || modeTogglePending) return;
-        imagePreviewController.close();
-        if (!canToggleMode()) {
-            AppLog.log("VIEW", "toggleEditor cannot toggle mode");
-            return;
-        }
-        if (!editing && !loadedEditable) {
-            PillNotifications.makeText(this, R.string.edit_unavailable, PillNotifications.LENGTH_LONG).show();
-            return;
-        }
-        if (!editing) ensureEditorInitialized();
-        if (editing && !refreshDraftPreview()) {
-            AppLog.log("VIEW", "toggleEditor refreshDraftPreview failed");
-            return;
-        }
-        if (webView != null && webView.getVisibility() == View.VISIBLE
-                && (isPreviewActive() || isHexEditing())) {
-            AppLog.log("VIEW", "toggleEditor source=web preview=" + isPreviewActive()
-                    + " hex=" + isHexEditing() + " scrollY=" + webView.getScrollY()
-                    + " viewport=" + webView.getHeight());
-            captureWebToggleAnchor(this::performToggleEditor);
-            return;
-        }
-        String editorAnchor = buildEditorAnchorJson();
-        float ratio = captureCurrentScrollRatio();
-        AppLog.log("VIEW", "toggleEditor source=editor editorScrollY="
-                + (editor != null ? editor.getScrollY() : -1)
-                + " editorViewport=" + (editor != null ? editor.getHeight() : -1)
-                + " editorAnchor=" + (editorAnchor == null ? "null"
-                : truncateForLog(editorAnchor, 700)) + " ratio=" + ratio);
-        performToggleEditor(new ToggleScrollAnchor(null, editorAnchor, ratio));
-    }
-
-    private float captureCurrentScrollRatio() {
-        if (editorLayout != null && editorLayout.getVisibility() == View.VISIBLE
-                && showsTextEditor() && editor != null && editor.getLayout() != null) {
-            int max = Math.max(0, editor.getLayout().getHeight()
-                    + editor.getTotalPaddingTop() + editor.getTotalPaddingBottom()
-                    - editor.getHeight());
-            return max > 0 ? clampRatio(editor.getScrollY() / (float) max) : 0f;
-        }
-        if (verticalScroll != null && verticalScroll.getChildCount() > 0) {
-            View child = verticalScroll.getChildAt(0);
-            int max = Math.max(0, child.getHeight() - verticalScroll.getHeight());
-            return max > 0 ? clampRatio(verticalScroll.getScrollY() / (float) max) : 0f;
-        }
-        return 0f;
-    }
-
-    private static float clampRatio(float value) {
-        if (Float.isNaN(value)) return 0f;
-        return Math.max(0f, Math.min(1f, value));
-    }
-
-    private float estimateWebScrollRatio() {
-        if (webView == null) return 0f;
-        try {
-            int contentHeight = webView.getContentHeight();
-            if (contentHeight <= 0) return 0f;
-            float scale = webView.getScale();
-            int contentPx = Math.round(contentHeight * Math.max(0.01f, scale));
-            int max = Math.max(0, contentPx - webView.getHeight());
-            if (max <= 0) return 0f;
-            return clampRatio(webView.getScrollY() / (float) max);
-        } catch (Exception ignored) {
-            return 0f;
-        }
-    }
-
-    private void rememberPreviewViewport(String anchorJson) {
-        if (anchorJson == null) return;
-        try {
-            JSONObject saved = new JSONObject(anchorJson);
-            double viewport = saved.optDouble("viewportHeight", 0);
-            if (viewport > 0) lastPreviewCssViewportHeight = (float) viewport;
-        } catch (Exception ignored) {
-            // Keep the previous viewport value.
-        }
-    }
-
-    private float previewCssScale() {
-        if (lastPreviewCssViewportHeight > 0f && webView != null
-                && webView.getHeight() > 0) {
-            return webView.getHeight() / lastPreviewCssViewportHeight;
-        }
-        return Math.max(0.01f, getResources().getDisplayMetrics().density);
-    }
-
-    private static float parseAnchorRatio(String anchorJson, float fallback) {
-        if (anchorJson == null) return fallback;
-        try {
-            JSONObject saved = new JSONObject(anchorJson);
-            double ratio = saved.optDouble("ratio", Double.NaN);
-            if (Double.isNaN(ratio)) return fallback;
-            return clampRatio((float) ratio);
-        } catch (Exception ignored) {
-            return fallback;
-        }
-    }
-
-    private static String truncateForLog(String value, int max) {
-        if (value == null) return "null";
-        return value.length() <= max ? value : value.substring(0, max) + "…";
-    }
-
-    private void captureWebToggleAnchor(final ToggleAnchorCallback callback) {
-        if (webView == null) {
-            AppLog.log("VIEW", "webAnchor no webView");
-            callback.onAnchor(new ToggleScrollAnchor(null, null,
-                    captureCurrentScrollRatio()));
-            return;
-        }
-        modeTogglePending = true;
-        final int token = ++modeToggleToken;
-        final boolean[] handled = {false};
-        final Runnable fallback = () -> {
-            if (handled[0] || !modeTogglePending || token != modeToggleToken) return;
-            handled[0] = true;
-            modeTogglePending = false;
-            float ratio = estimateWebScrollRatio();
-            AppLog.log("VIEW", "webAnchor timeout fallback ratio=" + ratio);
-            callback.onAnchor(new ToggleScrollAnchor(null, null, ratio));
-        };
-        webView.postDelayed(fallback, 600L);
-        try {
-            AppLog.log("VIEW", "webAnchor capture request");
-            webView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
-                if (handled[0] || !modeTogglePending || token != modeToggleToken) {
-                    AppLog.log("VIEW", "webAnchor callback ignored");
-                    return;
-                }
-                handled[0] = true;
-                modeTogglePending = false;
-                String anchorJson = DocumentSupport.decodeEvaluateString(value);
-                rememberPreviewViewport(anchorJson);
-                float ratio = parseAnchorRatio(anchorJson, estimateWebScrollRatio());
-                AppLog.log("VIEW", "webAnchor captured ratio=" + ratio
-                        + " json=" + truncateForLog(anchorJson, 900));
-                callback.onAnchor(new ToggleScrollAnchor(anchorJson, null, ratio));
-            });
-        } catch (Exception e) {
-            AppLog.log("VIEW", "webAnchor capture error=" + e);
-            fallback.run();
-        }
-    }
-
-    private static String cleanAnchorText(String line) {
-        if (line == null) return "";
-        String cleaned = line.trim();
-        while (cleaned.startsWith(">")) cleaned = cleaned.substring(1).trim();
-        cleaned = cleaned.replaceFirst("^#{1,6}\\s*", "");
-        cleaned = cleaned.replaceFirst("^(?:[-*+]|\\d+\\.)\\s+", "");
-        cleaned = cleaned.replaceFirst("^\\[[ xX]\\]\\s*", "");
-        cleaned = cleaned.replaceAll("\\$\\$[^$]*\\$\\$", " ");
-        cleaned = cleaned.replaceAll("\\$[^$]*\\$", " ");
-        cleaned = cleaned.replaceAll("\\\\\\(.*?\\\\\\)", " ");
-        cleaned = cleaned.replaceAll("\\\\\\[.*?\\\\\\]", " ");
-        cleaned = cleaned.replaceAll("!\\[([^\\]]*)\\]\\([^)]*\\)", "$1");
-        cleaned = cleaned.replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1");
-        cleaned = cleaned.replaceAll("`([^`]*)`", "$1");
-        cleaned = cleaned.replaceAll("(\\*\\*|__)(.*?)\\1", "$2");
-        cleaned = cleaned.replaceAll("(\\*|_)(.*?)\\1", "$2");
-        cleaned = cleaned.replaceAll("~~(.*?)~~", "$1");
-        cleaned = cleaned.replaceAll("<[^>]+>", "");
-        cleaned = cleaned.replace("&nbsp;", " ");
-        return cleaned.replaceAll("\\s+", " ").trim();
-    }
-
-    private String buildEditorAnchorJson() {
-        if (editor == null || !showsTextEditor() || editor.getLayout() == null) return null;
-        try {
-            Layout layout = editor.getLayout();
-            CharSequence content = editor.getText();
-            if (layout == null || content == null) return null;
-            int scrollY = editor.getScrollY();
-            int paddingTop = editor.getTotalPaddingTop();
-            int paddingBottom = editor.getTotalPaddingBottom();
-            int height = editor.getHeight();
-            int layoutHeight = Math.max(0, layout.getHeight());
-            int max = Math.max(0, layoutHeight + paddingTop + paddingBottom - height);
-            int firstLine = layout.getLineForVertical(Math.max(0,
-                    Math.min(Math.max(0, layoutHeight - 1), scrollY - paddingTop)));
-            JSONArray anchors = new JSONArray();
-            int lineCount = layout.getLineCount();
-            for (int line = firstLine; line < lineCount && anchors.length() < 8; line++) {
-                int start = layout.getLineStart(line);
-                int end = layout.getLineEnd(line);
-                if (end <= start) continue;
-                String raw = content.subSequence(start, end).toString();
-                String cleaned = cleanAnchorText(raw);
-                if (cleaned.length() < 2) continue;
-                int top = paddingTop + layout.getLineTop(line) - scrollY;
-                if (anchors.length() > 0 && top > height + 120) break;
-                JSONObject item = new JSONObject();
-                String trimmedRaw = raw.trim();
-                String kind = trimmedRaw.matches("^#{1,6}\\s+.*") ? "heading" : "block";
-                item.put("kind", kind);
-                item.put("index", -1);
-                item.put("id", "");
-                item.put("text", cleaned);
-                item.put("alt", "");
-                float scale = previewCssScale();
-                item.put("top", top / Math.max(0.01f, scale));
-                anchors.put(item);
-            }
-            if (anchors.length() == 0) return null;
-            JSONObject saved = new JSONObject();
-            float scale = previewCssScale();
-            saved.put("scrollX", 0);
-            saved.put("scrollY", scrollY / Math.max(0.01f, scale));
-            saved.put("ratio", captureCurrentScrollRatio());
-            saved.put("docHeight", (layoutHeight + paddingTop + paddingBottom)
-                    / Math.max(0.01f, scale));
-            saved.put("viewportHeight", height / Math.max(0.01f, scale));
-            saved.put("anchors", anchors);
-            String result = saved.toString();
-            AppLog.log("VIEW", "editorAnchor built count=" + anchors.length()
-                    + " scrollY=" + scrollY + " layoutHeight=" + layoutHeight
-                    + " viewport=" + height + " json=" + truncateForLog(result, 900));
-            return result;
-        } catch (Exception e) {
-            AppLog.log("VIEW", "editorAnchor error=" + e);
-            return null;
-        }
-    }
-
-    private static String normalizeAnchorForMatch(String text) {
-        if (text == null) return "";
-        StringBuilder builder = new StringBuilder(text.length());
-        boolean lastSpace = true;
-        for (int i = 0; i < text.length(); i++) {
-            char c = Character.toLowerCase(text.charAt(i));
-            if (Character.isLetterOrDigit(c)) {
-                builder.append(c);
-                lastSpace = false;
-            } else if (!lastSpace) {
-                builder.append(' ');
-                lastSpace = true;
-            }
-        }
-        int length = builder.length();
-        while (length > 0 && builder.charAt(length - 1) == ' ') length--;
-        builder.setLength(length);
-        return builder.toString();
-    }
-
-    private static int findAnchorOffsetInSource(String source, String anchorText) {
-        if (source == null || source.isEmpty() || anchorText == null) return -1;
-        String needle = normalizeAnchorForMatch(anchorText);
-        if (needle.isEmpty()) return -1;
-        StringBuilder normalized = new StringBuilder(source.length());
-        java.util.ArrayList<Integer> offsets = new java.util.ArrayList<>();
-        boolean lastSpace = true;
-        int length = source.length();
-        for (int i = 0; i < length; i++) {
-            char c = source.charAt(i);
-            if (c == '\\' && i + 1 < length) {
-                char next = source.charAt(i + 1);
-                if ("\\`*_{}[]()#+-.!~|<>".indexOf(next) >= 0) {
-                    i++;
-                    c = next;
-                }
-            }
-            if (c == '$') {
-                if (i + 1 < length && source.charAt(i + 1) == '$') {
-                    int close = source.indexOf("$$", i + 2);
-                    if (close > i) {
-                        i = close + 1;
-                        continue;
-                    }
-                }
-                int close = source.indexOf('$', i + 1);
-                if (close > i) {
-                    i = close;
-                    continue;
-                }
-            }
-            if (c == '\\' && i + 1 < length
-                    && (source.charAt(i + 1) == '(' || source.charAt(i + 1) == '[')) {
-                String closeToken = source.charAt(i + 1) == '(' ? "\\)" : "\\]";
-                int close = source.indexOf(closeToken, i + 2);
-                if (close > i) {
-                    i = close + 1;
-                    continue;
-                }
-            }
-            if (c == '<' && i + 1 < length) {
-                char next = source.charAt(i + 1);
-                if (Character.isLetter(next) || next == '/' || next == '!') {
-                    int close = source.indexOf('>', i + 1);
-                    if (close > i) {
-                        i = close;
-                        continue;
-                    }
-                }
-            }
-            if (c == ']' && i + 1 < length && source.charAt(i + 1) == '(') {
-                int depth = 1;
-                int j = i + 2;
-                while (j < length && depth > 0) {
-                    char ch = source.charAt(j);
-                    if (ch == '(') depth++;
-                    else if (ch == ')') depth--;
-                    j++;
-                }
-                i = j - 1;
-                continue;
-            }
-            if (c == '!' && i + 1 < length && source.charAt(i + 1) == '[') {
-                continue;
-            }
-            char lower = Character.toLowerCase(c);
-            if (Character.isLetterOrDigit(lower)) {
-                normalized.append(lower);
-                offsets.add(i);
-                lastSpace = false;
-            } else if ("*_~`#[]!>|".indexOf(c) < 0 && !lastSpace) {
-                normalized.append(' ');
-                offsets.add(i);
-                lastSpace = true;
-            }
-        }
-        String haystack = normalized.toString();
-        int index = haystack.indexOf(needle);
-        if (index < 0 && needle.length() > 90) {
-            String shorter = needle.substring(0, 90);
-            int cut = shorter.lastIndexOf(' ');
-            if (cut > 20) shorter = shorter.substring(0, cut);
-            index = haystack.indexOf(shorter);
-        }
-        if (index < 0) return -1;
-        return offsets.get(index);
-    }
-
-    private int resolveEditorAnchorFromWebJson(String anchorJson, Layout layout) {
-        if (anchorJson == null || layout == null || editor == null) return -1;
-        CharSequence content = editor.getText();
-        if (content == null) return -1;
-        String source = content.toString();
-        int paddingTop = editor.getTotalPaddingTop();
-        int max = Math.max(0, layout.getHeight() + paddingTop
-                + editor.getTotalPaddingBottom() - editor.getHeight());
-        try {
-            JSONObject saved = new JSONObject(anchorJson);
-            JSONArray anchors = saved.optJSONArray("anchors");
-            if (anchors == null) {
-                AppLog.log("VIEW", "anchorToEditor no anchors json");
-                return -1;
-            }
-            double viewportCss = saved.optDouble("viewportHeight", 0);
-            if (viewportCss > 0) lastPreviewCssViewportHeight = (float) viewportCss;
-            float cssScale = viewportCss > 0
-                    ? editor.getHeight() / (float) viewportCss
-                    : getResources().getDisplayMetrics().density;
-            if (cssScale <= 0.01f) cssScale = getResources().getDisplayMetrics().density;
-            for (int i = 0; i < anchors.length(); i++) {
-                JSONObject anchor = anchors.optJSONObject(i);
-                if (anchor == null) continue;
-                String text = anchor.optString("text", "");
-                if (text == null || text.trim().isEmpty()) continue;
-                int offset = findAnchorOffsetInSource(source, text);
-                int topCss = anchor.optInt("top", 0);
-                int top = Math.round(topCss * cssScale);
-                if (offset < 0) {
-                    AppLog.log("VIEW", "anchorToEditor try index=" + i
-                            + " kind=" + anchor.optString("kind", "")
-                            + " top=" + topCss + " topPx=" + top
-                            + " text=" + truncateForLog(text, 80)
-                            + " offset=-1");
-                    continue;
-                }
-                offset = Math.max(0, Math.min(source.length(), offset));
-                int line = layout.getLineForOffset(offset);
-                int target = paddingTop + layout.getLineTop(line) - top;
-                int clamped = Math.max(0, Math.min(max, target));
-                AppLog.log("VIEW", "anchorToEditor match index=" + i
-                        + " kind=" + anchor.optString("kind", "")
-                        + " top=" + topCss + " topPx=" + top
-                        + " scale=" + cssScale
-                        + " text=" + truncateForLog(text, 80)
-                        + " offset=" + offset + " line=" + line
-                        + " lineTop=" + layout.getLineTop(line)
-                        + " target=" + clamped);
-                return clamped;
-            }
-            AppLog.log("VIEW", "anchorToEditor no matching anchor in editor");
-        } catch (Exception e) {
-            AppLog.log("VIEW", "anchorToEditor error=" + e);
-            return -1;
-        }
-        return -1;
-    }
-
-    private void performToggleEditor(ToggleScrollAnchor anchor) {
-        if (loaded == null || saving) return;
-        AppLog.log("VIEW", "performToggle anchorWebLen="
-                + (anchor.webAnchorJson == null ? 0 : anchor.webAnchorJson.length())
-                + " anchorEditorLen="
-                + (anchor.editorAnchorJson == null ? 0 : anchor.editorAnchorJson.length())
-                + " ratio=" + anchor.ratio + " editingBefore=" + editing);
-        cancelEditorFling();
-        cancelRestoreScrollAnimation();
-        pendingToggleWebRatio = -1f;
-        pendingToggleWebAnchorJson = null;
-        pendingToggleWebGeneration = -1;
-        pendingToggleWebApplied = false;
-        final int generation = ++toggleScrollGeneration;
-        editing = !editing;
-        saveCurrentDocumentMode();
-        fontSettings.loadForCurrentMode();
-        applyFontSettings();
-        previewLoaded = false;
-        if (!editing) {
-            ((android.view.inputmethod.InputMethodManager)
-                    getSystemService(Context.INPUT_METHOD_SERVICE))
-                    .hideSoftInputFromWindow(editor.getWindowToken(), 0);
-        }
-        resetHeader();
-        renderContent(true);
-        AppLog.log("VIEW", "performToggle afterRender editing=" + editing
-                + " showsTextEditor=" + showsTextEditor()
-                + " previewActive=" + isPreviewActive()
-                + " hexEditing=" + isHexEditing()
-                + " webVisible=" + (webView != null
-                && webView.getVisibility() == View.VISIBLE));
-        if (showsTextEditor()) {
-            applyToggleAnchorToEditor(anchor, generation);
-        } else if (webView != null && webView.getVisibility() == View.VISIBLE) {
-            pendingToggleWebRatio = clampRatio(anchor.ratio);
-            pendingToggleWebAnchorJson = anchor.editorAnchorJson;
-            pendingToggleWebGeneration = generation;
-            pendingToggleWebApplied = false;
-            pendingToggleGestureBaseline = SystemClock.uptimeMillis();
-            waitAndApplyWebToggle(anchor.ratio, anchor.editorAnchorJson, generation, 0);
-        } else {
-            applyPlainScrollRatio(anchor.ratio, generation, 0);
-        }
-        searchController.refreshIfVisible();
-    }
-
-    private void applyToggleAnchorToEditor(final ToggleScrollAnchor anchor,
-                                           final int generation) {
-        if (editor == null) return;
-        final int[] attempts = {0};
-        final Runnable[] apply = new Runnable[1];
-        apply[0] = () -> {
-            if (destroyed || generation != toggleScrollGeneration || !showsTextEditor()) {
-                return;
-            }
-            Layout layout = editor.getLayout();
-            if (layout == null || editor.getHeight() <= 0 || layout.getHeight() <= 0) {
-                if (attempts[0]++ < 30) editor.postDelayed(apply[0], 30L);
-                return;
-            }
-            int target = -1;
-            if (anchor.webAnchorJson != null) {
-                target = resolveEditorAnchorFromWebJson(anchor.webAnchorJson, layout);
-            }
-            int max = Math.max(0, layout.getHeight()
-                    + editor.getTotalPaddingTop() + editor.getTotalPaddingBottom()
-                    - editor.getHeight());
-            if (target < 0) {
-                target = Math.round(max * clampRatio(anchor.ratio));
-                AppLog.log("VIEW", "editorScroll using ratio fallback target=" + target
-                        + " max=" + max + " ratio=" + anchor.ratio);
-            }
-            int finalTarget = Math.max(0, Math.min(max, target));
-            int before = editor.getScrollY();
-            editor.scrollTo(0, finalTarget);
-            AppLog.log("VIEW", "editorScroll before=" + before + " after="
-                    + editor.getScrollY() + " target=" + finalTarget
-                    + " max=" + max + " layoutHeight=" + layout.getHeight()
-                    + " viewport=" + editor.getHeight());
-        };
-        Layout layout = editor.getLayout();
-        if (generation == toggleScrollGeneration && showsTextEditor()
-                && layout != null && editor.getHeight() > 0 && layout.getHeight() > 0) {
-            apply[0].run();
-        } else {
-            editor.post(apply[0]);
-        }
-    }
-
-    private void waitAndApplyWebToggle(final float ratio, final String anchorJson,
-                                       final int generation, final int attempts) {
-        if (destroyed || generation != toggleScrollGeneration || webView == null) {
-            return;
-        }
-        if (!(isPreviewActive() || isHexEditing())) return;
-        if (!previewPageReady) {
-            if (attempts == 0) {
-                AppLog.log("VIEW", "webToggle waiting pageReady ratio=" + ratio
-                        + " anchorLen=" + (anchorJson == null ? 0 : anchorJson.length()));
-            }
-            if (attempts < 80) {
-                webView.postDelayed(() -> waitAndApplyWebToggle(ratio, anchorJson,
-                        generation, attempts + 1), 50L);
-            } else {
-                AppLog.log("VIEW", "webToggle pageReady timeout attempts=" + attempts);
-            }
-            return;
-        }
-        if (pendingToggleWebGeneration == generation && pendingToggleWebApplied) {
-            AppLog.log("VIEW", "webToggle already applied generation=" + generation);
-            return;
-        }
-        if (pendingToggleWebGeneration == generation) {
-            pendingToggleWebApplied = true;
-        }
-        AppLog.log("VIEW", "webToggle applying attempts=" + attempts
-                + " ratio=" + ratio + " anchorLen="
-                + (anchorJson == null ? 0 : anchorJson.length()));
-        applyToggleAnchorToWeb(anchorJson, ratio);
-    }
-
-    private void applyToggleAnchorToWeb(String anchorJson, float ratio) {
-        if (webView == null) return;
-        if (anchorJson != null && !anchorJson.isEmpty()) {
-            try {
-                AppLog.log("VIEW", "webAnchor apply json="
-                        + truncateForLog(anchorJson, 900) + " scrollYBefore="
-                        + webView.getScrollY());
-                webView.evaluateJavascript(ReloadAnchorScripts.apply(anchorJson), value -> {
-                    AppLog.log("VIEW", "webAnchor apply result=" + value
-                            + " scrollYAfter=" + (webView != null
-                            ? webView.getScrollY() : -1));
-                    if (destroyed) return;
-                    if ("false".equals(value) && webView != null
-                            && (isPreviewActive() || isHexEditing())) {
-                        AppLog.log("VIEW", "webAnchor apply failed -> ratio fallback="
-                                + ratio);
-                        applyWebScrollRatioScript(ratio);
-                    }
-                });
-                return;
-            } catch (Exception e) {
-                AppLog.log("VIEW", "webAnchor apply error=" + e);
-            }
-        }
-        AppLog.log("VIEW", "webScroll applying ratio=" + ratio);
-        applyWebScrollRatioScript(ratio);
-    }
-
-    private void scheduleToggleWebRealign(final String anchorJson, final float ratio,
-                                          final int generation, final long gestureBaseline,
-                                          final long delayMs) {
-        if (webView == null) return;
-        webView.postDelayed(() -> {
-            if (destroyed || generation != toggleScrollGeneration || webView == null) return;
-            if (!(isPreviewActive() || isHexEditing())) return;
-            if (lastUserGestureTime > gestureBaseline) return;
-            AppLog.log("VIEW", "webAnchor realign delay=" + delayMs
-                    + " scrollY=" + webView.getScrollY());
-            applyToggleAnchorToWeb(anchorJson, ratio);
-        }, delayMs);
-    }
-
-    private void applyWebScrollRatioScript(float ratio) {
-        if (webView == null) return;
-        String value = String.format(Locale.US, "%.6f", clampRatio(ratio));
-        String script = "(function(){var d=document.documentElement,b=document.body;"
-                + "var h=Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0);"
-                + "var v=window.innerHeight||(d?d.clientHeight:0)||0;"
-                + "var m=Math.max(0,h-v);var y=Math.round(m*" + value + ");"
-                + "var s=window.__appRestoreScrollState;"
-                + "if(s){s.active=false;if(s.raf)cancelAnimationFrame(s.raf);}"
-                + "window.__appRestoreScrollState=null;"
-                + "window.scrollTo(0,y);if(d)d.scrollTop=y;if(b)b.scrollTop=y;"
-                + "return y;})()";
-        try {
-            webView.evaluateJavascript(script, callbackValue ->
-                    AppLog.log("VIEW", "webScroll ratio=" + ratio
-                            + " result=" + callbackValue + " scrollY="
-                            + (webView != null ? webView.getScrollY() : -1)));
-        } catch (Exception e) {
-            AppLog.log("VIEW", "webScroll error=" + e);
-        }
-    }
-
-    private void applyPlainScrollRatio(final float ratio, final int generation,
-                                       final int attempts) {
-        if (destroyed || generation != toggleScrollGeneration || verticalScroll == null) return;
-        View child = verticalScroll.getChildCount() > 0
-                ? verticalScroll.getChildAt(0) : contentView;
-        if (child == null || child.getHeight() <= verticalScroll.getHeight()) {
-            if (attempts < 30) {
-                verticalScroll.postDelayed(
-                        () -> applyPlainScrollRatio(ratio, generation, attempts + 1), 30L);
-            }
-            return;
-        }
-        int max = Math.max(0, child.getHeight() - verticalScroll.getHeight());
-        verticalScroll.scrollTo(0, Math.round(max * clampRatio(ratio)));
-    }
-
-    public final class PreviewLinksBridge {
-        @JavascriptInterface
-        public void openLink(String href) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> openMarkdownLink(href));
-        }
-
-        @JavascriptInterface
-        public void open(String href) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> openMarkdownLink(href));
-        }
-
-        @JavascriptInterface
-        public void openImage(String src, String title) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> imagePreviewController.openMarkdownImage(src, title));
-        }
-    }
-
-    public final class MarkdownTasksBridge {
-        @JavascriptInterface
-        public void toggle(int line, boolean checked) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> toggleMarkdownTask(line, checked));
-        }
-    }
-
-    public final class TodoEditorBridge {
-        @JavascriptInterface
-        public double headerHeightCss() {
-            return headerVisibleCssHeight;
-        }
-
-        @JavascriptInterface
-        public void update(String text) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> updateTodoText(text));
-        }
-
-        @JavascriptInterface
-        public void page(boolean open) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> todoDocumentController.setSubpageOpen(open));
-        }
-
-        @JavascriptInterface
-        public void composer(boolean open) {
-            runOnUiThread(() -> todoDocumentController.setComposerOpen(open));
-        }
-
-        @JavascriptInterface
-        public void log(String message) {
-            if (message != null) AppLog.log("TODO", message);
-        }
-
-        @JavascriptInterface
-        public void cardMenu(int line, boolean completed, String dueDate) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> todoDocumentController.showCardMenu(line, completed, dueDate));
-        }
-
-        @JavascriptInterface
-        public void pickDate(String key, String current) {
-            cancelPendingToolbarTapToggle();
-            runOnUiThread(() -> todoDocumentController.showDatePicker(key, current));
-        }
-
-        @JavascriptInterface
-        public void focusInput() {
-            cancelPendingToolbarTapToggle();
-            AppLog.log("TODO", "composer focusInput bridge");
-            runOnUiThread(todoDocumentController::focusInput);
-        }
-
-        @JavascriptInterface
-        public void hideInput() {
-            AppLog.log("TODO", "composer hideInput bridge");
-            runOnUiThread(() -> {
-                if (destroyed || webView == null) return;
-                todoDocumentController.hideKeyboard();
-            });
-        }
-    }
-
-    private boolean canWriteDocument(Uri target) {
+    boolean canWriteDocument(Uri target) {
         if (target == null) return false;
         if (checkUriPermission(target, Process.myPid(), Process.myUid(),
                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
@@ -7399,7 +4519,7 @@ public class ViewerActivity extends Activity {
         return canWriteDocument(uri);
     }
 
-    private void updateTodoText(String text) {
+    void updateTodoText(String text) {
         cancelPendingToolbarTapToggle();
         if (loaded == null || kind != Kind.TODO || savedEditorText == null
                 || loading || !isPreviewActive() || text == null) {
@@ -7413,8 +4533,8 @@ public class ViewerActivity extends Activity {
             return;
         }
         // settingEditor only suppresses the extra highlight/search updates below;
-        // the TextWatcher still records this replacement in the undo history.
-        // Keep the history state consistent even if it was disabled earlier.
+        // the TextWatcher still records this replacement in the undo documentSession.history.
+        // Keep the documentSession.history state consistent even if it was disabled earlier.
         if (!historyEnabled) {
             clearHistory();
             historyEnabled = true;
@@ -7422,7 +4542,7 @@ public class ViewerActivity extends Activity {
         settingEditor = true;
         editor.setText(text);
         settingEditor = false;
-        if (!comments.isEmpty()) {
+        if (!commentController.comments.isEmpty()) {
             reconcileComments(text);
         }
         previewText = text;
@@ -7436,14 +4556,14 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void notifyTodoInteractionFinished() {
+    void notifyTodoInteractionFinished() {
         if (webView != null) {
             webView.evaluateJavascript(
                     "window.todoSaveFinished && window.todoSaveFinished()", null);
         }
     }
 
-    private void toggleMarkdownTask(int line, boolean checked) {
+    void toggleMarkdownTask(int line, boolean checked) {
         cancelPendingToolbarTapToggle();
         if (loaded == null || kind != Kind.MARKDOWN || savedEditorText == null
                 || loading || !isPreviewActive()) {
@@ -7475,7 +4595,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void openMarkdownLink(String href) {
+    void openMarkdownLink(String href) {
         cancelPendingToolbarTapToggle();
         if (href == null) {
             return;
@@ -7514,7 +4634,7 @@ public class ViewerActivity extends Activity {
         PillNotifications.makeText(this, R.string.link_not_available, PillNotifications.LENGTH_SHORT).show();
     }
 
-    private static File resolveRelativeLinkFile(File baseDir, String relativePath) {
+    static File resolveRelativeLinkFile(File baseDir, String relativePath) {
         if (baseDir == null || relativePath == null) return null;
         String relative = relativePath.trim();
         if (relative.isEmpty() || relative.length() > 4096
@@ -7549,7 +4669,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private boolean isAllowedLinkTarget(File file) {
+    boolean isAllowedLinkTarget(File file) {
         if (file == null) return false;
         if (Util.isAllowedStorageFile(file)) return true;
         try {
@@ -7572,7 +4692,7 @@ public class ViewerActivity extends Activity {
         screenTransition.runForward(navigation);
     }
 
-    private void runBackNavigation(final Runnable navigation) {
+    void runBackNavigation(final Runnable navigation) {
         screenTransition.runBack(navigation);
     }
 
@@ -7580,11 +4700,11 @@ public class ViewerActivity extends Activity {
         if (screenTransition != null) screenTransition.cancel();
     }
 
-    private boolean isTransitionAnimating() {
+    boolean isTransitionAnimating() {
         return screenTransition != null && screenTransition.isAnimating();
     }
 
-    private void openLinkedLocalDocument(final File file, final File root) {
+    void openLinkedLocalDocument(final File file, final File root) {
         if (saving || loading || isTransitionAnimating()) return;
         Runnable navigate = () -> {
             if (saving || loading || isTransitionAnimating()) return;
@@ -7594,10 +4714,10 @@ public class ViewerActivity extends Activity {
                 cacheCurrentDocumentIfClean();
                 saveCurrentDocumentMode();
                 if (loaded != null) {
-                    history.add(captureHistoryEntry());
+                    documentSession.history.add(captureHistoryEntry());
                 }
                 detachActiveWebViewForSwitch();
-                CachedDocument cached = targetKey == null ? null : documentCache.get(targetKey);
+                CachedDocument cached = targetKey == null ? null : documentSession.documentCache.get(targetKey);
                 if (cached != null) {
                     restoreCachedDocument(null, file, root);
                     return;
@@ -7612,7 +4732,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private static String documentKeyForFile(File file) {
+    static String documentKeyForFile(File file) {
         if (file == null) return null;
         try {
             return "file:" + file.getCanonicalPath();
@@ -7621,783 +4741,13 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private static String historyEntryKey(HistoryEntry entry) {
+    static String historyEntryKey(HistoryEntry entry) {
         if (entry == null) return null;
         if (entry.uri != null) return "uri:" + entry.uri.toString();
         return documentKeyForFile(entry.openedLocalFile);
     }
 
-    private void saveCurrentDocumentMode() {
-        if (loaded == null || !loadedEditable || loaded.isBinary()) return;
-        String key = currentCommentKey();
-        if (key == null || key.startsWith("shared:")) return;
-        CommentStore.saveDocumentMode(this, key, editing);
-    }
-
-    private void cacheCurrentDocumentIfClean() {
-        if (loaded == null || loading || isDirty()) return;
-        String key = currentCommentKey();
-        if (key == null || key.startsWith("shared:")) return;
-        CachedDocument cached = new CachedDocument();
-        cached.result = loaded;
-        cached.language = language;
-        cached.highlighted = highlightedText;
-        cached.kind = kind;
-        cached.html = previewHtml;
-        cached.editable = loadedEditable;
-        cached.editing = editing;
-        cached.pdfSession = pdfSession;
-        cached.resourceRoot = epubResourceRoot;
-        cached.comicPageCount = kind == Kind.COMIC ? pageTotalPages : 0;
-        cached.comicPage = kind == Kind.COMIC ? pageCurrentPage : 1;
-        cached.contentHash = currentDocumentHash;
-        cached.comicPageFiles = kind == Kind.COMIC
-                ? new ArrayList<>(comicPageFiles) : null;
-        boolean usesWebView = isPreviewActive() || isHexEditing();
-        if (usesWebView && webView != null && previewLoaded && previewPageReady) {
-            cached.webView = webView;
-            cached.previewLoaded = true;
-            cached.previewPageReady = true;
-            cached.previewCommentsReady = previewCommentsReady;
-            cached.previewCommentsScriptReady = previewCommentsScriptReady;
-            cached.webTopFreeSpacePx = webDocumentTopFreeSpacePx;
-            cached.relatedImages = relatedImages;
-        }
-        CachedDocument old = documentCache.put(key, cached);
-        disposeCachedDocument(old, webView, pdfSession, relatedImages);
-        trimDocumentCache(key);
-    }
-
-    private void disposeCachedDocument(CachedDocument cached, ObservableWebView activeView,
-                                       PdfPreview.Session activeSession,
-                                       RelatedImages activeRelated) {
-        if (cached == null) return;
-        if (cached.pdfSession != null && cached.pdfSession != activeSession
-                && cached.pdfSession != pdfSession) {
-            closeCachedPdfSession(cached.pdfSession);
-        }
-        if (cached.relatedImages != null && cached.relatedImages != activeRelated
-                && cached.relatedImages != relatedImages) {
-            cached.relatedImages.disable();
-        }
-        if (cached.webView != null && cached.webView != activeView && cached.webView != webView) {
-            ObservableWebView view = cached.webView;
-            cached.webView = null;
-            view.stopLoading();
-            if (view.getParent() instanceof ViewGroup) {
-                ((ViewGroup) view.getParent()).removeView(view);
-            }
-            view.destroy();
-        }
-    }
-
-    private void trimDocumentCache(String currentKey) {
-        while (documentCache.size() > MAX_CACHED_DOCUMENTS) {
-            String removeKey = null;
-            for (String key : new ArrayList<>(documentCache.keySet())) {
-                if (!key.equals(currentKey)) {
-                    removeKey = key;
-                    break;
-                }
-            }
-            if (removeKey == null) break;
-            CachedDocument removed = documentCache.remove(removeKey);
-            disposeCachedDocument(removed, webView, pdfSession, relatedImages);
-        }
-    }
-
-    private boolean isWebViewCached(ObservableWebView view) {
-        if (view == null) return false;
-        for (CachedDocument cached : documentCache.values()) {
-            if (cached != null && cached.webView == view) return true;
-        }
-        return false;
-    }
-
-    private boolean isRelatedImagesCached(RelatedImages bridge) {
-        if (bridge == null) return false;
-        for (CachedDocument cached : documentCache.values()) {
-            if (cached != null && cached.relatedImages == bridge) return true;
-        }
-        return false;
-    }
-
-    private void discardRelatedImages() {
-        if (relatedImages == null) return;
-        if (!isRelatedImagesCached(relatedImages)) {
-            relatedImages.disable();
-        }
-        relatedImages = null;
-    }
-
-    private void detachActiveWebViewForSwitch() {
-        cancelRestoreScrollAnimation();
-        pendingWebScroll = false;
-        pendingWebScrollSmooth = false;
-        pendingWebAnchorScript = null;
-        discardRelatedImages();
-        if (webView == null) return;
-        ObservableWebView old = webView;
-        webView = null;
-        previewLoaded = false;
-        previewPageReady = false;
-        previewCommentsReady = false;
-        previewCommentsScriptReady = false;
-        if (old.getParent() instanceof ViewGroup) {
-            ((ViewGroup) old.getParent()).removeView(old);
-        }
-        if (!isWebViewCached(old)) {
-            old.stopLoading();
-            old.destroy();
-        }
-    }
-
-    private boolean restoreCachedDocument(HistoryEntry historyEntry,
-                                          File localFile, File root) {
-        String key = historyEntry != null ? historyEntryKey(historyEntry)
-                : documentKeyForFile(localFile);
-        CachedDocument cached = key == null ? null : documentCache.get(key);
-        if (cached == null || cached.result == null) return false;
-        loadToken++;
-        loading = false;
-        clearDocumentWatch();
-        imagePreviewController.close();
-        if (searchController.isVisible()) searchController.close();
-        todoDocumentController.clearPageFlags();
-        if (historyEntry != null) {
-            pendingRestore = historyEntry;
-            uri = historyEntry.uri;
-            openedLocalFile = historyEntry.openedLocalFile;
-            resolvedDocumentFile = historyEntry.resolvedDocumentFile;
-            displayName = historyEntry.displayName;
-            relatedDirHint = historyEntry.relatedDirHint;
-        } else {
-            pendingRestore = null;
-            uri = null;
-            openedLocalFile = localFile;
-            resolvedDocumentFile = null;
-            displayName = localFile == null ? getString(R.string.default_file_name)
-                    : localFile.getName();
-            relatedDirHint = null;
-            allowMarkdownPreview = true;
-        }
-        restoredDraft = null;
-        restoredSourceHash = null;
-        restoredConflict = false;
-        loadedFallbackCopy = null;
-        allowExternalResources = externalResourcesController.isPersisted();
-        pendingCachedRestore = cached;
-        pendingCachedEditingMode = cached.editing;
-        webDocumentTopFreeSpacePx = cached.webTopFreeSpacePx;
-        resetHeader();
-        bind(cached.result, cached.language, cached.highlighted, cached.kind,
-                cached.html, cached.editable, false, cached.pdfSession,
-                cached.resourceRoot, cached.comicPageCount, cached.comicPage,
-                cached.comicPageFiles, cached.contentHash);
-        pendingCachedRestore = null;
-        pendingCachedEditingMode = null;
-        return true;
-    }
-
-    private HistoryEntry captureHistoryEntry() {
-        int mode = 0;
-        int scrollX = 0;
-        int scrollY = 0;
-        if (webView != null && webView.getVisibility() == View.VISIBLE
-                && (isPreviewActive() || isHexEditing())) {
-            mode = 1;
-            scrollX = webView.getScrollX();
-            scrollY = webView.getScrollY();
-        } else if (editorLayout.getVisibility() == View.VISIBLE && showsTextEditor()) {
-            mode = 2;
-            scrollX = editor.getScrollX();
-            scrollY = editor.getScrollY();
-        } else {
-            scrollX = horizontalScroll.getScrollX();
-            scrollY = verticalScroll.getScrollY();
-        }
-        return new HistoryEntry(uri, openedLocalFile, resolvedDocumentFile, displayName,
-                relatedDirHint, scrollX, scrollY, mode);
-    }
-
-    private void saveReadingPosition() {
-        if (loaded == null || loading || destroyed) return;
-        String key = currentCommentKey();
-        if (key == null) return;
-        if (kind == Kind.EPUB && pendingEpubRestorePosition != null) {
-            AppLog.log("EPUB", "save skipped key=" + key
-                    + " reason=pendingRestoreFinalize generation="
-                    + restoreScrollGeneration);
-            return;
-        }
-        ScrollState fallback = captureReloadScrollState();
-        if (fallback == null) {
-            if (kind == Kind.EPUB) {
-                AppLog.log("EPUB", "save skipped key=" + key + " reason=noScrollState");
-            }
-            return;
-        }
-        ReloadPosition position = captureReloadPosition(fallback, null);
-        if (position == null) return;
-        String data = ReloadPositionCodec.serialize(position);
-        if (data != null) CommentStore.saveDocumentPosition(this, key, data);
-        if (kind == Kind.EPUB) {
-            AppLog.log("EPUB", "save fallback key=" + key
-                    + " mode=" + fallback.mode + " x=" + fallback.x + " y=" + fallback.y
-                    + " saved=" + (data != null)
-                    + " web=" + (webView != null)
-                    + " previewLoaded=" + previewLoaded
-                    + " previewPageReady=" + previewPageReady
-                    + " pendingAnchor=" + (pendingWebAnchorScript != null)
-                    + " pendingFinalize=" + (pendingEpubRestorePosition != null)
-                    + " smooth=" + smoothWebRestoreActive
-                    + " generation=" + restoreScrollGeneration);
-        }
-        if (fallback.mode == 1 && webView != null) {
-            final String savedKey = key;
-            final ReloadPosition base = position;
-            final int saveToken = loadToken;
-            final boolean epubSave = kind == Kind.EPUB;
-            final ObservableWebView saveView = webView;
-            try {
-                saveView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
-                    String anchor = DocumentSupport.decodeEvaluateString(value);
-                    if (epubSave) {
-                        AppLog.log("EPUB", "save anchor capture token=" + saveToken
-                                + "/" + loadToken + " kindNow=" + kind
-                                + " currentView=" + (webView == saveView)
-                                + " key=" + savedKey
-                                + " savedKeyNow=" + currentCommentKey()
-                                + " anchor=" + DocumentSupport.summarizeWebAnchor(anchor));
-                    }
-                    if (anchor == null) return;
-                    String updated = ReloadPositionCodec.serialize(base.withWebAnchor(anchor));
-                    if (updated != null) {
-                        CommentStore.saveDocumentPosition(
-                                getApplicationContext(), savedKey, updated);
-                        if (epubSave) {
-                            AppLog.log("EPUB", "save anchor written key=" + savedKey
-                                    + " anchor=" + DocumentSupport.summarizeWebAnchor(anchor));
-                        }
-                    }
-                });
-            } catch (Exception e) {
-                if (epubSave) {
-                    AppLog.log("EPUB", "save anchor capture error=" + e);
-                }
-                // The page may already be destroyed; the simple scroll offset is enough.
-            }
-        }
-    }
-
-    private void restoreSavedReadingPosition() {
-        String key = currentCommentKey();
-        if (key == null) return;
-        String rawSaved = CommentStore.loadDocumentPosition(this, key);
-        ReloadPosition saved = ReloadPositionCodec.parse(rawSaved);
-        boolean epub = kind == Kind.EPUB;
-        if (epub) {
-            AppLog.log("EPUB", "restore lookup key=" + key
-                    + " found=" + (rawSaved != null && !rawSaved.isEmpty())
-                    + " rawLen=" + (rawSaved == null ? 0 : rawSaved.length())
-                    + " parsed=" + (saved != null && saved.fallback != null)
-                    + " rawHead=" + (rawSaved == null ? ""
-                    : rawSaved.substring(0, Math.min(180, rawSaved.length()))));
-        }
-        if (saved == null || saved.fallback == null) return;
-        int currentMode = showsTextEditor() ? 2
-                : (webView != null && webView.getVisibility() == View.VISIBLE
-                && (isPreviewActive() || isHexEditing())) ? 1 : 0;
-        ScrollState state = saved.fallback;
-        if (state.mode != currentMode) {
-            if ((state.mode == 0 || state.mode == 2)
-                    && (currentMode == 0 || currentMode == 2)) {
-                state = new ScrollState(currentMode, state.x, state.y);
-                saved = new ReloadPosition(state, saved.textSnippet,
-                        saved.oldTextOffset, saved.oldTextLength,
-                        saved.lineDelta, saved.webAnchorJson);
-                if (epub) {
-                    AppLog.log("EPUB", "restore mode remap from=" + state.mode
-                            + " to=" + currentMode);
-                }
-            } else {
-                if (epub) {
-                    AppLog.log("EPUB", "restore skipped modeMismatch savedMode="
-                            + state.mode + " currentMode=" + currentMode);
-                }
-                return;
-            }
-        }
-        if (kind == Kind.PDF && currentMode == 1) {
-            int targetPage = DocumentSupport.pdfPageFromWebAnchor(saved.webAnchorJson);
-            if (targetPage > 0) prewarmPdfPage(targetPage);
-        }
-        if (state.y > dp(2)) {
-            hideHeaderInstantlyForPositionRestore(
-                    currentMode == 1 && saved.webAnchorJson != null ? 2200 : 1200);
-        }
-        boolean smooth = pendingCachedRestore == null && !isLargeDocument()
-                && kind != Kind.PDF;
-        if (epub) {
-            AppLog.log("EPUB", "restore apply currentMode=" + currentMode
-                    + " x=" + state.x + " y=" + state.y + " smooth=" + smooth
-                    + " cached=" + (pendingCachedRestore != null)
-                    + " large=" + isLargeDocument()
-                    + " previewLoaded=" + previewLoaded
-                    + " previewPageReady=" + previewPageReady
-                    + " web=" + (webView != null)
-                    + " anchor=" + DocumentSupport.summarizeWebAnchor(saved.webAnchorJson));
-        }
-        if (currentMode == 1) {
-            if (saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty()) {
-                applyReloadWebAnchor(saved, smooth);
-            } else {
-                restoreScrollState(state, smooth);
-            }
-        } else if (saved.textSnippet != null && !saved.textSnippet.isEmpty()) {
-            applyReloadTextAnchor(saved, smooth);
-        } else {
-            restoreScrollState(state, smooth);
-        }
-    }
-
-    private void schedulePendingScrollRestore() {
-        final int generation = restoreScrollGeneration;
-        if (kind == Kind.EPUB) {
-            AppLog.log("EPUB", "schedulePendingRestore hasHistory=" + (pendingRestore != null)
-                    + " historyY=" + (pendingRestore == null ? -1 : pendingRestore.scrollY)
-                    + " hasReload=" + (pendingReloadPosition != null)
-                    + " reloadY=" + (pendingReloadPosition == null
-                    || pendingReloadPosition.fallback == null ? -1
-                    : pendingReloadPosition.fallback.y)
-                    + " previewLoaded=" + previewLoaded
-                    + " previewPageReady=" + previewPageReady);
-        }
-        final HistoryEntry restore = pendingRestore;
-        if (restore != null) {
-            pendingRestore = null;
-            if (restore.scrollY > 0) {
-                hideHeaderInstantlyForPositionRestore(1200);
-            }
-            if (restore.mode == 1 && webView != null) {
-                pendingWebScrollX = restore.scrollX;
-                pendingWebScrollY = restore.scrollY;
-                pendingWebScroll = true;
-                pendingWebScrollSmooth = false;
-                Runnable apply = () -> {
-                    if (generation != restoreScrollGeneration) return;
-                    applyPendingWebScroll();
-                };
-                webView.postDelayed(apply, 120L);
-                webView.postDelayed(apply, 450L);
-                webView.postDelayed(() -> {
-                    if (generation != restoreScrollGeneration) return;
-                    applyPendingWebScroll();
-                    pendingWebScroll = false;
-                }, 900L);
-            } else if (restore.mode == 2) {
-                Runnable apply = () -> {
-                    if (generation != restoreScrollGeneration) return;
-                    editor.scrollTo(restore.scrollX, restore.scrollY);
-                };
-                editor.post(apply);
-                editor.postDelayed(apply, 120L);
-            } else {
-                Runnable apply = () -> {
-                    if (generation != restoreScrollGeneration) return;
-                    horizontalScroll.scrollTo(restore.scrollX, 0);
-                    verticalScroll.scrollTo(0, restore.scrollY);
-                };
-                verticalScroll.post(apply);
-                verticalScroll.postDelayed(apply, 120L);
-            }
-        }
-        final ReloadPosition reloadPosition = pendingReloadPosition;
-        final Kind reloadKind = pendingReloadKind;
-        pendingReloadPosition = null;
-        pendingReloadKind = null;
-        if (reloadPosition != null && reloadKind == kind
-                && isReloadScrollStateApplicable(reloadPosition.fallback)) {
-            boolean meaningful = reloadPosition.fallback.y > dp(2);
-            if (meaningful) {
-                hideHeaderInstantlyForPositionRestore(
-                        reloadPosition.fallback.mode == 1
-                                && reloadPosition.webAnchorJson != null ? 2200 : 1200);
-            }
-            if (reloadPosition.fallback.mode == 1) {
-                if (reloadPosition.webAnchorJson != null) {
-                    applyReloadWebAnchor(reloadPosition);
-                } else {
-                    restoreScrollState(reloadPosition.fallback);
-                }
-            } else if (reloadPosition.textSnippet != null) {
-                applyReloadTextAnchor(reloadPosition);
-            } else {
-                restoreScrollState(reloadPosition.fallback);
-            }
-        }
-    }
-
-    private boolean isReloadScrollStateApplicable(ScrollState state) {
-        if (state == null) return false;
-        if (state.mode == 1) {
-            return previewLoaded && webView != null
-                    && webView.getVisibility() == View.VISIBLE
-                    && (isPreviewActive() || isHexEditing());
-        }
-        if (state.mode == 2) {
-            return editorLayout != null && editorLayout.getVisibility() == View.VISIBLE
-                    && showsTextEditor();
-        }
-        return !showsTextEditor() && !isPreviewActive() && !isHexEditing();
-    }
-
-    private void scheduleEpubRestoreFinalize(final ObservableWebView target,
-                                             final int generation) {
-        final ReloadPosition position = pendingEpubRestorePosition;
-        if (kind != Kind.EPUB || target == null || position == null
-                || position.webAnchorJson == null) {
-            return;
-        }
-        final boolean smooth = pendingEpubRestoreSmooth;
-        final String script = smooth
-                ? ReloadAnchorScripts.applySmooth(position.webAnchorJson)
-                : ReloadAnchorScripts.apply(position.webAnchorJson);
-        final long[] delays = {0L, 250L, 700L, 1400L};
-        for (final long delay : delays) {
-            target.postDelayed(() -> {
-                if (destroyed || kind != Kind.EPUB || webView != target
-                        || generation != restoreScrollGeneration
-                        || pendingEpubRestorePosition != position) {
-                    return;
-                }
-                if (isDocumentUserScrollActive()) {
-                    AppLog.log("EPUB", "restore finalize cancelled by user delay="
-                            + delay + " gen=" + generation);
-                    pendingEpubRestorePosition = null;
-                    pendingEpubRestoreSmooth = false;
-                    pendingEpubRestoreLayoutReady = false;
-                    return;
-                }
-                AppLog.log("EPUB", "restore finalize apply delay=" + delay
-                        + " gen=" + generation + " smooth=" + smooth
-                        + " viewY=" + target.getScrollY()
-                        + " viewRange=" + target.contentScrollRange());
-                target.evaluateJavascript(script, value -> {
-                    if (destroyed) return;
-                    AppLog.log("EPUB", "restore finalize result delay=" + delay
-                            + " value=" + value + " gen=" + generation
-                            + "/" + restoreScrollGeneration
-                            + " pending=" + (pendingEpubRestorePosition == position));
-                    logEpubDiagnostics(target, "finalize+" + delay, generation);
-                    refreshEpubPageControlFromView();
-                });
-            }, delay);
-        }
-        target.postDelayed(() -> {
-            if (destroyed || kind != Kind.EPUB
-                    || pendingEpubRestorePosition != position) {
-                return;
-            }
-            pendingEpubRestorePosition = null;
-            pendingEpubRestoreSmooth = false;
-            pendingEpubRestoreLayoutReady = false;
-            AppLog.log("EPUB", "restore finalize complete gen=" + generation
-                    + " viewY=" + target.getScrollY()
-                    + " viewRange=" + target.contentScrollRange());
-            refreshEpubPageControlFromView();
-        }, 2000L);
-    }
-
-    private void onEpubRestoreLayoutReady(final ObservableWebView target) {
-        if (kind != Kind.EPUB || target == null
-                || pendingEpubRestorePosition == null
-                || pendingEpubRestoreLayoutReady) {
-            return;
-        }
-        if (webView != target || destroyed) return;
-        pendingEpubRestoreLayoutReady = true;
-        final int generation = restoreScrollGeneration;
-        AppLog.log("EPUB", "restore layout ready gen=" + generation
-                + " smooth=" + pendingEpubRestoreSmooth
-                + " viewY=" + target.getScrollY()
-                + " viewRange=" + target.contentScrollRange());
-        scheduleEpubRestoreFinalize(target, generation);
-    }
-
-    private void applyReloadWebAnchor(final ReloadPosition position) {
-        applyReloadWebAnchor(position, false);
-    }
-
-    private void applyReloadWebAnchor(final ReloadPosition position, final boolean smooth) {
-        if (webView == null || position == null || position.webAnchorJson == null) {
-            if (kind == Kind.EPUB) {
-                AppLog.log("EPUB", "anchor skipped web=" + (webView != null)
-                        + " position=" + (position != null)
-                        + " anchor=" + (position == null ? "none"
-                        : DocumentSupport.summarizeWebAnchor(position.webAnchorJson)));
-            }
-            if (position != null) restoreScrollState(position.fallback, smooth);
-            return;
-        }
-        final int generation = restoreScrollGeneration;
-        if (kind == Kind.EPUB) {
-            pendingEpubRestorePosition = position;
-            pendingEpubRestoreSmooth = smooth;
-            pendingEpubRestoreLayoutReady = false;
-            pendingWebAnchorScript = null;
-            AppLog.log("EPUB", "anchor deferred gen=" + generation
-                    + " smooth=" + smooth + " fallbackY=" + position.fallback.y
-                    + " previewLoaded=" + previewLoaded
-                    + " previewPageReady=" + previewPageReady
-                    + " commentsReady=" + previewCommentsReady
-                    + " commentsScriptReady=" + previewCommentsScriptReady
-                    + " anchor=" + DocumentSupport.summarizeWebAnchor(position.webAnchorJson));
-            if (previewLoaded && previewPageReady && previewCommentsReady
-                    && previewCommentsScriptReady) {
-                final ObservableWebView target = webView;
-                webView.post(() -> onEpubRestoreLayoutReady(target));
-            }
-            return;
-        }
-        final String script = smooth
-                ? ReloadAnchorScripts.applySmooth(position.webAnchorJson)
-                : ReloadAnchorScripts.apply(position.webAnchorJson);
-        pendingWebAnchorScript = script;
-        if (smooth) smoothWebRestoreActive = true;
-        final boolean pdfAnchor = kind == Kind.PDF;
-        final Runnable apply = () -> {
-            if (generation != restoreScrollGeneration) {
-                if (kind == Kind.EPUB) {
-                    AppLog.log("EPUB", "anchor apply skipped generation=" + generation
-                            + "/" + restoreScrollGeneration);
-                }
-                return;
-            }
-            if (destroyed || webView == null || pendingWebAnchorScript != script) {
-                if (kind == Kind.EPUB) {
-                    AppLog.log("EPUB", "anchor apply skipped destroyed=" + destroyed
-                            + " web=" + (webView != null)
-                            + " pending=" + (pendingWebAnchorScript == script));
-                }
-                return;
-            }
-            if (!(isPreviewActive() || isHexEditing())) {
-                if (kind == Kind.EPUB) {
-                    AppLog.log("EPUB", "anchor apply skipped previewInactive");
-                }
-                return;
-            }
-            final ObservableWebView target = webView;
-            if (kind == Kind.EPUB) {
-                AppLog.log("EPUB", "anchor apply gen=" + generation
-                        + " ready=" + previewPageReady
-                        + " viewY=" + target.getScrollY()
-                        + " viewRange=" + target.contentScrollRange());
-            }
-            target.evaluateJavascript(script, value -> {
-                if (kind == Kind.EPUB) {
-                    AppLog.log("EPUB", "anchor result value=" + value
-                            + " gen=" + generation + "/" + restoreScrollGeneration
-                            + " pending=" + (pendingWebAnchorScript == script)
-                            + " currentView=" + (webView == target));
-                    logEpubDiagnostics(target, "anchorResult", generation);
-                }
-                if (pdfAnchor && value != null && "true".equals(value.trim())
-                        && generation == restoreScrollGeneration
-                        && pendingWebAnchorScript == script) {
-                    pendingWebAnchorScript = null;
-                }
-            });
-        };
-        webView.post(apply);
-        webView.postDelayed(apply, 120L);
-        webView.postDelayed(apply, 350L);
-        webView.postDelayed(apply, 700L);
-        webView.postDelayed(apply, 1200L);
-        webView.postDelayed(() -> {
-            if (generation != restoreScrollGeneration) return;
-            if (pendingWebAnchorScript == script) {
-                if (kind == Kind.EPUB) {
-                    AppLog.log("EPUB", "anchor final apply gen=" + generation);
-                }
-                apply.run();
-                pendingWebAnchorScript = null;
-            }
-        }, 1800L);
-    }
-
-    private void applyReloadTextAnchor(final ReloadPosition position) {
-        applyReloadTextAnchor(position, false);
-    }
-
-    private void applyReloadTextAnchor(final ReloadPosition position, final boolean smooth) {
-        if (position == null || position.fallback == null) return;
-        final int mode = position.fallback.mode;
-        final TextView view = mode == 2 ? editor : contentView;
-        if (!smooth && isLargeDocument()) {
-            applyReloadTextAnchorInstant(position, view);
-            return;
-        }
-        if (smooth) {
-            final int[] attempts = {0};
-            final int generation = restoreScrollGeneration;
-            final Runnable[] task = new Runnable[1];
-            task[0] = () -> {
-                if (destroyed || loaded == null || generation != restoreScrollGeneration) return;
-                if (mode == 2 && !showsTextEditor()) return;
-                if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
-                if (view.getLayout() == null || view.getText() == null) {
-                    if (++attempts[0] < 12) {
-                        view.postDelayed(task[0], 50L);
-                    } else {
-                        applyReloadTextAnchorNow(position, view);
-                    }
-                    return;
-                }
-                int targetY = resolveReloadTextTarget(position, view);
-                int startY = mode == 2 ? editor.getScrollY() : verticalScroll.getScrollY();
-                animateRestoreScroll(new ScrollState(mode, position.fallback.x, targetY),
-                        restoreScrollDuration(targetY - startY));
-            };
-            view.postDelayed(task[0], 60L);
-            return;
-        }
-        final int generation = restoreScrollGeneration;
-        final Runnable apply = () -> {
-            if (generation != restoreScrollGeneration) return;
-            applyReloadTextAnchorNow(position, view);
-        };
-        view.post(apply);
-        view.postDelayed(apply, 120L);
-        view.postDelayed(apply, 350L);
-    }
-
-    private int resolveReloadTextTarget(ReloadPosition position, TextView view) {
-        final int mode = position.fallback.mode;
-        Layout layout = view.getLayout();
-        CharSequence content = view.getText();
-        if (layout == null || content == null) return position.fallback.y;
-        int targetY = -1;
-        if (position.textSnippet != null && !position.textSnippet.isEmpty()) {
-            int newOffset = ReloadPositionCodec.findReloadTextMatch(content.toString(), position.textSnippet,
-                    position.oldTextOffset, position.oldTextLength);
-            if (newOffset >= 0) {
-                int safeOffset = Math.min(newOffset, Math.max(0, content.length() - 1));
-                int line = layout.getLineForOffset(safeOffset);
-                int textTop = mode == 2
-                        ? view.getTotalPaddingTop()
-                        : horizontalScroll.getTop() + contentView.getTop()
-                                + contentView.getTotalPaddingTop();
-                targetY = layout.getLineTop(line) + position.lineDelta + textTop;
-            }
-        }
-        if (targetY < 0) targetY = position.fallback.y;
-        if (mode == 2) {
-            int maxY = Math.max(0, layout.getHeight() + view.getTotalPaddingTop()
-                    + view.getTotalPaddingBottom() - view.getHeight());
-            targetY = Math.max(0, Math.min(maxY, targetY));
-        }
-        return targetY;
-    }
-
-    private void applyReloadTextAnchorNow(ReloadPosition position, TextView view) {
-        if (destroyed || loaded == null) return;
-        final int mode = position.fallback.mode;
-        if (mode == 2 && !showsTextEditor()) return;
-        if (mode == 0 && (showsTextEditor() || isPreviewActive() || isHexEditing())) return;
-        Layout layout = view.getLayout();
-        CharSequence content = view.getText();
-        if (layout == null || content == null) return;
-        int targetY = resolveReloadTextTarget(position, view);
-        applyRestoreScroll(mode, position.fallback.x, targetY);
-    }
-
-    private void applyPendingWebScroll() {
-        if (!pendingWebScroll || webView == null || loaded == null) return;
-        if (kind == Kind.EPUB) {
-            AppLog.log("EPUB", "pendingWebScroll apply x=" + pendingWebScrollX
-                    + " y=" + pendingWebScrollY + " smooth=" + pendingWebScrollSmooth
-                    + " previewReady=" + previewPageReady
-                    + " viewY=" + webView.getScrollY()
-                    + " viewRange=" + webView.contentScrollRange());
-        }
-        clearDocumentUserScrollState();
-        if (pendingWebScrollSmooth) {
-            if (!(isPreviewActive() || isHexEditing())) return;
-            if (!previewPageReady) return;
-            try {
-                webView.evaluateJavascript(ReloadAnchorScripts.smoothScrollTo(
-                        pendingWebScrollX, pendingWebScrollY), null);
-            } catch (Exception ignored) {
-                // Fall back to absolute scroll below if the page is unavailable.
-                webView.scrollTo(pendingWebScrollX, pendingWebScrollY);
-            }
-            return;
-        }
-        webView.scrollTo(pendingWebScrollX, pendingWebScrollY);
-    }
-
-    private void navigateBackInHistory() {
-        if (history.isEmpty() || isTransitionAnimating()) return;
-        HistoryEntry entry = history.remove(history.size() - 1);
-        String targetKey = historyEntryKey(entry);
-        saveReadingPosition();
-        cacheCurrentDocumentIfClean();
-        saveCurrentDocumentMode();
-        runBackNavigation(() -> {
-            detachActiveWebViewForSwitch();
-            CachedDocument cached = targetKey == null ? null : documentCache.get(targetKey);
-            if (cached != null && restoreCachedDocument(entry, null, null)) {
-                return;
-            }
-            hasExternalReferences = false;
-            pendingRestore = entry;
-            uri = entry.uri;
-            openedLocalFile = entry.openedLocalFile;
-            resolvedDocumentFile = entry.resolvedDocumentFile;
-            displayName = entry.displayName;
-            relatedDirHint = entry.relatedDirHint;
-            restoredDraft = null;
-            restoredSourceHash = null;
-            restoredConflict = false;
-            editing = false;
-            allowExternalResources = externalResourcesController.isPersisted();
-            resetHeader();
-            loadFile();
-        });
-    }
-
-    private void startLocalDocument(File file, File root) {
-        hasExternalReferences = false;
-        openedLocalFile = file;
-        resolvedDocumentFile = null;
-        relatedDirHint = null;
-        uri = null;
-        restoredDraft = null;
-        restoredSourceHash = null;
-        restoredConflict = false;
-        displayName = file.getName();
-        allowMarkdownPreview = true;
-        allowExternalResources = externalResourcesController.isPersisted();
-        resetHeader();
-        loadFile();
-    }
-
-    public final class HexEditorBridge {
-        @JavascriptInterface
-        public void request(int offset, boolean ascii, boolean insert) {
-            runOnUiThread(() -> {
-                if (!isHexEditing() || saving || offset < 0
-                        || offset > draftBytes.length || (!insert && offset == draftBytes.length)) {
-                    return;
-                }
-                showByteEditor(offset, ascii, insert);
-            });
-        }
-    }
-
-    private void showByteEditor(int offset, boolean ascii, boolean insert) {
+    void showByteEditor(int offset, boolean ascii, boolean insert) {
         EditText value = new EditText(this);
         value.setSingleLine(true);
         value.setBackgroundResource(R.drawable.dialog_input_background);
@@ -8462,36 +4812,6 @@ public class ViewerActivity extends Activity {
                 + "," + value + ")", null);
     }
 
-    private void confirmSaveChanges(Runnable action) {
-        if (saving || loading) return;
-        if (!isDirty()) {
-            action.run();
-            return;
-        }
-        if (temporaryNewDocumentFile() != null) {
-            save(false, action);
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setMessage(R.string.save_changes_confirm)
-                .setPositiveButton(R.string.save,
-                        (d, which) -> save(false, action))
-                .setNegativeButton(R.string.discard, (d, which) -> {
-                    discardDraftFile();
-                    action.run();
-                })
-                .show();
-    }
-
-    private void discardDraftFile() {
-        if (draftFile == null) return;
-        //noinspection ResultOfMethodCallIgnored
-        draftFile.delete();
-        ACTIVE_DRAFTS.remove(draftFile.getAbsolutePath());
-        draftFile = null;
-    }
-
-    @Override
     public void onBackPressed() {
         if (isTransitionAnimating()) return;
         if (imagePreviewController.isShowing()) {
@@ -8509,239 +4829,14 @@ public class ViewerActivity extends Activity {
         if (todoDocumentController.handleBackPressed()) {
             return;
         }
-        if (!history.isEmpty()) {
+        if (!documentSession.history.isEmpty()) {
             confirmSaveChanges(this::navigateBackInHistory);
             return;
         }
         confirmSaveChanges(super::onBackPressed);
     }
 
-    private void save(boolean saveAs) {
-        save(saveAs, null);
-    }
-
-    private void save(boolean saveAs, Runnable onSaved) {
-        if (saving || (savedEditorText == null && draftBytes == null)) return;
-        if (savedEditorText != null) ensureEditorInitialized();
-        File temporaryDocument = saveAs ? null : temporaryNewDocumentFile();
-        if (restoredConflict && !saveAs) {
-            PillNotifications.makeText(this, R.string.save_conflict, PillNotifications.LENGTH_LONG).show();
-            notifyTodoInteractionFinished();
-            return;
-        }
-        if (saveAs || (!canWriteDocument(uri) && temporaryDocument == null)) {
-            pendingSaveAsAction = onSaved;
-            Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            create.addCategory(Intent.CATEGORY_OPENABLE);
-            create.setType("application/octet-stream");
-            create.putExtra(Intent.EXTRA_TITLE, displayName);
-            try {
-                startActivityForResult(create, REQUEST_SAVE_AS);
-            } catch (android.content.ActivityNotFoundException e) {
-                pendingSaveAsAction = null;
-                PillNotifications.makeText(this, R.string.no_file_picker, PillNotifications.LENGTH_LONG).show();
-            }
-            return;
-        }
-        if (temporaryDocument != null) {
-            writeDocument(null, temporaryDocument, false, onSaved);
-        } else {
-            writeDocument(uri, null, false, onSaved);
-        }
-    }
-
-    private File temporaryNewDocumentFile() {
-        File file = openedLocalFile != null ? openedLocalFile : resolvedDocumentFile;
-        return file != null && NewDocument.isTemporaryFile(this, file) ? file : null;
-    }
-
-    private static byte[] sha256(byte[] input) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(input);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private void writeDocument(Uri target, File localTarget, boolean saveAs, Runnable onSaved) {
-        if (saving || loaded == null || loaded.originalBytes == null) return;
-        boolean targetIsSource = target != null
-                ? target.equals(uri)
-                : localTarget != null && openedLocalFile != null
-                && localTarget.getAbsolutePath().equals(openedLocalFile.getAbsolutePath());
-        if (restoredConflict && targetIsSource) {
-            PillNotifications.makeText(this, R.string.save_conflict, PillNotifications.LENGTH_LONG).show();
-            return;
-        }
-        if (!loaded.isBinary()) ensureEditorInitialized();
-        final boolean editableSaved = loadedEditable;
-        final String draft = loaded.isBinary() ? null : editor.getText().toString();
-        final byte[] binaryDraft = loaded.isBinary() ? draftBytes.clone() : null;
-        final int selectionStart = editor.getSelectionStart();
-        final int selectionEnd = editor.getSelectionEnd();
-        final int editorScrollX = editor.getScrollX();
-        final int editorScrollY = editor.getScrollY();
-        final TextLoader.Result original = loaded;
-        final Uri source = uri;
-        final File directTarget;
-        if (localTarget != null && NewDocument.isTemporaryFile(this, localTarget)) {
-            directTarget = localTarget;
-        } else if (targetIsSource && target != null && StorageAccess.hasWriteAccess(this)) {
-            File candidate = currentDocumentFile();
-            directTarget = candidate != null && candidate.isFile() && candidate.canWrite()
-                    && Util.isAllowedStorageFile(candidate) ? candidate : null;
-        } else {
-            directTarget = null;
-        }
-        saving = true;
-        updateEditorControls();
-        new Thread(() -> {
-            byte[] bytes = null;
-            Exception failure = null;
-            boolean conflict = false;
-            try {
-                bytes = original.isBinary() ? binaryDraft
-                        : DocumentEncoding.encode(draft, original.charset, original.originalBytes);
-                if (original.isBinary() && bytes.length > HEX_MAX_BYTES) {
-                    throw new IOException("Binary file exceeds the editing limit");
-                }
-                if (!original.isBinary() && bytes.length > TextLoader.MAX_BYTES) {
-                    throw new IOException("Text file exceeds the editing limit");
-                }
-                if (targetIsSource) {
-                    if (target != null) {
-                        try (InputStream input = getContentResolver().openInputStream(source)) {
-                            if (input == null || !Util.contentEquals(input, original.originalBytes)) {
-                                conflict = true;
-                            }
-                        } catch (Exception readError) {
-                            if (directTarget == null) throw readError;
-                        }
-                    }
-                    if (!conflict && directTarget != null
-                            && !Util.fileContentEquals(directTarget, original.originalBytes)) {
-                        conflict = true;
-                    }
-                }
-                if (!conflict) {
-                    boolean wrote = false;
-                    if (target != null && checkUriPermission(target, Process.myPid(), Process.myUid(),
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                            == PackageManager.PERMISSION_GRANTED) {
-                        try (OutputStream output = getContentResolver()
-                                .openOutputStream(target, "rwt")) {
-                            if (output == null) {
-                                throw new IOException("Provider did not open the file");
-                            }
-                            output.write(bytes);
-                            wrote = true;
-                        } catch (Exception writeError) {
-                            if (directTarget == null) throw writeError;
-                        }
-                    }
-                    if (!wrote) {
-                        if (directTarget == null) {
-                            throw new IOException("Provider did not open the file");
-                        }
-                        if (!Util.fileContentEquals(directTarget, original.originalBytes)) {
-                            conflict = true;
-                        } else {
-                            try (OutputStream output = new FileOutputStream(directTarget)) {
-                                output.write(bytes);
-                            }
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                failure = e;
-            }
-            final byte[] finalBytes = bytes;
-            final Exception finalFailure = failure;
-            final boolean finalConflict = conflict;
-            runOnUiThread(() -> {
-                if (destroyed) return;
-                saving = false;
-                if (finalConflict) {
-                    updateEditorControls();
-                    PillNotifications.makeText(this, R.string.save_conflict, PillNotifications.LENGTH_LONG).show();
-                    notifyTodoInteractionFinished();
-                } else if (finalFailure != null) {
-                    updateEditorControls();
-                    PillNotifications.makeText(this, getString(R.string.save_failed, finalFailure.getMessage()),
-                            PillNotifications.LENGTH_LONG).show();
-                    notifyTodoInteractionFinished();
-                } else {
-                    final boolean changedSinceSnapshot = original.isBinary()
-                            ? !Arrays.equals(draftBytes, binaryDraft)
-                            : editorInitialized && draft != null
-                                    && !draft.equals(editor.getText().toString());
-                    File replacedTemporary = null;
-                    if (saveAs) {
-                        replacedTemporary = temporaryNewDocumentFile();
-                        uri = target;
-                        openedLocalFile = null;
-                        resolvedDocumentFile = null;
-                        displayName = DocumentSupport.sanitizeDisplayName(Util.queryDisplayName(this, target));
-                        restoredConflict = false;
-                        if (!comments.isEmpty()) persistComments();
-                        if (webView != null && kind == Kind.MARKDOWN) {
-                            configureRelatedImages(webView);
-                        }
-                    }
-                    final boolean keepPreview = canKeepRenderedPreview();
-                    final ScrollState scrollState = keepPreview ? null : captureScrollState();
-                    TextLoader.Result saved = TextLoader.fromBytes(finalBytes, original.isBinary());
-                    Prepared prepared = prepare(displayName, saved, allowMarkdownPreview,
-                            editableSaved, allowExternalResources);
-                    SyntaxHighlighter.Language detected = saved.isBinary()
-                            ? SyntaxHighlighter.Language.PLAIN : SyntaxHighlighter.detect(displayName);
-                    bind(saved, detected, saved.isBinary() ? null
-                                    : makeHighlightedText(detected, saved.text),
-                            prepared.kind, prepared.html, editableSaved, true,
-                            prepared.pdfSession, prepared.resourceRoot,
-                            prepared.comicPageCount, 1, prepared.comicPageFiles,
-                            saved.originalBytes == null ? null
-                                    : RecentFiles.sha256Hex(saved.originalBytes));
-                    if (!saved.isBinary() && selectionStart >= 0 && selectionEnd >= 0) {
-                        editor.setSelection(Math.min(selectionStart, editor.length()),
-                                Math.min(selectionEnd, editor.length()));
-                    }
-                    if (!keepPreview) {
-                        restoreScrollState(scrollState);
-                    }
-                    if (replacedTemporary != null) {
-                        RecentFiles.removeByLocalPath(this, replacedTemporary);
-                        if (replacedTemporary.isFile()) {
-                            //noinspection ResultOfMethodCallIgnored
-                            replacedTemporary.delete();
-                        }
-                        AppLog.log("FILE", "temp document deleted after save as path="
-                                + replacedTemporary);
-                    }
-                    if (changedSinceSnapshot) {
-                        // A preview action changed the draft while this save was in
-                        // flight. Keep that newer state and persist it next instead of
-                        // overwriting it with the completed snapshot.
-                        refreshDraftPreview();
-                        if (!keepPreview) renderContent(false);
-                        updateEditorControls();
-                        if ((canWriteDocument(uri) || temporaryNewDocumentFile() != null)
-                                && !restoredConflict) {
-                            save(false, onSaved);
-                            return;
-                        }
-                        notifyTodoInteractionFinished();
-                        return;
-                    }
-                    updateEditorControls();
-                    notifyTodoInteractionFinished();
-                    if (onSaved != null) onSaved.run();
-                }
-            });
-        }, "document-save").start();
-    }
-
-    private File currentDocumentFile() {
+    File currentDocumentFile() {
         if (openedLocalFile != null) return openedLocalFile;
         if (resolvedDocumentFile != null) return resolvedDocumentFile;
         if (uri != null) return Util.documentFile(this, uri);
@@ -8777,7 +4872,7 @@ public class ViewerActivity extends Activity {
         return result;
     }
 
-    private void refreshRelatedImages(WebView view) {
+    void refreshRelatedImages(WebView view) {
         if (view == null || kind != Kind.MARKDOWN || !isPreviewActive()) {
             AppLog.log("IMAGES", "refreshRelatedImages skipped view=" + (view != null)
                     + " kind=" + kind + " previewActive=" + isPreviewActive());
@@ -8801,7 +4896,7 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private void configureRelatedImages(WebView view) {
+    void configureRelatedImages(WebView view) {
         File local = relatedLocalDir();
         AppLog.log("IMAGES", "configureRelatedImages root=" + local
                 + " hadBridge=" + (relatedImages != null));
@@ -9087,403 +5182,6 @@ public class ViewerActivity extends Activity {
     }
 
     @SuppressWarnings("deprecation")
-    private void ensureWebView() {
-        if (webView != null) {
-            return;
-        }
-        ObservableWebView view = new ObservableWebView(this);
-        view.setBackgroundColor(color(R.color.viewer_background));
-        WebSettings settings = view.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setAllowFileAccess(true);
-        settings.setAllowContentAccess(false);
-        // The preview page is local and its scripts come from assets. Raw Markdown
-        // HTML is escaped and sanitized before it reaches the page. Do not let
-        // JavaScript on the file:// page read other file:// URLs.
-        settings.setAllowFileAccessFromFileURLs(false);
-        settings.setAllowUniversalAccessFromFileURLs(false);
-        settings.setBlockNetworkLoads(true);
-        settings.setBlockNetworkImage(true);
-        // Network loads are blocked above; only embedded data: images can render.
-        settings.setLoadsImagesAutomatically(true);
-        settings.setSupportZoom(false);
-        settings.setBuiltInZoomControls(false);
-        settings.setDisplayZoomControls(false);
-        settings.setUseWideViewPort(true);
-        settings.setLoadWithOverviewMode(false);
-        settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        settings.setMediaPlaybackRequiresUserGesture(true);
-        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            settings.setAlgorithmicDarkeningAllowed(false);
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            settings.setForceDark(WebSettings.FORCE_DARK_OFF);
-        }
-        view.setVerticalScrollBarEnabled(false);
-        view.setHorizontalScrollBarEnabled(false);
-        view.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        view.setVisibility(View.GONE);
-        view.setOnScrollListener(scrollY -> {
-            if (webView == view && isPreviewActive() && !imagePreviewController.isDragging()
-                    && !pinching) {
-                logEpubScroll(view, scrollY);
-                updateEpubPageFromScroll(view, scrollY);
-                handleDocumentScroll(scrollY);
-            }
-        });
-        view.setOnSelectionCommentListener(new ObservableWebView.OnSelectionCommentListener() {
-            @Override
-            public void onAddComment(ObservableWebView observableWebView, ActionMode mode) {
-                requestPreviewComment(observableWebView, mode);
-            }
-
-            @Override
-            public void onEditComment(ObservableWebView observableWebView, ActionMode mode) {
-                requestPreviewEditComment(observableWebView, mode);
-            }
-        });
-        view.setFindListener((activeMatchOrdinal, numberOfMatches, isDoneCounting) ->
-                searchController.onFindResult(isDoneCounting, activeMatchOrdinal,
-                        numberOfMatches));
-        view.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView webView, String url) {
-                // On API < 24 this legacy callback has no gesture flag. Do not
-                // treat automatic redirects (meta refresh, location.href) as a
-                // user-initiated navigation.
-                return handleWebViewNavigation(url, hasRecentUserGesture());
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView webView,
-                                                    WebResourceRequest request) {
-                return handleWebViewNavigation(request.getUrl().toString(),
-                        request.hasGesture());
-            }
-
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView webView,
-                                                              WebResourceRequest request) {
-                return interceptHtmlResource(request);
-            }
-
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView webView,
-                                                              String url) {
-                return interceptHtmlResource(url == null ? null : Uri.parse(url), null);
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (webView != view) return;
-                AppLog.log("WEB", "onPageFinished kind=" + kind);
-                previewPageReady = true;
-                if (kind == Kind.TODO) {
-                    todoPillController.applyStateToWeb();
-                    todoPillController.updateVisibility();
-                }
-                if (kind == Kind.EPUB && view instanceof ObservableWebView) {
-                    final ObservableWebView target = (ObservableWebView) view;
-                    final int epubGeneration = restoreScrollGeneration;
-                    AppLog.log("EPUB", "pageFinished url=" + url
-                            + " pendingScroll=" + pendingWebScroll
-                            + " pendingScrollY=" + (pendingWebScroll ? pendingWebScrollY : -1)
-                            + " pendingAnchor=" + (pendingWebAnchorScript != null)
-                            + " pendingFinalize=" + (pendingEpubRestorePosition != null)
-                            + " viewY=" + target.getScrollY());
-                    if (pendingEpubRestorePosition != null
-                            && !pendingEpubRestoreLayoutReady) {
-                        target.postDelayed(() -> {
-                            if (!destroyed && kind == Kind.EPUB && webView == target
-                                    && pendingEpubRestorePosition != null
-                                    && !pendingEpubRestoreLayoutReady
-                                    && epubGeneration == restoreScrollGeneration) {
-                                AppLog.log("EPUB", "restore layout fallback after pageFinished");
-                                onEpubRestoreLayoutReady(target);
-                            }
-                        }, 1200L);
-                    }
-                    target.postDelayed(() -> logEpubDiagnostics(
-                            target, "pageFinished+120", epubGeneration), 120L);
-                    target.postDelayed(() -> logEpubDiagnostics(
-                            target, "pageFinished+600", epubGeneration), 600L);
-                    target.postDelayed(() -> logEpubDiagnostics(
-                            target, "pageFinished+1600", epubGeneration), 1600L);
-                    target.postDelayed(ViewerActivity.this::refreshEpubPageControlFromView, 180L);
-                    target.postDelayed(ViewerActivity.this::refreshEpubPageControlFromView, 700L);
-                }
-                if (pendingToggleWebRatio >= 0f
-                        && pendingToggleWebGeneration == toggleScrollGeneration
-                        && !pendingToggleWebApplied) {
-                    pendingToggleWebApplied = true;
-                    AppLog.log("VIEW", "onPageFinished applying pending toggle ratio="
-                            + pendingToggleWebRatio + " anchorLen="
-                            + (pendingToggleWebAnchorJson == null ? 0
-                            : pendingToggleWebAnchorJson.length()));
-                    applyToggleAnchorToWeb(pendingToggleWebAnchorJson,
-                            pendingToggleWebRatio);
-                    int generation = pendingToggleWebGeneration;
-                    long baseline = pendingToggleGestureBaseline;
-                    String anchorJson = pendingToggleWebAnchorJson;
-                    float ratio = pendingToggleWebRatio;
-                    for (long delay : new long[]{100L, 250L, 550L, 1000L}) {
-                        scheduleToggleWebRealign(anchorJson, ratio, generation,
-                                baseline, delay);
-                    }
-                }
-                applyWebInstantScrollFlag();
-                applyWebFontSettings();
-                applyWebHeaderHeightVariable(true);
-                if (kind != Kind.PDF) progress.hideIndicator();
-                if (isPreviewActive() && (kind == Kind.MARKDOWN || kind == Kind.HTML
-                        || kind == Kind.PDF || kind == Kind.IMAGE || kind == Kind.FB2
-                        || kind == Kind.EPUB || kind == Kind.DOCX || kind == Kind.RTF
-                        || kind == Kind.COMIC)
-                        && !imagePreviewController.isShowing()) {
-                    previewCommentsReady = true;
-                    previewCommentsScriptReady = false;
-                    view.postDelayed(ViewerActivity.this::refreshPreviewComments, 80L);
-                    if (kind == Kind.IMAGE || kind == Kind.COMIC) {
-                        view.postDelayed(() -> { if (ocrController != null) ocrController.reapplyIfReady(); }, 220L);
-                    }
-                }
-                if (kind == Kind.PDF) {
-                    appliedPdfTextPages.clear();
-                    pdfProgressCompleteLogged = false;
-                    pdfTextSelectionActive = false;
-                }
-                maybeApplyPdfTextLayers();
-                if (kind == Kind.PDF) updatePdfProcessingTasks();
-                maybeFinishPdfProgress();
-                maybeLoadPdfVisibleImages();
-                if (pendingWebScroll) {
-                    if (pendingWebScrollSmooth) {
-                        view.postDelayed(() -> {
-                            applyPendingWebScroll();
-                            pendingWebScroll = false;
-                            pendingWebScrollSmooth = false;
-                        }, 60L);
-                    } else {
-                        view.postDelayed(() -> applyPendingWebScroll(), 60L);
-                    }
-                }
-                final String anchorScript = pendingWebAnchorScript;
-                if (anchorScript != null) {
-                    Runnable applyAnchor = () -> {
-                        if (webView != null && pendingWebAnchorScript == anchorScript) {
-                            webView.evaluateJavascript(anchorScript, null);
-                        }
-                    };
-                    view.postDelayed(applyAnchor, 80L);
-                    view.postDelayed(applyAnchor, 350L);
-                }
-                searchController.onPageFinished(view);
-            }
-        });
-        webView = view;
-        contentArea.addView(view, 1, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        applyWebTextZoom();
-    }
-
-    private boolean handleWebViewNavigation(String url, boolean hasGesture) {
-        if (url == null) {
-            return true;
-        }
-        Uri target;
-        try {
-            target = Uri.parse(url);
-        } catch (Exception ignored) {
-            return true;
-        }
-        String scheme = target.getScheme();
-        if (scheme == null) return true;
-        if (("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
-                && HTML_DOCUMENT_HOST.equalsIgnoreCase(target.getHost())) {
-            if (!htmlPreviewActive || !"https".equalsIgnoreCase(scheme)
-                    || !hasGesture) {
-                return true;
-            }
-            File root = htmlResourceRoot;
-            if (root == null) return true;
-            String path = target.getPath();
-            if (path == null || path.isEmpty() || path.equals("/")
-                    || path.equals("/__document.html")) {
-                return true;
-            }
-            File file = HtmlResourcePolicy.resolveResource(root, path);
-            if (file == null) {
-                File linked = resolveRelativeLinkFile(root, path);
-                if (linked != null && isAllowedLinkTarget(linked)) file = linked;
-            }
-            if (file != null) {
-                openLinkedLocalDocument(file, root);
-            }
-            return true;
-        }
-        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)
-                || "mailto".equalsIgnoreCase(scheme) || "tel".equalsIgnoreCase(scheme)) {
-            if (!hasGesture) return true;
-            openExternalLink(url);
-        }
-        return true;
-    }
-
-    private WebResourceResponse interceptHtmlResource(WebResourceRequest request) {
-        if (request == null) return null;
-        return interceptHtmlResource(request.getUrl(), request);
-    }
-
-    private WebResourceResponse interceptPdfPreviewResource(Uri uri,
-                                                            WebResourceRequest request) {
-        if (request != null && request.isForMainFrame()) {
-            return HtmlResourcePolicy.blockedResponse();
-        }
-        String path = uri.getPath();
-        if (path == null) return HtmlResourcePolicy.blockedResponse();
-        if ("/preview.css".equals(path) || "/i18n.js".equals(path)
-                || "/preview_comments.js".equals(path)
-                || "/fonts/JetBrainsMono-Regular.ttf".equals(path)) {
-            String asset = path.substring(1);
-            try {
-                String mime = HtmlResourcePolicy.mimeTypeForName(asset);
-                String encoding = "preview.css".equals(asset) ? "utf-8" : "UTF-8";
-                java.util.Map<String, String> headers = new java.util.HashMap<>();
-                headers.put("Cache-Control", "no-store");
-                return new WebResourceResponse(mime, encoding, 200, "OK", headers,
-                        getAssets().open(asset));
-            } catch (Exception e) {
-                return HtmlResourcePolicy.blockedResponse();
-            }
-        }
-        if (path.startsWith("/pages/") || path.startsWith("/thumbs/")) {
-            PdfPreview.Session session = pdfSession;
-            if (session == null) return HtmlResourcePolicy.blockedResponse();
-            boolean preview = path.startsWith("/thumbs/");
-            String prefix = preview ? "/thumbs/" : "/pages/";
-            String name = path.substring(prefix.length());
-            if (!name.matches("page-[0-9]{1,7}")) {
-                return HtmlResourcePolicy.blockedResponse();
-            }
-            int pageNumber;
-            try {
-                pageNumber = Integer.parseInt(name.substring("page-".length()));
-            } catch (Exception e) {
-                return HtmlResourcePolicy.blockedResponse();
-            }
-            File file = preview
-                    ? session.previewPageFile(pageNumber)
-                    : session.pageFile(pageNumber);
-            if (file == null || !file.isFile()) return HtmlResourcePolicy.blockedResponse();
-            try {
-                String mime = file.getName().endsWith(".png")
-                        ? "image/png" : "image/jpeg";
-                java.util.Map<String, String> headers = new java.util.HashMap<>();
-                headers.put("Content-Length", String.valueOf(file.length()));
-                headers.put("Cache-Control", "no-store, no-cache");
-                return new WebResourceResponse(mime, null, 200, "OK", headers,
-                        new FileInputStream(file));
-            } catch (Exception e) {
-                return HtmlResourcePolicy.blockedResponse();
-            }
-        }
-        return HtmlResourcePolicy.blockedResponse();
-    }
-
-    private WebResourceResponse interceptHtmlResource(Uri uri, WebResourceRequest request) {
-        if (uri == null) return null;
-        String scheme = uri.getScheme();
-        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
-            return null;
-        }
-        if ("https".equalsIgnoreCase(scheme)
-                && PDF_PREVIEW_HOST.equalsIgnoreCase(uri.getHost())) {
-            return interceptPdfPreviewResource(uri, request);
-        }
-        boolean localDocument = htmlPreviewActive && "https".equalsIgnoreCase(scheme)
-                && HTML_DOCUMENT_HOST.equalsIgnoreCase(uri.getHost());
-        if (!localDocument) {
-            if (allowExternalResources) return null;
-            return HtmlResourcePolicy.blockedResponse();
-        }
-        if (request != null) {
-            if (request.isForMainFrame() || !HtmlResourcePolicy.isAllowedRequest(request)) {
-                return HtmlResourcePolicy.blockedResponse();
-            }
-        }
-        String path = uri.getPath();
-        File root = htmlResourceRoot;
-        if (root != null) {
-            File file = HtmlResourcePolicy.resolveResource(root, path);
-            if (file != null && HtmlResourcePolicy.isAllowedResourceName(file.getName())) {
-                try {
-                    return new WebResourceResponse(HtmlResourcePolicy.mimeTypeForName(file.getName()),
-                            "UTF-8", new FileInputStream(file));
-                } catch (Exception e) {
-                    return HtmlResourcePolicy.blockedResponse();
-                }
-            }
-        }
-        WebResourceResponse asset = previewAssetResponse(path);
-        if (asset != null) return asset;
-        return HtmlResourcePolicy.blockedResponse();
-    }
-
-    /** Serves the bundled preview stylesheet/scripts for HTML/EPUB preview pages. */
-    private WebResourceResponse previewAssetResponse(String path) {
-        if (path == null) return null;
-        String asset;
-        if ("/preview.css".equals(path) || "/i18n.js".equals(path)
-                || "/fb2.js".equals(path) || "/preview_comments.js".equals(path)
-                || "/fonts/JetBrainsMono-Regular.ttf".equals(path)) {
-            asset = path.substring(1);
-        } else {
-            return null;
-        }
-        try {
-            String mime = HtmlResourcePolicy.mimeTypeForName(asset);
-            String encoding = "preview.css".equals(asset) ? "utf-8" : "UTF-8";
-            return new WebResourceResponse(mime, encoding, getAssets().open(asset));
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private void openExternalLink(String url) {
-        if (url == null) {
-            return;
-        }
-        Uri target;
-        try {
-            target = Uri.parse(url);
-        } catch (Exception ignored) {
-            return;
-        }
-        String scheme = target.getScheme();
-        if (scheme == null) {
-            return;
-        }
-        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)
-                && !"mailto".equalsIgnoreCase(scheme) && !"tel".equalsIgnoreCase(scheme)) {
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.open_link_title)
-                .setMessage(getString(R.string.open_link_external_message, url))
-                .setPositiveButton(R.string.open_link_confirm,
-                        (dialog, which) -> launchExternalLink(target))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
-    }
-
-    private void launchExternalLink(Uri target) {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, target));
-        } catch (Exception ignored) {
-            // No browser or mail app available.
-        }
-    }
-
     private boolean isTouchOnDocumentArea(MotionEvent event) {
         if (screenRoot == null || event == null) return false;
         if (progress != null && progress.getVisibility() == View.VISIBLE) return false;
@@ -9522,7 +5220,7 @@ public class ViewerActivity extends Activity {
                 && todoPillController.containsScreenPoint(x, y, rootLocation)) return false;
         if (headerOverlay != null) {
             float headerBottom = headerOverlay.getTop()
-                    + headerOverlay.getHeight() - headerCollapseOffset;
+                    + headerOverlay.getHeight() - headerScrollController.headerCollapseOffset;
             if (headerBottom > 0f && y < headerBottom) return false;
         }
         boolean documentVisible = (webView != null && webView.getVisibility() == View.VISIBLE)
@@ -9562,7 +5260,7 @@ public class ViewerActivity extends Activity {
                 && SystemClock.uptimeMillis() - nativeUserScrollEndAt <= 600L;
     }
 
-    private boolean isDocumentUserScrollActive() {
+    boolean isDocumentUserScrollActive() {
         if (pageControlDragging) return false;
         if (webView != null && webView.getVisibility() == View.VISIBLE
                 && webView.isUserScrollActive()) {
@@ -9574,7 +5272,7 @@ public class ViewerActivity extends Activity {
         return isNativeUserScrollActive();
     }
 
-    private void clearDocumentUserScrollState() {
+    void clearDocumentUserScrollState() {
         if (webView != null) webView.clearUserScrollState();
         imagePreviewController.clearUserScrollState();
         nativeDocumentTouchTracking = false;
@@ -9583,7 +5281,7 @@ public class ViewerActivity extends Activity {
         nativeUserScrollEndAt = 0L;
     }
 
-    private int currentVisibleScrollY() {
+    int currentVisibleScrollY() {
         if (webView != null && webView.getVisibility() == View.VISIBLE) {
             return webView.getScrollY();
         }
@@ -9595,520 +5293,83 @@ public class ViewerActivity extends Activity {
     }
 
     private void applyRootInsetsPadding(View root) {
-        if (root == null) return;
-        int padLeft = insetLeft;
-        int padTop = 0;
-        int padRight = insetRight;
-        int padBottom = Math.max(insetBottom, insetIme);
-        if (padLeft != appliedPadLeft || padTop != appliedPadTop
-                || padRight != appliedPadRight || padBottom != appliedPadBottom) {
-            appliedPadLeft = padLeft;
-            appliedPadTop = padTop;
-            appliedPadRight = padRight;
-            appliedPadBottom = padBottom;
-            root.setPadding(padLeft, padTop, padRight, padBottom);
-        }
+        headerScrollController.applyRootInsetsPadding(root);
     }
 
     private void updateStatusBarVisibility() {
-        int full = headerFullHeight > 0 ? headerFullHeight : measureHeaderFullHeight();
-        float progress = full <= 0 ? 1f
-                : 1f - headerCollapseOffset / (float) full;
-        progress = Math.max(0f, Math.min(1f, progress));
-        boolean show = progress >= 0.2f;
-        setStatusBarHidden(!show);
-    }
-
-    private void setStatusBarHidden(boolean hidden) {
-        if (statusBarHidden == hidden) return;
-        statusBarHidden = hidden;
-        applyStatusBarVisibility(hidden);
-        AppLog.log("VIEW", "status bar hidden=" + hidden
-                + " headerOffset=" + headerCollapseOffset + "/" + headerFullHeight);
+        headerScrollController.updateStatusBarVisibility();
     }
 
     private void enforceFullscreenStatusBar() {
-        statusBarHidden = true;
-        applyStatusBarVisibility(true);
-        AppLog.log("VIEW", "fullscreen status bar hidden=true");
-    }
-
-    private void applyStatusBarVisibility(boolean hidden) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
-        Window window = getWindow();
-        if (window == null) return;
-        WindowInsetsController controller = window.getInsetsController();
-        if (controller == null) {
-            AppLog.log("VIEW", "status bar controller=null hidden=" + hidden);
-            return;
-        }
-        controller.setSystemBarsBehavior(
-                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        if (hidden) {
-            controller.hide(WindowInsets.Type.statusBars());
-        } else {
-            controller.show(WindowInsets.Type.statusBars());
-        }
+        headerScrollController.enforceFullscreenStatusBar();
     }
 
     private void bindHeaderIconViews(View backButton) {
-        headerIconViews.clear();
-        if (backButton != null) headerIconViews.add(backButton);
-        if (externalWarningButton != null) headerIconViews.add(externalWarningButton);
-        if (headingButton != null) headerIconViews.add(headingButton);
-        if (overflowButton != null) headerIconViews.add(overflowButton);
-    }
-
-    private void applyHeaderIconAlpha(float alpha) {
-        headerIconAlpha = alpha;
-        for (View view : headerIconViews) {
-            if (view != null) view.setAlpha(alpha);
-        }
-    }
-
-    private void updateHeaderIconAlphaForOffset() {
-        if (headerIconViews.isEmpty()) return;
-        int full = headerFullHeight > 0 ? headerFullHeight : ensureHeaderFullHeight();
-        float alpha;
-        if (full <= 0) {
-            alpha = 1f;
-        } else {
-            float progress = 1f - headerCollapseOffset / (float) full;
-            progress = Math.max(0f, Math.min(1f, progress));
-            float start = 0.85f;
-            float t = (progress - start) / (1f - start);
-            alpha = Math.max(0f, Math.min(1f, t));
-        }
-        applyHeaderIconAlpha(alpha);
-        boolean clickable = alpha >= 0.5f;
-        for (View view : headerIconViews) {
-            if (view != null) view.setClickable(clickable);
-        }
+        headerScrollController.bindHeaderIconViews(backButton);
     }
 
     private void applyHeaderTrayInset(int inset) {
-        if (headerView == null) return;
-        inset = Math.max(0, inset);
-        if (inset == headerTrayInset) return;
-        int oldTray = headerTrayInset;
-        int oldFull = headerFullHeight > 0 ? headerFullHeight : measureHeaderFullHeight();
-        boolean wasHidden = headerHidden;
-        int oldOffset = headerCollapseOffset;
-        float progress = oldFull > 0
-                ? Math.max(0f, Math.min(1f, oldOffset / (float) oldFull)) : 0f;
-        headerTrayInset = inset;
-        headerView.setPaddingRelative(headerView.getPaddingStart(),
-                baseHeaderPaddingTop + inset, headerView.getPaddingEnd(),
-                headerView.getPaddingBottom());
-        int newFull;
-        if (oldFull > 0) {
-            newFull = oldFull + (inset - oldTray);
-        } else {
-            newFull = measureHeaderFullHeight();
-        }
-        headerFullHeight = Math.max(1, newFull);
-        int newOffset;
-        if (wasHidden) {
-            newOffset = headerFullHeight;
-        } else {
-            newOffset = Math.round(headerFullHeight * progress);
-        }
-        headerCollapseOffset = Math.max(0, Math.min(headerFullHeight, newOffset));
-        applyHeaderTranslation(headerCollapseOffset);
-        headerHidden = headerCollapseOffset >= headerFullHeight;
-        applyTextReadingMetrics();
-        applyWebHeaderHeightVariable(true);
-    }
-
-    private String currentHeaderHeightCssValue() {
-        int full = headerFullHeight > 0 ? headerFullHeight : ensureHeaderFullHeight();
-        float density = getResources().getDisplayMetrics().density;
-        double css = density > 0f ? full / (double) density : 56d;
-        return String.format(java.util.Locale.US, "%.2f", css);
+        headerScrollController.applyHeaderTrayInset(inset);
     }
 
     private String withWebHeaderHeightStyle(String html) {
-        if (html == null) return null;
-        int headEnd = html.indexOf("</head>");
-        if (headEnd < 0) return html;
-        return html.substring(0, headEnd)
-                + "<style id=\"app-viewer-header-height\">:root{--viewer-header-height:"
-                + currentHeaderHeightCssValue() + "px;}</style>"
-                + html.substring(headEnd);
+        return headerScrollController.withWebHeaderHeightStyle(html);
     }
 
-    private void applyWebHeaderHeightVariable(boolean refreshFreeSpace) {
-        if (webView == null) return;
-        String value = currentHeaderHeightCssValue() + "px";
-        String script = "(function(){var r=document.documentElement;if(!r)return;"
-                + "r.style.setProperty('--viewer-header-height',"
-                + JSONObject.quote(value) + ");})()";
-        webView.evaluateJavascript(script, ignored -> {
-            if (refreshFreeSpace && !destroyed && webView != null) {
-                updateWebDocumentTopFreeSpace();
-            }
-        });
+    void applyWebHeaderHeightVariable(boolean refreshFreeSpace) {
+        headerScrollController.applyWebHeaderHeightVariable(refreshFreeSpace);
     }
 
-    private void updateHeaderVisibleCssHeight() {
-        int full = headerFullHeight > 0 ? headerFullHeight : measureHeaderFullHeight();
-        int visiblePx = Math.max(0, full - headerCollapseOffset);
-        float density = getResources().getDisplayMetrics().density;
-        headerVisibleCssHeight = density > 0f ? visiblePx / (double) density : 0d;
-    }
-
-    private void applyHeaderTranslation(int offset) {
-        if (headerView == null) return;
-        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
-        if (headerFullHeight <= 0) return;
-        int limit = headerCollapseLimit();
-        headerCollapseOffset = Math.max(0, Math.min(limit, offset));
-        View overlay = headerOverlay != null ? headerOverlay : headerView;
-        overlay.setTranslationY(-headerCollapseOffset);
-        if (overlay != headerView) headerView.setTranslationY(0f);
-        headerView.setAlpha(1f);
-        headerView.setVisibility(View.VISIBLE);
-        updateHeaderIconAlphaForOffset();
-        updateHeaderVisibleCssHeight();
-        updateStatusBarVisibility();
-        updatePageControlForHeader();
-    }
-
-    private void setHeaderCollapseOffset(int offset) {
-        if (headerView == null) return;
-        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
-        if (headerFullHeight <= 0) return;
-        applyHeaderTranslation(offset);
-        boolean wasHidden = headerHidden;
-        headerHidden = headerCollapseOffset >= headerFullHeight;
-        if (wasHidden != headerHidden) {
-            AppLog.log("VIEW", "header hidden=" + headerHidden
-                    + " offset=" + headerCollapseOffset + "/" + headerFullHeight);
-        }
-        updateStatusBarVisibility();
-    }
-
-    private void handleDocumentScroll(int scrollY) {
-        if (destroyed || loaded == null || pinching || pdfPinchActive) {
-            return;
-        }
-        if (isToolbarAlwaysVisibleKind()) {
-            if (headerHidden || headerCollapseOffset != 0 || headerAnimator != null) {
-                resetHeader();
-            }
-            lastScrollY = scrollY;
-            scrollDownAmount = 0;
-            scrollUpAmount = 0;
-            return;
-        }
-        if (kind == Kind.IMAGE || imagePreviewController.isShowing()) {
-            if (headerHidden || headerCollapseOffset != 0 || headerAnimator != null) {
-                resetHeader();
-            }
-            lastScrollY = scrollY;
-            return;
-        }
-        if (suppressHeaderDuringPositionRestore || suppressHeaderDuringFontSettings) {
-            lastScrollY = scrollY;
-            return;
-        }
-        if (!isDocumentUserScrollActive()) {
-            lastScrollY = scrollY;
-            scrollDownAmount = 0;
-            scrollUpAmount = 0;
-            return;
-        }
-        if (headerAnimator != null) {
-            lastScrollY = scrollY;
-            return;
-        }
-        if (lastScrollY < 0) {
-            lastScrollY = scrollY;
-            return;
-        }
-        int delta = scrollY - lastScrollY;
-        lastScrollY = scrollY;
-        if (delta == 0) return;
-        pdfZoomHeaderRemainder = 0f;
-        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
-        if (headerFullHeight <= 0) return;
-        if (headerHidden && headerCollapseOffset < headerFullHeight) {
-            headerCollapseOffset = headerFullHeight;
-        }
-        if (scrollY <= dp(2)) {
-            setHeaderCollapseOffset(0);
-            return;
-        }
-        setHeaderCollapseOffset(headerCollapseOffset + delta);
-    }
-
-    private void hideHeaderInstantlyForPositionRestore(int timeoutMs) {
-        if (kind == Kind.IMAGE || imagePreviewController.isShowing()) {
-            resetHeader();
-            suppressHeaderDuringPositionRestore = false;
-            if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
-            return;
-        }
-        if (isToolbarAlwaysVisibleKind()) {
-            resetHeader();
-            suppressHeaderDuringPositionRestore = false;
-            if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
-            return;
-        }
-        if (headerAnimator != null) {
-            headerAnimator.cancel();
-            headerAnimator = null;
-        }
-        ensureHeaderFullHeight();
-        applyHeaderTranslation(headerFullHeight);
-        headerHidden = headerCollapseOffset >= headerFullHeight;
-        updateStatusBarVisibility();
-        suppressHeaderDuringPositionRestore = true;
-        lastScrollY = -1;
-        scrollDownAmount = 0;
-        scrollUpAmount = 0;
-        if (contentArea != null) {
-            contentArea.removeCallbacks(endHeaderRestoreRunnable);
-            contentArea.postDelayed(endHeaderRestoreRunnable, timeoutMs);
-        }
+    void hideHeaderInstantlyForPositionRestore(int timeoutMs) {
+        headerScrollController.hideHeaderInstantlyForPositionRestore(timeoutMs);
     }
 
     private int ensureHeaderFullHeight() {
-        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
-        if (headerFullHeight <= 0) headerFullHeight = dp(56);
-        return headerFullHeight;
+        return headerScrollController.ensureHeaderFullHeight();
     }
 
     private int measureHeaderFullHeight() {
-        if (headerView == null) return 0;
-        int height = headerView.getHeight();
-        if (height > 0) return height;
-        ViewGroup.LayoutParams params = headerView.getLayoutParams();
-        int oldHeight = params.height;
-        try {
-            params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            headerView.setLayoutParams(params);
-            int width = headerView.getWidth();
-            if (width <= 0 && contentArea != null) width = contentArea.getWidth();
-            if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
-            headerView.measure(
-                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            return headerView.getMeasuredHeight();
-        } finally {
-            params.height = oldHeight;
-            headerView.setLayoutParams(params);
-        }
+        return headerScrollController.measureHeaderFullHeight();
     }
 
-    private static float pdfPointerDistance(MotionEvent event, int id0, int id1) {
-        int index0 = event.findPointerIndex(id0);
-        int index1 = event.findPointerIndex(id1);
-        if (index0 < 0 || index1 < 0) return 0f;
-        float dx = event.getX(index0) - event.getX(index1);
-        float dy = event.getY(index0) - event.getY(index1);
-        return (float) Math.sqrt(dx * dx + dy * dy);
-    }
-
-    private void applyPdfPinchHeaderRatio(float ratio) {
-        if (!(ratio > 0f) || Math.abs(ratio - 1f) < 0.0001f) return;
-        if (suppressHeaderDuringPositionRestore || suppressHeaderDuringFontSettings) return;
-        if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
-        if (headerFullHeight <= 0) return;
-        if (headerAnimator != null) {
-            headerAnimator.cancel();
-            headerAnimator = null;
-        }
-        float delta = (float) (Math.log(ratio) * headerFullHeight * 4.0);
-        float current = headerCollapseOffset + pdfZoomHeaderRemainder + delta;
-        if (current < 0f) current = 0f;
-        if (current > headerFullHeight) current = headerFullHeight;
-        int next = Math.round(current);
-        if (next <= 0 || next >= headerFullHeight) {
-            pdfZoomHeaderRemainder = 0f;
-        } else {
-            pdfZoomHeaderRemainder = current - next;
-        }
-        setHeaderCollapseOffset(next);
-        scrollDownAmount = 0;
-        scrollUpAmount = 0;
+    void handleDocumentScroll(int scrollY) {
+        headerScrollController.handleDocumentScroll(scrollY);
     }
 
     private void trackPdfPinchGesture(MotionEvent event) {
-        if (!(kind == Kind.PDF && isPreviewActive() && !imagePreviewController.isShowing())) {
-            return;
-        }
-        int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_POINTER_DOWN) {
-            if (!pdfPinchActive) {
-                pdfPinchActive = true;
-                AppLog.log("PDF", "pinch start");
-                pdfZoomHeaderRemainder = 0f;
-                if (headerAnimator != null) {
-                    headerAnimator.cancel();
-                    headerAnimator = null;
-                }
-                lastScrollY = currentVisibleScrollY();
-                scrollDownAmount = 0;
-                scrollUpAmount = 0;
-                if (event.getPointerCount() >= 2) {
-                    pdfPinchPointerId0 = event.getPointerId(0);
-                    pdfPinchPointerId1 = event.getPointerId(1);
-                    pdfPinchLastDistance = pdfPointerDistance(
-                            event, pdfPinchPointerId0, pdfPinchPointerId1);
-                }
-            }
-        } else if (action == MotionEvent.ACTION_MOVE && pdfPinchActive) {
-            if (event.getPointerCount() >= 2) {
-                float distance = pdfPointerDistance(
-                        event, pdfPinchPointerId0, pdfPinchPointerId1);
-                if (!(distance > 0f)) {
-                    pdfPinchPointerId0 = event.getPointerId(0);
-                    pdfPinchPointerId1 = event.getPointerId(1);
-                    pdfPinchLastDistance = pdfPointerDistance(
-                            event, pdfPinchPointerId0, pdfPinchPointerId1);
-                } else if (pdfPinchLastDistance > 0f) {
-                    float ratio = distance / pdfPinchLastDistance;
-                    applyPdfPinchHeaderRatio(ratio);
-                    pdfPinchLastDistance = distance;
-                }
-            }
-        } else if (action == MotionEvent.ACTION_POINTER_UP) {
-            int liftedId = event.getPointerId(event.getActionIndex());
-            if (event.getPointerCount() <= 2) {
-                pdfPinchActive = false;
-                pdfZoomHeaderRemainder = 0f;
-                pdfPinchLastDistance = 0f;
-                pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
-                pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
-                lastScrollY = currentVisibleScrollY();
-                AppLog.log("PDF", "pinch end");
-            } else if (liftedId == pdfPinchPointerId0 || liftedId == pdfPinchPointerId1) {
-                pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
-                pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
-                pdfPinchLastDistance = 0f;
-            }
-        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            if (pdfPinchActive) {
-                pdfPinchActive = false;
-                pdfZoomHeaderRemainder = 0f;
-                pdfPinchLastDistance = 0f;
-                pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
-                pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
-                lastScrollY = currentVisibleScrollY();
-            }
-        }
+        headerScrollController.trackPdfPinchGesture(event);
     }
 
     private void hideHeader() {
-        if (isToolbarAlwaysVisibleKind()) {
-            if (headerHidden || headerCollapseOffset != 0 || headerAnimator != null) {
-                resetHeader();
-            }
-            return;
-        }
-        if (headerHidden && headerCollapseOffset >= ensureHeaderFullHeight()) {
-            return;
-        }
-        int full = ensureHeaderFullHeight();
-        int limit = Math.min(full, headerCollapseLimit());
-        if (limit <= headerCollapseOffset) {
-            if (!headerHidden) AppLog.log("VIEW", "header hide limited offset="
-                    + headerCollapseOffset + " limit=" + limit
-                    + " free=" + currentDocumentTopFreeSpacePx());
-            return;
-        }
-        boolean wasHidden = headerHidden;
-        headerHidden = true;
-        if (!wasHidden) AppLog.log("VIEW", "header hide request offset=" + full
-                + (limit < full ? " limited=" + limit
-                + " free=" + currentDocumentTopFreeSpacePx() : ""));
-        updateStatusBarVisibility();
-        animateHeaderOffset(full);
+        headerScrollController.hideHeader();
     }
 
     private void showHeader() {
-        if (!headerHidden && headerCollapseOffset <= 0) {
-            return;
-        }
-        ensureHeaderFullHeight();
-        boolean wasHidden = headerHidden;
-        headerHidden = false;
-        if (wasHidden) AppLog.log("VIEW", "header show request offset="
-                + headerCollapseOffset);
-        updateStatusBarVisibility();
-        animateHeaderOffset(0);
+        headerScrollController.showHeader();
     }
 
-    private void animateHeaderOffset(final int targetOffset) {
-        if (headerView == null) return;
-        int full = ensureHeaderFullHeight();
-        int limit = Math.min(full, headerCollapseLimit());
-        final int target = Math.max(0, Math.min(limit, targetOffset));
-        if (headerAnimator != null) {
-            headerAnimator.cancel();
-            headerAnimator = null;
-        }
-        if (headerCollapseOffset == target) {
-            applyHeaderTranslation(target);
-            headerHidden = target >= full;
-            return;
-        }
-        final ValueAnimator animator = ValueAnimator.ofInt(headerCollapseOffset, target);
-        animator.setDuration(180L);
-        animator.setInterpolator(new DecelerateInterpolator());
-        animator.addUpdateListener(animation ->
-                applyHeaderTranslation((Integer) animation.getAnimatedValue()));
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (headerAnimator != animator) return;
-                headerAnimator = null;
-                applyHeaderTranslation(target);
-                headerHidden = target >= full;
-                updateStatusBarVisibility();
-                lastScrollY = currentVisibleScrollY();
-                scrollDownAmount = 0;
-                scrollUpAmount = 0;
-            }
-        });
-        headerAnimator = animator;
-        animator.start();
+    void resetHeader() {
+        headerScrollController.resetHeader();
     }
 
-    private void resetHeader() {
-        if (headerAnimator != null) {
-            headerAnimator.cancel();
-            headerAnimator = null;
-        }
-        headerHidden = false;
-        headerCollapseOffset = 0;
-        pdfZoomHeaderRemainder = 0f;
-        pdfPinchLastDistance = 0f;
-        pdfPinchPointerId0 = MotionEvent.INVALID_POINTER_ID;
-        pdfPinchPointerId1 = MotionEvent.INVALID_POINTER_ID;
-        pdfPinchActive = false;
-        if (headerView != null) {
-            ViewGroup.LayoutParams params = headerView.getLayoutParams();
-            params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            headerView.setLayoutParams(params);
-            headerView.setTranslationY(0f);
-            headerView.setAlpha(1f);
-            headerView.setVisibility(View.VISIBLE);
-        }
-        if (headerOverlay != null) headerOverlay.setTranslationY(0f);
-        for (View view : headerIconViews) {
-            if (view != null) view.setClickable(true);
-        }
-        applyHeaderIconAlpha(1f);
-        applyRootInsetsPadding(screenRoot);
-        updateHeaderVisibleCssHeight();
-        AppLog.log("VIEW", "header reset");
-        updateStatusBarVisibility();
-        updatePageControlForHeader();
-        lastScrollY = -1;
-        scrollDownAmount = 0;
-        scrollUpAmount = 0;
+    private boolean isToolbarAlwaysVisibleKind() {
+        return headerScrollController.isToolbarAlwaysVisibleKind();
+    }
+
+    private boolean canToggleToolbarByTap() {
+        return headerScrollController.canToggleToolbarByTap();
+    }
+
+    private void updateWebDocumentTopFreeSpace() {
+        headerScrollController.updateWebDocumentTopFreeSpace();
+    }
+
+    void cancelPendingToolbarTapToggle() {
+        headerScrollController.cancelPendingToolbarTapToggle();
+    }
+
+    private void scheduleToolbarTapToggle() {
+        headerScrollController.scheduleToolbarTapToggle();
     }
 
     int dp(int value) {
@@ -10132,133 +5393,9 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    private boolean hasRecentUserGesture() {
+    boolean hasRecentUserGesture() {
         return lastUserGestureTime > 0
                 && SystemClock.uptimeMillis() - lastUserGestureTime <= LEGACY_GESTURE_WINDOW_MS;
-    }
-
-    private boolean isToolbarAlwaysVisibleKind() {
-        return kind == Kind.TODO || kind == Kind.HEX;
-    }
-
-    private boolean isContinuousPreviewScrollKind() {
-        if (loaded == null || loading || editing || isHexEditing()
-                || imagePreviewController.isShowing()) {
-            return false;
-        }
-        switch (kind) {
-            case TEXT:
-                return true;
-            case MARKDOWN:
-            case HTML:
-            case PDF:
-            case FB2:
-            case EPUB:
-            case DOCX:
-            case RTF:
-            case CSV:
-            case COMIC:
-                return isPreviewActive();
-            default:
-                return false;
-        }
-    }
-
-    private int currentDocumentTopFreeSpacePx() {
-        if (kind == Kind.TEXT) {
-            int scrollY = verticalScroll != null ? verticalScroll.getScrollY() : 0;
-            int contentTop = contentView != null
-                    ? contentView.getPaddingTop() : baseContentPaddingTop;
-            return Math.max(0, contentTop - scrollY);
-        }
-        if (webView != null && webView.getVisibility() == View.VISIBLE) {
-            return Math.max(0, webDocumentTopFreeSpacePx - webView.getScrollY());
-        }
-        return 0;
-    }
-
-    private int headerCollapseLimit() {
-        int full = headerFullHeight > 0 ? headerFullHeight : ensureHeaderFullHeight();
-        if (full <= 0) return 0;
-        if (!isContinuousPreviewScrollKind()) return full;
-        if (currentVisibleScrollY() <= dp(2)) return 0;
-        int freeSpace = currentDocumentTopFreeSpacePx();
-        return Math.max(0, Math.min(full, full - freeSpace));
-    }
-
-    private void updateWebDocumentTopFreeSpace() {
-        if (webView == null) return;
-        String script = "(function(){try{var b=document.body;if(!b)return '0';"
-                + "var cs=getComputedStyle(b);var pt=parseFloat(cs.paddingTop)||0;"
-                + "var dpr=window.devicePixelRatio||1;return String(pt*dpr);}"
-                + "catch(e){return '0';}})()";
-        webView.evaluateJavascript(script, value -> {
-            if (destroyed || webView == null) return;
-            String decoded = DocumentSupport.decodeEvaluateString(value);
-            if (decoded == null && value != null) {
-                decoded = value.replace("\"", "").trim();
-            }
-            int px = 0;
-            try {
-                if (decoded != null) px = Math.max(0, Math.round(Float.parseFloat(decoded)));
-            } catch (Exception ignored) {
-                px = 0;
-            }
-            webDocumentTopFreeSpacePx = px;
-            AppLog.log("VIEW", "web top free space px=" + px + " kind=" + kind);
-        });
-    }
-
-    private boolean canToggleToolbarByTap() {
-        return loaded != null && !loading && !saving
-                && !isToolbarAlwaysVisibleKind()
-                && !showsTextEditor() && !isHexEditing();
-    }
-
-    void cancelPendingToolbarTapToggle() {
-        final Runnable pending = pendingToolbarTapToggle;
-        pendingToolbarTapToggle = null;
-        toolbarTapGeneration++;
-        if (pending == null) return;
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            if (contentArea != null) contentArea.removeCallbacks(pending);
-            if (screenRoot != null) screenRoot.removeCallbacks(pending);
-        } else {
-            runOnUiThread(() -> {
-                if (contentArea != null) contentArea.removeCallbacks(pending);
-                if (screenRoot != null) screenRoot.removeCallbacks(pending);
-            });
-        }
-    }
-
-    private void scheduleToolbarTapToggle() {
-        cancelPendingToolbarTapToggle();
-        final int generation = toolbarTapGeneration;
-        Runnable action = () -> {
-            if (generation != toolbarTapGeneration) return;
-            pendingToolbarTapToggle = null;
-            if (destroyed || isFinishing() || !canToggleToolbarByTap()) return;
-            if (webView != null && webView.shouldSuppressBackgroundClick()) return;
-            if (imagePreviewController.shouldSuppressBackgroundClick()) return;
-            if (pdfTextSelectionActive) return;
-            if (activeCommentEditor != null) return;
-            int full = headerFullHeight > 0
-                    ? headerFullHeight : ensureHeaderFullHeight();
-            if (full <= 0) return;
-            int limit = Math.min(full, headerCollapseLimit());
-            if (headerCollapseOffset <= 0) {
-                hideHeader();
-            } else if (headerCollapseOffset >= full || limit <= headerCollapseOffset) {
-                showHeader();
-            } else {
-                float visibleFraction = 1f - headerCollapseOffset / (float) full;
-                if (visibleFraction >= (1f / 10f)) hideHeader();
-                else showHeader();
-            }
-        };
-        pendingToolbarTapToggle = action;
-        View target = contentArea != null ? contentArea : screenRoot;
-        if (target != null) target.postDelayed(action, 180L);
     }
 
     @Override
@@ -10270,19 +5407,19 @@ public class ViewerActivity extends Activity {
         if (transitionSwallowTouch) {
             if (touchAction == MotionEvent.ACTION_DOWN) {
                 cancelRestoreScrollAnimation();
-                if (suppressHeaderDuringPositionRestore) {
-                    suppressHeaderDuringPositionRestore = false;
-                    if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
+                if (headerScrollController.suppressHeaderDuringPositionRestore) {
+                    headerScrollController.suppressHeaderDuringPositionRestore = false;
+                    if (contentArea != null) contentArea.removeCallbacks(headerScrollController.endHeaderRestoreRunnable);
                 }
-                if (suppressHeaderDuringFontSettings) {
-                    suppressHeaderDuringFontSettings = false;
+                if (headerScrollController.suppressHeaderDuringFontSettings) {
+                    headerScrollController.suppressHeaderDuringFontSettings = false;
                     if (contentArea != null) {
-                        contentArea.removeCallbacks(endFontSettingsHeaderSuppression);
+                        contentArea.removeCallbacks(headerScrollController.endFontSettingsHeaderSuppression);
                     }
                 }
-                lastScrollY = currentVisibleScrollY();
-                scrollDownAmount = 0;
-                scrollUpAmount = 0;
+                headerScrollController.lastScrollY = currentVisibleScrollY();
+                headerScrollController.scrollDownAmount = 0;
+                headerScrollController.scrollUpAmount = 0;
             }
             if (touchAction == MotionEvent.ACTION_UP
                     || touchAction == MotionEvent.ACTION_CANCEL) {
@@ -10292,23 +5429,23 @@ public class ViewerActivity extends Activity {
         }
         if (touchAction == MotionEvent.ACTION_DOWN) {
             cancelPendingToolbarTapToggle();
-            toolbarTapCandidate = event.getPointerCount() == 1
+            headerScrollController.toolbarTapCandidate = event.getPointerCount() == 1
                     && canToggleToolbarByTap()
                     && isTouchOnDocumentArea(event);
-            if (toolbarTapCandidate) {
-                toolbarTapDownX = event.getX();
-                toolbarTapDownY = event.getY();
-                toolbarTapDownTime = SystemClock.uptimeMillis();
+            if (headerScrollController.toolbarTapCandidate) {
+                headerScrollController.toolbarTapDownX = event.getX();
+                headerScrollController.toolbarTapDownY = event.getY();
+                headerScrollController.toolbarTapDownTime = SystemClock.uptimeMillis();
             }
-        } else if (toolbarTapCandidate && touchAction == MotionEvent.ACTION_MOVE) {
+        } else if (headerScrollController.toolbarTapCandidate && touchAction == MotionEvent.ACTION_MOVE) {
             int tapSlop = ViewConfiguration.get(this).getScaledTouchSlop();
             if (event.getPointerCount() > 1
-                    || Math.abs(event.getX() - toolbarTapDownX) > tapSlop
-                    || Math.abs(event.getY() - toolbarTapDownY) > tapSlop) {
-                toolbarTapCandidate = false;
+                    || Math.abs(event.getX() - headerScrollController.toolbarTapDownX) > tapSlop
+                    || Math.abs(event.getY() - headerScrollController.toolbarTapDownY) > tapSlop) {
+                headerScrollController.toolbarTapCandidate = false;
             }
         } else if (touchAction == MotionEvent.ACTION_POINTER_DOWN) {
-            toolbarTapCandidate = false;
+            headerScrollController.toolbarTapCandidate = false;
         }
         if (touchAction == MotionEvent.ACTION_DOWN) {
             nativeDocumentTouchTracking = isTouchOnDocumentArea(event);
@@ -10321,22 +5458,22 @@ public class ViewerActivity extends Activity {
         }
         if (touchAction == MotionEvent.ACTION_DOWN) {
             cancelRestoreScrollAnimation();
-            pendingWebScroll = false;
-            pendingWebScrollSmooth = false;
-            if (suppressHeaderDuringPositionRestore) {
-                suppressHeaderDuringPositionRestore = false;
-                if (contentArea != null) contentArea.removeCallbacks(endHeaderRestoreRunnable);
+            documentSession.pendingWebScroll = false;
+            documentSession.pendingWebScrollSmooth = false;
+            if (headerScrollController.suppressHeaderDuringPositionRestore) {
+                headerScrollController.suppressHeaderDuringPositionRestore = false;
+                if (contentArea != null) contentArea.removeCallbacks(headerScrollController.endHeaderRestoreRunnable);
             }
-            if (suppressHeaderDuringFontSettings) {
-                suppressHeaderDuringFontSettings = false;
+            if (headerScrollController.suppressHeaderDuringFontSettings) {
+                headerScrollController.suppressHeaderDuringFontSettings = false;
                 if (contentArea != null) {
-                    contentArea.removeCallbacks(endFontSettingsHeaderSuppression);
+                    contentArea.removeCallbacks(headerScrollController.endFontSettingsHeaderSuppression);
                 }
             }
-            lastScrollY = currentVisibleScrollY();
-            scrollDownAmount = 0;
-            scrollUpAmount = 0;
-            pendingWebAnchorScript = null;
+            headerScrollController.lastScrollY = currentVisibleScrollY();
+            headerScrollController.scrollDownAmount = 0;
+            headerScrollController.scrollUpAmount = 0;
+            documentSession.pendingWebAnchorScript = null;
             legacyTouchDownX = event.getX();
             legacyTouchDownY = event.getY();
             legacyTouchDownTime = SystemClock.uptimeMillis();
@@ -10350,15 +5487,15 @@ public class ViewerActivity extends Activity {
                 // automatic redirect while the page is idle.
                 lastUserGestureTime = now;
             }
-            if (toolbarTapCandidate
-                    && now - toolbarTapDownTime <= 350L
-                    && Math.abs(event.getX() - toolbarTapDownX) <= slop
-                    && Math.abs(event.getY() - toolbarTapDownY) <= slop) {
+            if (headerScrollController.toolbarTapCandidate
+                    && now - headerScrollController.toolbarTapDownTime <= 350L
+                    && Math.abs(event.getX() - headerScrollController.toolbarTapDownX) <= slop
+                    && Math.abs(event.getY() - headerScrollController.toolbarTapDownY) <= slop) {
                 scheduleToolbarTapToggle();
             }
-            toolbarTapCandidate = false;
+            headerScrollController.toolbarTapCandidate = false;
         } else if (touchAction == MotionEvent.ACTION_CANCEL) {
-            toolbarTapCandidate = false;
+            headerScrollController.toolbarTapCandidate = false;
         }
         if (event.getPointerCount() > 0) {
             // Detector coordinates are window-local; remember the window offset
@@ -10460,7 +5597,7 @@ public class ViewerActivity extends Activity {
             editorVelocityTracker.recycle();
             editorVelocityTracker = null;
         }
-        pendingWebAnchorScript = null;
+        documentSession.pendingWebAnchorScript = null;
         pendingRecordAudioAction = null;
         audioPlayer.release();
         if (audioRecorder != null) {
@@ -10479,9 +5616,9 @@ public class ViewerActivity extends Activity {
             draftFile.delete();
             ACTIVE_DRAFTS.remove(draftFile.getAbsolutePath());
         }
-        if (headerAnimator != null) {
-            headerAnimator.cancel();
-            headerAnimator = null;
+        if (headerScrollController.headerAnimator != null) {
+            headerScrollController.headerAnimator.cancel();
+            headerScrollController.headerAnimator = null;
         }
         if (imagePreviewController != null) imagePreviewController.release();
         ObservableWebView activeWebView = webView;
@@ -10500,7 +5637,7 @@ public class ViewerActivity extends Activity {
             session.close();
             PdfPreview.deleteDirectory(dir);
         }
-        for (CachedDocument cached : documentCache.values()) {
+        for (CachedDocument cached : documentSession.documentCache.values()) {
             if (cached == null) continue;
             if (cached.pdfSession != null && cached.pdfSession != session) {
                 PdfPreview.Session cachedSession = cached.pdfSession;
@@ -10519,7 +5656,7 @@ public class ViewerActivity extends Activity {
                 cached.webView.destroy();
             }
         }
-        documentCache.clear();
+        documentSession.documentCache.clear();
         synchronized (epubResourceRoots) {
             for (File root : new ArrayList<>(epubResourceRoots)) {
                 EpubParser.deleteDirectory(root);

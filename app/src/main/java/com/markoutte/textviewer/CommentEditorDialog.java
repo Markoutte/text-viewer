@@ -163,7 +163,7 @@ final class CommentEditorDialog {
         activity.cancelPendingToolbarTapToggle();
         activity.audioPlayer.stop();
         final DocumentComment editingComment =
-                editIndex >= 0 && editIndex < activity.comments.size() ? activity.comments.get(editIndex) : null;
+                editIndex >= 0 && editIndex < activity.commentController.comments.size() ? activity.commentController.comments.get(editIndex) : null;
         final List<CommentAudio> originalAudios = new ArrayList<>();
         if (editingComment != null && editingComment.audios != null) {
             for (CommentAudio audio : editingComment.audios) {
@@ -237,12 +237,12 @@ final class CommentEditorDialog {
                 created.createdAt = System.currentTimeMillis();
                 created.updatedAt = created.createdAt;
             }
-            activity.comments.add(created);
-            Collections.sort(activity.comments, (left, right) ->
+            activity.commentController.comments.add(created);
+            Collections.sort(activity.commentController.comments, (left, right) ->
                     Integer.compare(left.start, right.start));
             targetComment[0] = created;
             editorState.commentId = created.id;
-            activity.updateCommentAnchorContextFromText(created, start, end);
+            activity.commentController.updateCommentAnchorContextFromText(created, start, end);
             if (created.id > 0 && !workingAudios.isEmpty()) {
                 CommentStore.syncCommentAudio(activity, created.id, null, workingAudios);
             }
@@ -1105,7 +1105,7 @@ final class CommentEditorDialog {
                 DocumentComment target = targetComment[0];
                 targetComment[0] = null;
                 if (target != null) {
-                    int index = activity.comments.indexOf(target);
+                    int index = activity.commentController.comments.indexOf(target);
                     if (index >= 0) activity.deleteCommentAt(index);
                 }
             } else if (targetComment[0] != null) {
