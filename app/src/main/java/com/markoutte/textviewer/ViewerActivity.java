@@ -6968,6 +6968,17 @@ public class ViewerActivity extends Activity {
         return created;
     }
 
+    private int commentAudioListLimit(View content, View handle, View header,
+                                      int headerTopMargin, int inputMinHeight,
+                                      int preferredMax) {
+        if (content == null || content.getHeight() <= 0) return preferredMax;
+        int fixed = content.getPaddingTop() + content.getPaddingBottom()
+                + handle.getHeight() + header.getHeight() + headerTopMargin
+                + inputMinHeight;
+        int available = content.getHeight() - fixed;
+        return Math.max(0, Math.min(preferredMax, available));
+    }
+
     private void showCommentEditorDialog(final int editIndex, final int start, final int end,
                                          final String quote, final int occurrence,
                                          final String existing, final int anchorPage,
@@ -7066,8 +7077,8 @@ public class ViewerActivity extends Activity {
         SwipeDownDismissLayout content = new SwipeDownDismissLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(6), dp(20), dp(16));
-        content.setClipChildren(false);
-        content.setClipToPadding(false);
+        content.setClipChildren(true);
+        content.setClipToPadding(true);
         content.setBackgroundResource(R.drawable.dialog_background);
         content.setElevation(dp(10));
         content.setLayoutParams(new ViewGroup.LayoutParams(
@@ -7175,8 +7186,10 @@ public class ViewerActivity extends Activity {
             input.setSelection(input.getText().length());
         }
         applyMarkdownHighlight.run();
+        final int inputMinHeight = dp(96);
+        input.setMinimumHeight(inputMinHeight);
         content.addView(input, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT, inputMinHeight, 1f));
 
         final Handler audioHandler = new Handler(Looper.getMainLooper());
 
@@ -7253,6 +7266,9 @@ public class ViewerActivity extends Activity {
         final ScrollView audioScroll = new ScrollView(this);
         audioScroll.setVisibility(View.GONE);
         audioScroll.setVerticalScrollBarEnabled(true);
+        audioScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        audioScroll.setClipChildren(true);
+        audioScroll.setClipToPadding(true);
         audioScroll.setBackgroundColor(color(R.color.surface));
         final LinearLayout audioList = new LinearLayout(this);
         audioList.setOrientation(LinearLayout.VERTICAL);
@@ -7261,6 +7277,26 @@ public class ViewerActivity extends Activity {
         audioScroll.addView(audioList, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+        audioScroll.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                if (v.getParent() != null) {
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                AppLog.log("COMMENT_EDITOR", "audio touch down rawY="
+                        + Math.round(event.getRawY()) + " scrollY="
+                        + audioScroll.getScrollY() + " contentTy="
+                        + Math.round(content.getTranslationY()));
+            } else if (action == android.view.MotionEvent.ACTION_UP
+                    || action == android.view.MotionEvent.ACTION_CANCEL) {
+                AppLog.log("COMMENT_EDITOR", "audio touch "
+                        + (action == android.view.MotionEvent.ACTION_UP ? "up" : "cancel")
+                        + " rawY=" + Math.round(event.getRawY()) + " scrollY="
+                        + audioScroll.getScrollY() + " contentTy="
+                        + Math.round(content.getTranslationY()));
+            }
+            return false;
+        });
         final LinearLayout.LayoutParams audioScrollParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0);
         content.addView(audioScroll, audioScrollParams);
@@ -7272,7 +7308,7 @@ public class ViewerActivity extends Activity {
         final boolean[] listExpanded = {false};
         final ValueAnimator[] listAnimator = {null};
         final int[] listCurrentHeight = {0};
-        final int cardHeight = dp(56);
+        final int cardHeight = dp(42);
         final int cardGap = dp(8);
         final int maxListHeight = Math.max(dp(88),
                 Math.min(dp(220), Math.round(
@@ -7482,9 +7518,18 @@ public class ViewerActivity extends Activity {
         };
         updateListHeightRef[0] = () -> {
             if (!listExpanded[0]) return;
-            int desired = workingAudios.isEmpty() ? dp(56)
+            int preferred = workingAudios.isEmpty() ? dp(56)
                     : Math.min(maxListHeight,
                     workingAudios.size() * (cardHeight + cardGap) + dp(8));
+            int limit = commentAudioListLimit(content, handleArea, audioHeaderRow,
+                    audioHeaderParams.topMargin, inputMinHeight, maxListHeight);
+            int desired = Math.min(preferred, limit);
+            AppLog.log("COMMENT_EDITOR", "list height update items="
+                    + workingAudios.size() + " desired=" + desired
+                    + " preferred=" + preferred + " limit=" + limit
+                    + " current=" + audioScrollParams.height
+                    + " input=" + input.getWidth() + "x" + input.getHeight()
+                    + " content=" + content.getWidth() + "x" + content.getHeight());
             if (listAnimator[0] != null) listAnimator[0].cancel();
             listAnimator[0] = animateViewHeight(audioScroll, audioScrollParams,
                     audioScrollParams.height, desired, 200L, null);
@@ -7507,6 +7552,11 @@ public class ViewerActivity extends Activity {
         };
 
         expandButton.setOnClickListener(v -> {
+            AppLog.log("COMMENT_EDITOR", "expand click expanded=" + !listExpanded[0]
+                    + " items=" + workingAudios.size()
+                    + " input=" + input.getWidth() + "x" + input.getHeight()
+                    + " content=" + content.getWidth() + "x" + content.getHeight()
+                    + " maxList=" + maxListHeight + " ime=" + imeBottomInset);
             if (listExpanded[0]) {
                 listExpanded[0] = false;
                 editorState.listExpanded = false;
@@ -7522,9 +7572,19 @@ public class ViewerActivity extends Activity {
                 editorState.listExpanded = true;
                 updateHeaderRef[0].run();
                 rebuildListRef[0].run();
-                int desired = workingAudios.isEmpty() ? dp(56)
+                int preferred = workingAudios.isEmpty() ? dp(56)
                         : Math.min(maxListHeight,
                         workingAudios.size() * (cardHeight + cardGap) + dp(8));
+                int limit = commentAudioListLimit(content, handleArea, audioHeaderRow,
+                        audioHeaderParams.topMargin, inputMinHeight, maxListHeight);
+                int desired = Math.min(preferred, limit);
+                AppLog.log("COMMENT_EDITOR", "expand desired=" + desired
+                        + " preferred=" + preferred + " limit=" + limit
+                        + " content=" + content.getHeight()
+                        + " handle=" + handleArea.getHeight()
+                        + " header=" + audioHeaderRow.getHeight()
+                        + " headerMargin=" + audioHeaderParams.topMargin
+                        + " inputMin=" + inputMinHeight);
                 audioScrollParams.height = 0;
                 audioScroll.setVisibility(View.VISIBLE);
                 audioScroll.setLayoutParams(audioScrollParams);
@@ -7588,6 +7648,11 @@ public class ViewerActivity extends Activity {
                     audioRecorder = recorder;
                     recordingSamples.clear();
                     audioHandler.postDelayed(samplerRef[0], 70L);
+                    AppLog.log("COMMENT_EDITOR", "record start items="
+                            + workingAudios.size() + " expanded=" + listExpanded[0]
+                            + " input=" + input.getWidth() + "x" + input.getHeight()
+                            + " content=" + content.getWidth() + "x" + content.getHeight()
+                            + " ime=" + imeBottomInset);
                 } else {
                     PillNotifications.makeText(ViewerActivity.this,
                             R.string.comment_audio_recording_failed,
@@ -7615,6 +7680,11 @@ public class ViewerActivity extends Activity {
                 workingAudios.add(audio);
                 syncAudios.run();
                 updateHeaderRef[0].run();
+                AppLog.log("COMMENT_EDITOR", "record stop items="
+                        + workingAudios.size() + " expanded=" + listExpanded[0]
+                        + " input=" + input.getWidth() + "x" + input.getHeight()
+                        + " content=" + content.getWidth() + "x" + content.getHeight()
+                        + " ime=" + imeBottomInset);
                 if (listExpanded[0]) {
                     rebuildListRef[0].run();
                     updateListHeightRef[0].run();
@@ -7703,6 +7773,126 @@ public class ViewerActivity extends Activity {
         });
         updateHeaderRef[0].run();
 
+        final Runnable logAudioOverlap = () -> {
+            int[] scrollLoc = new int[2];
+            int[] headerLoc = new int[2];
+            audioScroll.getLocationOnScreen(scrollLoc);
+            audioHeaderRow.getLocationOnScreen(headerLoc);
+            int sw = audioScroll.getWidth();
+            int sh = audioScroll.getHeight();
+            int hw = audioHeaderRow.getWidth();
+            int hh = audioHeaderRow.getHeight();
+            android.graphics.Rect scrollRect = new android.graphics.Rect(
+                    scrollLoc[0], scrollLoc[1], scrollLoc[0] + sw, scrollLoc[1] + sh);
+            android.graphics.Rect headerRect = new android.graphics.Rect(
+                    headerLoc[0], headerLoc[1], headerLoc[0] + hw, headerLoc[1] + hh);
+            boolean overlap = android.graphics.Rect.intersects(scrollRect, headerRect);
+            int overlapHeight = Math.max(0,
+                    Math.min(scrollRect.bottom, headerRect.bottom)
+                            - Math.max(scrollRect.top, headerRect.top));
+            int scrollRange = Math.max(0, audioList.getHeight() - sh);
+            AppLog.log("COMMENT_EDITOR", "audio overlap scrollY="
+                    + audioScroll.getScrollY() + " range=" + scrollRange
+                    + " scroll=" + scrollLoc[0] + "," + scrollLoc[1]
+                    + " " + sw + "x" + sh
+                    + " header=" + headerLoc[0] + "," + headerLoc[1]
+                    + " " + hw + "x" + hh
+                    + " overlap=" + overlap + " overlapH=" + overlapHeight
+                    + " vis=" + audioScroll.getVisibility()
+                    + " expanded=" + listExpanded[0]
+                    + " contentY=" + Math.round(content.getY()) + " contentTy="
+                    + Math.round(content.getTranslationY())
+                    + " contentH=" + content.getHeight()
+                    + " inputH=" + input.getHeight()
+                    + " ime=" + imeBottomInset);
+        };
+
+        final Runnable logEditorMetrics = () -> {
+            View decor = dialog.getWindow() == null ? null
+                    : dialog.getWindow().getDecorView();
+            AppLog.log("COMMENT_EDITOR", "metrics showing=" + dialog.isShowing()
+                    + " content=" + content.getWidth() + "x" + content.getHeight()
+                    + " input=" + input.getWidth() + "x" + input.getHeight()
+                    + " inputMeasured=" + input.getMeasuredWidth() + "x"
+                    + input.getMeasuredHeight() + " inputMin=" + inputMinHeight
+                    + " header=" + audioHeaderRow.getWidth() + "x"
+                    + audioHeaderRow.getHeight()
+                    + " audioScroll=" + audioScroll.getWidth() + "x"
+                    + audioScroll.getHeight() + " vis=" + audioScroll.getVisibility()
+                    + " expanded=" + listExpanded[0]
+                    + " items=" + workingAudios.size()
+                    + " scrollParams=" + audioScrollParams.width + "x"
+                    + audioScrollParams.height
+                    + " list=" + audioList.getWidth() + "x" + audioList.getHeight()
+                    + " decor=" + (decor == null ? "null"
+                    : decor.getWidth() + "x" + decor.getHeight())
+                    + " ime=" + imeBottomInset);
+        };
+        content.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                           oldLeft, oldTop, oldRight, oldBottom) -> {
+            int newHeight = bottom - top;
+            int oldHeight = oldBottom - oldTop;
+            AppLog.log("COMMENT_EDITOR", "content layout "
+                    + (right - left) + "x" + newHeight
+                    + " old=" + (oldRight - oldLeft) + "x"
+                    + oldHeight + " ime=" + imeBottomInset);
+            if (newHeight != oldHeight && listExpanded[0]
+                    && audioScroll.getVisibility() == View.VISIBLE) {
+                int limit = commentAudioListLimit(content, handleArea, audioHeaderRow,
+                        audioHeaderParams.topMargin, inputMinHeight, maxListHeight);
+                if (audioScrollParams.height > limit) {
+                    if (listAnimator[0] != null) {
+                        listAnimator[0].cancel();
+                        listAnimator[0] = null;
+                    }
+                    audioScrollParams.height = limit;
+                    audioScroll.setLayoutParams(audioScrollParams);
+                }
+                input.post(updateListHeightRef[0]);
+            }
+        });
+        input.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                         oldLeft, oldTop, oldRight, oldBottom) -> {
+            AppLog.log("COMMENT_EDITOR", "input layout "
+                    + (right - left) + "x" + (bottom - top)
+                    + " old=" + (oldRight - oldLeft) + "x"
+                    + (oldBottom - oldTop) + " measured="
+                    + input.getMeasuredWidth() + "x" + input.getMeasuredHeight()
+                    + " content=" + content.getHeight() + " ime=" + imeBottomInset);
+        });
+        audioScroll.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                               oldLeft, oldTop, oldRight, oldBottom) -> {
+            AppLog.log("COMMENT_EDITOR", "audio layout "
+                    + (right - left) + "x" + (bottom - top)
+                    + " old=" + (oldRight - oldLeft) + "x"
+                    + (oldBottom - oldTop) + " vis=" + audioScroll.getVisibility()
+                    + " expanded=" + listExpanded[0]
+                    + " input=" + input.getHeight()
+                    + " content=" + content.getHeight()
+                    + " list=" + audioList.getWidth() + "x" + audioList.getHeight()
+                    + " ime=" + imeBottomInset);
+            logAudioOverlap.run();
+        });
+        audioHeaderRow.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                                 oldLeft, oldTop, oldRight, oldBottom) -> {
+            AppLog.log("COMMENT_EDITOR", "header layout "
+                    + (right - left) + "x" + (bottom - top)
+                    + " old=" + (oldRight - oldLeft) + "x"
+                    + (oldBottom - oldTop) + " alpha="
+                    + String.format(java.util.Locale.US, "%.2f", audioHeaderRow.getAlpha())
+                    + " contentTy=" + Math.round(content.getTranslationY()));
+            logAudioOverlap.run();
+        });
+        audioScroll.setOnScrollChangeListener((v, scrollX, scrollY,
+                                               oldScrollX, oldScrollY) -> {
+            AppLog.log("COMMENT_EDITOR", "audio scroll y=" + oldScrollY
+                    + "->" + scrollY + " range="
+                    + Math.max(0, audioList.getHeight() - audioScroll.getHeight())
+                    + " input=" + input.getHeight() + " content="
+                    + content.getHeight() + " ime=" + imeBottomInset);
+            logAudioOverlap.run();
+        });
+
         dialog.setOnDismissListener(d -> {
             textSaveHandler.removeCallbacks(saveTextNow);
             if (!suppressDismissSave[0] && targetComment[0] != null
@@ -7775,6 +7965,10 @@ public class ViewerActivity extends Activity {
         dialog.show();
         ButtonHints.install(dialog);
         prepareCommentEditorAppear(dialog, dialogRoot, content);
+        logEditorMetrics.run();
+        logAudioOverlap.run();
+        content.post(logEditorMetrics);
+        input.postDelayed(logEditorMetrics, 250L);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(

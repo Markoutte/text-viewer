@@ -167,12 +167,37 @@ final class AudioNoteView extends View {
         return playing;
     }
 
+    private boolean isCompact() {
+        return getHeight() > 0 && getHeight() < dp(36f);
+    }
+
+    private float cardPadding() {
+        return isCompact() ? dp(6f) : dp(10f);
+    }
+
+    private float playButtonRadius() {
+        return isCompact() ? dp(9.5f) : dp(15f);
+    }
+
+    private float transcribeWidth() {
+        return isCompact() ? dp(28f) : dp(38f);
+    }
+
+    private float transcribeIconSize() {
+        return isCompact() ? dp(16f) : dp(24f);
+    }
+
+    private float durationTextSizeSp() {
+        return isCompact() ? 10f : 12f;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         float width = getWidth();
         float height = getHeight();
         if (width <= 0 || height <= 0) return;
-        float radius = dp(10f);
+        boolean compact = isCompact();
+        float radius = compact ? dp(7f) : dp(10f);
         cardRect.set(0, 0, width, height);
         canvas.drawRoundRect(cardRect, radius, radius, fillPaint);
         if (progress > 0f) {
@@ -182,28 +207,30 @@ final class AudioNoteView extends View {
             canvas.restore();
         }
 
-        float padding = dp(10f);
-        float buttonRadius = dp(15f);
+        float padding = cardPadding();
+        float buttonRadius = playButtonRadius();
         float buttonCenterX = padding + buttonRadius;
         float centerY = height / 2f;
+        textPaint.setTextSize(sp(durationTextSizeSp()));
         String duration = CommentStore.formatAudioDuration(audio.duration);
         float durationWidth = textPaint.measureText(duration);
-        float waveStart = buttonCenterX + buttonRadius + dp(8f);
-        float transcribeWidth = dp(38f);
+        float waveStart = buttonCenterX + buttonRadius + (compact ? dp(5f) : dp(8f));
+        float transcribeWidth = transcribeWidth();
         float transcribeLeft = width - padding - durationWidth - dp(4f) - transcribeWidth;
         float waveEnd = transcribeLeft - dp(2f);
         if (waveEnd > waveStart + dp(8f)) {
-            float waveHeight = Math.max(dp(14f), height - dp(18f));
-            float waveTop = centerY - waveHeight / 2f;
-            int maxBars = Math.max(4, (int) ((waveEnd - waveStart) / dp(4f)));
+            float waveHeight = compact
+                    ? Math.max(dp(6f), height - dp(8f))
+                    : Math.max(dp(14f), height - dp(18f));
+            int maxBars = Math.max(4, (int) ((waveEnd - waveStart) / dp(compact ? 3f : 4f)));
             int bars = Math.min(waveform.length, maxBars);
             float step = (waveEnd - waveStart) / Math.max(1, bars);
-            float barWidth = Math.max(dp(1.6f), step * 0.58f);
+            float barWidth = Math.max(dp(compact ? 1.2f : 1.6f), step * 0.58f);
             for (int i = 0; i < bars; i++) {
                 int sampleIndex = waveform.length == 1 ? 0
                         : (int) Math.floor(i * (waveform.length - 1f) / Math.max(1, bars - 1));
                 float value = waveform[sampleIndex];
-                float barHeight = Math.max(dp(3f), value * waveHeight);
+                float barHeight = Math.max(dp(compact ? 2f : 3f), value * waveHeight);
                 float x = waveStart + i * step + (step - barWidth) / 2f;
                 canvas.drawRoundRect(x, centerY - barHeight / 2f,
                         x + barWidth, centerY + barHeight / 2f,
@@ -214,9 +241,9 @@ final class AudioNoteView extends View {
         // Play / pause button
         canvas.drawCircle(buttonCenterX, centerY, buttonRadius, buttonPaint);
         if (playing) {
-            float barW = dp(4f);
-            float barH = dp(13f);
-            float gap = dp(4.5f);
+            float barW = dp(compact ? 3f : 4f);
+            float barH = dp(compact ? 9f : 13f);
+            float gap = dp(compact ? 3f : 4.5f);
             canvas.drawRoundRect(buttonCenterX - gap / 2f - barW, centerY - barH / 2f,
                     buttonCenterX - gap / 2f, centerY + barH / 2f,
                     dp(1f), dp(1f), iconPaint);
@@ -225,7 +252,7 @@ final class AudioNoteView extends View {
                     dp(1f), dp(1f), iconPaint);
         } else {
             Path triangle = new Path();
-            float size = dp(13.5f);
+            float size = dp(compact ? 9f : 13.5f);
             float left = buttonCenterX - size * 0.32f;
             triangle.moveTo(left, centerY - size / 2f);
             triangle.lineTo(left + size * 0.85f, centerY);
@@ -234,7 +261,7 @@ final class AudioNoteView extends View {
             canvas.drawPath(triangle, iconPaint);
         }
 
-        float iconSize = dp(24f);
+        float iconSize = transcribeIconSize();
         float iconCenterX = transcribeLeft + transcribeWidth / 2f;
         if (transcribeIcon != null) {
             int left = Math.round(iconCenterX - iconSize / 2f);
@@ -246,7 +273,7 @@ final class AudioNoteView extends View {
             float lineLeft = iconCenterX - iconSize * 0.35f;
             float lineRight = iconCenterX + iconSize * 0.35f;
             for (int i = -1; i <= 1; i++) {
-                float y = centerY + i * dp(5f);
+                float y = centerY + i * (compact ? dp(3.5f) : dp(5f));
                 canvas.drawRect(lineLeft, y - dp(1f), lineRight, y + dp(1f), wavePaint);
             }
         }
@@ -257,26 +284,28 @@ final class AudioNoteView extends View {
     }
 
     private boolean isPlayButtonTap(float x, float y) {
-        float padding = dp(10f);
-        float buttonRadius = dp(15f);
+        float padding = cardPadding();
+        float buttonRadius = playButtonRadius();
         float cx = padding + buttonRadius;
         float cy = getHeight() / 2f;
-        float hit = buttonRadius + dp(8f);
+        float hit = buttonRadius + (isCompact() ? dp(4f) : dp(8f));
         return Math.hypot(x - cx, y - cy) <= hit;
     }
 
     private float getTranscribeLeft() {
+        textPaint.setTextSize(sp(durationTextSizeSp()));
         String duration = CommentStore.formatAudioDuration(audio.duration);
         float durationWidth = textPaint.measureText(duration);
-        return getWidth() - dp(10f) - durationWidth - dp(4f) - dp(38f);
+        return getWidth() - cardPadding() - durationWidth - dp(4f) - transcribeWidth();
     }
 
     private boolean isTranscribeTap(float x, float y) {
         float left = getTranscribeLeft();
-        float right = left + dp(38f);
+        float right = left + transcribeWidth();
         float centerY = getHeight() / 2f;
+        float halfHeight = isCompact() ? getHeight() / 2f : dp(20f);
         return x >= left && x <= right
-                && y >= centerY - dp(20f) && y <= centerY + dp(20f);
+                && y >= centerY - halfHeight && y <= centerY + halfHeight;
     }
 
     private void handleTap(float x, float y) {
@@ -288,9 +317,9 @@ final class AudioNoteView extends View {
             listener.onTranscribe(audio, this);
             return;
         }
-        float padding = dp(10f);
-        float buttonRadius = dp(15f);
-        float waveStart = padding + buttonRadius * 2f + dp(8f);
+        float padding = cardPadding();
+        float buttonRadius = playButtonRadius();
+        float waveStart = padding + buttonRadius * 2f + (isCompact() ? dp(5f) : dp(8f));
         float waveEnd = getTranscribeLeft() - dp(2f);
         if (waveEnd > waveStart && x >= waveStart && x <= waveEnd) {
             float fraction = (x - waveStart) / (waveEnd - waveStart);
