@@ -8442,7 +8442,7 @@ public class ViewerActivity extends Activity {
                 canUndoNow ? 1f : 0.35f, animateBubbleIcons);
         updateBubbleIcon(redoButton, canRedoNow, canRedoNow && !saving && !loading,
                 canRedoNow ? 1f : 0.35f, animateBubbleIcons);
-        editor.setEnabled(!saving && !loading);
+        editor.setEnabled(!loading);
         if (webView != null) {
             webView.setSelectionCommentsEnabled(canCommentInPreview());
             webView.setSelectionEditEnabled(canCommentInPreview() && !comments.isEmpty());
