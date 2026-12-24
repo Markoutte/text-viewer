@@ -284,6 +284,9 @@
     <string name="note_saved">已保存</string>
     <string name="note_bold">粗体</string>
     <string name="note_italic">斜体</string>
+    <string name="note_text_color">文字颜色</string>
+    <string name="note_background_color">文字背景颜色</string>
+    <string name="note_color_default">默认</string>
     <string name="note_heading_level">标题级别 H%1$d</string>
     <string name="note_paragraph">正文</string>
     <string name="note_heading1">标题 1</string>

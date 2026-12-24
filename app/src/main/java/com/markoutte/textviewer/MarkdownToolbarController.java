@@ -13,6 +13,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import java.util.Locale;
 
 /** Markdown formatting toolbar and source-editing operations. */
 final class MarkdownToolbarController {
@@ -67,6 +68,11 @@ final class MarkdownToolbarController {
                 () -> applyInline("**"));
         addFormatButton(bar, R.drawable.ic_format_italic, R.string.note_italic,
                 () -> applyInline("*"));
+        addFormatButton(bar, R.drawable.ic_format_text_color, R.string.note_text_color,
+                () -> showColorDialog(R.string.note_text_color, "color"));
+        addFormatButton(bar, R.drawable.ic_format_background_color,
+                R.string.note_background_color,
+                () -> showColorDialog(R.string.note_background_color, "background-color"));
         addHeadingControl(bar);
         addFormatButton(bar, R.drawable.ic_format_bullet_list,
                 R.string.note_bullet_list, () -> applyLineStyle("bullet"));
@@ -219,6 +225,40 @@ final class MarkdownToolbarController {
         int[] selection = selection(text);
         applyEdit(MarkdownSourceFormatter.table(
                 text.toString(), selection[0], selection[1]));
+    }
+
+    private void showColorDialog(int titleRes, String property) {
+        if (!canFormat()) return;
+        final int[] savedSelection = selection(host.editor().getText());
+        ColorPaletteView palette = new ColorPaletteView(activity);
+        FrameLayout wrapper = new FrameLayout(activity);
+        int padding = host.dp(16);
+        wrapper.setPadding(padding, padding, padding, padding);
+        int size = host.dp(220);
+        wrapper.addView(palette, new FrameLayout.LayoutParams(size, size));
+        final AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle(titleRes)
+                .setView(wrapper)
+                .setNeutralButton(R.string.note_color_default,
+                        (ignored, which) -> applyColor(savedSelection, property, null))
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        palette.setOnColorSelectedListener(color -> {
+            dialog.dismiss();
+            applyColor(savedSelection, property, cssColor(color));
+        });
+        dialog.show();
+    }
+
+    private void applyColor(int[] savedSelection, String property, String color) {
+        if (!canFormat()) return;
+        Editable text = host.editor().getText();
+        applyEdit(MarkdownSourceFormatter.inlineStyle(
+                text.toString(), savedSelection[0], savedSelection[1], property, color));
+    }
+
+    private static String cssColor(int color) {
+        return String.format(Locale.US, "#%06X", color & 0xFFFFFF);
     }
 
     private void showLinkDialog() {

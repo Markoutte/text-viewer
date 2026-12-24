@@ -284,6 +284,9 @@
     <string name="note_saved">Сохранено</string>
     <string name="note_bold">Жирный</string>
     <string name="note_italic">Курсив</string>
+    <string name="note_text_color">Цвет текста</string>
+    <string name="note_background_color">Цвет фона текста</string>
+    <string name="note_color_default">По умолчанию</string>
     <string name="note_heading_level">Уровень заголовка H%1$d</string>
     <string name="note_paragraph">Обычный текст</string>
     <string name="note_heading1">Заголовок 1</string>

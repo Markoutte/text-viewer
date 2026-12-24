@@ -284,6 +284,9 @@
     <string name="note_saved">Saved</string>
     <string name="note_bold">Bold</string>
     <string name="note_italic">Italic</string>
+    <string name="note_text_color">Text color</string>
+    <string name="note_background_color">Text background color</string>
+    <string name="note_color_default">Default</string>
     <string name="note_heading_level">Heading level H%1$d</string>
     <string name="note_paragraph">Paragraph</string>
     <string name="note_heading1">Heading 1</string>

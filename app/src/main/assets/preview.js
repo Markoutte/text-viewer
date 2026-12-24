@@ -34,6 +34,27 @@
             .replace(/'/g, '&#39;');
     }
 
+    var SAFE_COLOR_STYLE_VALUE = /^(?:#[0-9a-f]{3,8}|(?:rgb|rgba|hsl|hsla)\(\s*[0-9a-z.%,\s/+-]+\s*\)|(?!expression$|url$|var$)[a-z]{3,20})$/i;
+
+    function sanitizeColorStyle(value) {
+        if (!value) return '';
+        var parts = String(value).split(';');
+        var kept = [];
+        for (var i = 0; i < parts.length; i++) {
+            var part = parts[i].trim();
+            if (!part) continue;
+            var colon = part.indexOf(':');
+            if (colon <= 0) continue;
+            var name = part.slice(0, colon).trim().toLowerCase();
+            var val = part.slice(colon + 1).trim();
+            if ((name === 'color' || name === 'background-color')
+                    && SAFE_COLOR_STYLE_VALUE.test(val)) {
+                kept.push(name + ':' + val);
+            }
+        }
+        return kept.join(';');
+    }
+
     /* ---------------------------------------------------------------- *
      * Math extraction (before Markdown parsing)
      * ---------------------------------------------------------------- */
@@ -284,9 +305,19 @@
     }
 
     // Raw HTML in the document is allowed only after DOMPurify has removed
-    // scripts, event handlers, forms, styles and unsafe URLs.
+    // scripts, event handlers, forms, unsafe styles and URLs.
     DOMPurify.addHook('uponSanitizeAttribute', function (node, data) {
-        if (node.nodeName === 'IMG' && data.attrName === 'src'
+        var attrName = String(data.attrName || '').toLowerCase();
+        if (attrName === 'style') {
+            var safeStyle = sanitizeColorStyle(data.attrValue);
+            if (safeStyle) {
+                data.attrValue = safeStyle;
+            } else {
+                data.keepAttr = false;
+            }
+            return;
+        }
+        if (node.nodeName === 'IMG' && attrName === 'src'
                 && !EMBEDDED_IMAGE.test(data.attrValue)) {
             if (allowExternal && EXTERNAL_URL.test(data.attrValue)) {
                 return;
@@ -298,8 +329,7 @@
     var clean = DOMPurify.sanitize(html, {
         USE_PROFILES: { html: true },
         FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'iframe',
-            'object', 'embed', 'link', 'meta', 'base', 'svg', 'math'],
-        FORBID_ATTR: ['style']
+            'object', 'embed', 'link', 'meta', 'base', 'svg', 'math']
     });
     content.innerHTML = clean;
 

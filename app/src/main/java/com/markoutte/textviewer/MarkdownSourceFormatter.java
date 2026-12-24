@@ -1,5 +1,8 @@
 package com.markoutte.textviewer;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -59,6 +62,8 @@ final class MarkdownSourceFormatter {
     private static final Pattern HEADING_PREFIX = Pattern.compile("^#{1,6}(?:[ \\t]+|$)");
     private static final Pattern HEADING_AT_LINE = Pattern.compile(
             "^[ \\t]{0,3}(#{1,6})(?:[ \\t]|$)");
+    private static final Pattern STYLE_ATTRIBUTE = Pattern.compile(
+            "(?i)\\bstyle\\s*=\\s*\"([^\"]*)\"");
     private static final Pattern EDITOR_TASK_LINE = Pattern.compile(
             "^([ \\t]*(?:>[ \\t]*)*(?:[-+*]|\\d+[.)])[ \\t]+\\[)"
                     + "([ xX])(\\])([ \\t]?)");
@@ -272,6 +277,101 @@ final class MarkdownSourceFormatter {
         String replacement = "[" + label + "](" + cleanUrl + ")";
         int caret = start + replacement.length();
         return new Edit(start, end, replacement, caret, caret);
+    }
+
+    static Edit inlineStyle(String source, int selectionStart, int selectionEnd,
+                            String property, String color) {
+        if (source == null) source = "";
+        if (!"color".equals(property) && !"background-color".equals(property)) return null;
+        String cssColor = color == null ? null : color.trim();
+        if (cssColor != null && cssColor.isEmpty()) cssColor = null;
+        if (cssColor != null && !cssColor.matches("#[0-9A-Fa-f]{6}")) return null;
+        int length = source.length();
+        int start = clamp(selectionStart, 0, length);
+        int end = clamp(selectionEnd, 0, length);
+        if (start > end) {
+            int swap = start;
+            start = end;
+            end = swap;
+        }
+        int openStart = -1;
+        int closeEnd = -1;
+        if (start > 0 && end < length) {
+            int candidate = source.lastIndexOf("<span", start - 1);
+            if (candidate >= 0) {
+                int tagEnd = source.indexOf('>', candidate);
+                if (tagEnd == start - 1) {
+                    String tag = source.substring(candidate, start);
+                    String lower = tag.toLowerCase(Locale.ROOT);
+                    if (lower.startsWith("<span") && (lower.length() == 5
+                            || Character.isWhitespace(lower.charAt(5)))) {
+                        if (source.regionMatches(true, end, "</span>", 0, 7)) {
+                            openStart = candidate;
+                            closeEnd = end + 7;
+                        }
+                    }
+                }
+            }
+        }
+        if (openStart >= 0) {
+            String open = source.substring(openStart, start);
+            String inner = source.substring(start, end);
+            Matcher styleMatcher = STYLE_ATTRIBUTE.matcher(open);
+            boolean hasStyle = styleMatcher.find();
+            String style = hasStyle ? styleMatcher.group(1) : "";
+            String updated = updateStyle(style, property, cssColor);
+            if (updated.isEmpty()) {
+                return new Edit(openStart, closeEnd, inner,
+                        openStart, openStart + inner.length());
+            }
+            String newOpen;
+            if (hasStyle) {
+                newOpen = open.substring(0, styleMatcher.start(1)) + updated
+                        + open.substring(styleMatcher.end(1));
+            } else {
+                int insertAt = open.length() - 1;
+                newOpen = open.substring(0, insertAt) + " style=\"" + updated + "\""
+                        + open.substring(insertAt);
+            }
+            if (newOpen.equals(open)) {
+                return new Edit(openStart, closeEnd, source.substring(openStart, closeEnd),
+                        start, end);
+            }
+            String replacement = newOpen + inner + "</span>";
+            int innerStart = openStart + newOpen.length();
+            return new Edit(openStart, closeEnd, replacement,
+                    innerStart, innerStart + inner.length());
+        }
+        if (cssColor == null) return null;
+        String open = "<span style=\"" + property + ":" + cssColor + "\">";
+        String selected = source.substring(start, end);
+        String replacement = open + selected + "</span>";
+        int innerStart = start + open.length();
+        return new Edit(start, end, replacement, innerStart, innerStart + selected.length());
+    }
+
+    private static String updateStyle(String style, String property, String color) {
+        List<String> kept = new ArrayList<>();
+        boolean replaced = false;
+        if (style != null) {
+            for (String part : style.split(";")) {
+                String trimmed = part.trim();
+                if (trimmed.isEmpty()) continue;
+                int colon = trimmed.indexOf(':');
+                String name = colon >= 0
+                        ? trimmed.substring(0, colon).trim().toLowerCase(Locale.ROOT) : "";
+                if (property.equals(name)) {
+                    if (color != null && !replaced) {
+                        kept.add(property + ":" + color);
+                        replaced = true;
+                    }
+                    continue;
+                }
+                kept.add(trimmed);
+            }
+        }
+        if (color != null && !replaced) kept.add(property + ":" + color);
+        return String.join(";", kept);
     }
 
     /** Handles Enter inside a Markdown task-list item in the source editor. */
