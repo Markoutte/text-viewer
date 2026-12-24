@@ -46,6 +46,8 @@ public class NoteEditorActivity extends Activity {
     private boolean finishing;
     private boolean destroyed;
     private boolean autoFocusEditor;
+    private boolean lastCanUndo;
+    private boolean lastCanRedo;
 
     private final Runnable saveRunnable = new Runnable() {
         @Override
@@ -56,6 +58,7 @@ public class NoteEditorActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        AppLog.init(getApplicationContext());
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
         String path = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_NOTE_PATH);
@@ -82,6 +85,9 @@ public class NoteEditorActivity extends Activity {
         webView = findViewById(R.id.note_web);
         buildFormatBar(findViewById(R.id.note_format_bar));
         pendingMarkdown = NoteStore.read(noteFile);
+        AppLog.log("NOTE", "open path=" + noteFile.getName()
+                + " len=" + (pendingMarkdown == null ? 0 : pendingMarkdown.length())
+                + " new=" + autoFocusEditor);
         setupWebView();
         String html = PreviewHtml.noteEditor(pendingMarkdown, ThemeUtil.isNight(this),
                 getString(R.string.note_placeholder));
@@ -114,7 +120,15 @@ public class NoteEditorActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (destroyed || view != webView) return;
+                AppLog.log("NOTE", "pageFinished path=" + (noteFile == null ? "" : noteFile.getName()));
                 if (autoFocusEditor) focusEditor(view);
+            }
+
+            @Override
+            public void onReceivedError(WebView view, int errorCode,
+                                        String description, String failingUrl) {
+                AppLog.log("NOTE", "pageError code=" + errorCode
+                        + " description=" + description + " url=" + failingUrl);
             }
         });
     }
@@ -243,6 +257,8 @@ public class NoteEditorActivity extends Activity {
 
     private void applyColor(String property, String color) {
         if (webView == null) return;
+        AppLog.log("NOTE", "color apply property=" + property
+                + " color=" + (color == null ? "default" : color));
         runJs("window.noteSetColor && window.noteSetColor("
                 + JSONObject.quote(property) + ","
                 + (color == null ? "null" : JSONObject.quote(color)) + ")");
@@ -250,6 +266,7 @@ public class NoteEditorActivity extends Activity {
 
     private void onFormatClicked(String command) {
         if (webView == null) return;
+        AppLog.log("NOTE", "format click command=" + command);
         if ("link".equals(command)) {
             showLinkDialog();
             return;
@@ -289,6 +306,11 @@ public class NoteEditorActivity extends Activity {
     }
 
     private void updateHistoryButtons(boolean canUndo, boolean canRedo) {
+        if (canUndo != lastCanUndo || canRedo != lastCanRedo) {
+            lastCanUndo = canUndo;
+            lastCanRedo = canRedo;
+            AppLog.log("NOTE", "history canUndo=" + canUndo + " canRedo=" + canRedo);
+        }
         if (undoButton != null) {
             undoButton.setEnabled(canUndo);
             undoButton.setAlpha(canUndo ? 1f : 0.35f);
@@ -313,6 +335,8 @@ public class NoteEditorActivity extends Activity {
     private void persistMarkdown(String markdown) {
         if (noteFile == null) return;
         pendingMarkdown = markdown == null ? "" : markdown;
+        AppLog.log("NOTE", "save len=" + pendingMarkdown.length()
+                + " path=" + noteFile.getName());
         NoteStore.write(noteFile, pendingMarkdown);
         pendingDirty = false;
     }
@@ -386,6 +410,7 @@ public class NoteEditorActivity extends Activity {
 
     @Override
     protected void onPause() {
+        AppLog.log("NOTE", "onPause dirty=" + pendingDirty);
         if (webView != null) {
             webView.evaluateJavascript("window.noteFlush && window.noteFlush()", null);
         }
@@ -413,6 +438,12 @@ public class NoteEditorActivity extends Activity {
     }
 
     private final class NoteBridge {
+        @JavascriptInterface
+        public void logEvent(final String name, final String detail) {
+            AppLog.log("NOTEJS/" + (name == null || name.isEmpty() ? "event" : name),
+                    detail == null ? "" : detail);
+        }
+
         @JavascriptInterface
         public void onContentChanged(final String markdown) {
             runOnUiThread(() -> {
