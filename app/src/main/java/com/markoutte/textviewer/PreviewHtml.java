@@ -29,7 +29,7 @@ final class PreviewHtml {
         head(html, dark, "mode-note");
         html.append("<style>")
                 .append("html[data-theme=\"dark\"]{--bg:#121212;}")
-                .append("body.mode-note{padding:12px 18px 96px;}")
+                .append("body.mode-note{padding:24px 18px 96px 30px;}")
                 .append("#note-content{min-height:78vh;outline:none;"
                         + "caret-color:var(--link);-webkit-user-select:text;user-select:text;}")
                 .append("#note-content:empty:before{content:attr(data-placeholder);"
@@ -43,25 +43,35 @@ final class PreviewHtml {
                 .append("#note-content table{display:table;width:100%;table-layout:fixed;"
                         + "border-collapse:collapse;margin:8px 0;}")
                 .append("#note-content th,#note-content td{border:1px solid var(--border);"
-                        + "padding:6px 8px;min-width:40px;vertical-align:top;"
+                        + "padding:8px 12px;height:40px;min-width:40px;vertical-align:top;"
                         + "overflow-wrap:anywhere;word-break:break-word;}")
                 .append("#note-content th{background:var(--table-head);font-weight:600;"
                         + "text-align:left;}")
                 .append("#note-content th.note-table-active,#note-content td.note-table-active{"
                         + "outline:2px solid var(--link);outline-offset:-2px;}")
-                .append("#note-table-toolbar{position:fixed;left:50%;bottom:12px;"
-                        + "transform:translateX(-50%);display:none;align-items:center;"
-                        + "gap:2px;max-width:calc(100vw - 16px);padding:4px;"
-                        + "border-radius:24px;background:var(--code-bg);"
+                .append(".note-table-handle{position:absolute;display:none;align-items:center;"
+                        + "justify-content:center;gap:6px;padding:4px;border:1px solid var(--border);"
+                        + "border-radius:10px;background:var(--code-bg);color:var(--text);"
+                        + "box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:pointer;z-index:1000;"
+                        + "-webkit-tap-highlight-color:transparent;touch-action:manipulation;}")
+                .append(".note-table-handle.visible{display:flex;}")
+                .append(".note-table-handle.row{flex-direction:column;width:16px;height:36px;}")
+                .append(".note-table-handle.col{flex-direction:row;width:36px;height:16px;}")
+                .append(".note-table-handle:active{background:rgba(127,127,127,.25);}")
+                .append(".note-table-dot{display:block;width:4px;height:4px;border-radius:50%;"
+                        + "background:var(--muted);flex:0 0 auto;}")
+                .append(".note-table-menu{position:fixed;display:none;min-width:178px;padding:4px;"
+                        + "border-radius:12px;background:var(--code-bg);"
                         + "border:1px solid var(--border);box-shadow:0 4px 18px rgba(0,0,0,.28);"
-                        + "z-index:1000;overflow-x:auto;}")
-                .append("#note-table-toolbar.visible{display:flex;}")
-                .append("#note-table-toolbar button{flex:0 0 auto;border:0;background:transparent;"
-                        + "color:var(--text);font-family:inherit;font-size:11px;font-weight:600;"
-                        + "padding:8px 9px;border-radius:18px;white-space:nowrap;cursor:pointer;}")
-                .append("#note-table-toolbar button:active{background:rgba(127,127,127,.25);}")
-                .append("#note-table-toolbar button:disabled{opacity:.35;}")
-                .append("#note-table-toolbar button.danger{color:#e53935;}")
+                        + "z-index:1001;}")
+                .append(".note-table-menu.visible{display:block;}")
+                .append(".note-table-menu button{display:block;width:100%;border:0;background:transparent;"
+                        + "color:var(--text);font-family:inherit;font-size:12px;font-weight:600;"
+                        + "text-align:left;padding:9px 12px;border-radius:8px;white-space:nowrap;"
+                        + "cursor:pointer;touch-action:manipulation;"
+                        + "-webkit-tap-highlight-color:transparent;}")
+                .append(".note-table-menu button:active{background:rgba(127,127,127,.25);}")
+                .append(".note-table-menu button.danger{color:#e53935;}")
                 .append("#note-content pre{position:relative;padding-right:44px;"
                         + "white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;}")
                 .append("#note-content pre code{white-space:pre-wrap;"

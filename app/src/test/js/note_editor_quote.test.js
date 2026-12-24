@@ -40,19 +40,102 @@ function createEditor(breakMode = 'same') {
             this.nodeName = String(tag).toUpperCase();
             this.attributes = {};
             this.listeners = {};
+            this.style = {};
+            this.offsetWidth = 0;
+            this.offsetHeight = 0;
+            this._rect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
         }
         setAttribute(name, value) { this.attributes[name] = String(value); }
         getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; }
         hasAttribute(name) { return name in this.attributes; }
         removeAttribute(name) { delete this.attributes[name]; }
+        get id() { return this.attributes.id || ''; }
+        set id(value) { this.attributes.id = String(value); }
+        get type() { return this.attributes.type || ''; }
+        set type(value) { this.attributes.type = String(value); }
+        get title() { return this.attributes.title || ''; }
+        set title(value) { this.attributes.title = String(value); }
         get className() { return this.attributes.class || ''; }
         set className(value) { this.attributes.class = value; }
         get classList() {
             const self = this;
+            const list = () => String(self.attributes.class || '')
+                    .split(/\s+/).filter(Boolean);
             return {
-                add() {}, remove() {}, contains() { return false; }
+                add(...names) {
+                    const current = list();
+                    for (const name of names) {
+                        if (!current.includes(name)) current.push(name);
+                    }
+                    self.attributes.class = current.join(' ');
+                },
+                remove(...names) {
+                    self.attributes.class = list()
+                            .filter(name => !names.includes(name)).join(' ');
+                },
+                contains(name) { return list().includes(name); }
             };
         }
+        matches(selector) {
+            return String(selector).split(',').some(part => {
+                let rest = part.trim();
+                if (!rest) return false;
+                const tag = rest.match(/^([a-zA-Z][\w-]*)/);
+                if (tag) {
+                    if (this.nodeName.toLowerCase() !== tag[1].toLowerCase()) return false;
+                    rest = rest.slice(tag[0].length);
+                }
+                let match;
+                while ((match = rest.match(/^#([\w-]+)/))) {
+                    if (this.id !== match[1]) return false;
+                    rest = rest.slice(match[0].length);
+                }
+                while ((match = rest.match(/^\.([\w-]+)/))) {
+                    if (!this.classList.contains(match[1])) return false;
+                    rest = rest.slice(match[0].length);
+                }
+                while ((match = rest.match(/^\[([\w-]+)(?:=["']?([^\]"']+)["']?)?\]/))) {
+                    if (match[2] === undefined) {
+                        if (!this.hasAttribute(match[1])) return false;
+                    } else if (this.getAttribute(match[1]) !== match[2]) {
+                        return false;
+                    }
+                    rest = rest.slice(match[0].length);
+                }
+                return rest === '';
+            });
+        }
+        get rows() {
+            if (this.nodeName !== 'TABLE') return [];
+            const result = [];
+            for (const child of this.childNodes) {
+                if (child.nodeType !== 1) continue;
+                if (child.nodeName === 'TR') result.push(child);
+                else if (child.nodeName === 'THEAD' || child.nodeName === 'TBODY'
+                        || child.nodeName === 'TFOOT') {
+                    for (const row of child.childNodes) {
+                        if (row.nodeType === 1 && row.nodeName === 'TR') result.push(row);
+                    }
+                }
+            }
+            return result;
+        }
+        get tBodies() {
+            if (this.nodeName !== 'TABLE') return [];
+            return this.childNodes.filter(child => child.nodeType === 1
+                    && child.nodeName === 'TBODY');
+        }
+        get cells() {
+            if (this.nodeName !== 'TR') return [];
+            return this.childNodes.filter(child => child.nodeType === 1
+                    && (child.nodeName === 'TD' || child.nodeName === 'TH'));
+        }
+        get cellIndex() {
+            const row = this.parentNode;
+            if (!row || row.nodeName !== 'TR') return -1;
+            return row.cells.indexOf(this);
+        }
+        getBoundingClientRect() { return this._rect; }
         appendChild(child) { return this.insertBefore(child, null); }
         insertBefore(child, ref) {
             if (child.parentNode) child.parentNode.removeChild(child);
@@ -77,7 +160,10 @@ function createEditor(breakMode = 'same') {
             if (value) this.appendChild(new TextNode(String(value)));
         }
         get innerHTML() { return this._innerHTML || ''; }
-        set innerHTML(value) { this._innerHTML = String(value); }
+        set innerHTML(value) {
+            this._innerHTML = String(value);
+            if (!this._innerHTML) this.childNodes = [];
+        }
         get firstChild() { return this.childNodes[0] || null; }
         get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
         get nextSibling() {
@@ -101,14 +187,23 @@ function createEditor(breakMode = 'same') {
             (this.listeners[name] = this.listeners[name] || []).push(callback);
         }
         focus() {}
-        closest() { return null; }
-        querySelector() { return null; }
+        closest(selector) {
+            let current = this;
+            while (current && current.nodeType === 1) {
+                if (current.matches(selector)) return current;
+                current = current.parentNode;
+            }
+            return null;
+        }
+        querySelector(selector) {
+            return this.querySelectorAll(selector)[0] || null;
+        }
         querySelectorAll(selector) {
             const found = [];
             const walk = (node) => {
                 for (const child of node.childNodes) {
                     if (child.nodeType !== 1) continue;
-                    if (child.nodeName.toLowerCase() === selector.toLowerCase()) found.push(child);
+                    if (child.matches(selector)) found.push(child);
                     walk(child);
                 }
             };
@@ -240,13 +335,21 @@ function createEditor(breakMode = 'same') {
     };
 
     const document = {
-        documentElement: { lang: 'en' },
+        documentElement: { lang: 'en', clientWidth: 0, clientHeight: 0,
+            scrollLeft: 0, scrollTop: 0 },
         body,
-        getElementById(id) { return id === 'note-content' ? content : null; },
+        listeners: {},
+        getElementById(id) {
+            if (id === 'note-content') return content;
+            return body.childNodes.find(node => node.nodeType === 1
+                    && node.id === id) || null;
+        },
         createElement(tag) { return new Element(tag); },
         createTextNode(text) { return new TextNode(text); },
         createRange() { return new Range(); },
-        addEventListener() {},
+        addEventListener(name, callback) {
+            (this.listeners[name] = this.listeners[name] || []).push(callback);
+        },
         execCommand(command) {
             if (command !== 'insertLineBreak') return false;
             if (breakMode === 'fail') return false;
@@ -297,6 +400,10 @@ function createEditor(breakMode = 'same') {
     const window = {
         getSelection: () => selection,
         addEventListener() {},
+        innerWidth: 400,
+        innerHeight: 800,
+        pageXOffset: 0,
+        pageYOffset: 0,
         NoteEditor: {
             onContentChanged() {},
             onHistoryChanged() {},
@@ -360,8 +467,12 @@ function createEditor(breakMode = 'same') {
     };
     const pressEnter = () => pressKey('Enter', 13);
     const pressBackspace = () => pressKey('Backspace', 8);
-    return { content, selection, setContent, placeCaret, pressEnter, pressBackspace,
-        logEvents, Element, Range, TextNode };
+    const fireDocumentEvent = (name, event) => {
+        for (const callback of document.listeners[name] || []) callback(event || {});
+    };
+    return { content, selection, body, document, window, setContent, placeCaret,
+        pressEnter, pressBackspace, fireDocumentEvent, logEvents, Element, Range,
+        TextNode };
 }
 
 function dump(node) {
@@ -695,4 +806,185 @@ test('Backspace in an empty first task item moves to previous block when availab
     assert.equal(editor.content.childNodes[1].textContent, 'second');
     const caret = editor.selection.getRangeAt(0);
     assert.equal(caret.startContainer, task.p1);
+});
+
+function appendTable(editor, bodyRows, cols) {
+    const table = new editor.Element('table');
+    const thead = new editor.Element('thead');
+    const headRow = new editor.Element('tr');
+    const allRows = [headRow];
+    const cells = [];
+    for (let c = 0; c < cols; c++) {
+        const cell = new editor.Element('th');
+        const text = new editor.TextNode('H' + c);
+        cell.appendChild(text);
+        headRow.appendChild(cell);
+        if (!cells[0]) cells[0] = [];
+        cells[0].push({ cell, text });
+    }
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    for (let r = 0; r < bodyRows; r++) {
+        const row = new editor.Element('tr');
+        const rowCells = [];
+        for (let c = 0; c < cols; c++) {
+            const cell = new editor.Element('td');
+            const text = new editor.TextNode('R' + r + 'C' + c);
+            cell.appendChild(text);
+            row.appendChild(cell);
+            rowCells.push({ cell, text });
+        }
+        const tbody = table.tBodies[0] || table.appendChild(new editor.Element('tbody'));
+        tbody.appendChild(row);
+        allRows.push(row);
+        cells.push(rowCells);
+    }
+    editor.content.appendChild(table);
+    return { table, allRows, cells };
+}
+
+function findTableHandle(editor, kind) {
+    return editor.body.childNodes.find(node => node.nodeType === 1
+            && node.classList.contains('note-table-handle')
+            && node.classList.contains(kind));
+}
+
+function activateTableCell(editor, entry) {
+    editor.placeCaret(entry.text, entry.text.nodeValue.length);
+    editor.fireDocumentEvent('selectionchange');
+}
+
+function clickElement(element) {
+    const event = {
+        defaultPrevented: false,
+        preventDefault() { this.defaultPrevented = true; },
+        stopPropagation() {}
+    };
+    for (const callback of element.listeners.click || []) callback(event);
+    return event;
+}
+
+test('Table row and column handles are shown for the active cell', () => {
+    const editor = createEditor('same');
+    const table = appendTable(editor, 1, 2);
+    activateTableCell(editor, table.cells[1][0]);
+    const rowHandle = findTableHandle(editor, 'row');
+    const colHandle = findTableHandle(editor, 'col');
+    assert.ok(rowHandle && colHandle);
+    assert.equal(rowHandle.classList.contains('visible'), true);
+    assert.equal(colHandle.classList.contains('visible'), true);
+    assert.equal(rowHandle.childNodes.length, 3);
+    assert.equal(colHandle.childNodes.length, 3);
+    assert.ok(rowHandle.childNodes.every(dot => dot.classList.contains('note-table-dot')));
+    assert.ok(colHandle.childNodes.every(dot => dot.classList.contains('note-table-dot')));
+    assert.equal(table.cells[1][0].cell.classList.contains('note-table-active'), true);
+});
+
+test('Row handle opens a menu and inserts or deletes rows', () => {
+    const editor = createEditor('same');
+    const table = appendTable(editor, 1, 2);
+    activateTableCell(editor, table.cells[1][0]);
+    const rowHandle = findTableHandle(editor, 'row');
+    const menu = editor.body.childNodes.find(node => node.nodeType === 1
+            && node.id === 'note-table-menu');
+    clickElement(rowHandle);
+    assert.equal(menu.classList.contains('visible'), true);
+    assert.equal(menu.childNodes.length, 3);
+
+    clickElement(menu.childNodes[0]); // add row above
+    assert.equal(table.table.rows.length, 3);
+    assert.equal(table.table.rows[1].cells.length, 2);
+    assert.equal(menu.classList.contains('visible'), false);
+
+    // The new row is active now; add a row below it.
+    clickElement(rowHandle);
+    clickElement(menu.childNodes[1]);
+    assert.equal(table.table.rows.length, 4);
+    assert.equal(table.table.rows[2].cells.length, 2);
+
+    // Delete the active row.
+    clickElement(rowHandle);
+    clickElement(menu.childNodes[2]);
+    assert.equal(table.table.rows.length, 3);
+    assert.equal(menu.classList.contains('visible'), false);
+});
+
+test('Column handle opens a menu and inserts or deletes columns', () => {
+    const editor = createEditor('same');
+    const table = appendTable(editor, 1, 2);
+    activateTableCell(editor, table.cells[1][0]);
+    const colHandle = findTableHandle(editor, 'col');
+    const menu = editor.body.childNodes.find(node => node.nodeType === 1
+            && node.id === 'note-table-menu');
+    clickElement(colHandle);
+    assert.equal(menu.classList.contains('visible'), true);
+    assert.equal(menu.childNodes.length, 3);
+
+    clickElement(menu.childNodes[1]); // add column right
+    assert.equal(table.table.rows.length, 2);
+    assert.equal(table.table.rows[0].cells.length, 3);
+    assert.equal(table.table.rows[1].cells.length, 3);
+
+    clickElement(colHandle);
+    clickElement(menu.childNodes[0]); // add column left
+    assert.equal(table.table.rows[0].cells.length, 4);
+    assert.equal(table.table.rows[1].cells.length, 4);
+
+    clickElement(colHandle);
+    clickElement(menu.childNodes[2]); // delete column
+    assert.equal(table.table.rows[0].cells.length, 3);
+    assert.equal(table.table.rows[1].cells.length, 3);
+});
+
+test('Deleting the only row or column removes the table and leaves a paragraph', () => {
+    const editor = createEditor('same');
+    const table = appendTable(editor, 0, 1);
+    activateTableCell(editor, table.cells[0][0]);
+    const rowHandle = findTableHandle(editor, 'row');
+    const menu = editor.body.childNodes.find(node => node.nodeType === 1
+            && node.id === 'note-table-menu');
+    clickElement(rowHandle);
+    clickElement(menu.childNodes[menu.childNodes.length - 1]);
+    assert.equal(editor.content.childNodes.some(node => node.nodeName === 'TABLE'), false);
+    assert.equal(editor.content.childNodes.some(node => node.nodeName === 'P'), true);
+});
+
+test('Toggle header is offered for the first table row and moves the row between thead and tbody', () => {
+    const editor = createEditor('same');
+    const table = appendTable(editor, 1, 2);
+    const menu = editor.body.childNodes.find(node => node.nodeType === 1
+            && node.id === 'note-table-menu');
+    const rowHandle = findTableHandle(editor, 'row');
+
+    // Body row: no header toggle.
+    activateTableCell(editor, table.cells[1][0]);
+    clickElement(rowHandle);
+    assert.equal(menu.childNodes.length, 3);
+    assert.equal(menu.childNodes.some(button => /header/i.test(button.textContent)), false);
+
+    // First (header) row: toggle item is present.
+    activateTableCell(editor, table.cells[0][0]);
+    clickElement(rowHandle);
+    assert.equal(menu.childNodes.length, 4);
+    const toggleItem = menu.childNodes.find(button => /header/i.test(button.textContent));
+    assert.ok(toggleItem);
+
+    clickElement(toggleItem);
+    assert.equal(table.table.querySelector('thead'), null);
+    assert.equal(table.table.tBodies.length, 1);
+    assert.equal(table.table.tBodies[0].childNodes.length, 2);
+    assert.equal(table.table.rows[0].parentNode, table.table.tBodies[0]);
+    assert.deepEqual(table.table.rows[0].cells.map(cell => cell.nodeName),
+            ['TD', 'TD']);
+    assert.equal(table.table.rows[0].textContent, 'H0H1');
+
+    // Toggle back: row returns to thead with TH cells.
+    clickElement(rowHandle);
+    const toggleBack = menu.childNodes.find(button => /header/i.test(button.textContent));
+    assert.ok(toggleBack);
+    clickElement(toggleBack);
+    assert.equal(table.table.querySelector('thead').firstChild, table.table.rows[0]);
+    assert.deepEqual(table.table.rows[0].cells.map(cell => cell.nodeName),
+            ['TH', 'TH']);
+    assert.equal(table.table.tBodies[0].childNodes.length, 1);
 });

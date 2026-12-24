@@ -6,7 +6,9 @@
     if (!content) return;
 
     var lastHeadingLevel = -1;
-    var tableToolbar = null;
+    var tableRowHandle = null;
+    var tableColumnHandle = null;
+    var tableMenu = null;
     var activeTableCell = null;
     var activeTable = null;
     var HISTORY_LIMIT = 200;
@@ -536,11 +538,9 @@
                 + ' htmlLen=' + entry.html.length);
         restoringHistory = true;
         try {
+            clearActiveTableCell();
             content.innerHTML = entry.html;
             content.setAttribute('contenteditable', 'true');
-            if (tableToolbar) tableToolbar.classList.remove('visible');
-            activeTableCell = null;
-            activeTable = null;
             markTaskItems();
             ensureCodeCopyButtons();
             notifyHeadingLevel(true);
@@ -1267,6 +1267,7 @@
         markTaskItems();
         ensureCodeCopyButtons();
         notifyHeadingLevel(false);
+        if (activeTable) positionTableControls();
         scheduleChange();
         scheduleHistoryCommit();
     });
@@ -1457,27 +1458,168 @@
     }
 
     function initTableToolbar() {
-        if (tableToolbar) return;
-        tableToolbar = document.createElement('div');
-        tableToolbar.id = 'note-table-toolbar';
-        tableToolbar.setAttribute('contenteditable', 'false');
+        if (tableRowHandle) return;
         var lang = (document.documentElement.lang || 'en').toLowerCase().slice(0, 2);
         var translations = {
-            ru: { addRow: '+ строка', delRow: '− строка', addCol: '+ столбец',
-                delCol: '− столбец', delTable: '✕ таблица' },
-            en: { addRow: '+ row', delRow: '− row', addCol: '+ column',
-                delCol: '− column', delTable: '✕ table' },
-            zh: { addRow: '+ 行', delRow: '− 行', addCol: '+ 列',
-                delCol: '− 列', delTable: '✕ 表格' }
+            ru: {
+                rowMenu: 'Строка',
+                colMenu: 'Столбец',
+                addRowAbove: 'Добавить строку выше',
+                addRowBelow: 'Добавить строку ниже',
+                deleteRow: 'Удалить строку',
+                addColLeft: 'Добавить столбец слева',
+                addColRight: 'Добавить столбец справа',
+                deleteCol: 'Удалить столбец'
+            },
+            en: {
+                rowMenu: 'Row actions',
+                colMenu: 'Column actions',
+                addRowAbove: 'Add row above',
+                addRowBelow: 'Add row below',
+                deleteRow: 'Delete row',
+                addColLeft: 'Add column left',
+                addColRight: 'Add column right',
+                deleteCol: 'Delete column'
+            },
+            zh: {
+                rowMenu: '行操作',
+                colMenu: '列操作',
+                addRowAbove: '在上方添加行',
+                addRowBelow: '在下方添加行',
+                deleteRow: '删除行',
+                addColLeft: '在左侧添加列',
+                addColRight: '在右侧添加列',
+                deleteCol: '删除列'
+            }
         };
         var labels = translations[lang] || translations.en;
-        var actions = [
-            ['addRow', labels.addRow, false],
-            ['delRow', labels.delRow, false],
-            ['addCol', labels.addCol, false],
-            ['delCol', labels.delCol, false],
-            ['deleteTable', labels.delTable, true]
-        ];
+        tableRowHandle = createTableHandle('row', labels.rowMenu);
+        tableColumnHandle = createTableHandle('col', labels.colMenu);
+        document.body.appendChild(tableRowHandle);
+        document.body.appendChild(tableColumnHandle);
+        tableMenu = document.createElement('div');
+        tableMenu.id = 'note-table-menu';
+        tableMenu.className = 'note-table-menu';
+        tableMenu.setAttribute('contenteditable', 'false');
+        document.body.appendChild(tableMenu);
+        document.addEventListener('mousedown', function (event) {
+            if (isTableUiTarget(event.target)) return;
+            closeTableMenu();
+            if (activeTableCell && !content.contains(event.target)) {
+                clearActiveTableCell();
+            }
+        }, true);
+        document.addEventListener('touchstart', function (event) {
+            if (isTableUiTarget(event.target)) return;
+            closeTableMenu();
+            if (activeTableCell && !content.contains(event.target)) {
+                clearActiveTableCell();
+            }
+        }, true);
+        document.addEventListener('keydown', function (event) {
+            if (event && (event.key === 'Escape' || event.keyCode === 27)) {
+                closeTableMenu();
+            }
+        });
+        window.addEventListener('scroll', function () {
+            closeTableMenu();
+            positionTableControls();
+        }, true);
+        window.addEventListener('resize', function () {
+            closeTableMenu();
+            positionTableControls();
+        });
+    }
+
+    function createTableHandle(kind, label) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'note-table-handle ' + kind;
+        button.tabIndex = -1;
+        button.title = label;
+        button.setAttribute('contenteditable', 'false');
+        button.setAttribute('aria-label', label);
+        for (var i = 0; i < 3; i++) {
+            var dot = document.createElement('span');
+            dot.className = 'note-table-dot';
+            button.appendChild(dot);
+        }
+        button.addEventListener('mousedown', function (event) {
+            if (event.preventDefault) event.preventDefault();
+            if (event.stopPropagation) event.stopPropagation();
+        });
+        button.addEventListener('click', function (event) {
+            if (event.preventDefault) event.preventDefault();
+            if (event.stopPropagation) event.stopPropagation();
+            openTableMenu(kind, button);
+        });
+        return button;
+    }
+
+    function isTableUiTarget(target) {
+        return !!target && ((tableRowHandle && tableRowHandle.contains(target))
+                || (tableColumnHandle && tableColumnHandle.contains(target))
+                || (tableMenu && tableMenu.contains(target)));
+    }
+
+    function hideTableControls() {
+        closeTableMenu();
+        if (tableRowHandle) tableRowHandle.classList.remove('visible');
+        if (tableColumnHandle) tableColumnHandle.classList.remove('visible');
+    }
+
+    function closeTableMenu() {
+        if (!tableMenu) return;
+        tableMenu.classList.remove('visible');
+        tableMenu.innerHTML = '';
+    }
+
+    function openTableMenu(kind, anchor) {
+        if (!tableMenu || !activeTable || !activeTableCell || !anchor) return;
+        var lang = (document.documentElement.lang || 'en').toLowerCase().slice(0, 2);
+        var labels = lang === 'ru' ? {
+            addRowAbove: 'Добавить строку выше',
+            addRowBelow: 'Добавить строку ниже',
+            toggleHeader: 'Переключить заголовок',
+            deleteRow: 'Удалить строку',
+            addColLeft: 'Добавить столбец слева',
+            addColRight: 'Добавить столбец справа',
+            deleteCol: 'Удалить столбец'
+        } : lang === 'zh' ? {
+            addRowAbove: '在上方添加行',
+            addRowBelow: '在下方添加行',
+            toggleHeader: '切换表头',
+            deleteRow: '删除行',
+            addColLeft: '在左侧添加列',
+            addColRight: '在右侧添加列',
+            deleteCol: '删除列'
+        } : {
+            addRowAbove: 'Add row above',
+            addRowBelow: 'Add row below',
+            toggleHeader: 'Toggle header',
+            deleteRow: 'Delete row',
+            addColLeft: 'Add column left',
+            addColRight: 'Add column right',
+            deleteCol: 'Delete column'
+        };
+        var actions = [];
+        if (kind === 'row') {
+            var tableRows = activeTable.rows
+                    ? Array.prototype.slice.call(activeTable.rows) : [];
+            var activeRow = activeTableCell.parentNode;
+            var firstRow = tableRows.length > 0 && activeRow === tableRows[0];
+            actions.push(['rowAbove', labels.addRowAbove, false]);
+            actions.push(['rowBelow', labels.addRowBelow, false]);
+            if (firstRow) {
+                actions.push(['toggleHeader', labels.toggleHeader, false]);
+            }
+            actions.push(['deleteRow', labels.deleteRow, true]);
+        } else {
+            actions.push(['colLeft', labels.addColLeft, false]);
+            actions.push(['colRight', labels.addColRight, false]);
+            actions.push(['deleteCol', labels.deleteCol, true]);
+        }
+        tableMenu.innerHTML = '';
         for (var i = 0; i < actions.length; i++) {
             (function (item) {
                 var button = document.createElement('button');
@@ -1485,14 +1627,16 @@
                 button.tabIndex = -1;
                 button.textContent = item[1];
                 button.title = item[1];
-                button.setAttribute('data-table-action', item[0]);
                 button.setAttribute('contenteditable', 'false');
                 if (item[2]) button.className = 'danger';
                 button.addEventListener('mousedown', function (event) {
-                    event.preventDefault();
+                    if (event.preventDefault) event.preventDefault();
+                    if (event.stopPropagation) event.stopPropagation();
                 });
                 button.addEventListener('click', function (event) {
-                    event.preventDefault();
+                    if (event.preventDefault) event.preventDefault();
+                    if (event.stopPropagation) event.stopPropagation();
+                    closeTableMenu();
                     noteLog('table_action', 'action=' + item[0]
                             + ' rows=' + (activeTable && activeTable.rows
                                     ? activeTable.rows.length : 0));
@@ -1500,24 +1644,58 @@
                     handleTableAction(item[0]);
                     commitHistory();
                 });
-                tableToolbar.appendChild(button);
+                tableMenu.appendChild(button);
             })(actions[i]);
         }
-        document.body.appendChild(tableToolbar);
-        document.addEventListener('mousedown', function (event) {
-            if (tableToolbar.classList.contains('visible')
-                    && !tableToolbar.contains(event.target)
-                    && !content.contains(event.target)) {
-                clearActiveTableCell();
-            }
-        }, true);
-        document.addEventListener('touchstart', function (event) {
-            if (tableToolbar.classList.contains('visible')
-                    && !tableToolbar.contains(event.target)
-                    && !content.contains(event.target)) {
-                clearActiveTableCell();
-            }
-        }, true);
+        tableMenu.classList.add('visible');
+        var rect = anchor.getBoundingClientRect();
+        var menuWidth = tableMenu.offsetWidth || 180;
+        var menuHeight = tableMenu.offsetHeight || 120;
+        var viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+        var viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+        var left = kind === 'row' ? rect.right + 6 : rect.left;
+        var top = kind === 'row' ? rect.top : rect.bottom + 6;
+        if (viewportWidth > 0 && left + menuWidth > viewportWidth - 8) {
+            left = Math.max(8, rect.left - menuWidth - 6);
+        }
+        if (viewportHeight > 0 && top + menuHeight > viewportHeight - 8) {
+            top = Math.max(8, rect.top - menuHeight - 6);
+        }
+        tableMenu.style.left = Math.round(Math.max(8, left)) + 'px';
+        tableMenu.style.top = Math.round(Math.max(8, top)) + 'px';
+    }
+
+    function positionTableControls() {
+        if (!tableRowHandle || !tableColumnHandle) return;
+        if (!activeTable || !activeTableCell
+                || !content.contains(activeTable)
+                || !activeTable.contains(activeTableCell)) {
+            hideTableControls();
+            return;
+        }
+        var tableRect = activeTable.getBoundingClientRect();
+        var row = activeTableCell.parentNode;
+        var rowRect = row && row.getBoundingClientRect
+                ? row.getBoundingClientRect() : activeTableCell.getBoundingClientRect();
+        var cellRect = activeTableCell.getBoundingClientRect();
+        var pageX = window.pageXOffset || document.documentElement.scrollLeft || 0;
+        var pageY = window.pageYOffset || document.documentElement.scrollTop || 0;
+        var rowWidth = tableRowHandle.offsetWidth || 16;
+        var rowHeight = tableRowHandle.offsetHeight || 36;
+        var colWidth = tableColumnHandle.offsetWidth || 36;
+        var colHeight = tableColumnHandle.offsetHeight || 16;
+        var rowLeft = tableRect.left + pageX - rowWidth - 8;
+        if (rowLeft < pageX + 2) rowLeft = pageX + 2;
+        var rowTop = rowRect.top + pageY + rowRect.height / 2 - rowHeight / 2;
+        var colLeft = cellRect.left + pageX + cellRect.width / 2 - colWidth / 2;
+        var colTop = tableRect.top + pageY - colHeight - 8;
+        if (colTop < pageY + 2) colTop = pageY + 2;
+        tableRowHandle.style.left = Math.round(rowLeft) + 'px';
+        tableRowHandle.style.top = Math.round(rowTop) + 'px';
+        tableColumnHandle.style.left = Math.round(colLeft) + 'px';
+        tableColumnHandle.style.top = Math.round(colTop) + 'px';
+        tableRowHandle.classList.add('visible');
+        tableColumnHandle.classList.add('visible');
     }
 
     function closestCell(node) {
@@ -1535,11 +1713,11 @@
         if (activeTableCell) activeTableCell.classList.remove('note-table-active');
         activeTableCell = null;
         activeTable = null;
-        if (tableToolbar) tableToolbar.classList.remove('visible');
+        hideTableControls();
     }
 
     function updateActiveTableCell() {
-        if (!tableToolbar) return;
+        if (!tableRowHandle) return;
         var selection = window.getSelection ? window.getSelection() : null;
         if (!selection || !selection.rangeCount) return;
         var node = selection.anchorNode;
@@ -1559,20 +1737,7 @@
         activeTableCell = cell;
         activeTable = cell.closest('table');
         cell.classList.add('note-table-active');
-        tableToolbar.classList.add('visible');
-        updateTableToolbarButtons();
-    }
-
-    function updateTableToolbarButtons() {
-        if (!tableToolbar || !activeTable) return;
-        var rows = activeTable.rows;
-        var cols = rows.length ? rows[0].cells.length : 0;
-        var buttons = tableToolbar.querySelectorAll('button[data-table-action]');
-        for (var i = 0; i < buttons.length; i++) {
-            var action = buttons[i].getAttribute('data-table-action');
-            if (action === 'delRow') buttons[i].disabled = rows.length <= 1;
-            else if (action === 'delCol') buttons[i].disabled = cols <= 1;
-        }
+        positionTableControls();
     }
 
     function focusTableCell(cell) {
@@ -1594,10 +1759,7 @@
         activeTableCell = cell;
         activeTable = cell.closest('table');
         cell.classList.add('note-table-active');
-        if (tableToolbar) {
-            tableToolbar.classList.add('visible');
-            updateTableToolbarButtons();
-        }
+        positionTableControls();
         notifyHeadingLevel(false);
         scheduleChange();
     }
@@ -1653,6 +1815,111 @@
         scheduleChange();
     }
 
+    function createTableRow(table, columns, header) {
+        var newRow = document.createElement('tr');
+        for (var c = 0; c < columns; c++) {
+            var newCell = document.createElement(header ? 'th' : 'td');
+            newCell.appendChild(document.createElement('br'));
+            newRow.appendChild(newCell);
+        }
+        return newRow;
+    }
+
+    function deleteActiveTable(table) {
+        if (!table) return;
+        var paragraph = document.createElement('p');
+        paragraph.appendChild(document.createElement('br'));
+        if (table.parentNode) {
+            table.parentNode.insertBefore(paragraph, table);
+            table.parentNode.removeChild(table);
+        } else {
+            content.appendChild(paragraph);
+        }
+        clearActiveTableCell();
+        content.focus();
+        var range = document.createRange();
+        range.selectNodeContents(paragraph);
+        range.collapse(false);
+        var selection = window.getSelection ? window.getSelection() : null;
+        if (selection) {
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        try { savedRange = range.cloneRange(); } catch (error) { /* ignore */ }
+        scheduleChange();
+    }
+
+    function copyCellAttributes(oldCell, newCell) {
+        if (!oldCell || !newCell || !oldCell.attributes || !newCell.setAttribute) return;
+        var attrs = oldCell.attributes;
+        if (typeof attrs.length === 'number') {
+            for (var i = 0; i < attrs.length; i++) {
+                var attr = attrs[i];
+                if (attr && attr.name) newCell.setAttribute(attr.name, attr.value);
+            }
+        } else {
+            for (var key in attrs) {
+                if (Object.prototype.hasOwnProperty.call(attrs, key)) {
+                    newCell.setAttribute(key, attrs[key]);
+                }
+            }
+        }
+    }
+
+    function convertTableCellType(cell, tagName) {
+        if (!cell || cell.nodeName.toLowerCase() === tagName) return cell;
+        var next = document.createElement(tagName);
+        copyCellAttributes(cell, next);
+        while (cell.firstChild) next.appendChild(cell.firstChild);
+        var parent = cell.parentNode;
+        if (parent) {
+            parent.insertBefore(next, cell);
+            parent.removeChild(cell);
+        }
+        return next;
+    }
+
+    function toggleTableHeaderRow(table, row, makeHeader) {
+        var cells = Array.prototype.slice.call(row.cells || []);
+        for (var i = 0; i < cells.length; i++) {
+            convertTableCellType(cells[i], makeHeader ? 'th' : 'td');
+        }
+        if (makeHeader) {
+            var thead = table.querySelector('thead');
+            if (!thead) {
+                thead = document.createElement('thead');
+                table.insertBefore(thead, table.firstChild || null);
+            }
+            var oldParent = row.parentNode;
+            if (oldParent && oldParent !== thead) {
+                oldParent.removeChild(row);
+                if (oldParent.nodeName.toLowerCase() === 'tbody'
+                        && !oldParent.querySelector('tr')
+                        && oldParent.parentNode) {
+                    oldParent.parentNode.removeChild(oldParent);
+                }
+            }
+            thead.insertBefore(row, thead.firstChild || null);
+        } else {
+            var tbody = table.tBodies && table.tBodies.length ? table.tBodies[0] : null;
+            if (!tbody) tbody = table.querySelector('tbody');
+            if (!tbody) {
+                tbody = document.createElement('tbody');
+                table.appendChild(tbody);
+            }
+            var oldParent2 = row.parentNode;
+            if (oldParent2 && oldParent2 !== tbody) {
+                oldParent2.removeChild(row);
+                if (oldParent2.nodeName.toLowerCase() === 'thead'
+                        && !oldParent2.querySelector('tr')
+                        && oldParent2.parentNode) {
+                    oldParent2.parentNode.removeChild(oldParent2);
+                }
+            }
+            tbody.insertBefore(row, tbody.firstChild || null);
+        }
+    }
+
     function handleTableAction(action) {
         if (!activeTable || !activeTable.isConnected) {
             clearActiveTableCell();
@@ -1664,16 +1931,26 @@
         if (!cell) return;
         var row = cell.parentNode;
         var colIndex = cell.cellIndex;
-        if (action === 'addRow') {
-            var newRow = document.createElement('tr');
-            var cols = table.rows.length ? table.rows[0].cells.length : 1;
-            for (var c = 0; c < cols; c++) {
-                var newCell = document.createElement('td');
-                newCell.appendChild(document.createElement('br'));
-                newRow.appendChild(newCell);
+        var columns = table.rows.length ? table.rows[0].cells.length : 1;
+        if (action === 'toggleHeader') {
+            var rowsForHeader = Array.prototype.slice.call(table.rows);
+            if (!rowsForHeader.length || rowsForHeader[0] !== row) return;
+            var makeHeader = !(row.parentNode
+                    && row.parentNode.nodeName.toLowerCase() === 'thead');
+            toggleTableHeaderRow(table, row, makeHeader);
+            if (row.cells.length) {
+                focusTableCell(row.cells[Math.min(colIndex, row.cells.length - 1)]);
             }
+            scheduleChange();
+            return;
+        }
+        if (action === 'rowAbove' || action === 'rowBelow') {
             var inHead = row.parentNode && row.parentNode.nodeName.toLowerCase() === 'thead';
-            if (inHead) {
+            var headerRow = inHead && action === 'rowAbove';
+            var newRow = createTableRow(table, columns, headerRow);
+            if (action === 'rowAbove') {
+                row.parentNode.insertBefore(newRow, row);
+            } else if (inHead) {
                 var tbody = table.tBodies && table.tBodies.length
                         ? table.tBodies[0] : null;
                 if (!tbody) {
@@ -1687,8 +1964,11 @@
             focusTableCell(newRow.cells[Math.min(colIndex, newRow.cells.length - 1)]);
             return;
         }
-        if (action === 'delRow') {
-            if (table.rows.length <= 1) return;
+        if (action === 'deleteRow') {
+            if (table.rows.length <= 1) {
+                deleteActiveTable(table);
+                return;
+            }
             var allRows = Array.prototype.slice.call(table.rows);
             var rowIndex = allRows.indexOf(row);
             var targetRow = allRows[rowIndex + 1] || allRows[rowIndex - 1];
@@ -1701,7 +1981,7 @@
             scheduleChange();
             return;
         }
-        if (action === 'addCol') {
+        if (action === 'colLeft' || action === 'colRight') {
             var rows = Array.prototype.slice.call(table.rows);
             for (var r = 0; r < rows.length; r++) {
                 var target = rows[r];
@@ -1710,18 +1990,26 @@
                 var added = document.createElement(isHead ? 'th' : 'td');
                 added.appendChild(document.createElement('br'));
                 var ref = target.cells[Math.min(colIndex, target.cells.length - 1)];
-                target.insertBefore(added, ref ? ref.nextSibling : null);
+                if (action === 'colLeft') {
+                    target.insertBefore(added, ref || null);
+                } else {
+                    target.insertBefore(added, ref ? ref.nextSibling : null);
+                }
             }
-            focusTableCell(row.cells[Math.min(colIndex + 1, row.cells.length - 1)]);
+            var focusedCol = action === 'colLeft' ? colIndex : colIndex + 1;
+            focusTableCell(row.cells[Math.min(focusedCol, row.cells.length - 1)]);
             return;
         }
-        if (action === 'delCol') {
+        if (action === 'deleteCol') {
             var allRows2 = Array.prototype.slice.call(table.rows);
             var maxCols = 0;
             for (var i = 0; i < allRows2.length; i++) {
                 maxCols = Math.max(maxCols, allRows2[i].cells.length);
             }
-            if (maxCols <= 1) return;
+            if (maxCols <= 1) {
+                deleteActiveTable(table);
+                return;
+            }
             for (var j = 0; j < allRows2.length; j++) {
                 if (allRows2[j].cells.length > colIndex) {
                     allRows2[j].removeChild(allRows2[j].cells[colIndex]);
@@ -1738,21 +2026,7 @@
             return;
         }
         if (action === 'deleteTable') {
-            var paragraph = document.createElement('p');
-            paragraph.appendChild(document.createElement('br'));
-            if (table.parentNode) table.parentNode.replaceChild(paragraph, table);
-            clearActiveTableCell();
-            content.focus();
-            var range = document.createRange();
-            range.selectNodeContents(paragraph);
-            range.collapse(false);
-            var selection = window.getSelection ? window.getSelection() : null;
-            if (selection) {
-                selection.removeAllRanges();
-                selection.addRange(range);
-            }
-            try { savedRange = range.cloneRange(); } catch (error) { /* ignore */ }
-            scheduleChange();
+            deleteActiveTable(table);
         }
     }
 
