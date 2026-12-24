@@ -613,6 +613,116 @@
         return null;
     }
 
+    function closestPre(node) {
+        while (node && node !== content) {
+            if (node.nodeType === 1 && node.nodeName.toLowerCase() === 'pre') {
+                return node;
+            }
+            node = node.parentNode;
+        }
+        return null;
+    }
+
+    function codeContentRoot(pre) {
+        if (!pre) return null;
+        for (var i = 0; i < pre.childNodes.length; i++) {
+            var child = pre.childNodes[i];
+            if (child.nodeType === 1 && child.nodeName.toLowerCase() === 'code') {
+                return child;
+            }
+        }
+        return pre;
+    }
+
+    function hasContentAfterCaret(container, range) {
+        try {
+            var probe = range.cloneRange();
+            probe.selectNodeContents(container);
+            probe.setStart(range.endContainer, range.endOffset);
+            var after = typeof probe.toString === 'function' ? probe.toString() : '';
+            return after.replace(/[\s\u00a0\u200b]/g, '').length > 0;
+        } catch (error) {
+            return true;
+        }
+    }
+
+    function hasSubstantiveContent(block) {
+        if (String(block.textContent || '').replace(/\u00a0/g, ' ').trim()) return true;
+        var stack = [block];
+        while (stack.length) {
+            var node = stack.pop();
+            if (!node || node.nodeType !== 1) continue;
+            if (node.classList && node.classList.contains('note-code-copy')) continue;
+            var tag = node.nodeName.toLowerCase();
+            if (tag === 'img' || tag === 'svg' || tag === 'video' || tag === 'audio'
+                    || tag === 'iframe' || tag === 'canvas' || tag === 'hr'
+                    || tag === 'table' || tag === 'input') {
+                return true;
+            }
+            for (var i = 0; i < node.childNodes.length; i++) {
+                if (node.childNodes[i].nodeType === 1) stack.push(node.childNodes[i]);
+            }
+        }
+        return false;
+    }
+
+    function trimTrailingEmptyCodeLine(root) {
+        var removed = false;
+        function visit(node) {
+            if (!node || removed) return false;
+            if (node.nodeType === 3) {
+                var value = node.nodeValue || '';
+                var match = value.match(/\r?\n$/);
+                if (match) {
+                    node.nodeValue = value.slice(0, value.length - match[0].length);
+                    removed = true;
+                    return true;
+                }
+                return value.trim().length > 0;
+            }
+            if (node.nodeType !== 1) return false;
+            var tag = node.nodeName.toLowerCase();
+            if (node.classList && node.classList.contains('note-code-copy')) return false;
+            if (tag === 'br') {
+                if (node.parentNode) node.parentNode.removeChild(node);
+                removed = true;
+                return true;
+            }
+            if ((tag === 'div' || tag === 'p')
+                    && !String(node.textContent || '').replace(/\u00a0/g, ' ').trim()) {
+                if (node.parentNode) node.parentNode.removeChild(node);
+                removed = true;
+                return true;
+            }
+            for (var i = node.childNodes.length - 1; i >= 0; i--) {
+                if (visit(node.childNodes[i])) return true;
+            }
+            return false;
+        }
+        visit(root);
+        return removed;
+    }
+
+    function insertParagraphAfterBlock(block, selection) {
+        var paragraph = document.createElement('p');
+        paragraph.appendChild(document.createElement('br'));
+        if (block.parentNode) {
+            block.parentNode.insertBefore(paragraph, block.nextSibling);
+        } else {
+            content.appendChild(paragraph);
+        }
+        content.focus();
+        var range = document.createRange();
+        range.selectNodeContents(paragraph);
+        range.collapse(false);
+        if (selection) {
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        try { savedRange = range.cloneRange(); } catch (error) { /* ignore */ }
+        return range;
+    }
+
     // Collects the text of the quote line the caret is on: everything between
     // the last <br> before the caret and the caret itself. An empty result
     // means the current quote line has not been filled in yet.
@@ -698,48 +808,58 @@
         }
     }
 
-    function quoteHasMediaOrContent(blockquote) {
-        if (String(blockquote.textContent || '').replace(/\u00a0/g, ' ').trim()) return true;
-        var stack = [blockquote];
-        while (stack.length) {
-            var node = stack.pop();
-            if (!node || node.nodeType !== 1) continue;
-            var tag = node.nodeName.toLowerCase();
-            if (tag === 'img' || tag === 'svg' || tag === 'video' || tag === 'audio'
-                    || tag === 'iframe' || tag === 'canvas' || tag === 'hr'
-                    || tag === 'table' || tag === 'pre' || tag === 'input') {
-                return true;
-            }
-            for (var i = 0; i < node.childNodes.length; i++) {
-                if (node.childNodes[i].nodeType === 1) stack.push(node.childNodes[i]);
-            }
-        }
-        return false;
-    }
-
     function exitBlockquote(blockquote, selection) {
         // Drop the empty trailing line the user just left blank.
         noteLog('quote_exit', 'html=' + shortLogText(blockquote.innerHTML, 120));
         trimBlankQuoteTail(blockquote);
-        var paragraph = document.createElement('p');
-        paragraph.appendChild(document.createElement('br'));
-        if (blockquote.parentNode) {
-            blockquote.parentNode.insertBefore(paragraph, blockquote.nextSibling);
-        } else {
-            content.appendChild(paragraph);
-        }
-        content.focus();
-        if (!quoteHasMediaOrContent(blockquote)) {
+        var range = insertParagraphAfterBlock(blockquote, selection);
+        if (!hasSubstantiveContent(blockquote)) {
             if (blockquote.parentNode) blockquote.parentNode.removeChild(blockquote);
         }
-        var range = document.createRange();
-        range.selectNodeContents(paragraph);
-        range.collapse(false);
-        if (selection) {
-            selection.removeAllRanges();
-            selection.addRange(range);
+        return range;
+    }
+
+    function exitCodeBlock(pre, selection) {
+        noteLog('code_exit', 'html=' + shortLogText(pre.innerHTML, 120));
+        var root = codeContentRoot(pre);
+        trimTrailingEmptyCodeLine(root);
+        var range = insertParagraphAfterBlock(pre, selection);
+        if (!hasSubstantiveContent(pre)) {
+            if (pre.parentNode) pre.parentNode.removeChild(pre);
         }
-        try { savedRange = range.cloneRange(); } catch (error) { /* ignore */ }
+        return range;
+    }
+
+    function insertCodeLineBreak(selection, range) {
+        if (!selection || !range) return false;
+        var container = range.startContainer;
+        var offset = range.startOffset;
+        if (!container) return false;
+        if (container.nodeType === 3) {
+            var value = container.nodeValue || '';
+            offset = Math.max(0, Math.min(offset, value.length));
+            container.nodeValue = value.slice(0, offset) + '\n' + value.slice(offset);
+            var textRange = document.createRange();
+            textRange.setStart(container, offset + 1);
+            textRange.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(textRange);
+            try { savedRange = textRange.cloneRange(); } catch (error) { /* ignore */ }
+            return true;
+        }
+        if (container.nodeType === 1) {
+            var ref = container.childNodes[offset] || null;
+            var newline = document.createTextNode('\n');
+            container.insertBefore(newline, ref);
+            var elementRange = document.createRange();
+            elementRange.setStart(newline, 1);
+            elementRange.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(elementRange);
+            try { savedRange = elementRange.cloneRange(); } catch (error) { /* ignore */ }
+            return true;
+        }
+        return false;
     }
 
     function caretInBlockquote(blockquote) {
@@ -813,19 +933,218 @@
         return after;
     }
 
+    function hasTaskCheckbox(item) {
+        if (!item) return false;
+        var stack = [item];
+        while (stack.length) {
+            var node = stack.pop();
+            if (!node || node.nodeType !== 1) continue;
+            if (node.nodeName.toLowerCase() === 'input') {
+                var type = node.getAttribute ? node.getAttribute('type') : '';
+                if ((type || node.type || '').toLowerCase() === 'checkbox') return true;
+            }
+            for (var i = 0; i < node.childNodes.length; i++) {
+                if (node.childNodes[i].nodeType === 1) stack.push(node.childNodes[i]);
+            }
+        }
+        return false;
+    }
+
+    function taskItemHasContent(item) {
+        if (String(item.textContent || '').replace(/\u00a0/g, ' ').trim()) return true;
+        var stack = [item];
+        while (stack.length) {
+            var node = stack.pop();
+            if (!node || node.nodeType !== 1) continue;
+            var tag = node.nodeName.toLowerCase();
+            if (tag === 'input' || tag === 'br') continue;
+            if (tag === 'img' || tag === 'svg' || tag === 'video' || tag === 'audio'
+                    || tag === 'iframe' || tag === 'canvas') {
+                return true;
+            }
+            for (var i = 0; i < node.childNodes.length; i++) {
+                if (node.childNodes[i].nodeType === 1) stack.push(node.childNodes[i]);
+            }
+        }
+        return false;
+    }
+
+    function closestEmptyTaskItem(node) {
+        var current = node;
+        var item = null;
+        while (current && current !== content) {
+            if (current.nodeType === 1 && current.nodeName.toLowerCase() === 'li') {
+                item = current;
+                break;
+            }
+            current = current.parentNode;
+        }
+        if (!item || !hasTaskCheckbox(item) || taskItemHasContent(item)) return null;
+        var list = item.parentNode;
+        if (!list || list.nodeType !== 1) return null;
+        var tag = list.nodeName.toLowerCase();
+        if (tag !== 'ul' && tag !== 'ol') return null;
+        var items = [];
+        var index = -1;
+        for (var i = 0; i < list.childNodes.length; i++) {
+            var child = list.childNodes[i];
+            if (child.nodeType === 1 && child.nodeName.toLowerCase() === 'li') {
+                if (child === item) index = items.length;
+                items.push(child);
+            }
+        }
+        if (index < 0) return null;
+        return { item: item, list: list, items: items, index: index };
+    }
+
+    function removeEmptyTaskItem(context, selection) {
+        var item = context.item;
+        var list = context.list;
+        var prevItem = context.index > 0 ? context.items[context.index - 1] : null;
+        var nextItem = context.index + 1 < context.items.length
+                ? context.items[context.index + 1] : null;
+        list.removeChild(item);
+        var range = document.createRange();
+        if (prevItem) {
+            range.selectNodeContents(prevItem);
+            range.collapse(false);
+        } else {
+            var prevBlock = meaningfulSibling(list, -1);
+            if (prevBlock) {
+                if (prevBlock.nodeType === 3) {
+                    range.setStart(prevBlock, prevBlock.nodeValue.length);
+                    range.collapse(true);
+                } else {
+                    range.selectNodeContents(prevBlock);
+                    range.collapse(false);
+                }
+            } else if (nextItem) {
+                range.selectNodeContents(nextItem);
+                range.collapse(true);
+            } else {
+                range = removeEmptyBlock(list, selection);
+                return range;
+            }
+        }
+        content.focus();
+        if (selection) {
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        try { savedRange = range.cloneRange(); } catch (error) { /* ignore */ }
+        return range;
+    }
+
+    function meaningfulSibling(node, direction) {
+        var sibling = direction < 0 ? node.previousSibling : node.nextSibling;
+        while (sibling) {
+            if (sibling.nodeType === 1 && sibling.classList
+                    && sibling.classList.contains('note-code-copy')) {
+                sibling = direction < 0 ? sibling.previousSibling : sibling.nextSibling;
+                continue;
+            }
+            if (sibling.nodeType === 3
+                    && !sibling.nodeValue.replace(/\u00a0/g, ' ').trim()) {
+                sibling = direction < 0 ? sibling.previousSibling : sibling.nextSibling;
+                continue;
+            }
+            break;
+        }
+        return sibling;
+    }
+
+    function removeEmptyBlock(block, selection) {
+        if (!block || !block.parentNode) return null;
+        var parent = block.parentNode;
+        var prev = meaningfulSibling(block, -1);
+        var next = meaningfulSibling(block, 1);
+        var range = document.createRange();
+        if (!prev && !next) {
+            var paragraph = document.createElement('p');
+            paragraph.appendChild(document.createElement('br'));
+            parent.insertBefore(paragraph, block);
+            parent.removeChild(block);
+            range.selectNodeContents(paragraph);
+            range.collapse(false);
+        } else if (prev) {
+            parent.removeChild(block);
+            if (prev.nodeType === 3) {
+                range.setStart(prev, prev.nodeValue.length);
+                range.collapse(true);
+            } else {
+                range.selectNodeContents(prev);
+                range.collapse(false);
+            }
+        } else {
+            parent.removeChild(block);
+            if (next.nodeType === 3) {
+                range.setStart(next, 0);
+                range.collapse(true);
+            } else {
+                range.selectNodeContents(next);
+                range.collapse(true);
+            }
+        }
+        content.focus();
+        if (selection) {
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        try { savedRange = range.cloneRange(); } catch (error) { /* ignore */ }
+        return range;
+    }
+
     content.addEventListener('keydown', function (event) {
         if (!event || event.isComposing || event.shiftKey || event.ctrlKey
                 || event.altKey || event.metaKey) {
             return;
         }
         var isEnter = event.key === 'Enter' || event.keyCode === 13;
-        if (!isEnter) return;
+        var isBackspace = event.key === 'Backspace' || event.keyCode === 8;
+        if (!isEnter && !isBackspace) return;
         var selection = window.getSelection ? window.getSelection() : null;
         if (!selection || !selection.rangeCount) return;
         var node = selection.anchorNode;
         var element = node && node.nodeType === 1 ? node
                 : (node && node.parentElement ? node.parentElement : null);
         var range = selection.getRangeAt(0);
+        if (isBackspace) {
+            if (!range.collapsed) return;
+            var preBack = closestPre(node);
+            var quoteBack = closestBlockquote(node);
+            var block = preBack || quoteBack;
+            if (preBack && quoteBack && quoteBack.contains(preBack)) {
+                block = preBack;
+            } else if (preBack && quoteBack && preBack.contains(quoteBack)) {
+                block = quoteBack;
+            }
+            if (block && !hasSubstantiveContent(block)) {
+                event.preventDefault();
+                noteLog('empty_block_backspace', 'tag=' + block.nodeName.toLowerCase()
+                        + ' chain=' + blockContextLog(node));
+                commitHistory();
+                removeEmptyBlock(block, selection);
+                scheduleChange();
+                commitHistory();
+                return;
+            }
+            var taskContext = closestEmptyTaskItem(node);
+            if (taskContext) {
+                event.preventDefault();
+                noteLog('empty_task_item_backspace', 'count=' + taskContext.items.length
+                        + ' index=' + taskContext.index + ' chain=' + blockContextLog(node));
+                commitHistory();
+                if (taskContext.items.length === 1) {
+                    removeEmptyBlock(taskContext.list, selection);
+                } else {
+                    removeEmptyTaskItem(taskContext, selection);
+                }
+                scheduleChange();
+                commitHistory();
+                return;
+            }
+            return;
+        }
         var blockquote = closestBlockquote(node);
         var enterContext = 'block=' + tagOfNode(element) + ' chain=' + blockContextLog(node)
                 + ' collapsed=' + range.collapsed
@@ -854,6 +1173,30 @@
         if (blockquote) {
             noteLog('enter_quote_skipped', enterContext
                     + ' excluded=' + tagOfNode(closestQuoteExcludedBlock(node, blockquote)));
+        }
+        var preBlock = closestPre(node);
+        if (preBlock && range.collapsed) {
+            var codeRoot = codeContentRoot(preBlock);
+            if (codeRoot && codeRoot.contains(range.startContainer)) {
+                event.preventDefault();
+                var codeLine = currentQuoteLine(preBlock, range);
+                noteLog('enter_code', enterContext + ' lineLen=' + codeLine.length
+                        + ' line="' + shortLogText(codeLine) + '"');
+                if (!codeLine && !hasContentAfterCaret(preBlock, range)) {
+                    noteLog('enter_code_exit', enterContext);
+                    commitHistory();
+                    exitCodeBlock(preBlock, selection);
+                    scheduleChange();
+                    commitHistory();
+                    return;
+                }
+                noteLog('enter_code_continue', enterContext + ' lineLen=' + codeLine.length);
+                commitHistory();
+                insertCodeLineBreak(selection, range);
+                scheduleChange();
+                commitHistory();
+                return;
+            }
         }
         var item = element && element.closest ? element.closest('li') : null;
         if (!item || !content.contains(item)) {
@@ -1476,7 +1819,7 @@
                 case 'code': {
                     var selection = window.getSelection ? window.getSelection() : null;
                     var text = selection && !selection.isCollapsed
-                            ? selection.toString() : 'code';
+                            ? selection.toString() : '';
                     var marker = 'code-' + Date.now() + '-'
                             + Math.random().toString(36).slice(2);
                     insertHtml('<pre data-note-new="' + marker + '"><code>'

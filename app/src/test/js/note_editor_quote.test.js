@@ -154,10 +154,46 @@ function createEditor(breakMode = 'same') {
             this.endOffset = index + 1;
         }
         selectNodeContents(node) {
+            this._root = node;
             this.startContainer = node;
             this.startOffset = 0;
             this.endContainer = node;
             this.endOffset = node.childNodes.length;
+        }
+        toString() {
+            const root = this._root || this.startContainer;
+            if (!root) return '';
+            const textLength = (node) => {
+                if (!node) return 0;
+                if (node.nodeType === 3) return (node.nodeValue || '').length;
+                let total = 0;
+                for (const child of node.childNodes) total += textLength(child);
+                return total;
+            };
+            const locate = (node, target, offset) => {
+                if (node === target) {
+                    if (node.nodeType === 3) return [textLength(node), offset];
+                    let before = 0;
+                    for (let i = 0; i < offset && i < node.childNodes.length; i++) {
+                        before += textLength(node.childNodes[i]);
+                    }
+                    return [textLength(node), before];
+                }
+                let total = 0;
+                if (node.nodeType === 1) {
+                    for (const child of node.childNodes) {
+                        const inside = locate(child, target, offset);
+                        if (inside[1] >= 0) return [total + inside[0], total + inside[1]];
+                        total += inside[0];
+                    }
+                }
+                return [total, -1];
+            };
+            const start = locate(root, this.startContainer, this.startOffset);
+            const end = locate(root, this.endContainer, this.endOffset);
+            if (start[1] < 0 || end[1] < 0) return '';
+            const text = root.textContent || '';
+            return text.slice(start[1], Math.max(start[1], end[1]));
         }
         collapse(toStart) {
             if (toStart === false) {
@@ -307,10 +343,10 @@ function createEditor(breakMode = 'same') {
         selection.removeAllRanges();
         selection.addRange(range);
     };
-    const pressEnter = () => {
+    const pressKey = (key, keyCode) => {
         const event = {
-            key: 'Enter',
-            keyCode: 13,
+            key,
+            keyCode,
             shiftKey: false,
             ctrlKey: false,
             altKey: false,
@@ -322,8 +358,10 @@ function createEditor(breakMode = 'same') {
         content.listeners.keydown[0](event);
         return event;
     };
-    return { content, selection, setContent, placeCaret, pressEnter, logEvents,
-        Element, Range, TextNode };
+    const pressEnter = () => pressKey('Enter', 13);
+    const pressBackspace = () => pressKey('Backspace', 8);
+    return { content, selection, setContent, placeCaret, pressEnter, pressBackspace,
+        logEvents, Element, Range, TextNode };
 }
 
 function dump(node) {
@@ -481,4 +519,180 @@ test('Exiting an image-only quote keeps the quoted image', () => {
     assert.ok(editor.content.childNodes.some(node => node.nodeName === 'BLOCKQUOTE'),
             dump(editor.content));
     assert.ok(dump(editor.content).includes('img'), dump(editor.content));
+});
+
+test('Enter in a code block adds a line and keeps editing code', () => {
+    const editor = createEditor('same');
+    editor.setContent('<pre><code>let x = 1;</code></pre>');
+    const code = editor.content.childNodes[0].childNodes[0];
+    editor.placeCaret(code.childNodes[0], 10);
+    const event = editor.pressEnter();
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(editor.content.childNodes[0].nodeName, 'PRE');
+    assert.equal(code.textContent, 'let x = 1;\n'.slice(0, 10) + 'let x = 1;'.slice(10) + '\n');
+    const caret = editor.selection.getRangeAt(0);
+    assert.ok(code.contains(caret.startContainer));
+});
+
+test('Enter on an empty code line exits the code block and removes the line', () => {
+    const editor = createEditor('same');
+    editor.setContent('<pre><code>line1</code></pre>');
+    const pre = editor.content.childNodes[0];
+    const code = pre.childNodes[0];
+    editor.placeCaret(code.childNodes[0], 5);
+    editor.pressEnter();
+    assert.equal(pre.nodeName, 'PRE');
+    assert.equal(code.textContent, 'line1\n');
+    editor.pressEnter();
+    assert.deepEqual(editor.content.childNodes.map(node => node.nodeName),
+            ['PRE', 'P'], dump(editor.content));
+    assert.equal(code.textContent, 'line1');
+    const caret = editor.selection.getRangeAt(0);
+    assert.ok(editor.content.childNodes[1].contains(caret.startContainer));
+});
+
+test('Enter in an empty code block exits and removes the code block', () => {
+    const editor = createEditor('same');
+    editor.setContent('<pre><code></code></pre>');
+    const pre = editor.content.childNodes[0];
+    const code = pre.childNodes[0];
+    editor.placeCaret(code, 0);
+    editor.pressEnter();
+    assert.deepEqual(editor.content.childNodes.map(node => node.nodeName),
+            ['P'], dump(editor.content));
+});
+
+test('Enter at the start of a filled code line does not exit the code block', () => {
+    const editor = createEditor('same');
+    editor.setContent('<pre><code>abc</code></pre>');
+    const pre = editor.content.childNodes[0];
+    const code = pre.childNodes[0];
+    editor.placeCaret(code.childNodes[0], 0);
+    editor.pressEnter();
+    assert.equal(editor.content.childNodes.length, 1);
+    assert.equal(editor.content.childNodes[0].nodeName, 'PRE');
+    assert.equal(code.textContent, '\nabc');
+});
+
+test('Backspace in an empty quote removes the quote and restores caret', () => {
+    const editor = createEditor('same');
+    editor.setContent('<p>before</p><blockquote><p><br></p></blockquote><p>after</p>');
+    const quote = editor.content.childNodes[1];
+    editor.placeCaret(quote.childNodes[0], 1);
+    const event = editor.pressBackspace();
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual(editor.content.childNodes.map(node => node.nodeName),
+            ['P', 'P'], dump(editor.content));
+    const caret = editor.selection.getRangeAt(0);
+    assert.equal(caret.startContainer, editor.content.childNodes[0]);
+    assert.equal(caret.startOffset, 1);
+});
+
+test('Backspace in an empty code block removes the block and restores caret', () => {
+    const editor = createEditor('same');
+    editor.setContent('<p>before</p><pre><code></code></pre><p>after</p>');
+    const pre = editor.content.childNodes[1];
+    editor.placeCaret(pre.childNodes[0], 0);
+    const event = editor.pressBackspace();
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual(editor.content.childNodes.map(node => node.nodeName),
+            ['P', 'P'], dump(editor.content));
+    const caret = editor.selection.getRangeAt(0);
+    assert.equal(caret.startContainer, editor.content.childNodes[0]);
+});
+
+test('Backspace in the only empty quote leaves an editable paragraph', () => {
+    const editor = createEditor('same');
+    editor.setContent('<blockquote><p><br></p></blockquote>');
+    const quote = editor.content.childNodes[0];
+    editor.placeCaret(quote.childNodes[0], 1);
+    const event = editor.pressBackspace();
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual(editor.content.childNodes.map(node => node.nodeName),
+            ['P'], dump(editor.content));
+    const caret = editor.selection.getRangeAt(0);
+    assert.equal(caret.startContainer, editor.content.childNodes[0]);
+});
+
+test('Backspace in non-empty quote or code block is not intercepted', () => {
+    const editor = createEditor('same');
+    editor.setContent('<blockquote><p>text</p></blockquote><pre><code>code</code></pre>');
+    const quote = editor.content.childNodes[0];
+    editor.placeCaret(quote.childNodes[0].childNodes[0], 4);
+    assert.equal(editor.pressBackspace().defaultPrevented, false);
+    assert.equal(editor.content.childNodes[0].nodeName, 'BLOCKQUOTE');
+    const pre = editor.content.childNodes[1];
+    editor.placeCaret(pre.childNodes[0].childNodes[0], 4);
+    assert.equal(editor.pressBackspace().defaultPrevented, false);
+    assert.equal(editor.content.childNodes[1].nodeName, 'PRE');
+});
+
+function appendTaskList(editor, itemTexts) {
+    const p1 = new editor.Element('p');
+    p1.appendChild(new editor.TextNode('before'));
+    const ul = new editor.Element('ul');
+    const items = [];
+    for (const text of itemTexts) {
+        const li = new editor.Element('li');
+        const checkbox = new editor.Element('input');
+        checkbox.setAttribute('type', 'checkbox');
+        li.appendChild(checkbox);
+        const body = new editor.TextNode(text || '\u00a0');
+        li.appendChild(body);
+        ul.appendChild(li);
+        items.push({ li, checkbox, body });
+    }
+    const p2 = new editor.Element('p');
+    p2.appendChild(new editor.TextNode('after'));
+    editor.content.appendChild(p1);
+    editor.content.appendChild(ul);
+    editor.content.appendChild(p2);
+    return { p1, ul, p2, items };
+}
+
+test('Backspace in a single empty task item removes the task list', () => {
+    const editor = createEditor('same');
+    const task = appendTaskList(editor, ['']);
+    editor.placeCaret(task.items[0].body, 1);
+    const event = editor.pressBackspace();
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual(editor.content.childNodes.map(node => node.nodeName),
+            ['P', 'P'], dump(editor.content));
+    const caret = editor.selection.getRangeAt(0);
+    assert.equal(caret.startContainer, task.p1);
+});
+
+test('Backspace in a non-empty task item is not intercepted', () => {
+    const editor = createEditor('same');
+    const task = appendTaskList(editor, ['task']);
+    editor.placeCaret(task.items[0].body, 4);
+    const event = editor.pressBackspace();
+    assert.equal(event.defaultPrevented, false);
+    assert.equal(editor.content.childNodes[1].nodeName, 'UL');
+});
+
+test('Backspace in an empty task item removes only that item', () => {
+    const editor = createEditor('same');
+    const task = appendTaskList(editor, ['first', '']);
+    editor.placeCaret(task.items[1].body, 1);
+    const event = editor.pressBackspace();
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(editor.content.childNodes[1].nodeName, 'UL');
+    assert.equal(editor.content.childNodes[1].childNodes.length, 1);
+    assert.equal(editor.content.childNodes[1].textContent, 'first');
+    const caret = editor.selection.getRangeAt(0);
+    assert.ok(task.items[0].li.contains(caret.startContainer)
+            || caret.startContainer === task.items[0].li);
+});
+
+test('Backspace in an empty first task item moves to previous block when available', () => {
+    const editor = createEditor('same');
+    const task = appendTaskList(editor, ['', 'second']);
+    editor.placeCaret(task.items[0].body, 1);
+    const event = editor.pressBackspace();
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(editor.content.childNodes[1].childNodes.length, 1);
+    assert.equal(editor.content.childNodes[1].textContent, 'second');
+    const caret = editor.selection.getRangeAt(0);
+    assert.equal(caret.startContainer, task.p1);
 });
