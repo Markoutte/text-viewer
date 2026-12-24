@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -22,9 +23,13 @@ final class HeaderScrollController {
 
     private final ViewerActivity activity;
     boolean toolbarTapCandidate;
+    boolean toolbarSecondTapCandidate;
     float toolbarTapDownX;
     float toolbarTapDownY;
     long toolbarTapDownTime;
+    long lastToolbarTapUpTime;
+    float lastToolbarTapUpX;
+    float lastToolbarTapUpY;
     volatile Runnable pendingToolbarTapToggle;
     volatile double headerVisibleCssHeight = 64d;
     volatile int toolbarTapGeneration;
@@ -109,7 +114,8 @@ final class HeaderScrollController {
         float progress = full <= 0 ? 1f
                 : 1f - headerCollapseOffset / (float) full;
         progress = Math.max(0f, Math.min(1f, progress));
-        boolean show = progress >= 0.2f;
+        // Hide system status icons once the toolbar has collapsed past its midpoint.
+        boolean show = progress >= 0.5f;
         setStatusBarHidden(!show);
     }
 
@@ -169,7 +175,9 @@ final class HeaderScrollController {
         } else {
             float progress = 1f - headerCollapseOffset / (float) full;
             progress = Math.max(0f, Math.min(1f, progress));
-            float start = 0.85f;
+            // Keep header icons visible until the toolbar is halfway collapsed,
+            // then fade them out over the remaining half.
+            float start = 0.5f;
             float t = (progress - start) / (1f - start);
             alpha = Math.max(0f, Math.min(1f, t));
         }
@@ -683,6 +691,49 @@ final class HeaderScrollController {
         return activity.loaded != null && !activity.loading && !activity.saving
                 && !isToolbarAlwaysVisibleKind()
                 && !activity.showsTextEditor() && !activity.isHexEditing();
+    }
+
+    void beginToolbarTapCandidate(boolean candidate, long time, float x, float y) {
+        toolbarTapCandidate = candidate;
+        toolbarSecondTapCandidate = false;
+        if (!candidate) {
+            resetToolbarTapSequence();
+            return;
+        }
+        toolbarTapDownX = x;
+        toolbarTapDownY = y;
+        toolbarTapDownTime = time;
+        int doubleTapSlop = ViewConfiguration.get(activity).getScaledDoubleTapSlop();
+        toolbarSecondTapCandidate = lastToolbarTapUpTime > 0
+                && time - lastToolbarTapUpTime <= ViewConfiguration.getDoubleTapTimeout()
+                && Math.abs(x - lastToolbarTapUpX) <= doubleTapSlop
+                && Math.abs(y - lastToolbarTapUpY) <= doubleTapSlop;
+    }
+
+    void cancelToolbarTapCandidate() {
+        toolbarTapCandidate = false;
+        resetToolbarTapSequence();
+    }
+
+    void resetToolbarTapSequence() {
+        toolbarSecondTapCandidate = false;
+        lastToolbarTapUpTime = 0L;
+        lastToolbarTapUpX = 0f;
+        lastToolbarTapUpY = 0f;
+    }
+
+    boolean registerToolbarTapUp(long time, float x, float y) {
+        boolean toggle = toolbarSecondTapCandidate;
+        toolbarTapCandidate = false;
+        toolbarSecondTapCandidate = false;
+        if (toggle) {
+            lastToolbarTapUpTime = 0L;
+            return true;
+        }
+        lastToolbarTapUpTime = time;
+        lastToolbarTapUpX = x;
+        lastToolbarTapUpY = y;
+        return false;
     }
 
     void cancelPendingToolbarTapToggle() {

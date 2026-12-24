@@ -3313,23 +3313,20 @@ public class ViewerActivity extends Activity {
         }
         if (touchAction == MotionEvent.ACTION_DOWN) {
             cancelPendingToolbarTapToggle();
-            headerScrollController.toolbarTapCandidate = event.getPointerCount() == 1
+            boolean toolbarTapCandidate = event.getPointerCount() == 1
                     && canToggleToolbarByTap()
                     && isTouchOnDocumentArea(event);
-            if (headerScrollController.toolbarTapCandidate) {
-                headerScrollController.toolbarTapDownX = event.getX();
-                headerScrollController.toolbarTapDownY = event.getY();
-                headerScrollController.toolbarTapDownTime = SystemClock.uptimeMillis();
-            }
+            headerScrollController.beginToolbarTapCandidate(toolbarTapCandidate,
+                    SystemClock.uptimeMillis(), event.getX(), event.getY());
         } else if (headerScrollController.toolbarTapCandidate && touchAction == MotionEvent.ACTION_MOVE) {
             int tapSlop = ViewConfiguration.get(this).getScaledTouchSlop();
             if (event.getPointerCount() > 1
                     || Math.abs(event.getX() - headerScrollController.toolbarTapDownX) > tapSlop
                     || Math.abs(event.getY() - headerScrollController.toolbarTapDownY) > tapSlop) {
-                headerScrollController.toolbarTapCandidate = false;
+                headerScrollController.cancelToolbarTapCandidate();
             }
         } else if (touchAction == MotionEvent.ACTION_POINTER_DOWN) {
-            headerScrollController.toolbarTapCandidate = false;
+            headerScrollController.cancelToolbarTapCandidate();
         }
         if (touchAction == MotionEvent.ACTION_DOWN) {
             nativeDocumentTouchTracking = isTouchOnDocumentArea(event);
@@ -3371,15 +3368,22 @@ public class ViewerActivity extends Activity {
                 // automatic redirect while the page is idle.
                 lastUserGestureTime = now;
             }
-            if (headerScrollController.toolbarTapCandidate
-                    && now - headerScrollController.toolbarTapDownTime <= 350L
-                    && Math.abs(event.getX() - headerScrollController.toolbarTapDownX) <= slop
-                    && Math.abs(event.getY() - headerScrollController.toolbarTapDownY) <= slop) {
-                scheduleToolbarTapToggle();
+            if (headerScrollController.toolbarTapCandidate) {
+                boolean validTap = now - headerScrollController.toolbarTapDownTime <= 350L
+                        && Math.abs(event.getX() - headerScrollController.toolbarTapDownX) <= slop
+                        && Math.abs(event.getY() - headerScrollController.toolbarTapDownY) <= slop;
+                if (validTap) {
+                    if (headerScrollController.registerToolbarTapUp(
+                            now, event.getX(), event.getY())) {
+                        scheduleToolbarTapToggle();
+                    }
+                } else {
+                    headerScrollController.cancelToolbarTapCandidate();
+                }
             }
             headerScrollController.toolbarTapCandidate = false;
         } else if (touchAction == MotionEvent.ACTION_CANCEL) {
-            headerScrollController.toolbarTapCandidate = false;
+            headerScrollController.cancelToolbarTapCandidate();
         }
         if (event.getPointerCount() > 0) {
             // Detector coordinates are window-local; remember the window offset
