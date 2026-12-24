@@ -27,6 +27,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.Locale;
 
 /** First-draft WYSIWYG Markdown note editor for in-app .note files. */
 public class NoteEditorActivity extends Activity {
@@ -139,6 +140,9 @@ public class NoteEditorActivity extends Activity {
         if (bar == null) return;
         addFormatButton(bar, R.drawable.ic_format_bold, R.string.note_bold, "bold");
         addFormatButton(bar, R.drawable.ic_format_italic, R.string.note_italic, "italic");
+        addColorButton(bar, R.drawable.ic_format_text_color, R.string.note_text_color, "color");
+        addColorButton(bar, R.drawable.ic_format_background_color,
+                R.string.note_background_color, "background-color");
         addHeadingControl(bar);
         addFormatButton(bar, R.drawable.ic_format_bullet_list,
                 R.string.note_bullet_list, "ul");
@@ -193,6 +197,55 @@ public class NoteEditorActivity extends Activity {
         button.setFocusable(true);
         button.setOnClickListener(v -> onFormatClicked(command));
         bar.addView(button, new LinearLayout.LayoutParams(dp(42), dp(40)));
+    }
+
+    private void addColorButton(LinearLayout bar, int iconRes, int descriptionRes,
+                                String property) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(iconRes);
+        button.setColorFilter(getColor(R.color.text_primary));
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int padding = dp(9);
+        button.setPadding(padding, padding, padding, padding);
+        button.setContentDescription(getString(descriptionRes));
+        TypedValue ripple = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless,
+                ripple, true)) {
+            button.setBackgroundResource(ripple.resourceId);
+        }
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setOnClickListener(v -> showColorDialog(descriptionRes, property));
+        bar.addView(button, new LinearLayout.LayoutParams(dp(42), dp(40)));
+    }
+
+    private void showColorDialog(int titleRes, String property) {
+        if (webView == null) return;
+        ColorPaletteView palette = new ColorPaletteView(this);
+        FrameLayout wrapper = new FrameLayout(this);
+        int padding = dp(16);
+        wrapper.setPadding(padding, padding, padding, padding);
+        int size = dp(220);
+        wrapper.addView(palette, new FrameLayout.LayoutParams(size, size));
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(titleRes)
+                .setView(wrapper)
+                .setNeutralButton(R.string.note_color_default,
+                        (ignored, which) -> applyColor(property, null))
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        palette.setOnColorSelectedListener(color -> {
+            dialog.dismiss();
+            applyColor(property, String.format(Locale.US, "#%06X", color & 0xFFFFFF));
+        });
+        dialog.show();
+    }
+
+    private void applyColor(String property, String color) {
+        if (webView == null) return;
+        runJs("window.noteSetColor && window.noteSetColor("
+                + JSONObject.quote(property) + ","
+                + (color == null ? "null" : JSONObject.quote(color)) + ")");
     }
 
     private void onFormatClicked(String command) {

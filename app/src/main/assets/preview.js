@@ -34,7 +34,7 @@
             .replace(/'/g, '&#39;');
     }
 
-    var SAFE_COLOR_STYLE_VALUE = /^(?:#[0-9a-f]{3,8}|(?:rgb|rgba|hsl|hsla)\(\s*[0-9a-z.%,\s/+-]+\s*\)|(?!expression$|url$|var$)[a-z]{3,20})$/i;
+    var SAFE_COLOR_STYLE_VALUE = /^(?:#[0-9a-f]{3,8}|(?:rgb|rgba|hsl|hsla)\(\s*[0-9a-z.%,\s/+-]+\s*\)|(?!(?:expression|url|var|inherit|initial|unset|revert)$)[a-z]{3,20})$/i;
 
     function sanitizeColorStyle(value) {
         if (!value) return '';

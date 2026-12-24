@@ -22,7 +22,7 @@
             .replace(/'/g, '&#39;');
     };
 
-    var SAFE_COLOR_STYLE_VALUE = /^(?:#[0-9a-f]{3,8}|(?:rgb|rgba|hsl|hsla)\(\s*[0-9a-z.%,\s/+-]+\s*\)|(?!expression$|url$|var$)[a-z]{3,20})$/i;
+    var SAFE_COLOR_STYLE_VALUE = /^(?:#[0-9a-f]{3,8}|(?:rgb|rgba|hsl|hsla)\(\s*[0-9a-z.%,\s/+-]+\s*\)|(?!(?:expression|url|var|inherit|initial|unset|revert)$)[a-z]{3,20})$/i;
 
     function sanitizeColorStyle(value) {
         if (!value) return '';
@@ -1221,6 +1221,34 @@
         }
         notifyChanged();
         return 'ok';
+    };
+
+    window.noteSetColor = function (property, color) {
+        if (property !== 'color' && property !== 'background-color') return false;
+        var value = color == null ? 'inherit' : String(color).trim();
+        if (value !== 'inherit' && !/^#[0-9a-fA-F]{3,8}$/.test(value)) return false;
+        restoreSelection();
+        var selection = window.getSelection ? window.getSelection() : null;
+        if (!selection || !selection.rangeCount) return false;
+        var range = selection.getRangeAt(0);
+        if (!content.contains(range.commonAncestorContainer)) return false;
+        var applied = false;
+        try {
+            document.execCommand('styleWithCSS', false, true);
+            var command = property === 'color' ? 'foreColor' : 'hiliteColor';
+            applied = document.execCommand(command, false, value);
+        } catch (error) {
+            applied = false;
+        } finally {
+            try { document.execCommand('styleWithCSS', false, false); } catch (error) { /* ignore */ }
+        }
+        if (!applied) return false;
+        if (selection.rangeCount) {
+            try { savedRange = selection.getRangeAt(0).cloneRange(); } catch (error) { /* ignore */ }
+        }
+        scheduleChange();
+        scheduleHistoryCommit();
+        return true;
     };
 
     window.noteGetMarkdown = serializeMarkdown;
