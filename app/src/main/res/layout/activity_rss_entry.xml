@@ -9,9 +9,120 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
+        <com.markoutte.textviewer.ShimmerTextView
+            android:id="@+id/rss_entry_loading_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="16dp"
+            android:text="@string/rss_loading_full"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
         <LinearLayout
+            android:id="@+id/rss_entry_summary_box"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="12dp"
+            android:background="@drawable/dialog_input_background"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <com.markoutte.textviewer.ShimmerTextView
+                android:id="@+id/rss_entry_summary_shimmer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/rss_summary_processing"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/rss_entry_summary_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <com.markoutte.textviewer.PullRefreshContainer
+            android:id="@+id/rss_entry_content_frame"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <ScrollView
+                android:id="@+id/rss_entry_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:fillViewport="true"
+                android:scrollbars="vertical">
+
+                <LinearLayout
+                    android:id="@+id/rss_entry_text_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="96dp">
+
+                    <TextView
+                        android:id="@+id/rss_entry_heading"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="20sp" />
+
+                    <TextView
+                        android:id="@+id/rss_entry_date"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/rss_entry_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:lineSpacingExtra="3dp"
+                        android:textColor="@color/text_primary"
+                        android:textIsSelectable="true"
+                        android:textSize="15sp" />
+                </LinearLayout>
+            </ScrollView>
+
+            <com.markoutte.textviewer.ObservableWebView
+                android:id="@+id/rss_entry_web"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+        </com.markoutte.textviewer.PullRefreshContainer>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/rss_entry_header_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@color/background"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/rss_entry_header"
             android:layout_width="match_parent"
             android:layout_height="56dp"
+            android:background="@color/background"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="8dp"
@@ -71,113 +182,6 @@
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:background="@color/divider" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <com.markoutte.textviewer.ShimmerTextView
-                android:id="@+id/rss_entry_loading_label"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_marginTop="8dp"
-                android:layout_marginEnd="16dp"
-                android:text="@string/rss_loading_full"
-                android:textSize="14sp"
-                android:visibility="gone" />
-
-            <LinearLayout
-                android:id="@+id/rss_entry_summary_box"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_marginTop="8dp"
-                android:layout_marginEnd="12dp"
-                android:background="@drawable/dialog_input_background"
-                android:orientation="vertical"
-                android:padding="12dp"
-                android:visibility="gone">
-
-                <com.markoutte.textviewer.ShimmerTextView
-                    android:id="@+id/rss_entry_summary_shimmer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/rss_summary_processing"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/rss_entry_summary_text"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:lineSpacingExtra="2dp"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:visibility="gone" />
-            </LinearLayout>
-
-            <com.markoutte.textviewer.PullRefreshContainer
-                android:id="@+id/rss_entry_content_frame"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1">
-
-                <ScrollView
-                    android:id="@+id/rss_entry_scroll"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:clipToPadding="false"
-                    android:fillViewport="true"
-                    android:scrollbars="vertical">
-
-                    <LinearLayout
-                        android:id="@+id/rss_entry_text_container"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:paddingStart="16dp"
-                        android:paddingTop="14dp"
-                        android:paddingEnd="16dp"
-                        android:paddingBottom="96dp">
-
-                        <TextView
-                            android:id="@+id/rss_entry_heading"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:lineSpacingExtra="2dp"
-                            android:textColor="@color/text_primary"
-                            android:textSize="20sp" />
-
-                        <TextView
-                            android:id="@+id/rss_entry_date"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
-
-                        <TextView
-                            android:id="@+id/rss_entry_text"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="16dp"
-                            android:lineSpacingExtra="3dp"
-                            android:textColor="@color/text_primary"
-                            android:textIsSelectable="true"
-                            android:textSize="15sp" />
-                    </LinearLayout>
-                </ScrollView>
-
-                <com.markoutte.textviewer.ObservableWebView
-                    android:id="@+id/rss_entry_web"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:visibility="gone" />
-            </com.markoutte.textviewer.PullRefreshContainer>
-        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout

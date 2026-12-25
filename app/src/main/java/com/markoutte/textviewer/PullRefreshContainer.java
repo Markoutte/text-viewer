@@ -46,6 +46,7 @@ public final class PullRefreshContainer extends FrameLayout {
     private boolean refreshing;
     private float pullDistance;
     private float indicatorY = -1f;
+    private int indicatorTopInset;
     private float indicatorAlpha;
     private float rotation;
     private ValueAnimator collapseAnimator;
@@ -88,6 +89,10 @@ public final class PullRefreshContainer extends FrameLayout {
     void setPullEnabled(boolean enabled) {
         pullEnabled = enabled;
         if (!enabled) pulling = false;
+    }
+
+    void setIndicatorTopInset(int inset) {
+        indicatorTopInset = Math.max(0, inset);
     }
 
     void setRefreshing(boolean value) {
@@ -220,7 +225,7 @@ public final class PullRefreshContainer extends FrameLayout {
             rotation = 0f;
             return;
         }
-        float baseTop = getPaddingTop();
+        float baseTop = getPaddingTop() + indicatorTopInset;
         indicatorY = baseTop + Math.max(indicatorRadius + dp(2),
                 Math.min(pullDistance / 2f, pullDistance - indicatorRadius));
         indicatorAlpha = Math.min(1f, pullDistance / (touchSlop * 2f));
@@ -229,9 +234,9 @@ public final class PullRefreshContainer extends FrameLayout {
 
     private void beginRefreshing() {
         refreshing = true;
-        float minY = getPaddingTop() + indicatorRadius + dp(4);
+        float minY = getPaddingTop() + indicatorTopInset + indicatorRadius + dp(4);
         if (indicatorY < minY) {
-            indicatorY = getPaddingTop() + indicatorRadius + dp(8);
+            indicatorY = getPaddingTop() + indicatorTopInset + indicatorRadius + dp(8);
         }
         indicatorAlpha = 1f;
         collapseList();

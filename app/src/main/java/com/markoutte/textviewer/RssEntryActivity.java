@@ -72,6 +72,7 @@ public class RssEntryActivity extends Activity {
     private ImageButton markReadButton;
     private ImageButton favoriteButton;
     private View pillView;
+    private View headerOverlay;
     private android.view.View summaryBox;
     private TextView summaryShimmer;
     private TextView summaryText;
@@ -87,6 +88,9 @@ public class RssEntryActivity extends Activity {
     private float baseFallbackLineSpacingExtra;
     private float baseFallbackLineSpacingMultiplier;
     private Typeface monospaceTypeface;
+    private int headerFullHeight;
+    private int headerCollapseOffset;
+    private int lastEntryScrollY = -1;
     private boolean loading;
     private boolean loadingSummary;
     private boolean destroyed;
@@ -144,6 +148,28 @@ public class RssEntryActivity extends Activity {
         summaryText = findViewById(R.id.rss_entry_summary_text);
         contentFrame = findViewById(R.id.rss_entry_content_frame);
         loadingLabel = findViewById(R.id.rss_entry_loading_label);
+        headerOverlay = findViewById(R.id.rss_entry_header_overlay);
+        headerFullHeight = headerHeightPx();
+        if (headerOverlay != null) {
+            headerOverlay.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                                      oldLeft, oldTop, oldRight, oldBottom) -> {
+                int height = bottom - top;
+                if (height <= 0 || height == headerFullHeight) return;
+                headerFullHeight = height;
+                updateContentHeaderInsets();
+                if (webView != null && webView.getVisibility() == View.VISIBLE) {
+                    applyRssFontSettingsToWeb();
+                }
+            });
+        }
+        contentScroll.setOnScrollChangeListener((view, scrollX, scrollY,
+                                                 oldScrollX, oldScrollY) -> {
+            if (contentScroll.getVisibility() == View.VISIBLE
+                    && imagePreviewWebView == null) {
+                handleEntryScroll(scrollY);
+            }
+        });
+        updateContentHeaderInsets();
         contentFrame.setOnRefreshListener(this::reloadArticleContent);
         prevButton.setOnClickListener(v -> navigateEntry(-1));
         nextButton.setOnClickListener(v -> navigateEntry(1));
@@ -205,6 +231,12 @@ public class RssEntryActivity extends Activity {
         webView.setSelectionTranslationEnabled(true);
         webView.setOnSelectionTranslationListener((view, mode) ->
                 requestArticleTranslation(view, mode));
+        webView.setOnScrollListener(scrollY -> {
+            if (webView != null && webView.getVisibility() == View.VISIBLE
+                    && imagePreviewWebView == null) {
+                handleEntryScroll(scrollY);
+            }
+        });
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view,
@@ -316,9 +348,95 @@ public class RssEntryActivity extends Activity {
             pillView.animate().cancel();
             pillView.setVisibility(View.INVISIBLE);
         } else if (!active) {
+            applyEntryPillTranslation();
             PillNotifications.showActionPillSmoothly(pillView);
             if (entry != null) updateNavigation();
         }
+    }
+
+    private int headerHeightPx() {
+        if (headerOverlay != null) {
+            int height = headerOverlay.getHeight();
+            if (height > 0) {
+                headerFullHeight = height;
+                return height;
+            }
+        }
+        if (headerFullHeight > 0) return headerFullHeight;
+        headerFullHeight = dp(57);
+        return headerFullHeight;
+    }
+
+    private void updateContentHeaderInsets() {
+        int top = headerHeightPx();
+        setTopMargin(loadingLabel, top + dp(8));
+        setTopMargin(summaryBox, top + dp(8));
+        if (textContainer != null) {
+            int horizontal = pageMarginDp > 0 ? dp(pageMarginDp) : dp(16);
+            textContainer.setPadding(horizontal, top + dp(14), horizontal, dp(96));
+        }
+        if (contentFrame != null) {
+            contentFrame.setIndicatorTopInset(top);
+        }
+    }
+
+    private static void setTopMargin(View view, int margin) {
+        if (view == null) return;
+        ViewGroup.LayoutParams params = view.getLayoutParams();
+        if (!(params instanceof ViewGroup.MarginLayoutParams)) return;
+        ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) params;
+        if (margins.topMargin == margin) return;
+        margins.topMargin = margin;
+        view.setLayoutParams(margins);
+    }
+
+    private void handleEntryScroll(int scrollY) {
+        if (destroyed) return;
+        int full = headerHeightPx();
+        if (full <= 0) return;
+        if (lastEntryScrollY < 0) {
+            lastEntryScrollY = scrollY;
+            return;
+        }
+        int delta = scrollY - lastEntryScrollY;
+        lastEntryScrollY = scrollY;
+        if (delta == 0) return;
+        int next;
+        if (scrollY <= dp(2)) {
+            next = 0;
+        } else {
+            next = headerCollapseOffset + delta;
+        }
+        next = Math.max(0, Math.min(full, next));
+        if (next == headerCollapseOffset) return;
+        headerCollapseOffset = next;
+        applyEntryHeaderCollapse();
+    }
+
+    private void applyEntryHeaderCollapse() {
+        if (headerOverlay != null) {
+            headerOverlay.setTranslationY(-headerCollapseOffset);
+        }
+        applyEntryPillTranslation();
+    }
+
+    private void applyEntryPillTranslation() {
+        if (pillView == null) return;
+        if (PillNotifications.isNotificationVisible()
+                || PillNotifications.isPillOwnedByNotification(pillView)) {
+            return;
+        }
+        float progress = headerFullHeight > 0
+                ? Math.min(1f, headerCollapseOffset / (float) headerFullHeight) : 0f;
+        int hiddenDistance = Math.max(pillView.getHeight(), dp(60)) + dp(34);
+        pillView.setTranslationY(hiddenDistance * progress);
+    }
+
+    private void resetEntryScrollState() {
+        lastEntryScrollY = -1;
+        headerCollapseOffset = 0;
+        if (headerOverlay != null) headerOverlay.setTranslationY(0f);
+        applyEntryPillTranslation();
     }
 
     @Override
@@ -507,6 +625,7 @@ public class RssEntryActivity extends Activity {
 
     private void showEntryContent() {
         if (entry == null) return;
+        resetEntryScrollState();
         File htmlFile = RssStore.articleHtmlFile(this, entryId);
         if (htmlFile.isFile()) {
             try (FileInputStream in = new FileInputStream(htmlFile)) {
@@ -998,6 +1117,11 @@ public class RssEntryActivity extends Activity {
                     .append("body th,body blockquote,body dd,body dt,body pre{line-height:")
                     .append(lineHeight).append(" !important;}");
         }
+        float density = getResources().getDisplayMetrics().density;
+        float topPadding = headerHeightPx() / Math.max(1f, density) + 14f;
+        css.append("body{padding-top:")
+                .append(String.format(java.util.Locale.US, "%.2f", topPadding))
+                .append("px !important;}");
         if (customMargin) {
             String margin = dp(pageMarginDp) + "px";
             css.append("body{padding-left:").append(margin)
@@ -1061,10 +1185,7 @@ public class RssEntryActivity extends Activity {
                         baseFallbackLineSpacingMultiplier);
             }
         }
-        if (textContainer != null) {
-            int horizontal = pageMarginDp > 0 ? dp(pageMarginDp) : dp(16);
-            textContainer.setPadding(horizontal, dp(14), horizontal, dp(96));
-        }
+        updateContentHeaderInsets();
     }
 
     private Typeface monospaceTypeface() {
