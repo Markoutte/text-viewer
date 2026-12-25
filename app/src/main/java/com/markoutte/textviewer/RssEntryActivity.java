@@ -71,6 +71,7 @@ public class RssEntryActivity extends Activity {
     private ImageButton summaryButton;
     private ImageButton markReadButton;
     private ImageButton favoriteButton;
+    private View pillView;
     private android.view.View summaryBox;
     private TextView summaryShimmer;
     private TextView summaryText;
@@ -135,6 +136,7 @@ public class RssEntryActivity extends Activity {
         markReadButton.setOnClickListener(v -> markEntryAsRead());
         favoriteButton = findViewById(R.id.rss_entry_favorite);
         favoriteButton.setOnClickListener(v -> toggleFavorite());
+        pillView = findViewById(R.id.rss_entry_pill);
         summaryBox = findViewById(R.id.rss_entry_summary_box);
         summaryShimmer = findViewById(R.id.rss_entry_summary_shimmer);
         summaryText = findViewById(R.id.rss_entry_summary_text);
@@ -270,6 +272,31 @@ public class RssEntryActivity extends Activity {
             return true;
         }
         return true;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        PillNotifications.registerActionPillUpdater(this, this::updateActionPillForNotification);
+    }
+
+    @Override
+    protected void onPause() {
+        PillNotifications.unregisterActionPillUpdater(this);
+        super.onPause();
+    }
+
+    private void updateActionPillForNotification() {
+        if (pillView == null) return;
+        boolean active = PillNotifications.isNotificationVisible();
+        boolean owned = PillNotifications.isPillOwnedByNotification(pillView);
+        if (active && !owned) {
+            pillView.animate().cancel();
+            pillView.setVisibility(View.INVISIBLE);
+        } else if (!active) {
+            PillNotifications.showActionPillSmoothly(pillView);
+            if (entry != null) updateNavigation();
+        }
     }
 
     @Override

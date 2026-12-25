@@ -176,6 +176,27 @@ public class MainActivity extends NotesActivity {
     }
 
     @Override
+    protected void updateActionPillForNotification() {
+        boolean active = PillNotifications.isNotificationVisible();
+        if (!active) applyBottomTranslation(currentPage);
+        super.updateActionPillForNotification();
+        if (bottomChromes == null) return;
+        for (View bottom : bottomChromes) {
+            if (bottom == null || bottom == actionPill) continue;
+            boolean owned = PillNotifications.isPillOwnedByNotification(bottom);
+            if (active) {
+                if (!owned) {
+                    bottom.animate().cancel();
+                    bottom.setVisibility(View.INVISIBLE);
+                    bottom.setAlpha(1f);
+                }
+            } else {
+                PillNotifications.showActionPillSmoothly(bottom);
+            }
+        }
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         AppLog.init(getApplicationContext());
         RecentFiles.ensureHashesAsync(getApplicationContext());

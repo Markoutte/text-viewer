@@ -77,6 +77,7 @@ final class TodoPillController {
         if (!searchActive) finishImeTracking();
     };
     private int collapsedWidth;
+    private boolean hiddenForNotification;
     private String filter = "open";
     private String sort = "file";
     private String query = "";
@@ -730,16 +731,39 @@ final class TodoPillController {
 
     void updateVisibility() {
         if (overlay == null) return;
+        if (PillNotifications.isNotificationVisible()) {
+            if (PillNotifications.isPillOwnedByNotification(pill)) return;
+            if (overlay.getVisibility() == View.VISIBLE) {
+                hiddenForNotification = true;
+                if (pill != null) {
+                    pill.animate().cancel();
+                    pill.setVisibility(View.INVISIBLE);
+                }
+            }
+            overlay.setVisibility(View.GONE);
+            return;
+        }
         ObservableWebView view = host.webView();
         boolean show = host.isTodoDocument() && host.isPreviewActive() && view != null
                 && view.getVisibility() == View.VISIBLE && !host.isSubpageOpen()
                 && !host.isLoading();
         if (!show) {
+            hiddenForNotification = false;
+            if (pill != null) {
+                pill.animate().cancel();
+                pill.setVisibility(View.VISIBLE);
+            }
             overlay.setVisibility(View.GONE);
             if (searchActive) closeSearch();
             return;
         }
         overlay.setVisibility(View.VISIBLE);
+        if (hiddenForNotification) {
+            hiddenForNotification = false;
+            PillNotifications.showActionPillSmoothly(pill);
+        } else if (pill != null && pill.getVisibility() != View.VISIBLE) {
+            PillNotifications.showActionPillSmoothly(pill);
+        }
         if (searchActive) {
             if (filterButton != null) filterButton.setVisibility(View.GONE);
             if (sortButton != null) sortButton.setVisibility(View.GONE);

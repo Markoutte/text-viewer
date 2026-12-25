@@ -173,6 +173,26 @@ public class RssFeedActivity extends Activity {
     protected void onResume() {
         super.onResume();
         loadFeed();
+        PillNotifications.registerActionPillUpdater(this, this::updateActionPillForNotification);
+    }
+
+    @Override
+    protected void onPause() {
+        PillNotifications.unregisterActionPillUpdater(this);
+        super.onPause();
+    }
+
+    private void updateActionPillForNotification() {
+        if (pillView == null) return;
+        boolean active = PillNotifications.isNotificationVisible();
+        boolean owned = PillNotifications.isPillOwnedByNotification(pillView);
+        if (active && !owned) {
+            pillView.animate().cancel();
+            pillView.setVisibility(View.INVISIBLE);
+        } else if (!active) {
+            PillNotifications.showActionPillSmoothly(pillView);
+            updateSelectionUi();
+        }
     }
 
     private void enterSelectionMode(long initialId) {

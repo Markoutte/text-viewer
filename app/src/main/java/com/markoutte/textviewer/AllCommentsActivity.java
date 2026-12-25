@@ -47,6 +47,7 @@ public class AllCommentsActivity extends Activity {
     private LinearLayout list;
     private ImageButton selectButton;
     private ImageButton deleteButton;
+    private View actionPill;
     private boolean selectionMode;
     private final Set<Long> selectedCommentIds = new HashSet<>();
     private String filterDocumentKey;
@@ -85,6 +86,7 @@ public class AllCommentsActivity extends Activity {
         list = findViewById(R.id.all_comments_list);
         selectButton = findViewById(R.id.all_comments_select);
         deleteButton = findViewById(R.id.all_comments_delete_selected);
+        actionPill = findViewById(R.id.all_comments_action_pill);
         selectButton.setOnClickListener(v -> enterSelectionMode(-1));
         deleteButton.setOnClickListener(v -> confirmDeleteSelected());
         updateSelectionUi();
@@ -98,6 +100,26 @@ public class AllCommentsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshComments();
+        PillNotifications.registerActionPillUpdater(this, this::updateActionPillForNotification);
+    }
+
+    @Override
+    protected void onPause() {
+        PillNotifications.unregisterActionPillUpdater(this);
+        super.onPause();
+    }
+
+    private void updateActionPillForNotification() {
+        if (actionPill == null) return;
+        boolean active = PillNotifications.isNotificationVisible();
+        boolean owned = PillNotifications.isPillOwnedByNotification(actionPill);
+        if (active && !owned) {
+            actionPill.animate().cancel();
+            actionPill.setVisibility(View.INVISIBLE);
+        } else if (!active) {
+            PillNotifications.showActionPillSmoothly(actionPill);
+            updateSelectionUi();
+        }
     }
 
     private void refreshComments() {

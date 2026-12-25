@@ -903,6 +903,13 @@ public class ViewerActivity extends Activity {
         reloadCommentsFromStore();
         scheduleDocumentWatch(400L);
         updateStatusBarVisibility();
+        PillNotifications.registerActionPillUpdater(this,
+                this::updateActionPillsForNotification);
+    }
+
+    private void updateActionPillsForNotification() {
+        updateEditorControls();
+        if (todoPillController != null) todoPillController.updateVisibility();
     }
 
     private void reloadCommentsFromStore() {
@@ -928,6 +935,7 @@ public class ViewerActivity extends Activity {
 
     @Override
     protected void onPause() {
+        PillNotifications.unregisterActionPillUpdater(this);
         activityResumed = false;
         audioPlayer.stop();
         saveReadingPosition();
@@ -1969,12 +1977,19 @@ public class ViewerActivity extends Activity {
         }
         boolean wasBubbleVisible = bubbleContainer != null
                 && bubbleContainer.getVisibility() == View.VISIBLE;
+        boolean bubbleOwned = PillNotifications.isPillOwnedByNotification(bubbleContainer);
         boolean showBubble = loaded != null && !loading && !isPreviewActive()
-                && (dirty || canUndoNow || canRedoNow || showReload);
+                && (dirty || canUndoNow || canRedoNow || showReload)
+                && !bubbleOwned && !PillNotifications.isNotificationVisible();
         boolean animateBubbleIcons = wasBubbleVisible && showBubble && !destroyed
                 && bubbleContainer != null && bubbleContainer.isAttachedToWindow();
-        if (bubbleContainer != null) {
-            bubbleContainer.setVisibility(showBubble ? View.VISIBLE : View.GONE);
+        if (bubbleContainer != null && !bubbleOwned) {
+            if (showBubble) {
+                PillNotifications.showActionPillSmoothly(bubbleContainer);
+            } else {
+                bubbleContainer.animate().cancel();
+                bubbleContainer.setVisibility(View.GONE);
+            }
         }
         bubbleIconController.update(saveButton, dirty, !saving && !loading, 1f,
                 animateBubbleIcons);

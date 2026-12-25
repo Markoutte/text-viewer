@@ -37,6 +37,7 @@ final class PillNotificationAnimator {
         pill.getLocationOnScreen(location);
         state.foregroundHiddenPillCenterY = location[1]
                 + Math.max(1, pill.getHeight()) / 2f;
+        PillNotifications.dispatchActionPillUpdaters();
         int bottom = location[1] + Math.max(1, pill.getHeight());
         View root = pill.getRootView();
         if (root != null && root.getHeight() > 0) {
@@ -87,6 +88,39 @@ final class PillNotificationAnimator {
                 .start();
     }
 
+    void revealActionPill(final View pill) {
+        if (pill == null) return;
+        float restTranslationY = pill.getTranslationY();
+        int[] location = new int[2];
+        pill.getLocationOnScreen(location);
+        int bottom = location[1] + Math.max(1, pill.getHeight());
+        View root = pill.getRootView();
+        if (root != null && root.getHeight() > 0) {
+            int[] rootLocation = new int[2];
+            root.getLocationOnScreen(rootLocation);
+            bottom = Math.max(bottom, rootLocation[1] + root.getHeight());
+        }
+        int displayHeight = pill.getResources().getDisplayMetrics().heightPixels;
+        if (displayHeight > 0) bottom = Math.max(bottom, displayHeight);
+        float travel = Math.max(Math.max(1, pill.getHeight())
+                        + PillNotifications.dp(pill.getContext(), 48),
+                bottom - location[1] + PillNotifications.dp(pill.getContext(), 8));
+        float hiddenY = Math.max(restTranslationY, 0f) + Math.max(0f, travel);
+        pill.animate().cancel();
+        pill.setTranslationY(hiddenY);
+        pill.setVisibility(View.VISIBLE);
+        PillNotifications.log("action pill slide in start", "pill="
+                + PillNotifications.viewInfo(pill) + " targetTy="
+                + Math.round(restTranslationY));
+        pill.animate()
+                .translationY(restTranslationY)
+                .setDuration(PillNotifications.CONTENT_IN_DURATION_MS)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> PillNotifications.log("action pill slide in end",
+                        "pill=" + PillNotifications.viewInfo(pill)))
+                .start();
+    }
+
     void restoreForegroundHiddenPill(boolean animate) {
         if (state.foregroundHiddenPill == null) return;
         View pill = state.foregroundHiddenPill;
@@ -98,6 +132,7 @@ final class PillNotificationAnimator {
         state.foregroundHiddenPillVisibility = View.VISIBLE;
         state.foregroundHiddenPillTranslationY = 0f;
         state.foregroundHiddenPillCenterY = 0f;
+        PillNotifications.dispatchActionPillUpdaters();
         try {
             pill.animate().cancel();
             boolean canAnimate = animate && activity != null

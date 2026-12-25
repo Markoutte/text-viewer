@@ -25,6 +25,8 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.WeakHashMap;
 
 /** Reusable pills used instead of system toast notifications. */
 final class PillNotifications {
@@ -63,6 +65,8 @@ final class PillNotifications {
 
     private static final PillNotificationState STATE = new PillNotificationState();
     private static final PillNotificationAnimator ANIMATOR = new PillNotificationAnimator(STATE);
+    private static final WeakHashMap<Activity, Runnable> ACTION_PILL_UPDATERS =
+            new WeakHashMap<>();
 
     private PillNotifications() {
     }
@@ -74,6 +78,50 @@ final class PillNotifications {
 
     static boolean isForegroundHiddenPill(View view) {
         return view != null && STATE.foregroundHiddenPill == view;
+    }
+
+    static boolean isNotificationVisible() {
+        return hasActiveDisplay();
+    }
+
+    static boolean isPillOwnedByNotification(View view) {
+        return view != null && (view == STATE.reusedPill
+                || view == STATE.foregroundHiddenPill);
+    }
+
+    static void showActionPillSmoothly(View pill) {
+        if (pill == null || pill.getVisibility() == View.VISIBLE) return;
+        revealActionPill(pill);
+    }
+
+    static void revealActionPill(View pill) {
+        if (pill == null) return;
+        ANIMATOR.revealActionPill(pill);
+    }
+
+    static void registerActionPillUpdater(Activity activity, Runnable updater) {
+        if (activity == null || updater == null) return;
+        ACTION_PILL_UPDATERS.put(activity, updater);
+        updater.run();
+    }
+
+    static void unregisterActionPillUpdater(Activity activity) {
+        if (activity != null) ACTION_PILL_UPDATERS.remove(activity);
+    }
+
+    static void dispatchActionPillUpdaters() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            MAIN.post(PillNotifications::dispatchActionPillUpdaters);
+            return;
+        }
+        for (Runnable updater : new ArrayList<>(ACTION_PILL_UPDATERS.values())) {
+            if (updater == null) continue;
+            try {
+                updater.run();
+            } catch (RuntimeException ignored) {
+                // A screen may already be tearing down; visibility refresh is best effort.
+            }
+        }
     }
 
     static String viewInfo(View view) {
@@ -182,12 +230,19 @@ final class PillNotifications {
         STATE.pendingDuration = LENGTH_SHORT;
         STATE.pendingExpiresAt = 0L;
         STATE.queue.clear();
-        if (SystemClock.uptimeMillis() > expiresAt) return;
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        if (SystemClock.uptimeMillis() > expiresAt) {
+            dispatchActionPillUpdaters();
+            return;
+        }
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            dispatchActionPillUpdaters();
+            return;
+        }
         MAIN.post(() -> {
             if (STATE.resumedActivity == activity && !activity.isFinishing() && !activity.isDestroyed()) {
                 showOnActivity(activity, message.toString(), duration);
             }
+            dispatchActionPillUpdaters();
         });
     }
 
@@ -206,6 +261,7 @@ final class PillNotifications {
             dismissImmediate();
         }
         if (STATE.resumedActivity == null) STATE.queue.clear();
+        dispatchActionPillUpdaters();
     }
 
     static void onActivityDestroyed(Activity activity) {
@@ -216,6 +272,7 @@ final class PillNotifications {
                 || (STATE.foregroundPreludeActive && STATE.foregroundPreludeActivity == activity);
         if (activeHere) dismissImmediate();
         if (STATE.resumedActivity == null) STATE.queue.clear();
+        dispatchActionPillUpdaters();
     }
 
     private static void showInternal(Context context, int messageRes, CharSequence message,
@@ -289,6 +346,7 @@ final class PillNotifications {
                 + " queue=" + STATE.queue.size() + " active=" + hasActiveDisplay()
                 + " activeMode=" + (STATE.reusedPill != null ? "reused" : STATE.pillDialog != null
                 ? "overlay" : "none"));
+        dispatchActionPillUpdaters();
         if (!hasActiveDisplay()) {
             startNextOnActivity(activity);
         }
@@ -305,6 +363,7 @@ final class PillNotifications {
                 || STATE.resumedActivity != activity) {
             log("drop queued", "queue=" + STATE.queue.size());
             STATE.queue.clear();
+            dispatchActionPillUpdaters();
             return;
         }
         startNextOnActivity(activity);
@@ -389,6 +448,7 @@ final class PillNotifications {
                     + peeked.duration + " remaining=" + (STATE.queue.size() - 1)
                     + " mode=foreground-slide reusable=" + reusable.getId());
             ANIMATOR.beginForegroundPrelude(activity, reusable);
+            dispatchActionPillUpdaters();
             return;
         }
         Message next = STATE.queue.poll();
@@ -402,6 +462,7 @@ final class PillNotifications {
         } else {
             createAndShowOverlay(activity, next, false);
         }
+        dispatchActionPillUpdaters();
     }
 
     private static View findReusablePill(Activity activity) {
@@ -487,6 +548,7 @@ final class PillNotifications {
         }
         STATE.reusedPill = pill;
         STATE.reusedPillActivity = activity;
+        dispatchActionPillUpdaters();
         STATE.reusedOriginalChildren = children;
         STATE.reusedOriginalHolder = holder;
         STATE.reusedOriginalWidth = restoredSize[0];
@@ -541,6 +603,7 @@ final class PillNotifications {
         restoreReusedPillImmediate();
         STATE.currentMessage = "";
         STATE.hiding = false;
+        dispatchActionPillUpdaters();
         maybeStartQueued(activity);
     }
 
@@ -743,6 +806,7 @@ final class PillNotifications {
         STATE.currentMessage = message.text;
         STATE.currentDuration = message.duration;
         STATE.hiding = false;
+        dispatchActionPillUpdaters();
         dialog.show();
         if (window != null) {
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
@@ -792,6 +856,7 @@ final class PillNotifications {
                 // The owning activity may already be gone.
             }
         }
+        dispatchActionPillUpdaters();
     }
 
     private static void clearOverlayState() {

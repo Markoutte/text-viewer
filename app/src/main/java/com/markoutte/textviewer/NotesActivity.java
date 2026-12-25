@@ -509,6 +509,8 @@ public class NotesActivity extends Activity {
         }
         if (chromeHidden) setChromeHidden(false);
         resetChromeScrollTracking();
+        PillNotifications.registerActionPillUpdater(this,
+                this::updateActionPillForNotification);
     }
 
     private void onNotesScrolled() {
@@ -581,6 +583,7 @@ public class NotesActivity extends Activity {
                 actionPill.animate().alpha(1f).setDuration(180L).start();
             }
         }
+        updateActionPillForNotification();
     }
 
     private void resetChromeScrollTracking() {
@@ -596,8 +599,27 @@ public class NotesActivity extends Activity {
         }
     }
 
+    protected void updateActionPillForNotification() {
+        if (actionPill == null) return;
+        boolean active = PillNotifications.isNotificationVisible();
+        boolean owned = PillNotifications.isPillOwnedByNotification(actionPill);
+        if (active && !owned) {
+            actionPill.animate().cancel();
+            actionPill.setVisibility(View.INVISIBLE);
+            actionPill.setAlpha(1f);
+        } else if (!active) {
+            actionPill.animate().cancel();
+            if (chromeHidden) {
+                actionPill.setVisibility(View.INVISIBLE);
+            } else {
+                PillNotifications.showActionPillSmoothly(actionPill);
+            }
+        }
+    }
+
     @Override
     protected void onPause() {
+        PillNotifications.unregisterActionPillUpdater(this);
         persistNotesTreeState();
         if (audioRecorder != null && audioRecorder.isRecording()) {
             stopAudioRecording();
