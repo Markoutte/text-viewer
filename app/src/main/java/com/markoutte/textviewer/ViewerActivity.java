@@ -68,7 +68,7 @@ import java.util.Set;
 import org.json.JSONObject;
 
 /** Full screen text reader. Also the entry point for ACTION_VIEW / ACTION_SEND intents. */
-public class ViewerActivity extends Activity {
+public class ViewerActivity extends Activity implements CommentEditorHost {
 
     private static final String PREFS = "viewer_settings";
     static final String HTML_BASE_URL = "https://document.local/__document.html";
@@ -1882,6 +1882,124 @@ public class ViewerActivity extends Activity {
 
     void deleteCommentAt(int index) {
         commentController.deleteCommentAt(index);
+    }
+
+    @Override
+    public int hostDp(int value) {
+        return dp(value);
+    }
+
+    @Override
+    public int hostColor(int res) {
+        return color(res);
+    }
+
+    @Override
+    public boolean hostDestroyed() {
+        return destroyed;
+    }
+
+    @Override
+    public int hostImeBottomInset() {
+        return imeBottomInset;
+    }
+
+    @Override
+    public void hostCancelPendingToolbarTapToggle() {
+        cancelPendingToolbarTapToggle();
+    }
+
+    @Override
+    public CommentAudioPlayer hostAudioPlayer() {
+        return audioPlayer;
+    }
+
+    @Override
+    public CommentAudioRecorder hostAudioRecorder() {
+        return audioRecorder;
+    }
+
+    @Override
+    public void hostSetAudioRecorder(CommentAudioRecorder recorder) {
+        audioRecorder = recorder;
+    }
+
+    @Override
+    public SyntaxHighlighter.Palette hostPalette() {
+        return palette;
+    }
+
+    @Override
+    public List<DocumentComment> hostComments() {
+        return commentController.comments;
+    }
+
+    @Override
+    public DocumentComment hostFindCommentById(long id) {
+        return findCommentById(id);
+    }
+
+    @Override
+    public PendingCommentEditor hostPendingCommentEditorRestore() {
+        return pendingCommentEditorRestore;
+    }
+
+    @Override
+    public void hostSetPendingCommentEditorRestore(PendingCommentEditor state) {
+        pendingCommentEditorRestore = state;
+    }
+
+    @Override
+    public PendingCommentEditor hostActiveCommentEditor() {
+        return activeCommentEditor;
+    }
+
+    @Override
+    public void hostSetActiveCommentEditor(PendingCommentEditor state) {
+        activeCommentEditor = state;
+    }
+
+    @Override
+    public String hostCommentKey() {
+        return currentCommentKey();
+    }
+
+    @Override
+    public String hostCommentDisplayName() {
+        return displayName;
+    }
+
+    @Override
+    public void hostUpdateCommentOverlays() {
+        updateCommentOverlays();
+    }
+
+    @Override
+    public void hostDeleteCommentAt(int index) {
+        deleteCommentAt(index);
+    }
+
+    @Override
+    public int hostCommentAudioListLimit(View content, View handle, View header,
+                                        int headerTopMargin, int inputMinHeight,
+                                        int preferredMax) {
+        return commentAudioListLimit(content, handle, header, headerTopMargin,
+                inputMinHeight, preferredMax);
+    }
+
+    @Override
+    public void hostVibrateAudioButton() {
+        vibrateAudioButton();
+    }
+
+    @Override
+    public void hostUpdateAnchorContext(DocumentComment comment, int start, int end) {
+        commentController.updateCommentAnchorContextFromText(comment, start, end);
+    }
+
+    @Override
+    public int hostRecordAudioPermissionCode() {
+        return REQUEST_RECORD_AUDIO;
     }
 
     void refreshPreviewComments() {

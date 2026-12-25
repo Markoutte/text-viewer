@@ -790,6 +790,18 @@ final class CommentStore {
             AppLog.log("COMMENTS", "inlineJump id=" + commentId + " result=" + jumped);
             if (jumped) return;
         }
+        if (documentKey != null && documentKey.startsWith("rss:")) {
+            try {
+                long entryId = Long.parseLong(documentKey.substring("rss:".length()));
+                Intent rssIntent = new Intent(activity, RssEntryActivity.class);
+                rssIntent.putExtra(RssEntryActivity.EXTRA_ENTRY_ID, entryId);
+                activity.startActivity(rssIntent);
+                AppLog.log("COMMENTS", "launch rss entry=" + entryId + " id=" + commentId);
+                return;
+            } catch (Exception ignored) {
+                // Fall through to the unavailable-location message.
+            }
+        }
         Intent intent = new Intent(activity, ViewerActivity.class);
         intent.setAction(Intent.ACTION_VIEW);
         if (documentKey != null && documentKey.startsWith("uri:")) {

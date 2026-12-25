@@ -1237,7 +1237,7 @@ final class CommentController {
                                  final String quote, final int occurrence,
                                  final String existing, final int anchorPage,
                                  final float anchorX, final float anchorY) {
-        new CommentEditorDialog(activity).show(editIndex, start, end, quote, occurrence,
+        new CommentEditorDialog(activity, activity).show(editIndex, start, end, quote, occurrence,
                 existing, anchorPage, anchorX, anchorY);
     }
 

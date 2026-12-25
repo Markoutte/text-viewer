@@ -45,14 +45,16 @@ import java.util.Set;
 /** Full comment editor dialog with text, audio and transcription controls. */
 final class CommentEditorDialog {
 
-    private final ViewerActivity activity;
+    private final android.app.Activity activity;
+    private final CommentEditorHost host;
 
-    CommentEditorDialog(ViewerActivity activity) {
+    CommentEditorDialog(android.app.Activity activity, CommentEditorHost host) {
         this.activity = activity;
+        this.host = host;
     }
 
     private int dp(int value) {
-        return activity.dp(value);
+        return host.hostDp(value);
     }
 
     private interface CommentAudioConsumer {
@@ -86,10 +88,10 @@ final class CommentEditorDialog {
                                          final String quote, final int occurrence,
                                          final String existing, final int anchorPage,
                                          final float anchorX, final float anchorY) {
-        activity.cancelPendingToolbarTapToggle();
-        activity.audioPlayer.stop();
+        host.hostCancelPendingToolbarTapToggle();
+        host.hostAudioPlayer().stop();
         final DocumentComment editingComment =
-                editIndex >= 0 && editIndex < activity.commentController.comments.size() ? activity.commentController.comments.get(editIndex) : null;
+                editIndex >= 0 && editIndex < host.hostComments().size() ? host.hostComments().get(editIndex) : null;
         final List<CommentAudio> originalAudios = new ArrayList<>();
         if (editingComment != null && editingComment.audios != null) {
             for (CommentAudio audio : editingComment.audios) {
@@ -104,7 +106,7 @@ final class CommentEditorDialog {
             workingAudios.add(new CommentAudio(audio.id, audio.commentId, audio.path,
                     audio.duration, audio.waveform, audio.createdAt));
         }
-        PendingCommentEditor restoreState = activity.pendingCommentEditorRestore;
+        PendingCommentEditor restoreState = host.hostPendingCommentEditorRestore();
         boolean useRestore = restoreState != null
                 && restoreState.editIndex == editIndex
                 && restoreState.start == start
@@ -112,11 +114,11 @@ final class CommentEditorDialog {
                 && (restoreState.quote == null ? quote == null
                 : restoreState.quote.equals(quote == null ? "" : quote));
         if (useRestore) {
-            activity.pendingCommentEditorRestore = null;
+            host.hostSetPendingCommentEditorRestore(null);
             workingAudios.clear();
             workingAudios.addAll(restoreState.workingAudios);
         } else if (restoreState != null) {
-            activity.pendingCommentEditorRestore = null;
+            host.hostSetPendingCommentEditorRestore(null);
         }
         final String initialText = useRestore ? restoreState.inputText : existing;
         final boolean restoreExpanded = useRestore && restoreState.listExpanded;
@@ -141,17 +143,17 @@ final class CommentEditorDialog {
         } else {
             editorState.keepSaved = true;
         }
-        activity.activeCommentEditor = editorState;
+        host.hostSetActiveCommentEditor(editorState);
 
         final DocumentComment[] targetComment = {editingComment};
         if (targetComment[0] == null && editorState.commentId > 0) {
-            targetComment[0] = activity.findCommentById(editorState.commentId);
+            targetComment[0] = host.hostFindCommentById(editorState.commentId);
         }
         if (targetComment[0] == null) {
             String initialBody = initialText == null ? "" : initialText;
-            String key = activity.currentCommentKey();
+            String key = host.hostCommentKey();
             DocumentComment created = CommentStore.addComment(activity, key,
-                    activity.displayName, start, end, quote, initialBody, occurrence,
+                    host.hostCommentDisplayName(), start, end, quote, initialBody, occurrence,
                     anchorPage, anchorX, anchorY);
             if (created == null) {
                 created = new DocumentComment(System.nanoTime(),
@@ -163,12 +165,12 @@ final class CommentEditorDialog {
                 created.createdAt = System.currentTimeMillis();
                 created.updatedAt = created.createdAt;
             }
-            activity.commentController.comments.add(created);
-            Collections.sort(activity.commentController.comments, (left, right) ->
+            host.hostComments().add(created);
+            Collections.sort(host.hostComments(), (left, right) ->
                     Integer.compare(left.start, right.start));
             targetComment[0] = created;
             editorState.commentId = created.id;
-            activity.commentController.updateCommentAnchorContextFromText(created, start, end);
+            host.hostUpdateAnchorContext(created, start, end);
             if (created.id > 0 && !workingAudios.isEmpty()) {
                 CommentStore.syncCommentAudio(activity, created.id, null, workingAudios);
             }
@@ -219,8 +221,8 @@ final class CommentEditorDialog {
         input.setBackground(null);
         int inputPadding = dp(12);
         input.setPadding(inputPadding, inputPadding, inputPadding, inputPadding);
-        input.setTextColor(activity.color(R.color.text_primary));
-        input.setHintTextColor(activity.color(R.color.text_secondary));
+        input.setTextColor(host.hostColor(R.color.text_primary));
+        input.setHintTextColor(host.hostColor(R.color.text_secondary));
         input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         input.setTypeface(android.graphics.Typeface.SANS_SERIF);
         input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f);
@@ -232,12 +234,12 @@ final class CommentEditorDialog {
             String body = input.getText() == null ? "" : input.getText().toString();
             if (body.equals(target.comment)) return;
             CommentStore.updateCommentText(activity, target, target.comment, body);
-            activity.updateCommentOverlays();
+            host.hostUpdateCommentOverlays();
         };
         final java.util.List<Object> commentSpans = new java.util.ArrayList<>();
         final boolean[] highlightingComment = {false};
         final Runnable applyMarkdownHighlight = () -> {
-            if (highlightingComment[0] || activity.palette == null) return;
+            if (highlightingComment[0] || host.hostPalette() == null) return;
             Editable editable = input.getText();
             if (editable == null) return;
             highlightingComment[0] = true;
@@ -247,7 +249,7 @@ final class CommentEditorDialog {
                 }
                 commentSpans.clear();
                 CharSequence highlighted = SyntaxHighlighter.highlight(
-                        editable.toString(), SyntaxHighlighter.Language.MARKDOWN, activity.palette);
+                        editable.toString(), SyntaxHighlighter.Language.MARKDOWN, host.hostPalette());
                 if (highlighted instanceof Spanned
                         && highlighted.length() == editable.length()) {
                     Spanned source = (Spanned) highlighted;
@@ -276,7 +278,7 @@ final class CommentEditorDialog {
 
             @Override
             public void afterTextChanged(Editable s) {
-                if (activity.activeCommentEditor == editorState) {
+                if (host.hostActiveCommentEditor() == editorState) {
                     editorState.inputText = s == null ? "" : s.toString();
                 }
                 applyMarkdownHighlight.run();
@@ -322,7 +324,7 @@ final class CommentEditorDialog {
         final boolean[] keepSaved = {editorState.keepSaved};
         final ImageButton deleteButton = new ImageButton(activity);
         deleteButton.setImageResource(R.drawable.ic_delete);
-        deleteButton.setColorFilter(activity.color(R.color.danger));
+        deleteButton.setColorFilter(host.hostColor(R.color.danger));
         deleteButton.setContentDescription(activity.getString(R.string.delete_comment));
         android.util.TypedValue deleteRipple = new android.util.TypedValue();
         if (activity.getTheme().resolveAttribute(
@@ -346,7 +348,7 @@ final class CommentEditorDialog {
         final ImageButton expandButton = new ImageButton(activity);
         expandButton.setImageResource(R.drawable.ic_chevron_up);
         expandButton.setContentDescription(activity.getString(R.string.comment_audio_empty));
-        expandButton.setColorFilter(activity.color(R.color.accent));
+        expandButton.setColorFilter(host.hostColor(R.color.accent));
         android.util.TypedValue expandRipple = new android.util.TypedValue();
         if (activity.getTheme().resolveAttribute(
                 android.R.attr.selectableItemBackgroundBorderless, expandRipple, true)
@@ -372,10 +374,10 @@ final class CommentEditorDialog {
         audioScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         audioScroll.setClipChildren(true);
         audioScroll.setClipToPadding(true);
-        audioScroll.setBackgroundColor(activity.color(R.color.surface));
+        audioScroll.setBackgroundColor(host.hostColor(R.color.surface));
         final LinearLayout audioList = new LinearLayout(activity);
         audioList.setOrientation(LinearLayout.VERTICAL);
-        audioList.setBackgroundColor(activity.color(R.color.surface));
+        audioList.setBackgroundColor(host.hostColor(R.color.surface));
         audioList.setPadding(0, dp(4), 0, dp(4));
         audioScroll.addView(audioList, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -430,16 +432,16 @@ final class CommentEditorDialog {
                     : audioViews.entrySet()) {
                 CommentAudio audio = entry.getKey();
                 AudioNoteView view = entry.getValue();
-                boolean current = activity.audioPlayer.isCurrent(audio.path);
-                boolean playing = current && activity.audioPlayer.isPlaying(audio.path);
-                float progress = current ? activity.audioPlayer.getProgress() : 0f;
+                boolean current = host.hostAudioPlayer().isCurrent(audio.path);
+                boolean playing = current && host.hostAudioPlayer().isPlaying(audio.path);
+                float progress = current ? host.hostAudioPlayer().getProgress() : 0f;
                 view.setPlaybackState(playing, progress);
             }
         };
         playbackTickerRef[0] = () -> {
-            if (activity.destroyed || !dialog.isShowing()) return;
+            if (host.hostDestroyed() || !dialog.isShowing()) return;
             refreshPlaybackRef[0].run();
-            if (activity.audioPlayer.getPlayingPath() != null) {
+            if (host.hostAudioPlayer().getPlayingPath() != null) {
                 audioHandler.postDelayed(playbackTickerRef[0], 80L);
             }
         };
@@ -456,7 +458,7 @@ final class CommentEditorDialog {
                         || !new File(audio.path).isFile()) {
                     return;
                 }
-                activity.audioPlayer.toggle(audio.path, () -> refreshPlaybackRef[0].run());
+                host.hostAudioPlayer().toggle(audio.path, () -> refreshPlaybackRef[0].run());
                 startPlaybackTickerRef[0].run();
                 refreshPlaybackRef[0].run();
             }
@@ -470,7 +472,7 @@ final class CommentEditorDialog {
                 long duration = Math.max(0L, audio.duration);
                 long position = Math.round(duration * Math.max(0f,
                         Math.min(1f, fraction)));
-                activity.audioPlayer.playFrom(audio.path, position,
+                host.hostAudioPlayer().playFrom(audio.path, position,
                         () -> refreshPlaybackRef[0].run());
                 startPlaybackTickerRef[0].run();
                 refreshPlaybackRef[0].run();
@@ -486,8 +488,8 @@ final class CommentEditorDialog {
                                               final AudioNoteView view) {
                 if (audio == null || audio.path == null) return;
                 WhisperModels.showManagerDialog(activity, () -> {
-                    if (activity.destroyed || !dialog.isShowing()
-                            || activity.activeCommentEditor != editorState) {
+                    if (host.hostDestroyed() || !dialog.isShowing()
+                            || host.hostActiveCommentEditor() != editorState) {
                         return;
                     }
                     if (!workingAudios.contains(audio)) return;
@@ -507,8 +509,8 @@ final class CommentEditorDialog {
                 }
                 if (!WhisperModels.hasSeenFirstUse(activity)) {
                     WhisperModels.promptFirstUse(activity, () -> {
-                        if (activity.destroyed || !dialog.isShowing()
-                                || activity.activeCommentEditor != editorState) {
+                        if (host.hostDestroyed() || !dialog.isShowing()
+                                || host.hostActiveCommentEditor() != editorState) {
                             return;
                         }
                         if (!workingAudios.contains(audio)) return;
@@ -529,13 +531,13 @@ final class CommentEditorDialog {
                         new LocalWhisper.Callback() {
                             @Override
                             public void onResult(String text) {
-                                if (activity.destroyed) return;
+                                if (host.hostDestroyed()) return;
                                 transcribingAudios.remove(audio);
                                 AudioNoteView currentView = audioViews.get(audio);
                                 if (currentView != null) currentView.setTranscribing(false);
                                 if (!workingAudios.contains(audio)) return;
                                 if (!dialog.isShowing()
-                                        || activity.activeCommentEditor != editorState) {
+                                        || host.hostActiveCommentEditor() != editorState) {
                                     return;
                                 }
                                 String transcript = text == null ? "" : text.trim();
@@ -557,7 +559,7 @@ final class CommentEditorDialog {
 
                             @Override
                             public void onError(String message) {
-                                if (activity.destroyed) return;
+                                if (host.hostDestroyed()) return;
                                 transcribingAudios.remove(audio);
                                 AudioNoteView currentView = audioViews.get(audio);
                                 if (currentView != null) currentView.setTranscribing(false);
@@ -583,7 +585,7 @@ final class CommentEditorDialog {
             if (target == null || target.id <= 0) return;
             CommentStore.syncCommentAudio(activity, target.id, null, workingAudios);
             target.audios = new ArrayList<>(workingAudios);
-            activity.updateCommentOverlays();
+            host.hostUpdateCommentOverlays();
         };
         rebuildListRef[0] = () -> {
             audioViews.clear();
@@ -591,7 +593,7 @@ final class CommentEditorDialog {
             if (workingAudios.isEmpty()) {
                 TextView empty = new TextView(activity);
                 empty.setText(R.string.comment_audio_empty);
-                empty.setTextColor(activity.color(R.color.text_secondary));
+                empty.setTextColor(host.hostColor(R.color.text_secondary));
                 empty.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
                 empty.setGravity(android.view.Gravity.CENTER);
                 empty.setPadding(0, dp(12), 0, dp(12));
@@ -624,7 +626,7 @@ final class CommentEditorDialog {
             int preferred = workingAudios.isEmpty() ? dp(56)
                     : Math.min(maxListHeight,
                     workingAudios.size() * (cardHeight + cardGap) + dp(8));
-            int limit = activity.commentAudioListLimit(content, handleArea, audioHeaderRow,
+            int limit = host.hostCommentAudioListLimit(content, handleArea, audioHeaderRow,
                     audioHeaderParams.topMargin, inputMinHeight, maxListHeight);
             int desired = Math.min(preferred, limit);
             AppLog.log("COMMENT_EDITOR", "list height update items="
@@ -640,7 +642,7 @@ final class CommentEditorDialog {
         deleteAudioRef[0] = audio -> {
             if (audio == null) return;
             transcribingAudios.remove(audio);
-            if (activity.audioPlayer.isCurrent(audio.path)) activity.audioPlayer.stop();
+            if (host.hostAudioPlayer().isCurrent(audio.path)) host.hostAudioPlayer().stop();
             if (audio.id <= 0) {
                 CommentStore.deleteAudioFile(activity, audio.path);
             }
@@ -659,7 +661,7 @@ final class CommentEditorDialog {
                     + " items=" + workingAudios.size()
                     + " input=" + input.getWidth() + "x" + input.getHeight()
                     + " content=" + content.getWidth() + "x" + content.getHeight()
-                    + " maxList=" + maxListHeight + " ime=" + activity.imeBottomInset);
+                    + " maxList=" + maxListHeight + " ime=" + host.hostImeBottomInset());
             if (listExpanded[0]) {
                 listExpanded[0] = false;
                 editorState.listExpanded = false;
@@ -678,7 +680,7 @@ final class CommentEditorDialog {
                 int preferred = workingAudios.isEmpty() ? dp(56)
                         : Math.min(maxListHeight,
                         workingAudios.size() * (cardHeight + cardGap) + dp(8));
-                int limit = activity.commentAudioListLimit(content, handleArea, audioHeaderRow,
+                int limit = host.hostCommentAudioListLimit(content, handleArea, audioHeaderRow,
                         audioHeaderParams.topMargin, inputMinHeight, maxListHeight);
                 int desired = Math.min(preferred, limit);
                 AppLog.log("COMMENT_EDITOR", "expand desired=" + desired
@@ -707,8 +709,8 @@ final class CommentEditorDialog {
         final ValueAnimator[] recordScaleAnimator = {null};
         final Runnable[] samplerRef = new Runnable[1];
         samplerRef[0] = () -> {
-            if (activity.audioRecorder != null && activity.audioRecorder.isRecording()) {
-                int amplitude = activity.audioRecorder.getMaxAmplitude();
+            if (host.hostAudioRecorder() != null && host.hostAudioRecorder().isRecording()) {
+                int amplitude = host.hostAudioRecorder().getMaxAmplitude();
                 recordingSamples.add(amplitude);
                 if (recordDragging[0] && recordPulse[0] != null) {
                     float normalized = Math.max(0f, Math.min(1f, amplitude / 32767f));
@@ -740,22 +742,22 @@ final class CommentEditorDialog {
         };
 
         final Runnable startRecording = () -> {
-            if (activity.destroyed || !dialog.isShowing()) return;
-            if (activity.audioRecorder != null && activity.audioRecorder.isRecording()) return;
-            activity.audioPlayer.stop();
+            if (host.hostDestroyed() || !dialog.isShowing()) return;
+            if (host.hostAudioRecorder() != null && host.hostAudioRecorder().isRecording()) return;
+            host.hostAudioPlayer().stop();
             refreshPlaybackRef[0].run();
             try {
                 File file = CommentStore.newAudioFile(activity);
                 CommentAudioRecorder recorder = new CommentAudioRecorder();
                 if (recorder.start(file)) {
-                    activity.audioRecorder = recorder;
+                    host.hostSetAudioRecorder(recorder);
                     recordingSamples.clear();
                     audioHandler.postDelayed(samplerRef[0], 70L);
                     AppLog.log("COMMENT_EDITOR", "record start items="
                             + workingAudios.size() + " expanded=" + listExpanded[0]
                             + " input=" + input.getWidth() + "x" + input.getHeight()
                             + " content=" + content.getWidth() + "x" + content.getHeight()
-                            + " ime=" + activity.imeBottomInset);
+                            + " ime=" + host.hostImeBottomInset());
                 } else {
                     PillNotifications.makeText(activity,
                             R.string.comment_audio_recording_failed,
@@ -769,11 +771,11 @@ final class CommentEditorDialog {
         };
 
         final Runnable stopRecordingAndAppend = () -> {
-            if (activity.audioRecorder == null || !activity.audioRecorder.isRecording()) return;
+            if (host.hostAudioRecorder() == null || !host.hostAudioRecorder().isRecording()) return;
             audioHandler.removeCallbacks(samplerRef[0]);
-            File recordedFile = activity.audioRecorder.getOutputFile();
-            long duration = activity.audioRecorder.stop();
-            activity.audioRecorder = null;
+            File recordedFile = host.hostAudioRecorder().getOutputFile();
+            long duration = host.hostAudioRecorder().stop();
+            host.hostSetAudioRecorder(null);
             recordButton.setAlpha(1f);
             if (duration >= 0 && recordedFile != null && recordedFile.isFile()) {
                 String waveform = AudioWaveform.fromSamples(recordingSamples);
@@ -787,7 +789,7 @@ final class CommentEditorDialog {
                         + workingAudios.size() + " expanded=" + listExpanded[0]
                         + " input=" + input.getWidth() + "x" + input.getHeight()
                         + " content=" + content.getWidth() + "x" + content.getHeight()
-                        + " ime=" + activity.imeBottomInset);
+                        + " ime=" + host.hostImeBottomInset());
                 if (listExpanded[0]) {
                     rebuildListRef[0].run();
                     updateListHeightRef[0].run();
@@ -805,7 +807,7 @@ final class CommentEditorDialog {
             int action = event.getActionMasked();
             if (action == android.view.MotionEvent.ACTION_DOWN) {
                 v.setPressed(true);
-                activity.vibrateAudioButton();
+                host.hostVibrateAudioButton();
                 if (v.getParent() != null) {
                     v.getParent().requestDisallowInterceptTouchEvent(true);
                 }
@@ -813,11 +815,11 @@ final class CommentEditorDialog {
                         && activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                         != PackageManager.PERMISSION_GRANTED) {
                     activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
-                            ViewerActivity.REQUEST_RECORD_AUDIO);
+                            host.hostRecordAudioPermissionCode());
                     return true;
                 }
                 startRecording.run();
-                if (activity.audioRecorder != null && activity.audioRecorder.isRecording()) {
+                if (host.hostAudioRecorder() != null && host.hostAudioRecorder().isRecording()) {
                     recordDragging[0] = true;
                     recordDownRawX[0] = event.getRawX();
                     recordDownRawY[0] = event.getRawY();
@@ -825,7 +827,7 @@ final class CommentEditorDialog {
                         recordScaleAnimator[0].cancel();
                         recordScaleAnimator[0] = null;
                     }
-                    AudioPulseDrawable pulse = new AudioPulseDrawable(activity.color(R.color.danger));
+                    AudioPulseDrawable pulse = new AudioPulseDrawable(host.hostColor(R.color.danger));
                     pulse.setScale(1.2f);
                     recordPulse[0] = pulse;
                     recordScaleTarget[0] = 1.2f;
@@ -850,7 +852,7 @@ final class CommentEditorDialog {
             if (action == android.view.MotionEvent.ACTION_UP
                     || action == android.view.MotionEvent.ACTION_CANCEL) {
                 v.setPressed(false);
-                activity.vibrateAudioButton();
+                host.hostVibrateAudioButton();
                 if (v.getParent() != null) {
                     v.getParent().requestDisallowInterceptTouchEvent(false);
                 }
@@ -907,7 +909,7 @@ final class CommentEditorDialog {
                     + Math.round(content.getTranslationY())
                     + " contentH=" + content.getHeight()
                     + " inputH=" + input.getHeight()
-                    + " ime=" + activity.imeBottomInset);
+                    + " ime=" + host.hostImeBottomInset());
         };
 
         final Runnable logEditorMetrics = () -> {
@@ -929,7 +931,7 @@ final class CommentEditorDialog {
                     + " list=" + audioList.getWidth() + "x" + audioList.getHeight()
                     + " decor=" + (decor == null ? "null"
                     : decor.getWidth() + "x" + decor.getHeight())
-                    + " ime=" + activity.imeBottomInset);
+                    + " ime=" + host.hostImeBottomInset());
         };
         content.addOnLayoutChangeListener((v, left, top, right, bottom,
                                            oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -938,10 +940,10 @@ final class CommentEditorDialog {
             AppLog.log("COMMENT_EDITOR", "content layout "
                     + (right - left) + "x" + newHeight
                     + " old=" + (oldRight - oldLeft) + "x"
-                    + oldHeight + " ime=" + activity.imeBottomInset);
+                    + oldHeight + " ime=" + host.hostImeBottomInset());
             if (newHeight != oldHeight && listExpanded[0]
                     && audioScroll.getVisibility() == View.VISIBLE) {
-                int limit = activity.commentAudioListLimit(content, handleArea, audioHeaderRow,
+                int limit = host.hostCommentAudioListLimit(content, handleArea, audioHeaderRow,
                         audioHeaderParams.topMargin, inputMinHeight, maxListHeight);
                 if (audioScrollParams.height > limit) {
                     if (listAnimator[0] != null) {
@@ -961,7 +963,7 @@ final class CommentEditorDialog {
                     + " old=" + (oldRight - oldLeft) + "x"
                     + (oldBottom - oldTop) + " measured="
                     + input.getMeasuredWidth() + "x" + input.getMeasuredHeight()
-                    + " content=" + content.getHeight() + " ime=" + activity.imeBottomInset);
+                    + " content=" + content.getHeight() + " ime=" + host.hostImeBottomInset());
         });
         audioScroll.addOnLayoutChangeListener((v, left, top, right, bottom,
                                                oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -973,7 +975,7 @@ final class CommentEditorDialog {
                     + " input=" + input.getHeight()
                     + " content=" + content.getHeight()
                     + " list=" + audioList.getWidth() + "x" + audioList.getHeight()
-                    + " ime=" + activity.imeBottomInset);
+                    + " ime=" + host.hostImeBottomInset());
             logAudioOverlap.run();
         });
         audioHeaderRow.addOnLayoutChangeListener((v, left, top, right, bottom,
@@ -992,7 +994,7 @@ final class CommentEditorDialog {
                     + "->" + scrollY + " range="
                     + Math.max(0, audioList.getHeight() - audioScroll.getHeight())
                     + " input=" + input.getHeight() + " content="
-                    + content.getHeight() + " ime=" + activity.imeBottomInset);
+                    + content.getHeight() + " ime=" + host.hostImeBottomInset());
             logAudioOverlap.run();
         });
 
@@ -1007,32 +1009,32 @@ final class CommentEditorDialog {
                 recordScaleAnimator[0].cancel();
                 recordScaleAnimator[0] = null;
             }
-            if (activity.audioRecorder != null) {
-                activity.audioRecorder.cancel();
-                activity.audioRecorder = null;
+            if (host.hostAudioRecorder() != null) {
+                host.hostAudioRecorder().cancel();
+                host.hostSetAudioRecorder(null);
             }
-            activity.audioPlayer.stop();
+            host.hostAudioPlayer().stop();
             if (listAnimator[0] != null) listAnimator[0].cancel();
-            if (activity.activeCommentEditor == editorState) activity.activeCommentEditor = null;
+            if (host.hostActiveCommentEditor() == editorState) host.hostSetActiveCommentEditor(null);
             if (!activity.isChangingConfigurations()) {
                 for (CommentAudio audio : workingAudios) {
                     if (audio != null && audio.id <= 0) {
                         CommentStore.deleteAudioFile(activity, audio.path);
                     }
                 }
-                activity.updateCommentOverlays();
+                host.hostUpdateCommentOverlays();
             }
         });
         hideEditorRef[0] = () -> {
             textSaveHandler.removeCallbacks(saveTextNow);
-            activity.audioPlayer.stop();
+            host.hostAudioPlayer().stop();
             if (!keepSaved[0]) {
                 suppressDismissSave[0] = true;
                 DocumentComment target = targetComment[0];
                 targetComment[0] = null;
                 if (target != null) {
-                    int index = activity.commentController.comments.indexOf(target);
-                    if (index >= 0) activity.deleteCommentAt(index);
+                    int index = host.hostComments().indexOf(target);
+                    if (index >= 0) host.hostDeleteCommentAt(index);
                 }
             } else if (targetComment[0] != null) {
                 saveTextNow.run();
@@ -1067,7 +1069,7 @@ final class CommentEditorDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT));
         dialog.show();
         ButtonHints.install(dialog);
-        CommentDialogSupport.prepareAppear(activity, () -> activity.destroyed, dialog, dialogRoot, content);
+        CommentDialogSupport.prepareAppear(activity, () -> host.hostDestroyed(), dialog, dialogRoot, content);
         logEditorMetrics.run();
         logAudioOverlap.run();
         content.post(logEditorMetrics);
@@ -1087,7 +1089,7 @@ final class CommentEditorDialog {
         }
         input.requestFocus();
         input.post(() -> {
-            if (activity.destroyed || !dialog.isShowing()) return;
+            if (host.hostDestroyed() || !dialog.isShowing()) return;
             InputMethodManager imm = (InputMethodManager) activity.getSystemService(
                     Context.INPUT_METHOD_SERVICE);
             if (imm != null) {
@@ -1097,7 +1099,7 @@ final class CommentEditorDialog {
         updateHeaderRef[0].run();
         if (restoreExpanded) {
             expandButton.post(() -> {
-                if (!activity.destroyed && dialog.isShowing()) expandButton.performClick();
+                if (!host.hostDestroyed() && dialog.isShowing()) expandButton.performClick();
             });
         }
     }

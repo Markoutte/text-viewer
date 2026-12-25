@@ -1,18 +1,32 @@
 package com.markoutte.textviewer;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.text.Layout;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.method.LinkMovementMethod;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ClickableSpan;
+import android.view.ActionMode;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -23,15 +37,20 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** Reader screen for one RSS entry with on-demand article extraction. */
-public class RssEntryActivity extends Activity {
+public class RssEntryActivity extends Activity implements CommentEditorHost {
     static final String EXTRA_ENTRY_ID = "com.markoutte.textviewer.extra.RSS_ENTRY_ID";
     static final String EXTRA_CATEGORY = "com.markoutte.textviewer.extra.RSS_ENTRY_CATEGORY";
     static final String CATEGORY_FAVORITES = "favorites";
@@ -57,6 +76,7 @@ public class RssEntryActivity extends Activity {
     private static final int MAX_PAGE_MARGIN = 64;
     private static final int PAGE_MARGIN_STEP = 8;
     private static final String FONT_FAMILY_DEFAULT = "default";
+    private static final int REQUEST_RECORD_AUDIO = 2004;
 
     private long entryId;
     private String entryCategory = CATEGORY_NEW;
@@ -88,6 +108,17 @@ public class RssEntryActivity extends Activity {
     private float baseFallbackLineSpacingExtra;
     private float baseFallbackLineSpacingMultiplier;
     private Typeface monospaceTypeface;
+    private final List<DocumentComment> rssComments = new ArrayList<>();
+    private final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
+    private CommentAudioRecorder audioRecorder;
+    private PendingCommentEditor activeCommentEditor;
+    private PendingCommentEditor pendingCommentEditorRestore;
+    private SyntaxHighlighter.Palette rssPalette;
+    private ReloadPosition pendingRssRestore;
+    private int rssRestoreGeneration;
+    private boolean rssPreviewReady;
+    private boolean rssCommentsScriptReady;
+    private String rssCommentsScript;
     private int headerFullHeight;
     private int headerCollapseOffset;
     private int lastEntryScrollY = -1;
@@ -105,6 +136,10 @@ public class RssEntryActivity extends Activity {
             return;
         }
         setContentView(R.layout.activity_rss_entry);
+        if (savedInstanceState != null) {
+            pendingCommentEditorRestore = PendingCommentEditorCodec.parse(
+                    savedInstanceState.getString("comment_editor_state"));
+        }
         ImageButton back = findViewById(R.id.rss_entry_back);
         back.setOnClickListener(v -> {
             if (imagePreviewWebView != null) {
@@ -127,14 +162,20 @@ public class RssEntryActivity extends Activity {
         heading = findViewById(R.id.rss_entry_heading);
         dateView = findViewById(R.id.rss_entry_date);
         textView = findViewById(R.id.rss_entry_text);
-        textView.setCustomSelectionActionModeCallback(
-                LocalTranslation.createTextViewCallback(this, textView, false));
+        textView.setCustomSelectionActionModeCallback(createRssTextActionModeCallback());
         baseFallbackLineSpacingExtra = textView.getLineSpacingExtra();
         baseFallbackLineSpacingMultiplier = textView.getLineSpacingMultiplier();
         textContainer = findViewById(R.id.rss_entry_text_container);
         contentScroll = findViewById(R.id.rss_entry_scroll);
         webView = findViewById(R.id.rss_entry_web);
         loadFontSettings();
+        rssPalette = new SyntaxHighlighter.Palette(
+                color(R.color.syntax_keyword),
+                color(R.color.syntax_string),
+                color(R.color.syntax_comment),
+                color(R.color.syntax_number),
+                color(R.color.syntax_function),
+                color(R.color.syntax_annotation));
         prevButton = findViewById(R.id.rss_entry_prev);
         nextButton = findViewById(R.id.rss_entry_next);
         summaryButton = findViewById(R.id.rss_entry_summary);
@@ -197,8 +238,13 @@ public class RssEntryActivity extends Activity {
         heading.setText(title);
         long time = entry.publishedAt > 0 ? entry.publishedAt : entry.fetchedAt;
         dateView.setText(CommentStore.formatTimestamp(this, time));
+        rssComments.clear();
+        rssComments.addAll(CommentStore.load(this, rssCommentKey()));
+        pendingRssRestore = ReloadPositionCodec.parse(
+                CommentStore.loadDocumentPosition(this, rssCommentKey()));
         showEntryContent();
         updateNavigation();
+        maybeRestoreRssCommentEditor();
         File articleHtml = RssStore.articleHtmlFile(this, entryId);
         AppLog.log("RSS", "entry full load decision id=" + entryId
                 + " cached=" + articleHtml.isFile()
@@ -229,12 +275,27 @@ public class RssEntryActivity extends Activity {
         settings.setDisplayZoomControls(false);
         webView.setBackgroundColor(color(R.color.background));
         webView.addJavascriptInterface(new ArticleImageBridge(), "ArticleImages");
+        webView.addJavascriptInterface(new RssCommentsBridge(), "PreviewComments");
         webView.setSelectionTranslationEnabled(true);
         webView.setOnSelectionTranslationListener((view, mode) ->
                 requestArticleTranslation(view, mode));
+        webView.setSelectionCommentsEnabled(true);
+        webView.setOnSelectionCommentListener(new ObservableWebView.OnSelectionCommentListener() {
+            @Override
+            public void onAddComment(ObservableWebView observableWebView, android.view.ActionMode mode) {
+                requestRssPreviewComment(observableWebView, mode);
+            }
+
+            @Override
+            public void onEditComment(ObservableWebView observableWebView, android.view.ActionMode mode) {
+            }
+        });
         webView.setOnScrollListener(scrollY -> {
             if (webView != null && webView.getVisibility() == View.VISIBLE
                     && imagePreviewWebView == null) {
+                if (webView.isUserScrollActive() && rssRestoreGeneration > 0) {
+                    rssRestoreGeneration++;
+                }
                 handleEntryScroll(scrollY);
             }
         });
@@ -263,7 +324,11 @@ public class RssEntryActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (view == webView) applyRssFontSettingsToWeb();
+                if (view != webView) return;
+                applyRssFontSettingsToWeb();
+                rssPreviewReady = true;
+                refreshRssPreviewComments();
+                applyPendingRssRestoreIfNeeded();
             }
 
             @Override
@@ -291,6 +356,604 @@ public class RssEntryActivity extends Activity {
                     if (destroyed || selected == null || selected.trim().isEmpty()) return;
                     LocalTranslation.start(this, selected, null);
                 });
+    }
+
+    private String rssCommentKey() {
+        return "rss:" + entryId;
+    }
+
+    private String rssCommentName() {
+        if (entry != null) {
+            String title = entry.title == null ? "" : entry.title.trim();
+            if (!title.isEmpty()) return title;
+            String link = entry.link == null ? "" : entry.link.trim();
+            if (!link.isEmpty()) return link;
+        }
+        return getString(R.string.rss_entry_title);
+    }
+
+    private ActionMode.Callback createRssTextActionModeCallback() {
+        return new ActionMode.Callback() {
+            @Override
+            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                Util.ensureActionFirst(menu, R.id.action_add_comment,
+                        getString(R.string.menu_footnote), R.id.action_translate);
+                Util.ensureActionAtEnd(menu, R.id.action_translate,
+                        getString(R.string.menu_local_translate));
+                return true;
+            }
+
+            @Override
+            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                MenuItem add = Util.ensureActionFirst(menu, R.id.action_add_comment,
+                        getString(R.string.menu_footnote), R.id.action_translate);
+                if (add != null) {
+                    int start = textView == null ? -1 : textView.getSelectionStart();
+                    int end = textView == null ? -1 : textView.getSelectionEnd();
+                    add.setVisible(start >= 0 && end > start);
+                }
+                Util.ensureActionAtEnd(menu, R.id.action_translate,
+                        getString(R.string.menu_local_translate));
+                return true;
+            }
+
+            @Override
+            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                if (item.getItemId() == R.id.action_add_comment) {
+                    addRssFallbackCommentFromSelection();
+                    mode.finish();
+                    return true;
+                }
+                if (item.getItemId() == R.id.action_translate) {
+                    LocalTranslation.translateFromTextView(RssEntryActivity.this, textView, false);
+                    mode.finish();
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onDestroyActionMode(ActionMode mode) {
+            }
+        };
+    }
+
+    private void addRssFallbackCommentFromSelection() {
+        if (textView == null) return;
+        CharSequence content = textView.getText();
+        if (content == null || content.length() == 0) return;
+        int start = Math.max(0, Math.min(textView.getSelectionStart(), content.length()));
+        int end = Math.max(0, Math.min(textView.getSelectionEnd(), content.length()));
+        if (start > end) {
+            int swap = start;
+            start = end;
+            end = swap;
+        }
+        if (start >= end) return;
+        String quote = content.subSequence(start, end).toString();
+        if (quote.trim().isEmpty()) return;
+        String source = content.toString();
+        int occurrence = countRssOccurrencesBefore(source, quote, start);
+        DocumentComment created = CommentStore.addComment(this, rssCommentKey(),
+                rssCommentName(), start, end, quote, "", occurrence);
+        if (created == null) return;
+        updateRssCommentAnchor(created, source, start, end);
+        rssComments.add(created);
+        sortRssComments(created);
+        applyRssCommentOverlays();
+        AppLog.log("RSS", "footnote added id=" + created.id + " entry=" + entryId
+                + " start=" + start + " end=" + end + " quoteLen=" + quote.length());
+    }
+
+    private static int countRssOccurrencesBefore(String text, String quote, int position) {
+        if (text == null || quote == null || quote.isEmpty() || position <= 0) return 0;
+        int count = 0;
+        int from = 0;
+        while (from < position) {
+            int index = text.indexOf(quote, from);
+            if (index < 0 || index >= position) break;
+            count++;
+            from = index + Math.max(1, quote.length());
+        }
+        return count;
+    }
+
+    private void updateRssCommentAnchor(DocumentComment comment, String source,
+                                        int start, int end) {
+        if (comment == null || source == null || start < 0 || end > source.length()) return;
+        int beforeStart = Math.max(0, start - 96);
+        int afterEnd = Math.min(source.length(), end + 96);
+        String before = source.substring(beforeStart, start);
+        String after = source.substring(end, afterEnd);
+        float ratio = source.isEmpty() ? 0f : (float) start / source.length();
+        CommentStore.updateCommentAnchorContext(this, comment, before, after, ratio);
+    }
+
+    private void sortRssComments(final DocumentComment added) {
+        Collections.sort(rssComments, (left, right) -> {
+            if (left == added && right != added) return 1;
+            if (right == added && left != added) return -1;
+            int cmp = Integer.compare(left.start, right.start);
+            if (cmp != 0) return cmp;
+            return Long.compare(left.id, right.id);
+        });
+    }
+
+    private void requestRssPreviewComment(final ObservableWebView view, final ActionMode mode) {
+        if (view == null || destroyed) {
+            if (mode != null) mode.finish();
+            return;
+        }
+        view.evaluateJavascript(
+                "(function(){return window.__appCaptureSelection ? "
+                        + "window.__appCaptureSelection() : '';})()",
+                value -> {
+                    String decoded = DocumentSupport.decodeEvaluateString(value);
+                    if (mode != null) mode.finish();
+                    if (destroyed || decoded == null || decoded.isEmpty()) return;
+                    try {
+                        JSONObject selection = new JSONObject(decoded);
+                        String quote = selection.optString("quote", "").trim();
+                        if (quote.isEmpty()) return;
+                        int occurrence = selection.optInt("occurrence", 0);
+                        double ratio = selection.optDouble("ratio", 0d);
+                        String before = selection.optString("anchorBefore", "");
+                        String after = selection.optString("anchorAfter", "");
+                        DocumentComment created = CommentStore.addComment(this,
+                                rssCommentKey(), rssCommentName(), -1, -1,
+                                quote, "", occurrence);
+                        if (created == null) return;
+                        float safeRatio = ratio >= 0d && ratio <= 1d ? (float) ratio : 0f;
+                        CommentStore.updateCommentAnchorContext(this, created,
+                                before, after, safeRatio);
+                        created.anchorBefore = before;
+                        created.anchorAfter = after;
+                        created.anchorRatio = safeRatio;
+                        rssComments.add(created);
+                        sortRssComments(created);
+                        applyRssCommentOverlays();
+                        clearRssPreviewSelection();
+                        AppLog.log("RSS", "footnote added id=" + created.id
+                                + " entry=" + entryId + " quoteLen=" + quote.length()
+                                + " occurrence=" + occurrence
+                                + " ratio=" + safeRatio);
+                    } catch (Exception ignored) {
+                        // Invalid selection payload.
+                    }
+                });
+    }
+
+    private void clearRssPreviewSelection() {
+        if (webView == null) return;
+        try {
+            webView.evaluateJavascript(
+                    "(function(){try{var s=window.getSelection?window.getSelection():null;"
+                            + "if(s&&s.removeAllRanges)s.removeAllRanges();}catch(e){}"
+                            + "return true;})()", null);
+        } catch (Exception ignored) {
+            // The page may already be gone.
+        }
+    }
+
+    private String loadRssCommentsScript() {
+        if (rssCommentsScript != null) return rssCommentsScript;
+        try (InputStream input = getAssets().open("preview_comments.js")) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+            rssCommentsScript = new String(output.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            rssCommentsScript = "";
+        }
+        return rssCommentsScript;
+    }
+
+    private void putRssCommentAudioJson(JSONObject item, DocumentComment comment)
+            throws Exception {
+        JSONArray audios = new JSONArray();
+        long totalDuration = 0L;
+        if (comment.audios != null) {
+            for (CommentAudio audio : comment.audios) {
+                if (audio == null || audio.path == null || audio.path.trim().isEmpty()
+                        || !new File(audio.path).isFile()) {
+                    continue;
+                }
+                JSONObject entry = new JSONObject();
+                entry.put("id", audio.id);
+                entry.put("duration", audio.duration);
+                entry.put("durationLabel", CommentStore.formatAudioDuration(audio.duration));
+                entry.put("waveform", audio.waveform == null ? "" : audio.waveform);
+                audios.put(entry);
+                totalDuration += Math.max(0L, audio.duration);
+            }
+        }
+        item.put("hasAudio", audios.length() > 0);
+        item.put("audios", audios);
+        item.put("audioCount", audios.length());
+        item.put("audioDuration", totalDuration);
+        item.put("audioDurationLabel",
+                CommentStore.formatAudioDuration(totalDuration));
+        item.put("audioVoiceLabel", getString(R.string.comment_audio_voice_note));
+        item.put("audioPlayLabel", getString(R.string.comment_audio_play));
+        item.put("audioStopLabel", getString(R.string.comment_audio_stop_playback));
+    }
+
+    private String buildRssCommentsJson() {
+        JSONArray array = new JSONArray();
+        for (DocumentComment comment : rssComments) {
+            if (comment == null || comment.quote == null || comment.quote.isEmpty()) continue;
+            try {
+                JSONObject item = new JSONObject();
+                item.put("id", comment.id);
+                item.put("quote", comment.quote);
+                item.put("comment", comment.comment == null ? "" : comment.comment);
+                item.put("occurrence", comment.occurrence);
+                item.put("anchorBefore", comment.anchorBefore == null ? "" : comment.anchorBefore);
+                item.put("anchorAfter", comment.anchorAfter == null ? "" : comment.anchorAfter);
+                item.put("anchorRatio", comment.anchorRatio);
+                item.put("date", CommentStore.formatTimestamp(this,
+                        comment.createdAt > 0 ? comment.createdAt : comment.updatedAt));
+                item.put("bookmark", getString(R.string.comment_bookmark));
+                item.put("editLabel", getString(R.string.edit));
+                putRssCommentAudioJson(item, comment);
+                array.put(item);
+            } catch (Exception ignored) {
+                // Skip malformed comment entry.
+            }
+        }
+        return array.toString();
+    }
+
+    private void refreshRssPreviewComments() {
+        if (webView == null || !rssPreviewReady
+                || webView.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        String json = buildRssCommentsJson();
+        String quoted = JSONObject.quote(json);
+        String apply = "window.__appApplyComments && window.__appApplyComments("
+                + quoted + ");";
+        try {
+            if (!rssCommentsScriptReady) {
+                String script = loadRssCommentsScript();
+                if (script == null || script.isEmpty()) return;
+                rssCommentsScriptReady = true;
+                webView.evaluateJavascript(script + "\n;(function(){" + apply + "})()", null);
+            } else {
+                webView.evaluateJavascript(apply, null);
+            }
+        } catch (Exception ignored) {
+            // The page may already be gone.
+        }
+    }
+
+    private void applyFallbackRssComments() {
+        if (textView == null) return;
+        CharSequence raw = textView.getText();
+        if (raw == null) return;
+        String plain = raw.toString();
+        SpannableStringBuilder spannable = new SpannableStringBuilder(plain);
+        final int normalColor = color(R.color.text_primary);
+        for (final DocumentComment comment : rssComments) {
+            if (comment == null || comment.quote == null || comment.quote.isEmpty()) continue;
+            int start = ReloadPositionCodec.findSelectionStartOffset(plain, comment.quote,
+                    comment.occurrence, comment.anchorRatio);
+            if (start < 0) continue;
+            int end = Math.min(plain.length(), start + comment.quote.length());
+            if (start >= end) continue;
+            spannable.setSpan(new BackgroundColorSpan(0x55FFD54F), start, end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            spannable.setSpan(new ClickableSpan() {
+                @Override
+                public void onClick(View widget) {
+                    showRssCommentEditor(rssComments.indexOf(comment), comment);
+                }
+
+                @Override
+                public void updateDrawState(TextPaint ds) {
+                    ds.setColor(normalColor);
+                    ds.setUnderlineText(false);
+                }
+            }, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        textView.setText(spannable);
+        textView.setMovementMethod(LinkMovementMethod.getInstance());
+    }
+
+    private void applyRssCommentOverlays() {
+        if (destroyed || imagePreviewWebView != null) return;
+        if (webView != null && webView.getVisibility() == View.VISIBLE) {
+            refreshRssPreviewComments();
+        } else {
+            applyFallbackRssComments();
+        }
+    }
+
+    private DocumentComment findRssComment(long id) {
+        for (DocumentComment comment : rssComments) {
+            if (comment != null && comment.id == id) return comment;
+        }
+        return null;
+    }
+
+    private void showRssCommentEditor(int index, final DocumentComment comment) {
+        if (destroyed || comment == null) return;
+        if (index < 0) index = rssComments.indexOf(comment);
+        if (index < 0) return;
+        new CommentEditorDialog(this, this).show(index, comment.start, comment.end,
+                comment.quote, comment.occurrence, comment.comment,
+                comment.anchorPage, comment.anchorX, comment.anchorY);
+    }
+
+    private void maybeRestoreRssCommentEditor() {
+        PendingCommentEditor state = pendingCommentEditorRestore;
+        if (state == null) return;
+        if (state.editIndex >= 0 && state.editIndex < rssComments.size()) {
+            DocumentComment comment = rssComments.get(state.editIndex);
+            if (comment != null) {
+                showRssCommentEditor(state.editIndex, comment);
+                return;
+            }
+        }
+        pendingCommentEditorRestore = null;
+    }
+
+    private void notifyRssAudioPlaybackState(long audioId, boolean playing) {
+        if (webView == null || webView.getVisibility() != View.VISIBLE) return;
+        try {
+            webView.evaluateJavascript(
+                    "window.__appAudioState && window.__appAudioState(" + audioId + ","
+                            + (playing ? "true" : "false") + ")", null);
+        } catch (Exception ignored) {
+            // The page may already be gone.
+        }
+    }
+
+    private void deleteRssCommentAt(int index) {
+        if (index < 0 || index >= rssComments.size()) return;
+        DocumentComment removed = rssComments.remove(index);
+        if (removed != null) {
+            if (removed.audios != null) {
+                for (CommentAudio audio : removed.audios) {
+                    if (audio != null && audioPlayer.isCurrent(audio.path)) {
+                        audioPlayer.stop();
+                        break;
+                    }
+                }
+            }
+            CommentStore.deleteComment(this, removed.id);
+            AppLog.log("RSS", "footnote deleted id=" + removed.id + " entry=" + entryId);
+        }
+        applyRssCommentOverlays();
+    }
+
+    @Override
+    public int hostDp(int value) {
+        return dp(value);
+    }
+
+    @Override
+    public int hostColor(int res) {
+        return color(res);
+    }
+
+    @Override
+    public boolean hostDestroyed() {
+        return destroyed;
+    }
+
+    @Override
+    public int hostImeBottomInset() {
+        return 0;
+    }
+
+    @Override
+    public void hostCancelPendingToolbarTapToggle() {
+    }
+
+    @Override
+    public CommentAudioPlayer hostAudioPlayer() {
+        return audioPlayer;
+    }
+
+    @Override
+    public CommentAudioRecorder hostAudioRecorder() {
+        return audioRecorder;
+    }
+
+    @Override
+    public void hostSetAudioRecorder(CommentAudioRecorder recorder) {
+        audioRecorder = recorder;
+    }
+
+    @Override
+    public SyntaxHighlighter.Palette hostPalette() {
+        return rssPalette;
+    }
+
+    @Override
+    public List<DocumentComment> hostComments() {
+        return rssComments;
+    }
+
+    @Override
+    public DocumentComment hostFindCommentById(long id) {
+        return findRssComment(id);
+    }
+
+    @Override
+    public PendingCommentEditor hostPendingCommentEditorRestore() {
+        return pendingCommentEditorRestore;
+    }
+
+    @Override
+    public void hostSetPendingCommentEditorRestore(PendingCommentEditor state) {
+        pendingCommentEditorRestore = state;
+    }
+
+    @Override
+    public PendingCommentEditor hostActiveCommentEditor() {
+        return activeCommentEditor;
+    }
+
+    @Override
+    public void hostSetActiveCommentEditor(PendingCommentEditor state) {
+        activeCommentEditor = state;
+    }
+
+    @Override
+    public String hostCommentKey() {
+        return rssCommentKey();
+    }
+
+    @Override
+    public String hostCommentDisplayName() {
+        return rssCommentName();
+    }
+
+    @Override
+    public void hostUpdateCommentOverlays() {
+        applyRssCommentOverlays();
+    }
+
+    @Override
+    public void hostDeleteCommentAt(int index) {
+        deleteRssCommentAt(index);
+    }
+
+    @Override
+    public int hostCommentAudioListLimit(View content, View handle, View header,
+                                        int headerTopMargin, int inputMinHeight,
+                                        int preferredMax) {
+        if (content == null || content.getHeight() <= 0) return preferredMax;
+        int fixed = content.getPaddingTop() + content.getPaddingBottom()
+                + handle.getHeight() + header.getHeight() + headerTopMargin
+                + inputMinHeight;
+        int available = content.getHeight() - fixed;
+        return Math.max(0, Math.min(preferredMax, available));
+    }
+
+    @Override
+    public void hostVibrateAudioButton() {
+        try {
+            android.os.Vibrator vibrator;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                android.os.VibratorManager manager =
+                        (android.os.VibratorManager) getSystemService(
+                                VIBRATOR_MANAGER_SERVICE);
+                vibrator = manager != null ? manager.getDefaultVibrator() : null;
+            } else {
+                //noinspection deprecation
+                vibrator = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(android.os.VibrationEffect.createOneShot(
+                        40L, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                //noinspection deprecation
+                vibrator.vibrate(40L);
+            }
+        } catch (Throwable ignored) {
+            // Vibration is best effort and may be unavailable on this device.
+        }
+    }
+
+    @Override
+    public void hostUpdateAnchorContext(DocumentComment comment, int start, int end) {
+        if (comment == null || textView == null || webView == null
+                || webView.getVisibility() == View.VISIBLE) {
+            return;
+        }
+        CharSequence content = textView.getText();
+        if (content == null || start < 0 || end < start || end > content.length()) return;
+        String source = content.toString();
+        if (comment.quote == null || !source.regionMatches(start, comment.quote, 0,
+                Math.min(comment.quote.length(), end - start))) {
+            return;
+        }
+        updateRssCommentAnchor(comment, source, start, end);
+    }
+
+    @Override
+    public int hostRecordAudioPermissionCode() {
+        return REQUEST_RECORD_AUDIO;
+    }
+
+    private final class RssCommentsBridge {
+        @JavascriptInterface
+        public void logEvent(String name, String detail) {
+            AppLog.log("RSSJS/" + (name == null || name.isEmpty() ? "event" : name),
+                    detail == null ? "" : detail);
+        }
+
+        @JavascriptInterface
+        public void edit(final String idText) {
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                try {
+                    DocumentComment comment = findRssComment(Long.parseLong(idText));
+                    if (comment != null) {
+                        showRssCommentEditor(rssComments.indexOf(comment), comment);
+                    }
+                } catch (Exception ignored) {
+                    // Invalid comment id from the page.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void deleteComment(final String idText) {
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                try {
+                    DocumentComment comment = findRssComment(Long.parseLong(idText));
+                    if (comment != null) {
+                        deleteRssCommentAt(rssComments.indexOf(comment));
+                    }
+                } catch (Exception ignored) {
+                    // Invalid comment id from the page.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopAudio() {
+            runOnUiThread(() -> {
+                if (!destroyed) audioPlayer.stop();
+            });
+        }
+
+        @JavascriptInterface
+        public void playAudio(String idText) {
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                try {
+                    long audioId = Long.parseLong(idText);
+                    CommentAudio target = null;
+                    for (DocumentComment comment : rssComments) {
+                        if (comment == null || comment.audios == null) continue;
+                        for (CommentAudio audio : comment.audios) {
+                            if (audio != null && audio.id == audioId
+                                    && audio.path != null
+                                    && new File(audio.path).isFile()) {
+                                target = audio;
+                                break;
+                            }
+                        }
+                        if (target != null) break;
+                    }
+                    if (target == null) return;
+                    final String path = target.path;
+                    final long id = target.id;
+                    audioPlayer.toggle(path, () -> notifyRssAudioPlaybackState(
+                            id, audioPlayer.isPlaying(path)));
+                } catch (Exception ignored) {
+                    // Invalid audio id from the page.
+                }
+            });
+        }
     }
 
     private boolean handleArticleLink(String url) {
@@ -338,7 +1001,31 @@ public class RssEntryActivity extends Activity {
     @Override
     protected void onPause() {
         PillNotifications.unregisterActionPillUpdater(this);
+        audioPlayer.stop();
+        saveRssReadingPosition();
         super.onPause();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        String commentEditorJson = PendingCommentEditorCodec.toJson(activeCommentEditor);
+        if (commentEditorJson != null) {
+            outState.putString("comment_editor_state", commentEditorJson);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_RECORD_AUDIO) return;
+        boolean granted = grantResults != null && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (!granted) {
+            PillNotifications.makeText(this, R.string.comment_audio_permission_denied,
+                    PillNotifications.LENGTH_LONG).show();
+        }
     }
 
     private void updateActionPillForNotification() {
@@ -440,9 +1127,180 @@ public class RssEntryActivity extends Activity {
         applyEntryPillTranslation();
     }
 
+    private void applyPendingRssRestoreIfNeeded() {
+        ReloadPosition saved = pendingRssRestore;
+        if (saved == null || saved.fallback == null || destroyed) return;
+        if (webView != null && webView.getVisibility() == View.VISIBLE) {
+            if (!rssPreviewReady) return;
+            pendingRssRestore = null;
+            applyRssWebReadingPosition(saved);
+        } else if (contentScroll != null
+                && contentScroll.getVisibility() == View.VISIBLE) {
+            if (saved.fallback.mode == 1 && loading) return;
+            pendingRssRestore = null;
+            applyRssTextReadingPosition(saved);
+        }
+    }
+
+    private void applyRssWebReadingPosition(final ReloadPosition saved) {
+        if (webView == null || saved == null || saved.fallback == null) return;
+        final int generation = ++rssRestoreGeneration;
+        final String script = saved.webAnchorJson != null && !saved.webAnchorJson.isEmpty()
+                ? ReloadAnchorScripts.apply(saved.webAnchorJson) : null;
+        final Runnable apply = () -> {
+            if (destroyed || generation != rssRestoreGeneration) return;
+            if (webView == null || webView.getVisibility() != View.VISIBLE) return;
+            if (webView.isUserScrollActive()) return;
+            try {
+                if (script != null) webView.evaluateJavascript(script, null);
+                else webView.scrollTo(saved.fallback.x, saved.fallback.y);
+            } catch (Exception ignored) {
+                // The page may already be gone.
+            }
+        };
+        long[] delays = {0L, 120L, 350L, 700L, 1200L};
+        for (long delay : delays) {
+            if (delay == 0L) webView.post(apply);
+            else webView.postDelayed(apply, delay);
+        }
+        AppLog.log("RSS", "reading position restore scheduled entry=" + entryId
+                + " webY=" + saved.fallback.y
+                + " anchor=" + (script != null));
+    }
+
+    private void applyRssTextReadingPosition(final ReloadPosition saved) {
+        if (contentScroll == null || textView == null || saved == null
+                || saved.fallback == null) {
+            return;
+        }
+        final int[] attempts = {0};
+        final Runnable[] apply = new Runnable[1];
+        apply[0] = () -> {
+            if (destroyed || contentScroll != null
+                    && contentScroll.getVisibility() != View.VISIBLE) {
+                return;
+            }
+            Layout layout = textView.getLayout();
+            if (layout == null && attempts[0]++ < 20) {
+                textView.postDelayed(apply[0], 50L);
+                return;
+            }
+            int targetY = saved.fallback.y;
+            if (layout != null && saved.textSnippet != null
+                    && !saved.textSnippet.isEmpty()) {
+                CharSequence content = textView.getText();
+                if (content != null) {
+                    int offset = ReloadPositionCodec.findReloadTextMatch(
+                            content.toString(), saved.textSnippet,
+                            saved.oldTextOffset, saved.oldTextLength);
+                    if (offset >= 0) {
+                        int safeOffset = Math.max(0, Math.min(offset,
+                                Math.max(0, content.length() - 1)));
+                        int line = layout.getLineForOffset(safeOffset);
+                        int textTop = (textContainer != null ? textContainer.getTop() : 0)
+                                + textView.getTop();
+                        targetY = textTop + layout.getLineTop(line) + saved.lineDelta;
+                    }
+                }
+            }
+            int maxY = textContainer == null ? Integer.MAX_VALUE
+                    : Math.max(0, textContainer.getHeight() - contentScroll.getHeight());
+            targetY = Math.max(0, Math.min(maxY, targetY));
+            contentScroll.scrollTo(saved.fallback.x, targetY);
+            AppLog.log("RSS", "reading position restored text entry=" + entryId
+                    + " y=" + targetY + " saved=" + saved.fallback.y);
+        };
+        contentScroll.post(apply[0]);
+        contentScroll.postDelayed(apply[0], 150L);
+        contentScroll.postDelayed(apply[0], 400L);
+    }
+
+    private void saveRssReadingPosition() {
+        if (entry == null || destroyed || entryId <= 0 || loading) return;
+        if (webView != null && webView.getVisibility() == View.VISIBLE) {
+            if (!rssPreviewReady) return;
+            final int x = webView.getScrollX();
+            final int y = webView.getScrollY();
+            final ReloadPosition base = new ReloadPosition(
+                    new ScrollState(1, x, y), null, 0, 0, 0, null);
+            String data = ReloadPositionCodec.serialize(base);
+            if (data != null) CommentStore.saveDocumentPosition(this, rssCommentKey(), data);
+            try {
+                webView.evaluateJavascript(ReloadAnchorScripts.CAPTURE, value -> {
+                    if (destroyed) return;
+                    String anchor = DocumentSupport.decodeEvaluateString(value);
+                    if (anchor == null || anchor.isEmpty()) return;
+                    String enriched = ReloadPositionCodec.serialize(base.withWebAnchor(anchor));
+                    if (enriched != null) {
+                        CommentStore.saveDocumentPosition(getApplicationContext(),
+                                rssCommentKey(), enriched);
+                    }
+                });
+            } catch (Exception ignored) {
+                // Keep the basic scroll offset if the page is unavailable.
+            }
+            AppLog.log("RSS", "reading position saved entry=" + entryId
+                    + " mode=web y=" + y);
+            return;
+        }
+        if (contentScroll == null || contentScroll.getVisibility() != View.VISIBLE) return;
+        int x = contentScroll.getScrollX();
+        int y = contentScroll.getScrollY();
+        String snippet = null;
+        int oldOffset = 0;
+        int oldLength = 0;
+        int lineDelta = 0;
+        if (textView != null) {
+            Layout layout = textView.getLayout();
+            CharSequence content = textView.getText();
+            if (layout != null && content != null && content.length() > 0) {
+                int textTop = (textContainer != null ? textContainer.getTop() : 0)
+                        + textView.getTop();
+                int layoutY = y - textTop;
+                int layoutHeight = Math.max(1, layout.getHeight());
+                int line = layout.getLineForVertical(
+                        Math.max(0, Math.min(layoutHeight - 1, layoutY)));
+                int lineCount = layout.getLineCount();
+                for (int candidate = line;
+                     candidate < Math.min(lineCount, line + 6); candidate++) {
+                    int start = layout.getLineStart(candidate);
+                    int end = layout.getLineEnd(candidate);
+                    if (end <= start) continue;
+                    String raw = content.subSequence(start, end).toString();
+                    int lead = 0;
+                    while (lead < raw.length() && Character.isWhitespace(raw.charAt(lead))) {
+                        lead++;
+                    }
+                    String trimmed = raw.trim();
+                    if (trimmed.length() < 2) continue;
+                    if (trimmed.length() > 240) trimmed = trimmed.substring(0, 240);
+                    snippet = trimmed;
+                    oldOffset = start + lead;
+                    oldLength = content.length();
+                    lineDelta = layoutY - layout.getLineTop(candidate);
+                    break;
+                }
+            }
+        }
+        ReloadPosition position = new ReloadPosition(
+                new ScrollState(0, x, y), snippet, oldOffset, oldLength, lineDelta, null);
+        String data = ReloadPositionCodec.serialize(position);
+        if (data != null) CommentStore.saveDocumentPosition(this, rssCommentKey(), data);
+        AppLog.log("RSS", "reading position saved entry=" + entryId
+                + " mode=text y=" + y + " snippetLen="
+                + (snippet == null ? 0 : snippet.length()));
+    }
+
     @Override
     protected void onDestroy() {
         destroyed = true;
+        rssRestoreGeneration++;
+        pendingRssRestore = null;
+        audioPlayer.release();
+        if (audioRecorder != null) {
+            audioRecorder.cancel();
+            audioRecorder = null;
+        }
         closeImagePreview();
         super.onDestroy();
     }
@@ -641,6 +1499,8 @@ public class RssEntryActivity extends Activity {
                 html = injectMathSupport(html);
                 contentScroll.setVisibility(android.view.View.GONE);
                 webView.setVisibility(android.view.View.VISIBLE);
+                rssPreviewReady = false;
+                rssCommentsScriptReady = false;
                 AppLog.log("RSS", "article html loaded id=" + entryId
                         + " chars=" + html.length());
                 webView.getSettings().setTextZoom(rssTextZoom());
@@ -660,6 +1520,8 @@ public class RssEntryActivity extends Activity {
         textView.setText(text == null || text.trim().isEmpty()
                 ? getString(R.string.rss_no_text) : text.trim());
         applyFallbackFontSettings();
+        applyFallbackRssComments();
+        applyPendingRssRestoreIfNeeded();
     }
 
     private String injectMathSupport(String html) {
