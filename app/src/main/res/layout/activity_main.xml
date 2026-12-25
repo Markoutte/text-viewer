@@ -569,7 +569,7 @@
                     android:contentDescription="@string/whisper_models_title"
                     android:padding="12dp"
                     android:scaleType="fitCenter"
-                    android:src="@drawable/ic_download"
+                    android:src="@drawable/ic_ai"
                     android:tint="@color/accent" />
             </LinearLayout>
         </FrameLayout>

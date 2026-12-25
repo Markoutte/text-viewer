@@ -319,11 +319,9 @@
     <string name="comments_file_path">Путь к файлу: %1$s</string>
     <string name="whisper_models_title">Локальные модели</string>
     <string name="whisper_models_need_download_title">Нужна модель распознавания речи</string>
-    <string name="whisper_models_need_download_message">Для более качественной расшифровки аудио загрузите модель распознавания речи. «Малая» работает быстрее и требует меньше памяти, «Средняя» даёт более высокое качество, но использует больше памяти и времени. Встроенная модель Tiny остаётся доступной, а модель по умолчанию можно изменить позже в разделе «О программе».</string>
+    <string name="whisper_models_need_download_message">Для более качественной расшифровки аудио загрузите модель распознавания речи. «Малая» работает быстрее и требует меньше памяти. Встроенная модель Tiny остаётся доступной, а модель по умолчанию можно изменить позже в разделе «О программе».</string>
     <string name="whisper_model_small_name">Малая (q5_1)</string>
     <string name="whisper_model_small_desc">Баланс качества и скорости</string>
-    <string name="whisper_model_medium_name">Средняя (q5_0)</string>
-    <string name="whisper_model_medium_desc">Выше качество, больше памяти и времени</string>
     <string name="whisper_models_download">Скачать</string>
     <string name="whisper_models_delete">Удалить</string>
     <string name="whisper_models_downloaded_status">Загружена</string>
@@ -508,4 +506,7 @@
     <string name="translation_model_missing_title">Нужна модель перевода</string>
     <string name="translation_model_missing_message">Скачайте модель перевода HY-MT3-1.8B в разделе «О программе» → «Модели» (~1,3 ГБ). Модель работает полностью на устройстве.</string>
     <string name="translation_open_models">Открыть модели</string>
+    <string name="whisper_models_purpose">Используется для расшифровки голосовых заметок и комментариев в текст.</string>
+    <string name="qwen_model_purpose">Используется для кратких описаний RSS-подписок и статей.</string>
+    <string name="translation_model_purpose">Используется для локального перевода выделенного текста.</string>
 </resources>

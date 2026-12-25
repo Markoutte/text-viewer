@@ -319,11 +319,9 @@
     <string name="comments_file_path">File path: %1$s</string>
     <string name="whisper_models_title">Local models</string>
     <string name="whisper_models_need_download_title">Speech recognition model required</string>
-    <string name="whisper_models_need_download_message">For better audio transcription, download a speech recognition model. Small is faster and uses less memory; Medium has higher quality but needs more memory and time. The built-in Tiny model remains available, and you can change the default model later in About.</string>
+    <string name="whisper_models_need_download_message">For better audio transcription, download a speech recognition model. Small is faster and uses less memory. The built-in Tiny model remains available, and you can change the default model later in About.</string>
     <string name="whisper_model_small_name">Small (q5_1)</string>
     <string name="whisper_model_small_desc">Balanced quality and speed</string>
-    <string name="whisper_model_medium_name">Medium (q5_0)</string>
-    <string name="whisper_model_medium_desc">Higher quality, more memory and time</string>
     <string name="whisper_models_download">Download</string>
     <string name="whisper_models_delete">Delete</string>
     <string name="whisper_models_downloaded_status">Downloaded</string>
@@ -508,4 +506,7 @@
     <string name="translation_model_missing_title">Translation model required</string>
     <string name="translation_model_missing_message">Download the HY-MT3-1.8B translation model in About → Models (~1.3 GB). The model runs fully on the device.</string>
     <string name="translation_open_models">Open models</string>
+    <string name="whisper_models_purpose">Used to transcribe voice notes and comments into text.</string>
+    <string name="qwen_model_purpose">Used for short summaries of RSS subscriptions and articles.</string>
+    <string name="translation_model_purpose">Used for local translation of selected text.</string>
 </resources>

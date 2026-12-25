@@ -3,6 +3,7 @@ package com.markoutte.textviewer;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -11,14 +12,20 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -80,13 +87,9 @@ final class WhisperModels {
             "small", "ggml-small-q5_1.bin",
             MODEL_BASE_URL + "ggml-small-q5_1.bin", null, false, 190085487L,
             R.string.whisper_model_small_name, R.string.whisper_model_small_desc);
-    static final Model MEDIUM = new Model(
-            "medium", "ggml-medium-q5_0.bin",
-            MODEL_BASE_URL + "ggml-medium-q5_0.bin", null, false, 539212467L,
-            R.string.whisper_model_medium_name, R.string.whisper_model_medium_desc);
 
-    // Recommended downloadable models first; the embedded fallback is last.
-    static final Model[] MODELS = {SMALL, MEDIUM, TINY};
+    // Recommended downloadable model first; the embedded fallback is last.
+    static final Model[] MODELS = {SMALL, TINY};
 
     static final class DownloadState {
         volatile boolean active;
@@ -252,32 +255,76 @@ final class WhisperModels {
     private static void showModelsDialog(final Activity activity, final Runnable onReady,
                                          final boolean firstUse) {
         if (activity == null || activity.isFinishing()) return;
+        final Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        FrameLayout dialogRoot = new FrameLayout(activity);
+        int outerMargin = dp(activity, 12);
+        dialogRoot.setPadding(outerMargin, outerMargin, outerMargin, outerMargin);
+        dialogRoot.setClipChildren(false);
+        dialogRoot.setClipToPadding(false);
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.dialog_background);
+        card.setElevation(dp(activity, 10));
+        card.setClipChildren(true);
+        card.setClipToPadding(true);
+        dialogRoot.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (firstUse) {
+            TextView message = new TextView(activity);
+            message.setText(R.string.whisper_models_need_download_message);
+            message.setTextColor(color(activity, R.color.text_secondary));
+            message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            message.setLineSpacing(0f, 1.15f);
+            int messagePadH = dp(activity, 18);
+            message.setPadding(messagePadH, dp(activity, 18), messagePadH, 0);
+            card.addView(message, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
         final LinearLayout container = new LinearLayout(activity);
         container.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(activity, 18);
-        container.setPadding(pad, dp(activity, 4), pad, dp(activity, 4));
+        container.setPadding(pad, pad, pad, pad);
         final ScrollView scroll = new ScrollView(activity);
         scroll.addView(container, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
-                .setTitle(firstUse ? R.string.whisper_models_need_download_title
-                        : R.string.whisper_models_title)
-                .setView(scroll);
+        LinearLayout footer = new LinearLayout(activity);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        int footerPadH = dp(activity, 12);
+        footer.setPadding(footerPadH, dp(activity, 4),
+                footerPadH, dp(activity, 8));
         if (firstUse) {
-            builder.setMessage(R.string.whisper_models_need_download_message);
+            TextView useBuiltin = makeActionButton(activity,
+                    R.string.whisper_models_use_builtin, R.color.accent);
+            useBuiltin.setOnClickListener(v -> {
+                markFirstUseSeen(activity);
+                dialog.dismiss();
+                if (onReady != null) onReady.run();
+            });
+            footer.addView(useBuiltin, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        if (firstUse) {
-            builder.setNegativeButton(R.string.whisper_models_use_builtin,
-                    (dialog, which) -> {
-                        markFirstUseSeen(activity);
-                        if (onReady != null) onReady.run();
-                    });
-            builder.setPositiveButton(R.string.whisper_models_close, null);
-        } else {
-            builder.setNegativeButton(R.string.whisper_models_close, null);
-        }
-        final AlertDialog dialog = builder.create();
+        footer.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView closeButton = makeFooterButton(activity,
+                R.string.whisper_models_close, R.color.accent);
+        closeButton.setOnClickListener(v -> dialog.dismiss());
+        footer.addView(closeButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(footer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
         final boolean[] dismissed = {false};
         final Runnable[] refreshRef = new Runnable[1];
         final Listener listener = () -> {
@@ -288,7 +335,6 @@ final class WhisperModels {
         refreshRef[0] = () -> {
             if (dismissed[0]) return;
             container.removeAllViews();
-            container.addView(buildLanguageSelector(activity, container));
             for (final Model model : MODELS) {
                 boolean installed = isInstalled(activity, model);
                 boolean downloading = isDownloading(model);
@@ -406,12 +452,19 @@ final class WhisperModels {
                 }
                 container.addView(row, rowParams);
             }
+            container.addView(buildLanguageSelector(activity, container));
+            addGroupPurposeAndSeparator(activity, container,
+                    R.string.whisper_models_purpose);
             container.addView(buildQwenModelRow(activity), new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
+            addGroupPurposeAndSeparator(activity, container,
+                    R.string.qwen_model_purpose);
             container.addView(buildHyMtModelRow(activity), new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
+            addGroupPurposeAndSeparator(activity, container,
+                    R.string.translation_model_purpose);
         };
         registerListener(listener);
         dialog.setOnDismissListener(d -> {
@@ -419,7 +472,56 @@ final class WhisperModels {
             unregisterListener(listener);
         });
         refreshRef[0].run();
+        dialog.setContentView(dialogRoot, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        dialog.setCanceledOnTouchOutside(true);
         dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.3f);
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setGravity(Gravity.CENTER);
+        }
+    }
+
+    private static TextView makeFooterButton(Activity activity, int textRes, int colorRes) {
+        TextView button = makeActionButton(activity, textRes, colorRes);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        int padH = dp(activity, 12);
+        int padV = dp(activity, 10);
+        button.setPadding(padH, padV, padH, padV);
+        return button;
+    }
+
+    private static void addGroupPurposeAndSeparator(final Activity activity,
+                                                    final LinearLayout container,
+                                                    int purposeRes) {
+        TextView purpose = new TextView(activity);
+        purpose.setText(purposeRes);
+        purpose.setTextColor(color(activity, R.color.text_secondary));
+        purpose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        purpose.setLineSpacing(0f, 1.15f);
+        LinearLayout.LayoutParams purposeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        purposeParams.leftMargin = dp(activity, 4);
+        purposeParams.rightMargin = dp(activity, 4);
+        purposeParams.bottomMargin = dp(activity, 2);
+        container.addView(purpose, purposeParams);
+
+        WaveLineView wave = new WaveLineView(activity,
+                color(activity, R.color.text_secondary));
+        LinearLayout.LayoutParams waveParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 18));
+        waveParams.leftMargin = dp(activity, 4);
+        waveParams.rightMargin = dp(activity, 4);
+        waveParams.topMargin = dp(activity, 2);
+        waveParams.bottomMargin = dp(activity, 10);
+        container.addView(wave, waveParams);
     }
 
     private static LinearLayout buildQwenModelRow(final Activity activity) {
@@ -631,21 +733,11 @@ final class WhisperModels {
         blockParams.bottomMargin = dp(activity, 12);
         block.setLayoutParams(blockParams);
 
-        TextView label = new TextView(activity);
-        label.setText(R.string.whisper_language_title);
-        label.setTextColor(color(activity, R.color.text_primary));
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        block.addView(label, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
         LinearLayout options = new LinearLayout(activity);
         options.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        optionsParams.topMargin = dp(activity, 6);
         block.addView(options, optionsParams);
 
         String selected = getTranscriptionLanguage(activity);
