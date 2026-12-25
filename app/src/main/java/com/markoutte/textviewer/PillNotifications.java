@@ -596,7 +596,7 @@ final class PillNotifications {
                 + " textMeasured=" + text.getMeasuredWidth()
                 + "x" + text.getMeasuredHeight());
         ANIMATOR.animateReusedPillTo(text, oldWidth, oldHeight, target[0], target[1],
-                myGeneration, message.duration, true);
+                myGeneration, message.duration, true, false);
     }
 
     static void finishReusedPillRestore(Activity activity) {

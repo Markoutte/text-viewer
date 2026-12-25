@@ -166,7 +166,7 @@ final class PillNotificationAnimator {
     void animateReusedPillTo(final TextView text, int fromWidth, int fromHeight,
                                              final int targetWidth, final int targetHeight,
                                              final int expectedGeneration, final int duration,
-                                             final boolean revealText) {
+                                             final boolean revealText, final boolean fadeTextOnly) {
         final LinearLayout pill = state.reusedPill;
         if (pill == null || expectedGeneration != state.generation) return;
         cancelSizeAnimatorOnly();
@@ -176,7 +176,7 @@ final class PillNotificationAnimator {
                 + " text=" + PillNotifications.viewInfo(text));
         pill.setTranslationY(reusedPillCenterTranslation(fromHeight));
         if (fromWidth == targetWidth && fromHeight == targetHeight) {
-            if (revealText) showReusedTextIn(text, targetHeight, expectedGeneration, duration);
+            if (revealText) showReusedTextIn(text, targetHeight, expectedGeneration, duration, fadeTextOnly);
             return;
         }
         ViewGroup.LayoutParams params = pill.getLayoutParams();
@@ -225,26 +225,29 @@ final class PillNotificationAnimator {
                 PillNotifications.log("reused size end", "frames=" + frame[0] + " target="
                         + targetWidth + "x" + targetHeight
                         + " pill=" + PillNotifications.viewInfo(pill) + " text=" + PillNotifications.viewInfo(text));
-                if (revealText) showReusedTextIn(text, targetHeight, expectedGeneration, duration);
+                if (revealText) showReusedTextIn(text, targetHeight, expectedGeneration, duration, fadeTextOnly);
             }
         });
         state.sizeAnimator.start();
     }
 
     void showReusedTextIn(final TextView text, int pillHeight,
-                                         final int expectedGeneration, final int duration) {
+                                         final int expectedGeneration, final int duration,
+                                         final boolean fadeOnly) {
         final LinearLayout pill = state.reusedPill;
         if (pill == null || state.reusedPillText != text || expectedGeneration != state.generation) return;
-        int offset = Math.max(pillHeight, text.getHeight()) + PillNotifications.dp(pill.getContext(), 2);
+        int offset = fadeOnly ? 0
+                : Math.max(pillHeight, text.getHeight()) + PillNotifications.dp(pill.getContext(), 2);
         PillNotifications.log("reused text in", "pillHeightArg=" + pillHeight
                 + " pill=" + PillNotifications.viewInfo(pill) + " text=" + PillNotifications.viewInfo(text)
                 + " textMeasured=" + text.getMeasuredWidth()
                 + "x" + text.getMeasuredHeight()
-                + " offset=" + offset + " duration=" + duration);
+                + " offset=" + offset + " fadeOnly=" + fadeOnly + " duration=" + duration);
         text.animate().cancel();
         text.setAlpha(0f);
         text.setTranslationY(offset);
         PillNotifications.log("reused text in start", "offset=" + offset
+                + " fadeOnly=" + fadeOnly
                 + " pill=" + PillNotifications.viewInfo(pill) + " text=" + PillNotifications.viewInfo(text));
         final long startedAt = SystemClock.uptimeMillis();
         final int[] frame = {0};
@@ -290,10 +293,15 @@ final class PillNotificationAnimator {
         PillNotifications.log("reused hide start", "queue=" + state.queue.size()
                 + " offset=" + offset + " pill=" + PillNotifications.viewInfo(pill)
                 + " text=" + PillNotifications.viewInfo(text));
+        final boolean switchingText = !state.queue.isEmpty();
         final long startedAt = SystemClock.uptimeMillis();
         final int[] frame = {0};
+        if (switchingText) {
+            text.animate().translationY(0f);
+        } else {
+            text.animate().translationY(offset);
+        }
         text.animate()
-                .translationY(offset)
                 .alpha(0f)
                 .setDuration(PillNotifications.CONTENT_OUT_DURATION_MS)
                 .setInterpolator(new AccelerateInterpolator())
@@ -302,6 +310,7 @@ final class PillNotificationAnimator {
                     PillNotifications.log("reused text out frame", "frame=" + frame[0] + " t="
                             + (SystemClock.uptimeMillis() - startedAt) + " f="
                             + PillNotifications.fractionInfo(animation.getAnimatedFraction())
+                            + " switching=" + switchingText
                             + " pill=" + PillNotifications.viewInfo(pill) + " text=" + PillNotifications.viewInfo(text));
                 })
                 .withEndAction(() -> {
@@ -315,6 +324,7 @@ final class PillNotificationAnimator {
                         state.currentDuration = next.duration;
                         text.setText(next.text);
                         text.setAlpha(0f);
+                        text.setTranslationY(0f);
                         int fromWidth = pill.getWidth();
                         int fromHeight = pill.getHeight();
                         int[] target = PillNotifications.measureReusedPillTarget(activity, pill, text,
@@ -327,7 +337,7 @@ final class PillNotificationAnimator {
                         state.generation++;
                         final int nextGeneration = state.generation;
                         animateReusedPillTo(text, fromWidth, fromHeight,
-                                target[0], target[1], nextGeneration, next.duration, true);
+                                target[0], target[1], nextGeneration, next.duration, true, true);
                         return;
                     }
                     rollbackReusedPill(activity, pill, text, myGeneration);
@@ -404,12 +414,12 @@ final class PillNotificationAnimator {
 
     void showOverlayTextIn(final FrameLayout container, final TextView text,
                                           final int expectedGeneration, final int duration) {
-        showOverlayTextIn(container, text, expectedGeneration, duration, 0);
+        showOverlayTextIn(container, text, expectedGeneration, duration, 0, false);
     }
 
     void showOverlayTextIn(final FrameLayout container, final TextView text,
                                           final int expectedGeneration, final int duration,
-                                          int knownHeight) {
+                                          int knownHeight, final boolean fadeOnly) {
         if (state.pillContainer != container || state.pillText != text || expectedGeneration != state.generation) {
             return;
         }
@@ -421,8 +431,10 @@ final class PillNotificationAnimator {
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             baseHeight = text.getMeasuredHeight();
         }
-        int offset = baseHeight + PillNotifications.dp(container.getContext(), 2);
+        int offset = fadeOnly ? 0
+                : baseHeight + PillNotifications.dp(container.getContext(), 2);
         PillNotifications.log("overlay text in", "offset=" + offset + " knownHeight=" + knownHeight
+                + " fadeOnly=" + fadeOnly
                 + " duration=" + duration
                 + " container=" + PillNotifications.viewInfo(container) + " text=" + PillNotifications.viewInfo(text)
                 + " textMeasured=" + text.getMeasuredWidth()
@@ -456,7 +468,7 @@ final class PillNotificationAnimator {
                 + " to=" + targetWidth + "x" + targetHeight
                 + " container=" + PillNotifications.viewInfo(container) + " text=" + PillNotifications.viewInfo(text));
         if (fromWidth == targetWidth && fromHeight == targetHeight) {
-            showOverlayTextIn(container, text, expectedGeneration, duration, targetHeight);
+            showOverlayTextIn(container, text, expectedGeneration, duration, targetHeight, true);
             return;
         }
         final float baseTranslationY = container.getTranslationY();
@@ -497,7 +509,7 @@ final class PillNotificationAnimator {
                 }
                 container.setTranslationY(baseTranslationY
                         + (targetHeight - fromHeight) / 2f);
-                showOverlayTextIn(container, text, expectedGeneration, duration, targetHeight);
+                showOverlayTextIn(container, text, expectedGeneration, duration, targetHeight, true);
             }
         });
         state.sizeAnimator.start();
@@ -545,8 +557,8 @@ final class PillNotificationAnimator {
             animateOverlayHideTogether(activity, container, text, myGeneration);
             return;
         }
+        text.animate().translationY(0f);
         text.animate()
-                .translationY(offset)
                 .alpha(0f)
                 .setDuration(PillNotifications.CONTENT_OUT_DURATION_MS)
                 .setInterpolator(new AccelerateInterpolator())
@@ -561,6 +573,7 @@ final class PillNotificationAnimator {
                         state.currentDuration = next.duration;
                         text.setText(next.text);
                         text.setAlpha(0f);
+                        text.setTranslationY(0f);
                         int maxWidth = PillNotifications.maxPillWidth(activity);
                         text.setMaxWidth(maxWidth);
                         text.forceLayout();
