@@ -3742,6 +3742,7 @@ public class ViewerActivity extends Activity {
         cancelRestoreScrollAnimation();
         clearFontSnapshot();
         fontSnapshotToken++;
+        if (editorModeController != null) editorModeController.cancelEditorFling();
         if (contentArea != null) {
             contentArea.removeCallbacks(processingProgressPoller);
             contentArea.removeCallbacks(pdfSelectionExtractionResume);

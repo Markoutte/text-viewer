@@ -398,7 +398,8 @@ final class PresentationController {
         int length = editable == null ? 0 : editable.length();
         int visibleHeader = Math.max(0, header - activity.headerScrollController.headerCollapseOffset);
         int top = length == 0 ? base + visibleHeader : base;
-        int bottom = activity.baseEditorPaddingBottom;
+        int bottom = activity.markdownToolbarController.isShown()
+                ? 0 : activity.baseEditorPaddingBottom;
         boolean changed = false;
         if (activity.editor.getPaddingTop() != top
                 || activity.editor.getPaddingBottom() != bottom) {
@@ -428,7 +429,8 @@ final class PresentationController {
         int base = activity.dp(8);
         int visibleHeader = Math.max(0, header - activity.headerScrollController.headerCollapseOffset);
         int top = editable.length() == 0 ? base + visibleHeader : base;
-        int bottom = activity.baseEditorPaddingBottom;
+        int bottom = activity.markdownToolbarController.isShown()
+                ? 0 : activity.baseEditorPaddingBottom;
         if (activity.editor.getPaddingTop() != top
                 || activity.editor.getPaddingBottom() != bottom) {
             activity.editor.setPaddingRelative(activity.editor.getPaddingStart(), top,
