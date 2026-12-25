@@ -161,8 +161,7 @@ public class ViewerActivity extends Activity {
     String documentDataKey;
     String documentDataRawKey;
     File fallbackLocalFile;
-    boolean editorHeaderInsetCollapsed;
-    int editorHeaderInsetHeight;
+    int editorHeaderSyncedOffsetPx;
     boolean suppressEditorHeaderInsetScroll;
     boolean currentUriPersisted;
     String previewText;
@@ -184,12 +183,6 @@ public class ViewerActivity extends Activity {
     float baseContentLineSpacingExtra;
     float baseContentLineSpacingMultiplier = 1f;
     Typeface jetBrainsMonoTypeface;
-    OverScroller editorFlingScroller;
-    VelocityTracker editorVelocityTracker;
-    int editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
-    float editorDownY;
-    boolean editorDragStarted;
-    boolean editorFlingActive;
     boolean wrap;
     boolean showWhitespace;
     boolean showLineNumbers;
@@ -612,6 +605,13 @@ public class ViewerActivity extends Activity {
         }
         baseEditorPaddingBottom = editor.getPaddingBottom();
         markdownToolbarController.attach();
+        View markdownToolbarView = findViewById(R.id.viewer_markdown_toolbar);
+        if (markdownToolbarView != null) {
+            markdownToolbarView.addOnLayoutChangeListener((view, left, top, right, bottom,
+                    oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (bottom - top != oldBottom - oldTop) updateEditorToolbarInset();
+            });
+        }
         markdownHeadingsController = createMarkdownHeadingsController();
         externalResourcesController = createExternalResourcesController();
         baseContentPaddingLeft = contentView.getPaddingLeft();
@@ -675,7 +675,11 @@ public class ViewerActivity extends Activity {
                 }
             }
 
-            public void afterTextChanged(Editable s) {}
+            public void afterTextChanged(Editable s) {
+                if (presentationController != null) {
+                    presentationController.ensureEditorTopInsetSpan();
+                }
+            }
         });
         if (savedInstanceState != null) {
             String path = savedInstanceState.getString("draft_file");
@@ -775,9 +779,24 @@ public class ViewerActivity extends Activity {
         applyLineNumbers();
 
         headerView.post(() -> {
-            headerScrollController.headerFullHeight = headerView.getHeight();
+            if (headerView.getHeight() > 0) {
+                headerScrollController.headerFullHeight = headerView.getHeight();
+            }
             applyTextReadingMetrics();
             applyWebHeaderHeightVariable(true);
+        });
+        headerView.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                              oldLeft, oldTop, oldRight, oldBottom) -> {
+            int height = bottom - top;
+            if (height > 0 && height != headerScrollController.headerFullHeight) {
+                AppLog.log("VIEW", "header layout height=" + height
+                        + " previousFull=" + headerScrollController.headerFullHeight
+                        + " tray=" + headerScrollController.headerTrayInset
+                        + " editing=" + editing + " showsEditor=" + showsTextEditor());
+                headerScrollController.headerFullHeight = height;
+                applyTextReadingMetrics();
+                applyWebHeaderHeightVariable(true);
+            }
         });
         contentView.addOnLayoutChangeListener((view, left, top, right, bottom,
                                                oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -795,13 +814,13 @@ public class ViewerActivity extends Activity {
             }
         });
         editor.getViewTreeObserver().addOnScrollChangedListener(() -> {
-            if (showsTextEditor() && !suppressEditorHeaderInsetScroll) {
+            if (showsTextEditor() && !editorScrollCallbacksSuppressed()) {
                 handleDocumentScroll(editorVisualScrollY());
             }
         });
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             editor.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-                if (showsTextEditor() && !suppressEditorHeaderInsetScroll) {
+                if (showsTextEditor() && !editorScrollCallbacksSuppressed()) {
                     handleDocumentScroll(editorVisualScrollY());
                 }
             });
@@ -1524,17 +1543,12 @@ public class ViewerActivity extends Activity {
         PillNotifications.makeText(this, R.string.location_unavailable, PillNotifications.LENGTH_SHORT).show();
     }
 
-    int editorHeaderInsetOffset() {
-        return editorHeaderInsetCollapsed ? editorHeaderInsetHeight : 0;
-    }
-
     int editorVisualScrollY() {
-        return editor == null ? 0 : editor.getScrollY() + editorHeaderInsetOffset();
+        return editor == null ? 0 : editor.getScrollY();
     }
 
     int editorVisualPaddingTop() {
-        return editor == null ? 0
-                : editor.getTotalPaddingTop() + editorHeaderInsetOffset();
+        return editor == null ? 0 : editor.getTotalPaddingTop();
     }
 
     int editorVisualMaxScrollY() {
@@ -1545,11 +1559,7 @@ public class ViewerActivity extends Activity {
 
     void setEditorVisualScrollY(int x, int visualY) {
         if (editor == null) return;
-        if (editorHeaderInsetCollapsed && visualY < editorHeaderInsetHeight) {
-            syncEditorHeaderInset(false);
-        }
-        int targetVisual = Math.max(0, visualY);
-        int raw = Math.max(0, targetVisual - editorHeaderInsetOffset());
+        int raw = Math.max(0, visualY);
         if (editor.getScrollX() == x && editor.getScrollY() == raw) return;
         boolean previousSuppress = suppressEditorHeaderInsetScroll;
         suppressEditorHeaderInsetScroll = true;
@@ -1561,47 +1571,69 @@ public class ViewerActivity extends Activity {
     }
 
     void resetEditorHeaderInsetState() {
-        editorHeaderInsetCollapsed = false;
-        editorHeaderInsetHeight = 0;
+        if (editorHeaderSyncedOffsetPx != 0) {
+            AppLog.log("VIEW", "editor header inset reset syncedOffset="
+                    + editorHeaderSyncedOffsetPx);
+        }
+        editorHeaderSyncedOffsetPx = 0;
     }
 
-    void syncEditorHeaderInset(boolean headerFullyHidden) {
+    void syncEditorHeaderInset(boolean compensateScroll) {
         if (editor == null || presentationController == null) return;
         if (!showsTextEditor()) {
-            if (editorHeaderInsetCollapsed) {
-                editorHeaderInsetCollapsed = false;
-                editorHeaderInsetHeight = 0;
-                presentationController.applyEditorPadding();
-            }
+            editorHeaderSyncedOffsetPx = 0;
+            presentationController.applyEditorPadding();
             return;
         }
         int header = headerScrollController.ensureHeaderFullHeight();
-        int visual = editorVisualScrollY();
-        boolean shouldCollapse = headerFullyHidden && visual >= header;
-        if (editorHeaderInsetCollapsed == shouldCollapse) return;
+        int desired = Math.max(0, Math.min(header,
+                headerScrollController.headerCollapseOffset));
+        int oldOffset = editorHeaderSyncedOffsetPx;
+        editorHeaderSyncedOffsetPx = desired;
+        presentationController.applyEditorPadding();
+        if (compensateScroll || desired == oldOffset) return;
+        Editable editable = editor.getText();
+        if (editable == null || editable.length() == 0) return;
+        int delta = desired - oldOffset;
+        int oldRaw = editor.getScrollY();
+        int newRaw = Math.max(0, Math.min(editorVisualMaxScrollY(), oldRaw + delta));
+        if (newRaw == oldRaw) return;
+        if (oldOffset == 0 || desired == 0
+                || oldOffset == header || desired == header) {
+            AppLog.log("VIEW", "editor scroll follow header " + oldOffset + "->" + desired
+                    + " scrollY=" + oldRaw + "->" + newRaw
+                    + " headerOffset=" + headerScrollController.headerCollapseOffset
+                    + " headerFull=" + header);
+        }
         boolean previousSuppress = suppressEditorHeaderInsetScroll;
         suppressEditorHeaderInsetScroll = true;
         try {
-            if (shouldCollapse) {
-                editorHeaderInsetHeight = header;
-                editorHeaderInsetCollapsed = true;
-                presentationController.applyEditorPadding();
-                int newRaw = Math.max(0, visual - editorHeaderInsetHeight);
-                if (editor.getScrollY() != newRaw) {
-                    editor.scrollTo(editor.getScrollX(), newRaw);
-                }
-            } else {
-                int oldOffset = editorHeaderInsetOffset();
-                int newRaw = editor.getScrollY() + oldOffset;
-                editorHeaderInsetCollapsed = false;
-                editorHeaderInsetHeight = 0;
-                presentationController.applyEditorPadding();
-                if (editor.getScrollY() != newRaw) {
-                    editor.scrollTo(editor.getScrollX(), newRaw);
-                }
-            }
+            editor.scrollTo(editor.getScrollX(), newRaw);
         } finally {
             suppressEditorHeaderInsetScroll = previousSuppress;
+        }
+        headerScrollController.lastScrollY = editorVisualScrollY();
+    }
+
+    boolean editorScrollCallbacksSuppressed() {
+        return suppressEditorHeaderInsetScroll;
+    }
+
+    private void updateEditorToolbarInset() {
+        if (editorLayout == null || markdownToolbarController == null) return;
+        int margin = 0;
+        if (markdownToolbarController.isShown()) {
+            View toolbarView = findViewById(R.id.viewer_markdown_toolbar);
+            margin = toolbarView != null ? toolbarView.getHeight() : 0;
+            if (margin <= 0) margin = dp(49);
+        }
+        ViewGroup.LayoutParams params = editorLayout.getLayoutParams();
+        if (params instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) params;
+            if (margins.bottomMargin != margin) {
+                margins.bottomMargin = margin;
+                editorLayout.setLayoutParams(margins);
+            }
         }
     }
 
@@ -1697,9 +1729,6 @@ public class ViewerActivity extends Activity {
         editorModeController.installEditorFling();
     }
 
-    private void cancelEditorFling() {
-        editorModeController.cancelEditorFling();
-    }
 
     void toggleEditor() {
         editorModeController.toggleEditor();
@@ -1932,6 +1961,7 @@ public class ViewerActivity extends Activity {
                 && kind == Kind.MARKDOWN && showsTextEditor();
         if (showMarkdownToolbar != markdownToolbarController.isShown()) {
             markdownToolbarController.setVisible(showMarkdownToolbar);
+            updateEditorToolbarInset();
             if (bubbleContainer != null) {
                 bubbleContainer.setTranslationY(showMarkdownToolbar ? -dp(49) : 0f);
             }
@@ -3712,16 +3742,11 @@ public class ViewerActivity extends Activity {
         cancelRestoreScrollAnimation();
         clearFontSnapshot();
         fontSnapshotToken++;
-        cancelEditorFling();
         if (contentArea != null) {
             contentArea.removeCallbacks(processingProgressPoller);
             contentArea.removeCallbacks(pdfSelectionExtractionResume);
             contentArea.removeCallbacks(pdfTextUiRunnable);
             contentArea.removeCallbacks(pdfTextRefreshRunnable);
-        }
-        if (editorVelocityTracker != null) {
-            editorVelocityTracker.recycle();
-            editorVelocityTracker = null;
         }
         documentSession.pendingWebAnchorScript = null;
         pendingRecordAudioAction = null;

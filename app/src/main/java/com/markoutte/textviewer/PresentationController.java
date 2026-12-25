@@ -3,6 +3,7 @@ package com.markoutte.textviewer;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -13,6 +14,7 @@ import android.text.Editable;
 import android.text.Layout;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.LineHeightSpan;
 import android.text.style.StyleSpan;
 import android.view.PixelCopy;
 import android.view.View;
@@ -37,6 +39,19 @@ final class PresentationController {
             });
 
     private final ViewerActivity activity;
+    private final EditorTopInsetSpan editorTopInsetSpan = new EditorTopInsetSpan();
+
+    private static final class EditorTopInsetSpan implements LineHeightSpan {
+        int extraHeight;
+
+        @Override
+        public void chooseHeight(CharSequence text, int start, int end,
+                                 int spanstartv, int lineHeight, Paint.FontMetricsInt fm) {
+            if (extraHeight <= 0 || start != 0) return;
+            fm.ascent -= extraHeight;
+            fm.top -= extraHeight;
+        }
+    }
 
     PresentationController(ViewerActivity activity) {
         this.activity = activity;
@@ -375,18 +390,72 @@ final class PresentationController {
         return header > 0 ? header : activity.dp(56);
     }
 
-    void applyEditorPadding() {
-        if (activity.editor == null) return;
+    boolean applyEditorPadding() {
+        if (activity.editor == null) return false;
         int header = currentHeaderHeight();
         int base = activity.dp(8);
-        int top = activity.editorHeaderInsetCollapsed ? base : header + base;
-        int bottom = activity.baseEditorPaddingBottom
-                + (activity.markdownToolbarController.isShown() ? activity.dp(52) : 0);
+        Editable editable = activity.editor.getText();
+        int length = editable == null ? 0 : editable.length();
+        int visibleHeader = Math.max(0, header - activity.headerScrollController.headerCollapseOffset);
+        int top = length == 0 ? base + visibleHeader : base;
+        int bottom = activity.baseEditorPaddingBottom;
+        boolean changed = false;
+        if (activity.editor.getPaddingTop() != top
+                || activity.editor.getPaddingBottom() != bottom) {
+            int oldTop = activity.editor.getPaddingTop();
+            int oldBottom = activity.editor.getPaddingBottom();
+            activity.editor.setPaddingRelative(activity.editor.getPaddingStart(), top,
+                    activity.editor.getPaddingEnd(), bottom);
+            changed = true;
+            AppLog.log("VIEW", "editor padding changed top=" + oldTop + "->" + top
+                    + " bottom=" + oldBottom + "->" + bottom
+                    + " header=" + header
+                    + " visibleHeader=" + visibleHeader
+                    + " textLen=" + length
+                    + " headerFull=" + activity.headerScrollController.headerFullHeight
+                    + " scrollY=" + activity.editor.getScrollY()
+                    + " editing=" + activity.editor.isFocused());
+        }
+        syncEditorTopInsetSpan(editable, header);
+        return changed;
+    }
+
+    void ensureEditorTopInsetSpan() {
+        if (activity.editor == null) return;
+        Editable editable = activity.editor.getText();
+        if (editable == null) return;
+        int header = currentHeaderHeight();
+        int base = activity.dp(8);
+        int visibleHeader = Math.max(0, header - activity.headerScrollController.headerCollapseOffset);
+        int top = editable.length() == 0 ? base + visibleHeader : base;
+        int bottom = activity.baseEditorPaddingBottom;
         if (activity.editor.getPaddingTop() != top
                 || activity.editor.getPaddingBottom() != bottom) {
             activity.editor.setPaddingRelative(activity.editor.getPaddingStart(), top,
                     activity.editor.getPaddingEnd(), bottom);
         }
+        syncEditorTopInsetSpan(editable, header);
+    }
+
+    private void syncEditorTopInsetSpan(Editable editable, int header) {
+        if (editable == null || activity.editor == null) return;
+        int extra = Math.max(0, header);
+        boolean extraChanged = editorTopInsetSpan.extraHeight != extra;
+        editorTopInsetSpan.extraHeight = extra;
+        if (editable.length() == 0) {
+            if (editable.getSpanStart(editorTopInsetSpan) >= 0) {
+                editable.removeSpan(editorTopInsetSpan);
+                activity.editor.invalidate();
+            }
+            return;
+        }
+        int oldStart = editable.getSpanStart(editorTopInsetSpan);
+        int oldEnd = editable.getSpanEnd(editorTopInsetSpan);
+        if (oldStart == 0 && oldEnd == 1 && !extraChanged) return;
+        if (oldStart >= 0) editable.removeSpan(editorTopInsetSpan);
+        editable.setSpan(editorTopInsetSpan, 0, 1, Spanned.SPAN_INCLUSIVE_EXCLUSIVE);
+        activity.editor.requestLayout();
+        activity.editor.invalidate();
     }
 
     boolean isReadingPreviewKind() {

@@ -25,110 +25,13 @@ final class EditorModeController {
     }
 
     void installEditorFling() {
-        final int touchSlop = ViewConfiguration.get(activity).getScaledTouchSlop();
-        final int minFling = ViewConfiguration.get(activity).getScaledMinimumFlingVelocity();
-        final int maxFling = ViewConfiguration.get(activity).getScaledMaximumFlingVelocity();
         activity.editor.setOnTouchListener((v, event) -> {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                cancelEditorFling();
-                if (activity.editorVelocityTracker != null) activity.editorVelocityTracker.recycle();
-                activity.editorVelocityTracker = VelocityTracker.obtain();
-                activity.editorVelocityTracker.addMovement(event);
-                activity.editorActivePointerId = event.getPointerId(0);
-                activity.editorDownY = event.getY();
-                activity.editorDragStarted = false;
-                return false;
-            }
-            if (action == MotionEvent.ACTION_MOVE) {
-                if (activity.editorVelocityTracker != null) {
-                    activity.editorVelocityTracker.addMovement(event);
-                    int index = event.findPointerIndex(activity.editorActivePointerId);
-                    if (index >= 0
-                            && Math.abs(event.getY(index) - activity.editorDownY) > touchSlop) {
-                        activity.editorDragStarted = true;
-                    }
-                }
-                return false;
-            }
-            if (action == MotionEvent.ACTION_UP) {
-                if (activity.editorVelocityTracker != null) {
-                    activity.editorVelocityTracker.addMovement(event);
-                    if (activity.editorDragStarted) {
-                        activity.editorVelocityTracker.computeCurrentVelocity(1000, maxFling);
-                        float velocityY = activity.editorVelocityTracker.getYVelocity(
-                                activity.editorActivePointerId);
-                        if (Math.abs(velocityY) >= minFling) {
-                            startEditorFling(velocityY);
-                        }
-                    }
-                    activity.editorVelocityTracker.recycle();
-                    activity.editorVelocityTracker = null;
-                }
-                activity.editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
-                activity.editorDragStarted = false;
-                if (activity.markdownToolbarController.isShown()) {
-                    v.post(activity.markdownToolbarController::syncHeadingFromCursor);
-                }
-                return false;
-            }
-            if (action == MotionEvent.ACTION_CANCEL) {
-                if (activity.editorVelocityTracker != null) {
-                    activity.editorVelocityTracker.recycle();
-                    activity.editorVelocityTracker = null;
-                }
-                activity.editorActivePointerId = MotionEvent.INVALID_POINTER_ID;
-                activity.editorDragStarted = false;
+            if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    && activity.markdownToolbarController.isShown()) {
+                v.post(activity.markdownToolbarController::syncHeadingFromCursor);
             }
             return false;
         });
-    }
-
-    private final Runnable editorFlingRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!activity.editorFlingActive || activity.editorFlingScroller == null || activity.editor == null) return;
-            if (!activity.editorFlingScroller.computeScrollOffset()) {
-                activity.editorFlingActive = false;
-                return;
-            }
-            int x = activity.editorFlingScroller.getCurrX();
-            int y = activity.editorFlingScroller.getCurrY();
-            if (activity.editor.getScrollX() != x
-                    || activity.editorVisualScrollY() != y) {
-                activity.setEditorVisualScrollY(x, y);
-                if (activity.editorLayout != null) activity.editorLayout.invalidate();
-            }
-            activity.editor.postOnAnimation(editorFlingRunnable);
-        }
-    };
-
-    void startEditorFling(float velocityY) {
-        if (activity.editor == null) return;
-        Layout layout = activity.editor.getLayout();
-        if (layout == null) return;
-        int paddingBottom = activity.editor.getTotalPaddingBottom();
-        int maxY = Math.max(0, layout.getHeight() + activity.editorVisualPaddingTop()
-                + paddingBottom - activity.editor.getHeight());
-        if (maxY <= 0 || activity.editor.getLayout() == null) return;
-        if (activity.editorFlingScroller == null) {
-            activity.editorFlingScroller = new OverScroller(activity);
-        } else {
-            activity.editorFlingScroller.abortAnimation();
-        }
-        int startY = Math.max(0, Math.min(maxY, activity.editorVisualScrollY()));
-        activity.editorFlingScroller.fling(activity.editor.getScrollX(), startY, 0,
-                -Math.round(velocityY), 0, 0, 0, maxY);
-        activity.editorFlingActive = true;
-        activity.editor.removeCallbacks(editorFlingRunnable);
-        activity.editor.postOnAnimation(editorFlingRunnable);
-    }
-
-    void cancelEditorFling() {
-        if (!activity.editorFlingActive && activity.editorFlingScroller == null) return;
-        activity.editorFlingActive = false;
-        if (activity.editorFlingScroller != null) activity.editorFlingScroller.abortAnimation();
-        if (activity.editor != null) activity.editor.removeCallbacks(editorFlingRunnable);
     }
 
     class ToggleScrollAnchor {
@@ -551,7 +454,6 @@ final class EditorModeController {
                 + " anchorEditorLen="
                 + (anchor.editorAnchorJson == null ? 0 : anchor.editorAnchorJson.length())
                 + " ratio=" + anchor.ratio + " editingBefore=" + activity.editing);
-        cancelEditorFling();
         activity.cancelRestoreScrollAnimation();
         activity.pendingToggleWebRatio = -1f;
         activity.pendingToggleWebAnchorJson = null;

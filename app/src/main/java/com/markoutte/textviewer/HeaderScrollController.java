@@ -260,6 +260,10 @@ final class HeaderScrollController {
     }
 
     void applyHeaderTranslation(int offset) {
+        applyHeaderTranslation(offset, false);
+    }
+
+    void applyHeaderTranslation(int offset, boolean compensateEditorScroll) {
         if (activity.headerView == null) return;
         if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
         if (headerFullHeight <= 0) return;
@@ -274,14 +278,14 @@ final class HeaderScrollController {
         updateHeaderVisibleCssHeight();
         updateStatusBarVisibility();
         activity.updatePageControlForHeader();
-        activity.syncEditorHeaderInset(headerCollapseOffset >= headerFullHeight);
+        activity.syncEditorHeaderInset(compensateEditorScroll);
     }
 
     void setHeaderCollapseOffset(int offset) {
         if (activity.headerView == null) return;
         if (headerFullHeight <= 0) headerFullHeight = measureHeaderFullHeight();
         if (headerFullHeight <= 0) return;
-        applyHeaderTranslation(offset);
+        applyHeaderTranslation(offset, true);
         boolean wasHidden = headerHidden;
         headerHidden = headerCollapseOffset >= headerFullHeight;
         if (wasHidden != headerHidden) {
@@ -315,7 +319,7 @@ final class HeaderScrollController {
             lastScrollY = scrollY;
             return;
         }
-        if (!activity.isDocumentUserScrollActive()) {
+        if (!activity.isDocumentUserScrollActive() && !activity.showsTextEditor()) {
             lastScrollY = scrollY;
             scrollDownAmount = 0;
             scrollUpAmount = 0;
@@ -339,6 +343,11 @@ final class HeaderScrollController {
             headerCollapseOffset = headerFullHeight;
         }
         if (scrollY <= dp(2)) {
+            AppLog.log("VIEW", "scroll top scrollY=" + scrollY + " delta=" + delta
+                    + " headerOffset=" + headerCollapseOffset
+                    + " headerHidden=" + headerHidden
+                    + " headerAnimator=" + (headerAnimator != null)
+                    + " lastScrollY=" + lastScrollY);
             setHeaderCollapseOffset(0);
             return;
         }
