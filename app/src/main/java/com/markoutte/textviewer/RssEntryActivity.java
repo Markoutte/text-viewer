@@ -993,6 +993,28 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
     }
 
     @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        handleRssWindowResize();
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode,
+                                         android.content.res.Configuration newConfig) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig);
+        handleRssWindowResize();
+    }
+
+    private void handleRssWindowResize() {
+        if (destroyed) return;
+        applyRssFontSettings();
+        updateContentHeaderInsets();
+        if (contentFrame != null) contentFrame.requestLayout();
+        if (contentScroll != null) contentScroll.requestLayout();
+        if (webView != null) webView.requestLayout();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         PillNotifications.registerActionPillUpdater(this, this::updateActionPillForNotification);

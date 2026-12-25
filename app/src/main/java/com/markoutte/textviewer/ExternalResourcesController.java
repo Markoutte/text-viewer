@@ -147,8 +147,7 @@ final class ExternalResourcesController {
             }
             scroll.addView(list);
             int desired = references.size() * host.dp(42) + host.dp(8);
-            int maxHeight = (int) (activity.getResources().getDisplayMetrics().heightPixels
-                    * 0.38f);
+            int maxHeight = (int) (WindowSize.height(activity) * 0.38f);
             maxHeight = Math.max(host.dp(120), Math.min(host.dp(320), maxHeight));
             LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Math.min(maxHeight, desired));

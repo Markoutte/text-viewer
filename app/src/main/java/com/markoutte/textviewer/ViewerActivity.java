@@ -2399,9 +2399,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                 && screenRoot.getHeight() > 0) {
             landscape = screenRoot.getWidth() > screenRoot.getHeight();
         } else {
-            android.util.DisplayMetrics metrics =
-                    getResources().getDisplayMetrics();
-            landscape = metrics.widthPixels > metrics.heightPixels;
+            landscape = WindowSize.width(this) > WindowSize.height(this);
         }
         if (pageControlLandscapeConfigured
                 && landscape == pageControlLandscape) {
@@ -3451,6 +3449,19 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         super.onConfigurationChanged(newConfig);
         resetHeader();
         updatePageControlOrientation();
+        if (screenRoot != null) screenRoot.requestApplyInsets();
+        if (kind == Kind.EPUB && webView != null) {
+            webView.postDelayed(this::refreshEpubPageControlFromView, 160L);
+        }
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode,
+                                         Configuration newConfig) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig);
+        resetHeader();
+        updatePageControlOrientation();
+        if (screenRoot != null) screenRoot.requestApplyInsets();
         if (kind == Kind.EPUB && webView != null) {
             webView.postDelayed(this::refreshEpubPageControlFromView, 160L);
         }

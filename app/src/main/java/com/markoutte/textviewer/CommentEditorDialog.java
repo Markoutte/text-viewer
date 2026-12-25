@@ -416,8 +416,7 @@ final class CommentEditorDialog {
         final int cardHeight = dp(42);
         final int cardGap = dp(8);
         final int maxListHeight = Math.max(dp(88),
-                Math.min(dp(220), Math.round(
-                        activity.getResources().getDisplayMetrics().heightPixels * 0.28f)));
+                Math.min(dp(220), Math.round(WindowSize.height(activity) * 0.28f)));
 
         final Runnable[] refreshPlaybackRef = new Runnable[1];
         final Runnable[] playbackTickerRef = new Runnable[1];
@@ -1063,7 +1062,7 @@ final class CommentEditorDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         content.setAlpha(1f);
-        content.setTranslationY(activity.getResources().getDisplayMetrics().heightPixels);
+        content.setTranslationY(WindowSize.height(activity));
         dialog.setContentView(dialogRoot, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));

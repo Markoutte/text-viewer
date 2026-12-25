@@ -129,7 +129,7 @@ final class MarkdownHeadingsController {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 int maxHeight = Math.max(host.dp(120),
-                        (int) (getResources().getDisplayMetrics().heightPixels * 0.62f));
+                        (int) (WindowSize.height(activity) * 0.62f));
                 int mode = View.MeasureSpec.getMode(heightMeasureSpec);
                 if (mode != View.MeasureSpec.EXACTLY) {
                     heightMeasureSpec = View.MeasureSpec.makeMeasureSpec(
@@ -162,8 +162,8 @@ final class MarkdownHeadingsController {
         dialog.show();
         ButtonHints.install(dialog);
         if (window != null) {
-            int width = Math.min(activity.getResources().getDisplayMetrics().widthPixels
-                            - host.dp(32), host.dp(520));
+            int width = Math.min(WindowSize.width(activity) - host.dp(32),
+                    host.dp(520));
             window.setLayout(Math.max(host.dp(220), width),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             window.setGravity(Gravity.CENTER);

@@ -92,7 +92,7 @@ public class SwipeDownDismissLayout extends LinearLayout {
                 hideDistance = root.getHeight();
             }
             if (hideDistance <= 0f) {
-                hideDistance = getResources().getDisplayMetrics().heightPixels;
+                hideDistance = WindowSize.height(getContext());
             }
             animate().translationY(dismiss ? hideDistance : 0f)
                     .setDuration(dismiss ? 170L : 150L)

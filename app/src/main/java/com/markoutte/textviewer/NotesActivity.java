@@ -183,6 +183,14 @@ public class NotesActivity extends Activity {
         bindNotesPage();
     }
 
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        View rootView = findViewById(R.id.home_root);
+        if (rootView == null) rootView = findViewById(R.id.notes_root);
+        if (rootView != null) rootView.requestApplyInsets();
+    }
+
     protected void bindNotesPage() {
         NoteStore.cleanupSampleNotes(this);
         NoteStore.migrateLegacyNoteFiles(this);
@@ -842,6 +850,17 @@ public class NotesActivity extends Activity {
                 ? R.string.comment_audio_stop : R.string.notes_new_audio));
     }
 
+    private void bindResponsiveMaxWidth(final View row, final TextView name,
+                                       final int reservedDp) {
+        row.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                       oldLeft, oldTop, oldRight, oldBottom) -> {
+            int width = right - left;
+            if (width <= 0) return;
+            int maxWidth = Math.max(dp(80), width - dp(reservedDp));
+            if (name.getMaxWidth() != maxWidth) name.setMaxWidth(maxWidth);
+        });
+    }
+
     private void restoreNotesTreeState() {
         expandedFolders.clear();
         selectedFolder = root;
@@ -1147,11 +1166,12 @@ public class NotesActivity extends Activity {
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         if (expanded) {
-            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            int screenWidth = WindowSize.width(this);
             name.setMaxWidth(Math.max(dp(80), screenWidth - dp(120)));
             row.addView(name, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
+            bindResponsiveMaxWidth(row, name, 120);
             WaveLineView wave = new WaveLineView(this,
                     color(selected ? R.color.accent : R.color.text_secondary));
             LinearLayout.LayoutParams waveParams = new LinearLayout.LayoutParams(
@@ -1543,13 +1563,14 @@ public class NotesActivity extends Activity {
         name.setSingleLine(true);
         LinearLayout.LayoutParams nameParams;
         if (expanded) {
-            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            int screenWidth = WindowSize.width(this);
             name.setMaxWidth(Math.max(dp(80), screenWidth - dp(120)));
             nameParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             nameParams.leftMargin = dp(10);
             row.addView(name, nameParams);
+            bindResponsiveMaxWidth(row, name, 120);
             WaveLineView wave = new WaveLineView(this, color(R.color.danger));
             LinearLayout.LayoutParams waveParams = new LinearLayout.LayoutParams(
                     0, dp(24), 1f);

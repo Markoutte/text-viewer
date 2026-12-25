@@ -173,12 +173,8 @@ final class PillNotifications {
             parentWidth = ((View) parent).getWidth();
             parentHeight = ((View) parent).getHeight();
         }
-        if (parentWidth <= 0) {
-            parentWidth = activity.getResources().getDisplayMetrics().widthPixels;
-        }
-        if (parentHeight <= 0) {
-            parentHeight = activity.getResources().getDisplayMetrics().heightPixels;
-        }
+        if (parentWidth <= 0) parentWidth = WindowSize.width(activity);
+        if (parentHeight <= 0) parentHeight = WindowSize.height(activity);
         int widthSpec = wrapWidth
                 ? View.MeasureSpec.makeMeasureSpec(parentWidth, View.MeasureSpec.AT_MOST)
                 : View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY);
@@ -633,8 +629,7 @@ final class PillNotifications {
     }
 
     private static int maxReusedPillWidth(Activity activity, LinearLayout pill) {
-        int maxWidth = activity.getResources().getDisplayMetrics().widthPixels
-                - dp(activity, 24);
+        int maxWidth = WindowSize.width(activity) - dp(activity, 24);
         ViewParent parent = pill.getParent();
         if (parent instanceof View) {
             View parentView = (View) parent;
@@ -868,7 +863,7 @@ final class PillNotifications {
     }
 
     static int maxPillWidth(Activity activity) {
-        int width = activity.getResources().getDisplayMetrics().widthPixels;
+        int width = WindowSize.width(activity);
         return Math.max(dp(activity, 180), width - dp(activity, 40));
     }
 

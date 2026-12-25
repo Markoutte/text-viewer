@@ -612,7 +612,7 @@ final class TodoPillController {
     private int targetWidth() {
         int overlayWidth = overlay != null ? overlay.getWidth() : 0;
         if (overlayWidth <= 0) {
-            overlayWidth = activity.getResources().getDisplayMetrics().widthPixels;
+            overlayWidth = WindowSize.width(activity);
         }
         return Math.max(host.dp(160), overlayWidth - host.dp(16));
     }

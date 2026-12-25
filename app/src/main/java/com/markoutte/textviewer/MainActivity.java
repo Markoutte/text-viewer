@@ -29,7 +29,6 @@ import android.transition.Fade;
 import android.transition.Transition;
 import android.transition.TransitionManager;
 import android.transition.TransitionSet;
-import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -214,6 +213,18 @@ public class MainActivity extends NotesActivity {
         if (pendingShortcut != 0) {
             saveSelectedPage(PAGE_NOTES);
             runPendingShortcut();
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (pager != null) pager.requestLayout();
+        resetScrollTracking(currentPage);
+        if (bottomChromes != null) {
+            for (int i = 0; i < bottomChromes.length; i++) {
+                applyBottomTranslation(i);
+            }
         }
     }
 
@@ -1011,9 +1022,8 @@ public class MainActivity extends NotesActivity {
     }
 
     private void showColorPickerDialog() {
-        DisplayMetrics metrics = getResources().getDisplayMetrics();
-        int size = Math.min(metrics.widthPixels - dp(48),
-                metrics.heightPixels - dp(160));
+        int size = Math.min(WindowSize.width(this) - dp(48),
+                WindowSize.height(this) - dp(160));
         size = Math.max(dp(160), size);
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);

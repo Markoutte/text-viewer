@@ -529,8 +529,7 @@ final class PdfPreview {
                     fromCache ? cached.outline : Collections.emptyList();
             int screenWidth = 0;
             try {
-                android.util.DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-                if (metrics != null) screenWidth = metrics.widthPixels;
+                screenWidth = WindowSize.width(context);
             } catch (Throwable ignored) {
                 screenWidth = 0;
             }

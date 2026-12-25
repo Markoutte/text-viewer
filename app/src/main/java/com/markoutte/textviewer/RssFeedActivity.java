@@ -170,6 +170,12 @@ public class RssFeedActivity extends Activity {
     }
 
     @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (pager != null) pager.requestLayout();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         loadFeed();
@@ -602,7 +608,7 @@ public class RssFeedActivity extends Activity {
         }
         final Set<View> skip = new HashSet<>(flyingRows);
         animateSelectionCheckBoxesOut(skip, null);
-        final float distance = getResources().getDisplayMetrics().widthPixels + dp(32);
+        final float distance = WindowSize.width(this) + dp(32);
         AppLog.log("RSS", "fly out start feed=" + feedId + " rows=" + flyingRows.size()
                 + " distance=" + distance + " duration=220");
         final ValueAnimator flyAnimator = ValueAnimator.ofFloat(0f, 1f);
@@ -1108,10 +1114,9 @@ public class RssFeedActivity extends Activity {
                     int cardWidth = card.getWidth()
                             - card.getPaddingLeft() - card.getPaddingRight();
                     if (cardWidth <= 0) {
-                        cardWidth = getResources().getDisplayMetrics().widthPixels
-                                - dp(32) - dp(28);
+                        cardWidth = WindowSize.width(this) - dp(32) - dp(28);
                     }
-                    int maxHeight = getResources().getDisplayMetrics().heightPixels;
+                    int maxHeight = WindowSize.height(this);
                     int bitmapWidth = Math.max(1, bitmap.getWidth());
                     int bitmapHeight = Math.max(1, bitmap.getHeight());
                     int targetWidth = Math.max(1, cardWidth);

@@ -384,7 +384,7 @@ final class ButtonHints {
                 activity.getColor(R.color.divider));
         pill.setBackground(pillBackground);
         pill.setElevation(dp(activity, 6));
-        int maxWidth = (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.8f);
+        int maxWidth = (int) (WindowSize.width(activity) * 0.8f);
         pill.setMaxWidth(Math.max(dp(activity, 180), maxWidth));
         LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,

@@ -29,7 +29,7 @@ final class CommentDialogSupport {
         if (root != null) height = Math.max(height, root.getHeight());
         if (card != null) height = Math.max(height, card.getHeight() + dp(context, 32));
         if (height <= 0) {
-            height = context.getResources().getDisplayMetrics().heightPixels;
+            height = WindowSize.height(context);
         }
         return height;
     }

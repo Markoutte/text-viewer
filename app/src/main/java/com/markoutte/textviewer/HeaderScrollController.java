@@ -402,7 +402,7 @@ final class HeaderScrollController {
             activity.headerView.setLayoutParams(params);
             int width = activity.headerView.getWidth();
             if (width <= 0 && activity.contentArea != null) width = activity.contentArea.getWidth();
-            if (width <= 0) width = activity.getResources().getDisplayMetrics().widthPixels;
+            if (width <= 0) width = WindowSize.width(activity);
             activity.headerView.measure(
                     View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));

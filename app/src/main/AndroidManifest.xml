@@ -27,12 +27,26 @@
         android:largeHeap="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:resizeableActivity="true"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- Samsung multi-window compatibility hints; modern One UI uses resizeableActivity. -->
+        <meta-data
+            android:name="com.samsung.android.sdk.multiwindow.enable"
+            android:value="true" />
+        <meta-data
+            android:name="com.samsung.android.sdk.multiwindow.multiinstance.enable"
+            android:value="true" />
+        <meta-data
+            android:name="com.samsung.android.sdk.multiwindow.style"
+            android:value="split-screen" />
+
         <activity
+            android:resizeableActivity="true"
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTop"
@@ -65,33 +79,40 @@
             android:foregroundServiceType="dataSync" />
 
         <activity
+            android:resizeableActivity="true"
             android:name=".AllCommentsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="false"
             android:label="@string/menu_footnotes" />
 
         <activity
+            android:resizeableActivity="true"
             android:name=".ColorScreenActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="false"
             android:label="@string/color_screen"
             android:theme="@style/ColorScreenTheme" />
 
         <activity
+            android:resizeableActivity="true"
             android:name=".CanvasActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="false"
             android:label="@string/canvas_notes"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:resizeableActivity="true"
             android:name=".NotesActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="false"
             android:label="@string/notes_title"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:resizeableActivity="true"
             android:name=".SaveNotesExportActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="true"
             android:icon="@drawable/ic_save"
             android:label="@string/notes_export_save"
@@ -110,30 +131,40 @@
             android:grantUriPermissions="true" />
 
         <activity
+            android:resizeableActivity="true"
             android:name=".NoteEditorActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="false"
             android:label="@string/notes_title"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:resizeableActivity="true"
             android:name=".RssFeedActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="false"
-            android:label="@string/rss_title" />
+            android:label="@string/rss_title"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:resizeableActivity="true"
             android:name=".RssEntryActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="false"
-            android:label="@string/rss_entry_title" />
+            android:label="@string/rss_entry_title"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:resizeableActivity="true"
             android:name=".BrowserActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="false"
             android:label="@string/browser_title" />
 
         <activity
+            android:resizeableActivity="true"
             android:name=".ViewerActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="true"
             android:label="@string/app_name"
             android:taskAffinity=""

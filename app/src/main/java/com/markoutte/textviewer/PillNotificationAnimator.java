@@ -45,15 +45,12 @@ final class PillNotificationAnimator {
             root.getLocationOnScreen(rootLocation);
             bottom = Math.max(bottom, rootLocation[1] + root.getHeight());
         }
-        int displayHeight = pill.getResources().getDisplayMetrics().heightPixels;
-        if (displayHeight > 0) bottom = Math.max(bottom, displayHeight);
         float travel = Math.max(Math.max(1, pill.getHeight())
                         + PillNotifications.dp(activity, 48),
                 bottom - location[1] + PillNotifications.dp(activity, 8));
         final float targetY = Math.max(startY, 0f) + Math.max(0f, travel);
         PillNotifications.log("foreground slide out start", "pill=" + PillNotifications.viewInfo(pill)
                 + " targetTy=" + Math.round(targetY) + " bottom=" + bottom
-                + " displayH=" + displayHeight
                 + " centerY=" + Math.round(state.foregroundHiddenPillCenterY));
         pill.animate().cancel();
         pill.animate()
@@ -100,8 +97,6 @@ final class PillNotificationAnimator {
             root.getLocationOnScreen(rootLocation);
             bottom = Math.max(bottom, rootLocation[1] + root.getHeight());
         }
-        int displayHeight = pill.getResources().getDisplayMetrics().heightPixels;
-        if (displayHeight > 0) bottom = Math.max(bottom, displayHeight);
         float travel = Math.max(Math.max(1, pill.getHeight())
                         + PillNotifications.dp(pill.getContext(), 48),
                 bottom - location[1] + PillNotifications.dp(pill.getContext(), 8));

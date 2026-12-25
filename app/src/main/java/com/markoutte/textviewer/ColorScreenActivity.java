@@ -79,7 +79,7 @@ public class ColorScreenActivity extends Activity {
     private boolean isSplitTwoFingerPress(MotionEvent event) {
         if (event.getPointerCount() != 2) return false;
         int width = getWindow() == null ? 0 : getWindow().getDecorView().getWidth();
-        if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
+        if (width <= 0) width = WindowSize.width(this);
         float middle = width / 2f;
         boolean left = false;
         boolean right = false;

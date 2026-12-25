@@ -8,7 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.text.TextUtils;
-import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -348,8 +347,8 @@ final class AppLog {
         Window window = dialog.getWindow();
         if (window != null) {
             WindowManager.LayoutParams params = window.getAttributes();
-            DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
-            int width = Math.min(Math.round(metrics.widthPixels * 0.94f), dp(activity, 560));
+            int width = Math.min(Math.round(WindowSize.width(activity) * 0.94f),
+                    dp(activity, 560));
             params.width = width;
             params.height = WindowManager.LayoutParams.WRAP_CONTENT;
             window.setAttributes(params);
