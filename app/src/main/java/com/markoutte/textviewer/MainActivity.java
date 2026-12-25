@@ -1579,6 +1579,10 @@ public class MainActivity extends NotesActivity {
         if (rssList == null) return;
         updateRssSummaryButton();
         rssList.removeAllViews();
+        List<RssStore.Entry> recentOpened = RssStore.getRecentlyOpenedEntries(this, 3);
+        if (!recentOpened.isEmpty()) {
+            rssList.addView(buildRecentOpenedRssLinks(recentOpened), rssCardParams());
+        }
         List<RssStore.Feed> feeds = RssStore.getFeeds(this);
         AppLog.log("RSS", "feed list refreshed count=" + feeds.size());
         if (feeds.isEmpty()) {
@@ -1603,6 +1607,60 @@ public class MainActivity extends NotesActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = dp(8);
         return params;
+    }
+
+    private View buildRecentOpenedRssLinks(final List<RssStore.Entry> entries) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.dialog_input_background);
+        int padH = dp(14);
+        card.setPadding(padH, dp(2), padH, dp(2));
+        for (int i = 0; i < entries.size(); i++) {
+            final RssStore.Entry entry = entries.get(i);
+            if (entry == null) continue;
+            String titleValue = entry.title == null ? "" : entry.title.trim();
+            if (titleValue.isEmpty() && entry.link != null) titleValue = entry.link.trim();
+            if (titleValue.isEmpty()) titleValue = getString(R.string.rss_entry_title);
+            final String title = titleValue;
+            TextView link = new TextView(this);
+            link.setText(title);
+            link.setTextColor(color(R.color.accent));
+            link.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            link.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            link.setMaxLines(1);
+            link.setEllipsize(TextUtils.TruncateAt.END);
+            link.setPadding(0, dp(10), 0, dp(10));
+            link.setClickable(true);
+            link.setFocusable(true);
+            link.setContentDescription(getString(R.string.rss_entry_title) + ": " + title);
+            TypedValue ripple = new TypedValue();
+            if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless,
+                    ripple, true) && ripple.resourceId != 0) {
+                link.setBackgroundResource(ripple.resourceId);
+            }
+            link.setOnClickListener(v -> {
+                String category = entry.saved ? RssEntryActivity.CATEGORY_FAVORITES
+                        : entry.read ? RssEntryActivity.CATEGORY_READ
+                        : RssEntryActivity.CATEGORY_NEW;
+                AppLog.log("RSS", "recent entry click id=" + entry.id
+                        + " feed=" + entry.feedId + " title=" + title + " category=" + category);
+                Intent intent = new Intent(this, RssEntryActivity.class);
+                intent.putExtra(RssEntryActivity.EXTRA_ENTRY_ID, entry.id);
+                intent.putExtra(RssEntryActivity.EXTRA_CATEGORY, category);
+                startActivity(intent);
+            });
+            card.addView(link, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (i + 1 < entries.size()) {
+                View divider = new View(this);
+                divider.setBackgroundColor(color(R.color.divider));
+                LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+                card.addView(divider, dividerParams);
+            }
+        }
+        return card;
     }
 
     private View buildRssFeedCard(final RssStore.Feed feed) {

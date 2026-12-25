@@ -9,7 +9,7 @@ import java.io.File;
 /** SQLite storage for RSS subscriptions and entries inside files/rss. */
 final class RssDatabase extends SQLiteOpenHelper {
     private static final String DB_NAME = "rss.db";
-    private static final int DB_VERSION = 4;
+    private static final int DB_VERSION = 5;
 
     static File rssDir(Context context) {
         File dir = new File(context.getApplicationContext().getFilesDir(), "rss");
@@ -54,6 +54,7 @@ final class RssDatabase extends SQLiteOpenHelper {
                 + "is_saved INTEGER NOT NULL DEFAULT 0,"
                 + "read_at INTEGER NOT NULL DEFAULT 0,"
                 + "saved_at INTEGER NOT NULL DEFAULT 0,"
+                + "opened_at INTEGER NOT NULL DEFAULT 0,"
                 + "UNIQUE(feed_id, guid))");
         db.execSQL("CREATE INDEX entries_feed_idx ON entries(feed_id)");
         db.execSQL("CREATE INDEX entries_read_idx ON entries(feed_id, is_read)");
@@ -77,6 +78,9 @@ final class RssDatabase extends SQLiteOpenHelper {
             db.execSQL("UPDATE entries SET saved_at = CASE WHEN published_at > 0 "
                     + "THEN published_at ELSE fetched_at END "
                     + "WHERE is_saved=1 AND saved_at=0");
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE entries ADD COLUMN opened_at INTEGER NOT NULL DEFAULT 0");
         }
     }
 }

@@ -52,6 +52,7 @@ final class RssStore {
         boolean saved;
         long readAt;
         long savedAt;
+        long openedAt;
     }
 
     private static synchronized SQLiteDatabase db(Context context) {
@@ -367,7 +368,7 @@ final class RssStore {
         try (Cursor cursor = sql.query("entries",
                 new String[]{"id", "feed_id", "guid", "title", "link", "summary",
                         "content", "extracted_text", "published_at", "fetched_at", "is_read",
-                        "is_saved", "image_url", "read_at", "saved_at"},
+                        "is_saved", "image_url", "read_at", "saved_at", "opened_at"},
                 "feed_id=?", new String[]{String.valueOf(feedId)}, null, null,
                 "published_at DESC, id DESC")) {
             while (cursor.moveToNext()) result.add(readEntry(cursor));
@@ -382,13 +383,30 @@ final class RssStore {
         try (Cursor cursor = sql.query("entries",
                 new String[]{"id", "feed_id", "guid", "title", "link", "summary",
                         "content", "extracted_text", "published_at", "fetched_at", "is_read",
-                        "is_saved", "image_url", "read_at", "saved_at"},
+                        "is_saved", "image_url", "read_at", "saved_at", "opened_at"},
                 "id=?", new String[]{String.valueOf(entryId)}, null, null, null)) {
             if (cursor.moveToFirst()) return readEntry(cursor);
         } catch (Exception failure) {
             AppLog.log("RSS", "getEntry failed: " + failure);
         }
         return null;
+    }
+
+    static synchronized List<Entry> getRecentlyOpenedEntries(Context context, int limit) {
+        List<Entry> result = new ArrayList<>();
+        if (context == null || limit <= 0) return result;
+        SQLiteDatabase sql = db(context);
+        try (Cursor cursor = sql.query("entries",
+                new String[]{"id", "feed_id", "guid", "title", "link", "summary",
+                        "content", "extracted_text", "published_at", "fetched_at", "is_read",
+                        "is_saved", "image_url", "read_at", "saved_at", "opened_at"},
+                "opened_at>0", null, null, null,
+                "opened_at DESC, id DESC", String.valueOf(limit))) {
+            while (cursor.moveToNext()) result.add(readEntry(cursor));
+        } catch (Exception failure) {
+            AppLog.log("RSS", "getRecentlyOpenedEntries failed: " + failure);
+        }
+        return result;
     }
 
     private static String stripObjectMarkers(String value) {
@@ -413,6 +431,7 @@ final class RssStore {
         entry.imageUrl = cursor.getString(12);
         entry.readAt = cursor.getLong(13);
         entry.savedAt = cursor.getLong(14);
+        entry.openedAt = cursor.getLong(15);
         return entry;
     }
 
@@ -452,6 +471,18 @@ final class RssStore {
         ContentValues values = new ContentValues();
         values.put("is_saved", saved ? 1 : 0);
         values.put("saved_at", saved ? System.currentTimeMillis() : 0L);
+        try {
+            db(context).update("entries", values, "id=?",
+                    new String[]{String.valueOf(entryId)});
+        } catch (Exception ignored) {
+            // Best effort.
+        }
+    }
+
+    static synchronized void markEntryOpened(Context context, long entryId) {
+        if (entryId <= 0) return;
+        ContentValues values = new ContentValues();
+        values.put("opened_at", System.currentTimeMillis());
         try {
             db(context).update("entries", values, "id=?",
                     new String[]{String.valueOf(entryId)});

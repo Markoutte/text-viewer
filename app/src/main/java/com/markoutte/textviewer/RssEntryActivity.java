@@ -188,6 +188,7 @@ public class RssEntryActivity extends Activity {
         AppLog.log("RSS", "entry screen open id=" + entryId
                 + " title=" + entry.title + " link=" + entry.link
                 + " read=" + entry.read + " category=" + entryCategory);
+        RssStore.markEntryOpened(this, entry.id);
         updateMarkReadButton();
         updateFavoriteButton();
         String title = entry.title == null ? "" : entry.title.trim();
