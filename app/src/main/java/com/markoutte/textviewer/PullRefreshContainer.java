@@ -206,16 +206,16 @@ public final class PullRefreshContainer extends FrameLayout {
     }
 
     private void updatePullVisuals() {
-        setChildrenTranslation(pullDistance);
         updatePullIndicator();
         invalidate();
     }
 
-    private void setChildrenTranslation(float value) {
-        for (int i = 0; i < getChildCount(); i++) {
-            View child = getChildAt(i);
-            if (child != null) child.setTranslationY(value);
-        }
+    private float indicatorBoundaryY() {
+        return getPaddingTop() + indicatorTopInset;
+    }
+
+    private float hiddenIndicatorY() {
+        return indicatorBoundaryY() - indicatorRadius;
     }
 
     private void updatePullIndicator() {
@@ -225,18 +225,21 @@ public final class PullRefreshContainer extends FrameLayout {
             rotation = 0f;
             return;
         }
-        float baseTop = getPaddingTop() + indicatorTopInset;
-        indicatorY = baseTop + Math.max(indicatorRadius + dp(2),
-                Math.min(pullDistance / 2f, pullDistance - indicatorRadius));
+        float boundary = indicatorBoundaryY();
+        float hidden = boundary - indicatorRadius;
+        float progress = Math.min(1f, pullDistance / Math.max(1f, triggerDistance));
+        float visibleTarget = boundary + indicatorRadius + dp(12);
+        float extra = Math.min(dp(24), Math.max(0f, pullDistance - triggerDistance) * 0.25f);
+        indicatorY = hidden + (visibleTarget - hidden) * progress + extra;
         indicatorAlpha = Math.min(1f, pullDistance / (touchSlop * 2f));
         rotation = pullDistance / Math.max(1f, triggerDistance) * 180f;
     }
 
     private void beginRefreshing() {
         refreshing = true;
-        float minY = getPaddingTop() + indicatorTopInset + indicatorRadius + dp(4);
-        if (indicatorY < minY) {
-            indicatorY = getPaddingTop() + indicatorTopInset + indicatorRadius + dp(8);
+        float minY = indicatorBoundaryY() + indicatorRadius + dp(8);
+        if (indicatorY < minY || indicatorY <= 0f) {
+            indicatorY = minY;
         }
         indicatorAlpha = 1f;
         collapseList();
@@ -249,7 +252,6 @@ public final class PullRefreshContainer extends FrameLayout {
         final float start = pullDistance;
         if (start <= 0.01f) {
             pullDistance = 0f;
-            setChildrenTranslation(0f);
             if (!refreshing) {
                 indicatorAlpha = 0f;
                 indicatorY = -1f;
@@ -262,7 +264,6 @@ public final class PullRefreshContainer extends FrameLayout {
         collapseAnimator.setInterpolator(new DecelerateInterpolator());
         collapseAnimator.addUpdateListener(animation -> {
             pullDistance = (Float) animation.getAnimatedValue();
-            setChildrenTranslation(pullDistance);
             if (!refreshing) updatePullIndicator();
             invalidate();
         });
@@ -270,7 +271,6 @@ public final class PullRefreshContainer extends FrameLayout {
             @Override
             public void onAnimationEnd(android.animation.Animator animation) {
                 pullDistance = 0f;
-                setChildrenTranslation(0f);
                 if (!refreshing) {
                     indicatorAlpha = 0f;
                     indicatorY = -1f;
@@ -305,19 +305,19 @@ public final class PullRefreshContainer extends FrameLayout {
 
     private void animateIndicatorAway() {
         if (hideAnimator != null) hideAnimator.cancel();
-        if (indicatorY < 0f) {
+        if (indicatorY <= 0f) {
             indicatorAlpha = 0f;
             invalidate();
             return;
         }
         final float startY = indicatorY;
-        hideAnimator = ValueAnimator.ofFloat(0f, 1f);
+        final float endY = hiddenIndicatorY();
+        hideAnimator = ValueAnimator.ofFloat(startY, endY);
         hideAnimator.setDuration(220L);
         hideAnimator.setInterpolator(new AccelerateInterpolator());
         hideAnimator.addUpdateListener(animation -> {
-            float value = (Float) animation.getAnimatedValue();
-            indicatorY = startY - (startY + indicatorRadius * 2.5f) * value;
-            indicatorAlpha = 1f - value;
+            indicatorY = (Float) animation.getAnimatedValue();
+            indicatorAlpha = 1f;
             invalidate();
         });
         hideAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
@@ -374,6 +374,8 @@ public final class PullRefreshContainer extends FrameLayout {
         int cx = getWidth() / 2;
         float cy = indicatorY;
         int alpha = Math.max(0, Math.min(255, Math.round(indicatorAlpha * 255f)));
+        int save = canvas.save();
+        canvas.clipRect(0f, indicatorBoundaryY(), getWidth(), getHeight());
         circlePaint.setAlpha(alpha);
         borderPaint.setAlpha(alpha);
         canvas.drawCircle(cx, cy, indicatorRadius, circlePaint);
@@ -383,12 +385,13 @@ public final class PullRefreshContainer extends FrameLayout {
             int half = iconSize / 2;
             refreshIcon.setBounds(cx - half, Math.round(cy) - half,
                     cx + half, Math.round(cy) + half);
-            int save = canvas.save();
+            int iconSave = canvas.save();
             canvas.rotate(rotation, cx, cy);
             refreshIcon.setAlpha(alpha);
             refreshIcon.draw(canvas);
-            canvas.restoreToCount(save);
+            canvas.restoreToCount(iconSave);
         }
+        canvas.restoreToCount(save);
     }
 
     private int dp(int value) {

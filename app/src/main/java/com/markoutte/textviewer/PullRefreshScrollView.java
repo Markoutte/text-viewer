@@ -179,10 +179,16 @@ public final class PullRefreshScrollView extends ScrollView {
     }
 
     private void updatePullVisuals() {
-        android.view.View child = getChildAt(0);
-        if (child != null) child.setTranslationY(pullDistance);
         updatePullIndicator();
         invalidate();
+    }
+
+    private float indicatorBoundaryY() {
+        return getPaddingTop();
+    }
+
+    private float hiddenIndicatorY() {
+        return indicatorBoundaryY() - indicatorRadius;
     }
 
     private void updatePullIndicator() {
@@ -192,18 +198,21 @@ public final class PullRefreshScrollView extends ScrollView {
             rotation = 0f;
             return;
         }
-        float baseTop = getPaddingTop();
-        indicatorY = baseTop + Math.max(indicatorRadius + dp(2),
-                Math.min(pullDistance / 2f, pullDistance - indicatorRadius));
+        float boundary = indicatorBoundaryY();
+        float hidden = boundary - indicatorRadius;
+        float progress = Math.min(1f, pullDistance / Math.max(1f, triggerDistance));
+        float visibleTarget = boundary + indicatorRadius + dp(12);
+        float extra = Math.min(dp(24), Math.max(0f, pullDistance - triggerDistance) * 0.25f);
+        indicatorY = hidden + (visibleTarget - hidden) * progress + extra;
         indicatorAlpha = Math.min(1f, pullDistance / (touchSlop * 2f));
         rotation = pullDistance / Math.max(1f, triggerDistance) * 180f;
     }
 
     private void beginRefreshing() {
         refreshing = true;
-        float minY = getPaddingTop() + indicatorRadius + dp(4);
-        if (indicatorY < minY) {
-            indicatorY = getPaddingTop() + indicatorRadius + dp(8);
+        float minY = indicatorBoundaryY() + indicatorRadius + dp(8);
+        if (indicatorY < minY || indicatorY <= 0f) {
+            indicatorY = minY;
         }
         indicatorAlpha = 1f;
         collapseList();
@@ -213,11 +222,9 @@ public final class PullRefreshScrollView extends ScrollView {
 
     private void collapseList() {
         if (collapseAnimator != null) collapseAnimator.cancel();
-        final android.view.View child = getChildAt(0);
         final float start = pullDistance;
-        if (child == null || start <= 0.01f) {
+        if (start <= 0.01f) {
             pullDistance = 0f;
-            if (child != null) child.setTranslationY(0f);
             if (!refreshing) {
                 indicatorAlpha = 0f;
                 indicatorY = -1f;
@@ -230,7 +237,6 @@ public final class PullRefreshScrollView extends ScrollView {
         collapseAnimator.setInterpolator(new DecelerateInterpolator());
         collapseAnimator.addUpdateListener(animation -> {
             pullDistance = (Float) animation.getAnimatedValue();
-            if (child != null) child.setTranslationY(pullDistance);
             if (!refreshing) updatePullIndicator();
             invalidate();
         });
@@ -238,7 +244,6 @@ public final class PullRefreshScrollView extends ScrollView {
             @Override
             public void onAnimationEnd(android.animation.Animator animation) {
                 pullDistance = 0f;
-                if (child != null) child.setTranslationY(0f);
                 if (!refreshing) {
                     indicatorAlpha = 0f;
                     indicatorY = -1f;
@@ -273,19 +278,19 @@ public final class PullRefreshScrollView extends ScrollView {
 
     private void animateIndicatorAway() {
         if (hideAnimator != null) hideAnimator.cancel();
-        if (indicatorY < 0f) {
+        if (indicatorY <= 0f) {
             indicatorAlpha = 0f;
             invalidate();
             return;
         }
         final float startY = indicatorY;
-        hideAnimator = ValueAnimator.ofFloat(0f, 1f);
+        final float endY = hiddenIndicatorY();
+        hideAnimator = ValueAnimator.ofFloat(startY, endY);
         hideAnimator.setDuration(220L);
         hideAnimator.setInterpolator(new AccelerateInterpolator());
         hideAnimator.addUpdateListener(animation -> {
-            float value = (Float) animation.getAnimatedValue();
-            indicatorY = startY - (startY + indicatorRadius * 2.5f) * value;
-            indicatorAlpha = 1f - value;
+            indicatorY = (Float) animation.getAnimatedValue();
+            indicatorAlpha = 1f;
             invalidate();
         });
         hideAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
@@ -342,6 +347,8 @@ public final class PullRefreshScrollView extends ScrollView {
         int cx = getWidth() / 2;
         float cy = indicatorY;
         int alpha = Math.max(0, Math.min(255, Math.round(indicatorAlpha * 255f)));
+        int save = canvas.save();
+        canvas.clipRect(0f, indicatorBoundaryY(), getWidth(), getHeight());
         circlePaint.setAlpha(alpha);
         borderPaint.setAlpha(alpha);
         canvas.drawCircle(cx, cy, indicatorRadius, circlePaint);
@@ -351,12 +358,13 @@ public final class PullRefreshScrollView extends ScrollView {
             int half = iconSize / 2;
             refreshIcon.setBounds(cx - half, Math.round(cy) - half,
                     cx + half, Math.round(cy) + half);
-            int save = canvas.save();
+            int iconSave = canvas.save();
             canvas.rotate(rotation, cx, cy);
             refreshIcon.setAlpha(alpha);
             refreshIcon.draw(canvas);
-            canvas.restoreToCount(save);
+            canvas.restoreToCount(iconSave);
         }
+        canvas.restoreToCount(save);
     }
 
     private int dp(int value) {
