@@ -413,12 +413,12 @@
     <string name="rss_summary_disabled">Subscription summaries disabled</string>
     <string name="rss_summary_updating">Updating summaries…</string>
     <string name="rss_qwen_download_title">Local Qwen model</string>
-    <string name="rss_qwen_download_message">For AI summaries, download Qwen2.5-0.5B-Instruct (~491 MB). The model runs fully on the device without sending articles to the internet.</string>
+    <string name="rss_qwen_download_message">For AI summaries, download Qwen3.5-0.8B (~508 MB). The model runs fully on the device without sending articles to the internet.</string>
     <string name="rss_qwen_download_action">Download</string>
     <string name="rss_qwen_downloading">Downloading Qwen model… %1$d%%</string>
     <string name="rss_qwen_downloaded">Qwen model downloaded</string>
     <string name="rss_qwen_download_failed">Could not download Qwen model</string>
-    <string name="qwen_model_name">Qwen2.5-0.5B-Instruct (Q4_K_M)</string>
+    <string name="qwen_model_name">Qwen3.5-0.8B (Q4_K_M)</string>
     <string name="qwen_model_desc">Local 1–2 sentence summaries for RSS subscriptions</string>
     <string name="qwen_model_downloaded">Qwen model downloaded</string>
     <string name="rss_summary_processing">Summarizing content…</string>

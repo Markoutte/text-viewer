@@ -244,7 +244,7 @@ final class RssSummarizer {
                     + "<|im_start|>user\n"
                     + (cleanTitle.isEmpty() ? "" : "Заголовок: " + cleanTitle + "\n")
                     + "Полный текст статьи:\n" + cleanText
-                    + "\n<|im_end|>\n<|im_start|>assistant\n";
+                    + "\n<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
             try {
                 String generated = QwenModel.summarize(context, prompt, 160);
                 String cleaned = cleanGenerated(generated, 3);
@@ -532,7 +532,7 @@ final class RssSummarizer {
                 + "Только эти две строки, без markdown, комментариев и других слов."
                 + "<|im_end|>\n"
                 + "<|im_start|>user\n" + user
-                + "<|im_end|>\n<|im_start|>assistant\n";
+                + "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
     }
 
     private static BlogTopics parseTopicResponse(String raw) {
@@ -721,7 +721,12 @@ final class RssSummarizer {
 
     private static String stripChatter(String raw) {
         if (raw == null) return "";
-        String value = raw.replace("<|im_end|>", " ").replace("\u00a0", " ");
+        String value = raw;
+        int thinkEnd = value.lastIndexOf("</think>");
+        if (thinkEnd >= 0) value = value.substring(thinkEnd + "</think>".length());
+        value = value.replace("<think>", " ")
+                .replace("</think>", " ")
+                .replace("<|im_end|>", " ").replace("\u00a0", " ");
         value = value.replaceAll("(?is)^\\s*(?:конечно(?:\\s+же)?|разумеется|хорошо|"
                 + "итак|sure|of course|ok|okay)[\\s,!.:：-]+(?:сейчас\\s+)?"
                 + "(?:расскажу|опишу|подготовлю|подготовил|покажу|изложу|дам|вот)"

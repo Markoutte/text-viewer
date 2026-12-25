@@ -11,7 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 
-/** Downloads and runs the local Qwen2.5-0.5B-Instruct GGUF model. */
+/** Downloads and runs the local Qwen3.5-0.8B GGUF model. */
 final class QwenModel {
     interface Listener {
         void onProgress(int percent);
@@ -19,11 +19,12 @@ final class QwenModel {
     }
 
     private static final String MODEL_DIR = "qwen";
-    private static final String FILE_NAME = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
+    private static final String FILE_NAME = "Qwen3.5-0.8B-Q4_K_M.gguf";
+    private static final String LEGACY_FILE_NAME = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
     private static final String URL =
-            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/"
-                    + "qwen2.5-0.5b-instruct-q4_k_m.gguf";
-    static final long EXPECTED_BYTES = 491400032L;
+            "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/"
+                    + "Qwen3.5-0.8B-Q4_K_M.gguf";
+    static final long EXPECTED_BYTES = 532517120L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile boolean downloading;
     private static volatile int percent;
@@ -166,6 +167,7 @@ final class QwenModel {
                     throw new IOException("Could not replace model");
                 }
                 if (!temp.renameTo(target)) throw new IOException("Could not save model");
+                deleteLegacyModel(app);
                 percent = 100;
                 success = true;
                 AppLog.log("RSS", "qwen download complete bytes=" + written);
@@ -190,6 +192,16 @@ final class QwenModel {
         });
     }
 
+    private static void deleteLegacyModel(Context context) {
+        File file = modelFile(context);
+        File dir = file.getParentFile();
+        if (dir == null) return;
+        //noinspection ResultOfMethodCallIgnored
+        new File(dir, LEGACY_FILE_NAME).delete();
+        //noinspection ResultOfMethodCallIgnored
+        new File(dir, LEGACY_FILE_NAME + ".tmp").delete();
+    }
+
     static boolean deleteModel(Context context) {
         if (context == null || downloading) return false;
         File file = modelFile(context);
@@ -198,6 +210,7 @@ final class QwenModel {
         File temp = new File(file.getParentFile(), FILE_NAME + ".tmp");
         //noinspection ResultOfMethodCallIgnored
         temp.delete();
+        deleteLegacyModel(context);
         AppLog.log("RSS", "qwen model deleted path=" + file);
         PillNotifications.makeText(context.getApplicationContext(),
                 R.string.whisper_models_deleted, PillNotifications.LENGTH_SHORT).show();

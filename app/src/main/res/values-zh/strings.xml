@@ -413,12 +413,12 @@
     <string name="rss_summary_disabled">已关闭订阅摘要</string>
     <string name="rss_summary_updating">正在更新摘要…</string>
     <string name="rss_qwen_download_title">本地 Qwen 模型</string>
-    <string name="rss_qwen_download_message">用于 AI 摘要，请下载 Qwen2.5-0.5B-Instruct（约 491 MB）。模型完全在设备上运行，不会将文章发送到互联网。</string>
+    <string name="rss_qwen_download_message">用于 AI 摘要，请下载 Qwen3.5-0.8B（约 508 MB）。模型完全在设备上运行，不会将文章发送到互联网。</string>
     <string name="rss_qwen_download_action">下载</string>
     <string name="rss_qwen_downloading">正在下载 Qwen 模型… %1$d%%</string>
     <string name="rss_qwen_downloaded">Qwen 模型已下载</string>
     <string name="rss_qwen_download_failed">无法下载 Qwen 模型</string>
-    <string name="qwen_model_name">Qwen2.5-0.5B-Instruct (Q4_K_M)</string>
+    <string name="qwen_model_name">Qwen3.5-0.8B (Q4_K_M)</string>
     <string name="qwen_model_desc">为 RSS 订阅生成本地 1–2 句摘要</string>
     <string name="qwen_model_downloaded">Qwen 模型已下载</string>
     <string name="rss_summary_processing">正在概括内容…</string>

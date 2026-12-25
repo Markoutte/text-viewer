@@ -413,12 +413,12 @@
     <string name="rss_summary_disabled">Описания подписок выключены</string>
     <string name="rss_summary_updating">Обновление описаний…</string>
     <string name="rss_qwen_download_title">Локальная модель Qwen</string>
-    <string name="rss_qwen_download_message">Для AI-описаний скачайте Qwen2.5-0.5B-Instruct (~491 МБ). Модель работает полностью на устройстве и не отправляет статьи в интернет.</string>
+    <string name="rss_qwen_download_message">Для AI-описаний скачайте Qwen3.5-0.8B (~508 МБ). Модель работает полностью на устройстве и не отправляет статьи в интернет.</string>
     <string name="rss_qwen_download_action">Скачать</string>
     <string name="rss_qwen_downloading">Загрузка модели Qwen… %1$d%%</string>
     <string name="rss_qwen_downloaded">Модель Qwen загружена</string>
     <string name="rss_qwen_download_failed">Не удалось загрузить модель Qwen</string>
-    <string name="qwen_model_name">Qwen2.5-0.5B-Instruct (Q4_K_M)</string>
+    <string name="qwen_model_name">Qwen3.5-0.8B (Q4_K_M)</string>
     <string name="qwen_model_desc">Локальные описания RSS-подписок в 1–2 предложения</string>
     <string name="qwen_model_downloaded">Модель Qwen загружена</string>
     <string name="rss_summary_processing">Описываем содержание</string>
