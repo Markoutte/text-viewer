@@ -158,6 +158,7 @@
     ensureCodeCopyButtons();
 
     var savedRange = null;
+    var capturedTranslationRange = null;
     document.addEventListener('selectionchange', function () {
         var selection = window.getSelection ? window.getSelection() : null;
         if (!selection || !selection.rangeCount) return;
@@ -2218,6 +2219,79 @@
         }
         scheduleChange();
         scheduleHistoryCommit();
+        return true;
+    };
+
+    window.noteCaptureSelection = function () {
+        var selection = window.getSelection ? window.getSelection() : null;
+        if (!selection || selection.isCollapsed || !selection.rangeCount) return '';
+        var range = selection.getRangeAt(0);
+        if (!content.contains(range.startContainer) || !content.contains(range.endContainer)) {
+            return '';
+        }
+        var text = String(range.toString() || '');
+        if (!text.trim()) return '';
+        try {
+            capturedTranslationRange = range.cloneRange();
+        } catch (error) {
+            capturedTranslationRange = null;
+        }
+        noteLog('translation_capture', 'len=' + text.length);
+        return text;
+    };
+
+    window.noteReplaceSelection = function (translated) {
+        var value = String(translated == null ? '' : translated)
+                .replace(/\r\n?/g, '\n').trim();
+        if (!capturedTranslationRange) return false;
+        var range = capturedTranslationRange;
+        capturedTranslationRange = null;
+        content.focus();
+        var selection = window.getSelection ? window.getSelection() : null;
+        if (!selection) return false;
+        try {
+            selection.removeAllRanges();
+            selection.addRange(range);
+        } catch (error) {
+            return false;
+        }
+        commitHistory();
+        var replaced = false;
+        try {
+            replaced = document.execCommand('insertText', false, value);
+        } catch (error) {
+            replaced = false;
+        }
+        if (!replaced) {
+            try {
+                replaced = document.execCommand('insertHTML', false,
+                        escapeHtml(value).replace(/\n/g, '<br>'));
+            } catch (error) {
+                replaced = false;
+            }
+        }
+        if (!replaced) {
+            try {
+                range.deleteContents();
+                var node = document.createTextNode(value);
+                range.insertNode(node);
+                var after = document.createRange();
+                after.setStart(node, node.nodeValue.length);
+                after.collapse(true);
+                selection.removeAllRanges();
+                selection.addRange(after);
+                try { savedRange = after.cloneRange(); } catch (error) { /* ignore */ }
+            } catch (error) {
+                return false;
+            }
+        } else if (selection.rangeCount) {
+            try { savedRange = selection.getRangeAt(0).cloneRange(); } catch (error) { /* ignore */ }
+        }
+        markTaskItems();
+        ensureCodeCopyButtons();
+        scheduleChange();
+        commitHistory();
+        noteLog('translation_replace', 'len=' + value.length);
         return true;
     };
 

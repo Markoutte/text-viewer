@@ -171,7 +171,7 @@
                     </LinearLayout>
                 </ScrollView>
 
-                <WebView
+                <com.markoutte.textviewer.ObservableWebView
                     android:id="@+id/rss_entry_web"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"

@@ -317,7 +317,7 @@
     <string name="comments_export_saved">File saved</string>
     <string name="comments_export_failed">Could not export footnotes</string>
     <string name="comments_file_path">File path: %1$s</string>
-    <string name="whisper_models_title">Speech recognition models</string>
+    <string name="whisper_models_title">Local models</string>
     <string name="whisper_models_need_download_title">Speech recognition model required</string>
     <string name="whisper_models_need_download_message">For better audio transcription, download a speech recognition model. Small is faster and uses less memory; Medium has higher quality but needs more memory and time. The built-in Tiny model remains available, and you can change the default model later in About.</string>
     <string name="whisper_model_small_name">Small (q5_1)</string>
@@ -491,4 +491,21 @@
     <string name="todo_sort_newest">Newest</string>
     <string name="todo_sort_oldest">Oldest</string>
     <string name="todo_sort_alpha">A → Z</string>
+    <string name="menu_local_translate">Local translation</string>
+    <string name="translation_dialog_title">Local translation</string>
+    <string name="translation_original_label">Original</string>
+    <string name="translation_result_label">Translation</string>
+    <string name="translation_in_progress">Translating…</string>
+    <string name="translation_failed">Could not translate text</string>
+    <string name="translation_close">Close</string>
+    <string name="translation_replace">Replace text</string>
+    <string name="translation_text_changed">Text changed; replacement cancelled</string>
+    <string name="translation_model_name">HY-MT3-1.8B (Q4_K_M)</string>
+    <string name="translation_model_desc">Offline translation of selected text</string>
+    <string name="translation_model_downloaded">HY-MT3 translation model downloaded</string>
+    <string name="translation_model_download_failed">Could not download HY-MT3 model</string>
+    <string name="translation_model_downloading">Downloading translation model… %1$d%%</string>
+    <string name="translation_model_missing_title">Translation model required</string>
+    <string name="translation_model_missing_message">Download the HY-MT3-1.8B translation model in About → Models (~1.3 GB). The model runs fully on the device.</string>
+    <string name="translation_open_models">Open models</string>
 </resources>

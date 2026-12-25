@@ -317,7 +317,7 @@
     <string name="comments_export_saved">文件已保存</string>
     <string name="comments_export_failed">无法导出脚注</string>
     <string name="comments_file_path">文件路径：%1$s</string>
-    <string name="whisper_models_title">语音识别模型</string>
+    <string name="whisper_models_title">本地模型</string>
     <string name="whisper_models_need_download_title">需要语音识别模型</string>
     <string name="whisper_models_need_download_message">为获得更好的音频转写效果，请下载语音识别模型。小型更快、占用内存更少；中型质量更高，但需要更多内存和时间。内置 Tiny 模型仍可使用，之后可在“关于”中更改默认模型。</string>
     <string name="whisper_model_small_name">小型 (q5_1)</string>
@@ -491,4 +491,21 @@
     <string name="todo_sort_newest">最新</string>
     <string name="todo_sort_oldest">最旧</string>
     <string name="todo_sort_alpha">A → Z</string>
+    <string name="menu_local_translate">本地翻译</string>
+    <string name="translation_dialog_title">本地翻译</string>
+    <string name="translation_original_label">原文</string>
+    <string name="translation_result_label">译文</string>
+    <string name="translation_in_progress">翻译中…</string>
+    <string name="translation_failed">无法翻译文本</string>
+    <string name="translation_close">关闭</string>
+    <string name="translation_replace">替换文本</string>
+    <string name="translation_text_changed">文本已更改，已取消替换</string>
+    <string name="translation_model_name">HY-MT3-1.8B (Q4_K_M)</string>
+    <string name="translation_model_desc">离线翻译所选文本</string>
+    <string name="translation_model_downloaded">HY-MT3 翻译模型已下载</string>
+    <string name="translation_model_download_failed">无法下载 HY-MT3 模型</string>
+    <string name="translation_model_downloading">正在下载翻译模型… %1$d%%</string>
+    <string name="translation_model_missing_title">需要翻译模型</string>
+    <string name="translation_model_missing_message">请在“关于”→“模型”中下载 HY-MT3-1.8B 翻译模型（约 1.3 GB）。模型完全在设备上运行。</string>
+    <string name="translation_open_models">打开模型</string>
 </resources>

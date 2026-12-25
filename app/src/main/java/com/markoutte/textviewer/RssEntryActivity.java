@@ -65,7 +65,7 @@ public class RssEntryActivity extends Activity {
     private TextView dateView;
     private TextView textView;
     private ScrollView contentScroll;
-    private WebView webView;
+    private ObservableWebView webView;
     private ImageButton prevButton;
     private ImageButton nextButton;
     private ImageButton summaryButton;
@@ -123,6 +123,8 @@ public class RssEntryActivity extends Activity {
         heading = findViewById(R.id.rss_entry_heading);
         dateView = findViewById(R.id.rss_entry_date);
         textView = findViewById(R.id.rss_entry_text);
+        textView.setCustomSelectionActionModeCallback(
+                LocalTranslation.createTextViewCallback(this, textView, false));
         baseFallbackLineSpacingExtra = textView.getLineSpacingExtra();
         baseFallbackLineSpacingMultiplier = textView.getLineSpacingMultiplier();
         textContainer = findViewById(R.id.rss_entry_text_container);
@@ -200,6 +202,9 @@ public class RssEntryActivity extends Activity {
         settings.setDisplayZoomControls(false);
         webView.setBackgroundColor(color(R.color.background));
         webView.addJavascriptInterface(new ArticleImageBridge(), "ArticleImages");
+        webView.setSelectionTranslationEnabled(true);
+        webView.setOnSelectionTranslationListener((view, mode) ->
+                requestArticleTranslation(view, mode));
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view,
@@ -236,6 +241,23 @@ public class RssEntryActivity extends Activity {
                         + " desc=" + (error == null ? null : error.getDescription()));
             }
         });
+    }
+
+    private void requestArticleTranslation(final ObservableWebView view,
+                                           final android.view.ActionMode mode) {
+        if (view == null) {
+            if (mode != null) mode.finish();
+            return;
+        }
+        view.evaluateJavascript(
+                "(function(){try{var s=window.getSelection?window.getSelection():null;"
+                        + "return s&&!s.isCollapsed?s.toString():'';}catch(e){return '';}})()",
+                value -> {
+                    String selected = DocumentSupport.decodeEvaluateString(value);
+                    if (mode != null) mode.finish();
+                    if (destroyed || selected == null || selected.trim().isEmpty()) return;
+                    LocalTranslation.start(this, selected, null);
+                });
     }
 
     private boolean handleArticleLink(String url) {

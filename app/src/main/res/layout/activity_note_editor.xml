@@ -5,7 +5,7 @@
     android:background="@color/background"
     android:orientation="vertical">
 
-    <WebView
+    <com.markoutte.textviewer.ObservableWebView
         android:id="@+id/note_web"
         android:layout_width="match_parent"
         android:layout_height="0dp"

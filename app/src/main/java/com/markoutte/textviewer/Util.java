@@ -54,6 +54,120 @@ final class Util {
         return item;
     }
 
+    /** Adds or moves an action mode item to the start of the selection menu. */
+    static MenuItem ensureActionFirst(Menu menu, int itemId, CharSequence title,
+                                      int... ignoredItemIds) {
+        if (menu == null) return null;
+        MenuItem existing = menu.findItem(itemId);
+        int existingIndex = -1;
+        MenuItem firstOther = null;
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            if (item.getItemId() == itemId) {
+                existingIndex = i;
+                continue;
+            }
+            if (isIgnoredAction(item.getItemId(), ignoredItemIds)) continue;
+            if (firstOther == null) firstOther = item;
+        }
+        if (existing != null && existingIndex == 0) return existing;
+        if (existing != null) menu.removeItem(itemId);
+        int order = Menu.NONE;
+        if (firstOther != null) {
+            int raw = firstOther.getOrder();
+            int category = raw & 0xFFFF0000;
+            int low = raw & 0xFFFF;
+            order = low > 0 ? (category | (low - 1)) : raw;
+        }
+        MenuItem item = menu.add(Menu.NONE, itemId, order, title);
+        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
+                | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
+        return item;
+    }
+
+    /**
+     * Adds or moves an action mode item so it appears after the Nth other action.
+     * Items in {@code ignoredItemIds} do not count toward the position.
+     */
+    static MenuItem ensureActionAfterNth(Menu menu, int itemId, CharSequence title,
+                                        int nth, int... ignoredItemIds) {
+        if (menu == null) return null;
+        MenuItem existing = menu.findItem(itemId);
+        int existingIndex = -1;
+        int othersBeforeExisting = 0;
+        int totalOthers = 0;
+        MenuItem anchor = null;
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            if (item.getItemId() == itemId) {
+                existingIndex = i;
+                othersBeforeExisting = totalOthers;
+                continue;
+            }
+            if (isIgnoredAction(item.getItemId(), ignoredItemIds)) continue;
+            totalOthers++;
+            if (totalOthers == nth) anchor = item;
+        }
+        if (anchor == null && totalOthers > 0) {
+            for (int i = menu.size() - 1; i >= 0; i--) {
+                MenuItem item = menu.getItem(i);
+                if (item.getItemId() == itemId
+                        || isIgnoredAction(item.getItemId(), ignoredItemIds)) {
+                    continue;
+                }
+                anchor = item;
+                break;
+            }
+        }
+        int anchorCount = Math.min(nth, totalOthers);
+        if (existing != null && existingIndex >= 0
+                && othersBeforeExisting == anchorCount) {
+            return existing;
+        }
+        int order = anchor != null ? anchor.getOrder() : Menu.NONE;
+        if (existing != null) menu.removeItem(itemId);
+        MenuItem item = menu.add(Menu.NONE, itemId, order, title);
+        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
+                | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
+        return item;
+    }
+
+    private static boolean isIgnoredAction(int itemId, int... ignoredItemIds) {
+        if (ignoredItemIds == null) return false;
+        for (int ignored : ignoredItemIds) {
+            if (itemId == ignored) return true;
+        }
+        return false;
+    }
+
+    /** Adds or moves an action mode item to the end of the selection menu. */
+    static MenuItem ensureActionAtEnd(Menu menu, int itemId, CharSequence title) {
+        if (menu == null) return null;
+        MenuItem existing = menu.findItem(itemId);
+        int existingIndex = -1;
+        int maxOrder = Integer.MIN_VALUE;
+        boolean hasOther = false;
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            if (item.getItemId() == itemId) {
+                existingIndex = i;
+                continue;
+            }
+            hasOther = true;
+            maxOrder = Math.max(maxOrder, item.getOrder());
+        }
+        if (existing != null && existingIndex == menu.size() - 1) return existing;
+        if (existing != null) menu.removeItem(itemId);
+        int order = Menu.NONE;
+        if (hasOther) {
+            order = maxOrder == Integer.MAX_VALUE ? maxOrder : maxOrder + 1;
+        }
+        MenuItem item = menu.add(Menu.NONE, itemId, order, title);
+        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS
+                | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
+        return item;
+    }
+
     static String queryDisplayName(Context context, Uri uri) {
         if (uri == null) {
             return null;

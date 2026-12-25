@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.SystemClock;
+import android.util.AttributeSet;
 import android.view.ActionMode;
 import android.view.KeyEvent;
 import android.view.Menu;
@@ -25,6 +26,10 @@ public class ObservableWebView extends WebView {
         void onEditComment(ObservableWebView view, ActionMode mode);
     }
 
+    interface OnSelectionTranslationListener {
+        void onTranslateSelection(ObservableWebView view, ActionMode mode);
+    }
+
     interface OnPreImeBackListener {
         boolean onPreImeBack();
     }
@@ -38,13 +43,23 @@ public class ObservableWebView extends WebView {
     private long lastUserScrollEndAt;
     private boolean selectionCommentsEnabled;
     private boolean selectionEditEnabled;
+    private boolean selectionTranslationEnabled;
     private volatile boolean selectionActionModeActive;
     private volatile long selectionActionModeEndedAt;
     private OnSelectionCommentListener selectionCommentListener;
+    private OnSelectionTranslationListener selectionTranslationListener;
     private OnPreImeBackListener preImeBackListener;
 
     public ObservableWebView(Context context) {
         super(context);
+    }
+
+    public ObservableWebView(Context context, AttributeSet attrs) {
+        super(context, attrs);
+    }
+
+    public ObservableWebView(Context context, AttributeSet attrs, int defStyleAttr) {
+        super(context, attrs, defStyleAttr);
     }
 
     void setOnScrollListener(OnScrollListener listener) {
@@ -61,6 +76,14 @@ public class ObservableWebView extends WebView {
 
     void setOnSelectionCommentListener(OnSelectionCommentListener listener) {
         selectionCommentListener = listener;
+    }
+
+    void setSelectionTranslationEnabled(boolean enabled) {
+        selectionTranslationEnabled = enabled;
+    }
+
+    void setOnSelectionTranslationListener(OnSelectionTranslationListener listener) {
+        selectionTranslationListener = listener;
     }
 
     void setOnPreImeBackListener(OnPreImeBackListener listener) {
@@ -129,8 +152,23 @@ public class ObservableWebView extends WebView {
         return ended > 0 && SystemClock.uptimeMillis() - ended < 600L;
     }
 
+    private void menuAddSelectionActions(Menu menu) {
+        if (menu == null) return;
+        MenuItem comment = Util.ensureActionFirst(menu, R.id.action_add_comment,
+                getContext().getString(R.string.menu_footnote), R.id.action_translate);
+        if (comment != null) comment.setVisible(selectionCommentsEnabled
+                && selectionCommentListener != null);
+        if (selectionTranslationEnabled && selectionTranslationListener != null) {
+            Util.ensureActionAtEnd(menu, R.id.action_translate,
+                    getContext().getString(R.string.menu_local_translate));
+        }
+    }
+
     private ActionMode.Callback wrapSelectionCallback(ActionMode.Callback callback) {
-        if (!selectionCommentsEnabled || selectionCommentListener == null || callback == null
+        boolean comments = selectionCommentsEnabled && selectionCommentListener != null;
+        boolean translation = selectionTranslationEnabled
+                && selectionTranslationListener != null;
+        if ((!comments && !translation) || callback == null
                 || callback instanceof SelectionCommentActionModeCallback
                 || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                 && callback instanceof SelectionCommentActionModeCallbackM)) {
@@ -163,23 +201,25 @@ public class ObservableWebView extends WebView {
         public boolean onCreateActionMode(ActionMode mode, Menu menu) {
             if (!delegate.onCreateActionMode(mode, menu)) return false;
             selectionActionModeActive = true;
-            MenuItem item = Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
-                    getContext().getString(R.string.menu_footnote));
-            if (item != null) item.setVisible(selectionCommentsEnabled);
+            menuAddSelectionActions(menu);
             return true;
         }
 
         @Override
         public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
             boolean result = delegate.onPrepareActionMode(mode, menu);
-            MenuItem item = Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
-                    getContext().getString(R.string.menu_footnote));
-            if (item != null) item.setVisible(selectionCommentsEnabled);
+            menuAddSelectionActions(menu);
             return result;
         }
 
         @Override
         public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+            if (item.getItemId() == R.id.action_translate) {
+                if (selectionTranslationListener != null) {
+                    selectionTranslationListener.onTranslateSelection(ObservableWebView.this, mode);
+                }
+                return true;
+            }
             if (item.getItemId() == R.id.action_add_comment) {
                 if (selectionCommentListener != null) {
                     selectionCommentListener.onAddComment(ObservableWebView.this, mode);
@@ -208,23 +248,25 @@ public class ObservableWebView extends WebView {
         public boolean onCreateActionMode(ActionMode mode, Menu menu) {
             if (!delegate.onCreateActionMode(mode, menu)) return false;
             selectionActionModeActive = true;
-            MenuItem item = Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
-                    getContext().getString(R.string.menu_footnote));
-            if (item != null) item.setVisible(selectionCommentsEnabled);
+            menuAddSelectionActions(menu);
             return true;
         }
 
         @Override
         public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
             boolean result = delegate.onPrepareActionMode(mode, menu);
-            MenuItem item = Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
-                    getContext().getString(R.string.menu_footnote));
-            if (item != null) item.setVisible(selectionCommentsEnabled);
+            menuAddSelectionActions(menu);
             return result;
         }
 
         @Override
         public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+            if (item.getItemId() == R.id.action_translate) {
+                if (selectionTranslationListener != null) {
+                    selectionTranslationListener.onTranslateSelection(ObservableWebView.this, mode);
+                }
+                return true;
+            }
             if (item.getItemId() == R.id.action_add_comment) {
                 if (selectionCommentListener != null) {
                     selectionCommentListener.onAddComment(ObservableWebView.this, mode);

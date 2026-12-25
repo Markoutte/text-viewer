@@ -36,7 +36,7 @@ public class NoteEditorActivity extends Activity {
     static final String EXTRA_NEW_NOTE = "com.markoutte.textviewer.extra.NEW_NOTE";
 
     private File noteFile;
-    private WebView webView;
+    private ObservableWebView webView;
     private IconStepSliderView headingControl;
     private ImageButton undoButton;
     private ImageButton redoButton;
@@ -116,6 +116,9 @@ public class NoteEditorActivity extends Activity {
         webView.setFocusable(true);
         webView.setFocusableInTouchMode(true);
         webView.addJavascriptInterface(new NoteBridge(), "NoteEditor");
+        webView.setSelectionTranslationEnabled(true);
+        webView.setOnSelectionTranslationListener((view, mode) ->
+                requestTranslation(view, mode));
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
@@ -131,6 +134,26 @@ public class NoteEditorActivity extends Activity {
                         + " description=" + description + " url=" + failingUrl);
             }
         });
+    }
+
+    private void requestTranslation(final ObservableWebView view, final android.view.ActionMode mode) {
+        if (view == null) {
+            if (mode != null) mode.finish();
+            return;
+        }
+        view.evaluateJavascript(
+                "window.noteCaptureSelection ? window.noteCaptureSelection() : ''",
+                value -> {
+                    String selected = decodeJsString(value);
+                    if (mode != null) mode.finish();
+                    if (destroyed || selected == null || selected.trim().isEmpty()) return;
+                    LocalTranslation.start(this, selected, translated -> {
+                        if (destroyed || webView == null) return;
+                        webView.evaluateJavascript(
+                                "window.noteReplaceSelection && window.noteReplaceSelection("
+                                        + JSONObject.quote(translated) + ")", null);
+                    });
+                });
     }
 
     private void focusEditor(WebView view) {

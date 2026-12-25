@@ -1038,16 +1038,21 @@ final class CommentController {
         return new ActionMode.Callback() {
             @Override
             public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-                Util.ensureActionAfterFirst(menu, R.id.action_add_comment,
-                        activity.getString(R.string.menu_footnote));
+                Util.ensureActionFirst(menu, R.id.action_add_comment,
+                        activity.getString(R.string.menu_footnote), R.id.action_translate);
+                Util.ensureActionAtEnd(menu, R.id.action_translate,
+                        activity.getString(R.string.menu_local_translate));
                 return true;
             }
 
             @Override
             public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-                MenuItem add = Util.ensureActionAfterFirst(menu,
-                        R.id.action_add_comment, activity.getString(R.string.menu_footnote));
+                MenuItem add = Util.ensureActionFirst(menu,
+                        R.id.action_add_comment, activity.getString(R.string.menu_footnote),
+                        R.id.action_translate);
                 if (add != null) add.setVisible(canAddCommentFrom(sourceView));
+                Util.ensureActionAtEnd(menu, R.id.action_translate,
+                        activity.getString(R.string.menu_local_translate));
                 return true;
             }
 
@@ -1055,6 +1060,12 @@ final class CommentController {
             public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
                 if (item.getItemId() == R.id.action_add_comment) {
                     addCommentFromSelection(sourceView);
+                    mode.finish();
+                    return true;
+                }
+                if (item.getItemId() == R.id.action_translate) {
+                    LocalTranslation.translateFromTextView(activity, sourceView,
+                            LocalTranslation.translationSupported(sourceView));
                     mode.finish();
                     return true;
                 }

@@ -82,6 +82,9 @@ final class WebPreviewController {
                 activity.requestPreviewEditComment(observableWebView, mode);
             }
         });
+        view.setSelectionTranslationEnabled(true);
+        view.setOnSelectionTranslationListener((observableWebView, mode) ->
+                activity.requestPreviewTranslation(observableWebView, mode));
         view.setFindListener((activeMatchOrdinal, numberOfMatches, isDoneCounting) ->
                 activity.searchController.onFindResult(isDoneCounting, activeMatchOrdinal,
                         numberOfMatches));

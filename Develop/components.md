@@ -65,6 +65,7 @@
 | «OCR», «распознавание текста» | `PaddleOcr`, `PaddleOcr.Bridge` в `PreviewHtml`/`preview_comments.js` | Локальное распознавание изображений/CBZ, выбор языка Auto/RU/EN/ZH, выделяемый текстовый слой и комментарии к OCR-тексту |
 | «Whisper», «расшифровка голоса» | `LocalWhisper`, `WhisperBridge`, `WhisperModels`, `WhisperDownloadService` | Локальная расшифровка аудиозаметок/комментариев с bundled Whisper tiny |
 | «Qwen», «умное описание RSS» | `QwenBridge`, `QwenModel`, `RssSummarizer` | Локальная модель для кратких описаний подписок, если установлена |
+| «Локальный перевод», «HY-MT3» | `TranslationBridge`, `HyMtModel`, `LocalTranslation` | Локальный перевод выделенного текста через HY-MT3-1.8B GGUF; диалог «Оригинал / Перевод», замена только в редакторе; загрузка модели в «О программе → Модели» |
 
 ---
 
@@ -533,6 +534,7 @@ setCurrentPage(int page, boolean animate)
 - **`LocalWhisper`, `WhisperBridge`, `WhisperModels`, `WhisperDownloadService`** — локальная расшифровка голоса через bundled `libwhisper.so` и модель Whisper tiny.
 - **`AudioPcmDecoder`, `AudioWaveform`, `CommentAudioRecorder`, `CommentAudioPlayer`** — декодирование/волна/запись/воспроизведение аудио.
 - **`QwenBridge`, `QwenModel`** — локальная модель для кратких описаний RSS (если установлена).
+- **`TranslationBridge`, `HyMtModel`, `LocalTranslation`** — локальный перевод выделенного текста моделью HY-MT3-1.8B (GGUF Q4_K_M), скачиваемой через меню моделей.
 - **`AudioNoteView`, `NoteAudioView`, `RecordingWaveView`** — UI-обёртки аудио.
 - **`DepthBulletsView`, `ColorPaletteView`, `DrumDateTimePicker`** — прикладные кастомные View.
 

@@ -409,6 +409,9 @@ final class WhisperModels {
             container.addView(buildQwenModelRow(activity), new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
+            container.addView(buildHyMtModelRow(activity), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
         };
         registerListener(listener);
         dialog.setOnDismissListener(d -> {
@@ -502,6 +505,95 @@ final class WhisperModels {
                 LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT);
+                actionParams.topMargin = dp(activity, 4);
+                row.addView(actions, actionParams);
+            }
+        }
+        return row;
+    }
+
+    private static LinearLayout buildHyMtModelRow(final Activity activity) {
+        boolean installed = HyMtModel.isInstalled(activity);
+        boolean downloading = HyMtModel.isDownloading();
+        int percent = HyMtModel.getPercent();
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setBackgroundResource(R.drawable.dialog_input_background);
+        int rowPadH = dp(activity, 12);
+        row.setPadding(rowPadH, dp(activity, 10), rowPadH, dp(activity, 10));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.bottomMargin = dp(activity, 10);
+
+        TextView title = new TextView(activity);
+        title.setText(activity.getString(R.string.translation_model_name)
+                + " · " + Util.formatBytes(HyMtModel.EXPECTED_BYTES));
+        title.setTextColor(color(activity, R.color.text_primary));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        row.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView status = new TextView(activity);
+        StringBuilder statusText = new StringBuilder();
+        if (downloading) {
+            statusText.append(activity.getString(
+                    R.string.whisper_models_downloading, Math.max(0, percent)));
+        } else {
+            if (installed) {
+                statusText.append(activity.getString(
+                        R.string.whisper_models_downloaded_status)).append(" · ");
+            }
+            statusText.append(activity.getString(R.string.translation_model_desc));
+        }
+        status.setText(statusText.toString());
+        status.setTextColor(color(activity, downloading
+                ? R.color.accent : R.color.text_secondary));
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = dp(activity, 3);
+        row.addView(status, statusParams);
+
+        if (!downloading) {
+            LinearLayout actions = new LinearLayout(activity);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            if (!installed) {
+                TextView download = makeActionButton(activity,
+                        R.string.whisper_models_download, R.color.accent);
+                download.setOnClickListener(v -> HyMtModel.startDownload(activity,
+                        new HyMtModel.Listener() {
+                            @Override
+                            public void onProgress(int progress) {
+                                // Progress refreshes through WhisperModels listeners.
+                            }
+
+                            @Override
+                            public void onFinished(boolean success) {
+                                PillNotifications.makeText(activity,
+                                        success ? R.string.translation_model_downloaded
+                                                : R.string.translation_model_download_failed,
+                                        PillNotifications.LENGTH_SHORT).show();
+                            }
+                        }));
+                actions.addView(download);
+            } else {
+                TextView delete = makeActionButton(activity,
+                        R.string.whisper_models_delete, R.color.danger);
+                delete.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                        .setMessage(activity.getString(
+                                R.string.whisper_models_delete_confirm,
+                                activity.getString(R.string.translation_model_name)))
+                        .setPositiveButton(R.string.whisper_models_delete,
+                                (confirm, which) -> HyMtModel.deleteModel(activity))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show());
+                actions.addView(delete);
+            }
+            if (actions.getChildCount() > 0) {
+                LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 actionParams.topMargin = dp(activity, 4);
                 row.addView(actions, actionParams);
             }

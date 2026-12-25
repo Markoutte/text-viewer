@@ -2,4 +2,5 @@
 <resources>
     <item name="action_add_comment" type="id" />
     <item name="action_edit_comment" type="id" />
+    <item name="action_translate" type="id" />
 </resources>

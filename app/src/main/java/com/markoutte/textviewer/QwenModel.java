@@ -247,6 +247,7 @@ final class QwenModel {
     }
 
     private static void stopServiceIfIdle(Context context) {
+        if (downloading || HyMtModel.isDownloading()) return;
         for (WhisperModels.Model model : WhisperModels.MODELS) {
             if (WhisperModels.isDownloading(model)) return;
         }

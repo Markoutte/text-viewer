@@ -1940,6 +1940,22 @@ public class ViewerActivity extends Activity {
         commentController.requestPreviewEditComment(view, mode);
     }
 
+    void requestPreviewTranslation(final ObservableWebView view, final ActionMode mode) {
+        if (view == null) {
+            if (mode != null) mode.finish();
+            return;
+        }
+        view.evaluateJavascript(
+                "(function(){try{var s=window.getSelection?window.getSelection():null;"
+                        + "return s&&!s.isCollapsed?s.toString():'';}catch(e){return '';}})()",
+                value -> {
+                    String selected = DocumentSupport.decodeEvaluateString(value);
+                    if (mode != null) mode.finish();
+                    if (destroyed || selected == null || selected.trim().isEmpty()) return;
+                    LocalTranslation.start(this, selected, null);
+                });
+    }
+
     boolean canEdit(TextLoader.Result result) {
         if ((uri == null && openedLocalFile == null)
                 || result == null || result.truncated || result.originalBytes == null) {
