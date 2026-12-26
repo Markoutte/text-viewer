@@ -235,6 +235,12 @@ public class WhitespaceLayout extends FrameLayout {
         return showLineNumbers;
     }
 
+    /** Updates the base start padding that the line-number gutter extends. */
+    public void setBasePaddingStart(int paddingStart) {
+        basePaddingStart = Math.max(0, paddingStart);
+        refreshLineNumberGutter();
+    }
+
     /** Recomputes the gutter padding after a text or font-size change. */
     public void refreshLineNumberGutter() {
         if (textView == null) {

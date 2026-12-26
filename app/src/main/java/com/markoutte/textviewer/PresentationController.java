@@ -372,11 +372,18 @@ final class PresentationController {
                 activity.contentView.setLineSpacing(activity.baseContentLineSpacingExtra,
                         activity.baseContentLineSpacingMultiplier);
             }
+            int leftPadding = customMargin
+                    ? customHorizontal : activity.baseContentPaddingLeft;
+            int rightPadding = customMargin
+                    ? customHorizontal : activity.baseContentPaddingRight;
             activity.contentView.setPadding(
-                    customMargin ? customHorizontal : activity.baseContentPaddingLeft,
+                    leftPadding,
                     header + activity.baseContentPaddingTop,
-                    customMargin ? customHorizontal : activity.baseContentPaddingRight,
+                    rightPadding,
                     activity.baseContentPaddingBottom);
+            if (activity.whitespaceLayout != null) {
+                activity.whitespaceLayout.setBasePaddingStart(leftPadding);
+            }
         }
         if (activity.editor != null) {
             applyEditorPadding();
