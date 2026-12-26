@@ -45,6 +45,7 @@ public final class PullRefreshContainer extends FrameLayout {
     private boolean pulling;
     private boolean refreshing;
     private float pullDistance;
+    private float rawPull;
     private float indicatorY = -1f;
     private int indicatorTopInset;
     private float indicatorAlpha;
@@ -126,6 +127,7 @@ public final class PullRefreshContainer extends FrameLayout {
         if (action == MotionEvent.ACTION_DOWN) {
             downX = event.getX();
             downY = event.getY();
+            rawPull = 0f;
             pulling = false;
             return super.onInterceptTouchEvent(event);
         }
@@ -186,8 +188,8 @@ public final class PullRefreshContainer extends FrameLayout {
         if (pulling) {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_MOVE) {
-                float raw = Math.max(0f, event.getY() - downY);
-                pullDistance = Math.min(maxPullDistance, raw * 0.55f);
+                rawPull = Math.max(0f, event.getY() - downY);
+                pullDistance = Math.min(maxPullDistance, rawPull * 0.55f);
                 updatePullVisuals();
                 return true;
             }
@@ -223,6 +225,7 @@ public final class PullRefreshContainer extends FrameLayout {
             indicatorAlpha = 0f;
             indicatorY = -1f;
             rotation = 0f;
+            rawPull = 0f;
             return;
         }
         float boundary = indicatorBoundaryY();
@@ -233,7 +236,8 @@ public final class PullRefreshContainer extends FrameLayout {
                 pullDistance / Math.max(1f, maxPullDistance)));
         indicatorY = hidden + (maxY - hidden) * progress;
         indicatorAlpha = Math.min(1f, progress * 2f);
-        rotation = progress * 360f;
+        float maxRaw = maxPullDistance / 0.55f;
+        rotation = rawPull * 360f / Math.max(1f, maxRaw);
     }
 
     private void beginRefreshing() {
@@ -286,7 +290,8 @@ public final class PullRefreshContainer extends FrameLayout {
         stopSpinning();
         refreshIndicatorY = indicatorY;
         indicatorAlpha = 1f;
-        spinAnimator = ValueAnimator.ofFloat(0f, 360f);
+        final float startRotation = rotation;
+        spinAnimator = ValueAnimator.ofFloat(startRotation, startRotation + 360f);
         spinAnimator.setDuration(950L);
         spinAnimator.setRepeatCount(ValueAnimator.INFINITE);
         spinAnimator.setInterpolator(new LinearInterpolator());
