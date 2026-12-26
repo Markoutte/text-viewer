@@ -86,6 +86,8 @@
     <string name="menu_find">查找</string>
     <string name="markdown_headings">章节</string>
     <string name="markdown_no_headings">此文档没有标题。</string>
+    <string name="symbol_definition_not_found">未找到定义</string>
+    <string name="symbol_cannot_open">无法打开定义</string>
     <string name="source_no_symbols">未找到符号。</string>
     <string name="search_hint">在文本中查找</string>
     <string name="search_previous">上一个匹配项</string>

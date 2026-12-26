@@ -76,12 +76,16 @@ static TSNode field(TSNode node, const char *name) {
     return ts_node_child_by_field_name(node, name, static_cast<uint32_t>(std::strlen(name)));
 }
 
-static std::string raw_text(TSNode node, const Context &ctx) {
-    if (is_null(node) || ctx.src == nullptr) return "";
+static std::string raw_text_from(TSNode node, const char *src) {
+    if (is_null(node) || src == nullptr) return "";
     uint32_t start = ts_node_start_byte(node);
     uint32_t end = ts_node_end_byte(node);
     if (end <= start) return "";
-    return std::string(ctx.src + start, end - start);
+    return std::string(src + start, end - start);
+}
+
+static std::string raw_text(TSNode node, const Context &ctx) {
+    return raw_text_from(node, ctx.src);
 }
 
 static std::string clean_name(const std::string &raw) {
@@ -1331,6 +1335,227 @@ static std::string parse_outline(const char *source, size_t length, int language
     return out;
 }
 
+struct ImportContext {
+    const char *src = nullptr;
+    int lang = -1;
+    std::vector<std::string> imports;
+};
+
+static std::string trim_import(std::string value) {
+    size_t start = 0;
+    while (start < value.size() && std::isspace(static_cast<unsigned char>(value[start]))) {
+        start++;
+    }
+    size_t end = value.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(value[end - 1]))) {
+        end--;
+    }
+    std::string out = value.substr(start, end - start);
+    if (out.size() >= 2) {
+        char first = out.front();
+        char last = out.back();
+        if ((first == '"' && last == '"') || (first == '\'' && last == '\'')
+                || (first == '<' && last == '>') || (first == '`' && last == '`')) {
+            out = out.substr(1, out.size() - 2);
+        }
+    }
+    if (out.size() > 4096) out.clear();
+    for (char c : out) {
+        if (c == '\0') return "";
+    }
+    return out;
+}
+
+static void add_import_value(ImportContext &ctx, const std::string &raw) {
+    std::string value = trim_import(raw);
+    if (value.empty()) return;
+    for (const std::string &existing : ctx.imports) {
+        if (existing == value) return;
+    }
+    if (ctx.imports.size() < 200) ctx.imports.push_back(value);
+}
+
+static std::string first_import_string(TSNode node, const ImportContext &ctx) {
+    if (is_null(node)) return "";
+    if (is_type(node, "string") || is_type(node, "string_literal")
+            || is_type(node, "encapsed_string") || is_type(node, "interpreted_string_literal")
+            || is_type(node, "raw_string_literal")) {
+        return raw_text_from(node, ctx.src);
+    }
+    uint32_t count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < count; i++) {
+        std::string value = first_import_string(ts_node_named_child(node, i), ctx);
+        if (!value.empty()) return value;
+    }
+    return "";
+}
+
+static void collect_import_strings(TSNode node, const ImportContext &ctx,
+                                   std::vector<std::string> &out) {
+    if (is_null(node)) return;
+    if (is_type(node, "string") || is_type(node, "string_literal")
+            || is_type(node, "encapsed_string") || is_type(node, "interpreted_string_literal")
+            || is_type(node, "raw_string_literal")) {
+        out.push_back(raw_text_from(node, ctx.src));
+        return;
+    }
+    uint32_t count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < count; i++) {
+        collect_import_strings(ts_node_named_child(node, i), ctx, out);
+    }
+}
+
+static void visit_imports(TSNode node, ImportContext &ctx, int guard = 0) {
+    if (is_null(node) || guard > 120) return;
+    const char *t = ts_node_type(node);
+    const int lang = ctx.lang;
+
+    if (lang == LANG_C || lang == LANG_CPP) {
+        if (std::strcmp(t, "preproc_include") == 0) {
+            TSNode path = field(node, "path");
+            if (is_null(path)) {
+                uint32_t count = ts_node_named_child_count(node);
+                if (count > 0) path = ts_node_named_child(node, 0);
+            }
+            if (!is_null(path)) add_import_value(ctx, raw_text_from(path, ctx.src));
+            return;
+        }
+    } else if (lang == LANG_PYTHON) {
+        if (std::strcmp(t, "import_statement") == 0) {
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                const char *ct = ts_node_type(child);
+                if (std::strcmp(ct, "aliased_import") == 0) {
+                    uint32_t inner = ts_node_named_child_count(child);
+                    if (inner > 0) add_import_value(ctx,
+                            raw_text_from(ts_node_named_child(child, 0), ctx.src));
+                } else if (std::strcmp(ct, "dotted_name") == 0) {
+                    add_import_value(ctx, raw_text_from(child, ctx.src));
+                }
+            }
+            return;
+        }
+        if (std::strcmp(t, "import_from_statement") == 0) {
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                const char *ct = ts_node_type(child);
+                if (std::strcmp(ct, "relative_import") == 0
+                        || std::strcmp(ct, "dotted_name") == 0) {
+                    std::string raw = raw_text_from(child, ctx.src);
+                    if (raw != ".") add_import_value(ctx, raw);
+                    break;
+                }
+            }
+            return;
+        }
+    } else if (lang == LANG_JAVASCRIPT || lang == LANG_TYPESCRIPT || lang == LANG_TSX) {
+        if (std::strcmp(t, "import_statement") == 0
+                || std::strcmp(t, "export_statement") == 0) {
+            TSNode source = field(node, "source");
+            if (is_null(source)) {
+                uint32_t count = ts_node_named_child_count(node);
+                for (uint32_t i = 0; i < count; i++) {
+                    TSNode child = ts_node_named_child(node, i);
+                    if (is_type(child, "string")) {
+                        source = child;
+                        break;
+                    }
+                }
+            }
+            if (!is_null(source)) add_import_value(ctx, raw_text_from(source, ctx.src));
+            return;
+        }
+        if (std::strcmp(t, "call_expression") == 0) {
+            uint32_t count = ts_node_named_child_count(node);
+            if (count >= 2) {
+                TSNode fn = ts_node_named_child(node, 0);
+                std::string fnText = clean_name(raw_text_from(fn, ctx.src));
+                bool isRequire = std::strcmp(ts_node_type(fn), "import") == 0
+                        || fnText == "require";
+                if (isRequire) {
+                    std::string value = first_import_string(
+                            ts_node_named_child(node, 1), ctx);
+                    add_import_value(ctx, value);
+                    return;
+                }
+            }
+        }
+    } else if (lang == LANG_PHP) {
+        if (std::strcmp(t, "include_expression") == 0
+                || std::strcmp(t, "include_once_expression") == 0
+                || std::strcmp(t, "require_expression") == 0
+                || std::strcmp(t, "require_once_expression") == 0) {
+            std::vector<std::string> strings;
+            collect_import_strings(node, ctx, strings);
+            for (const std::string &value : strings) add_import_value(ctx, value);
+            return;
+        }
+    } else if (lang == LANG_RUBY) {
+        if (std::strcmp(t, "call") == 0) {
+            uint32_t count = ts_node_named_child_count(node);
+            if (count >= 2) {
+                std::string method = clean_name(raw_text_from(ts_node_named_child(node, 0), ctx.src));
+                if (method == "require_relative" || method == "require") {
+                    std::string value = first_import_string(
+                            ts_node_named_child(node, 1), ctx);
+                    std::string trimmed = trim_import(value);
+                    if (method == "require_relative" || trimmed.rfind(".", 0) == 0
+                            || trimmed.rfind("/", 0) == 0) {
+                        add_import_value(ctx, value);
+                    }
+                    return;
+                }
+            }
+        }
+    } else if (lang == LANG_RUST) {
+        if (std::strcmp(t, "mod_item") == 0) {
+            TSNode body = field(node, "body");
+            if (is_null(body)) {
+                std::string name = clean_name(raw_text_from(field(node, "name"), ctx.src));
+                add_import_value(ctx, name);
+            }
+            return;
+        }
+    }
+
+    uint32_t count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < count; i++) {
+        visit_imports(ts_node_named_child(node, i), ctx, guard + 1);
+    }
+}
+
+static std::string parse_imports(const char *source, size_t length, int languageId) {
+    const TSLanguage *language = language_for(languageId);
+    if (language == nullptr) return "[]";
+    TSParser *parser = ts_parser_new();
+    if (parser == nullptr) return "[]";
+    if (!ts_parser_set_language(parser, language)) {
+        ts_parser_delete(parser);
+        return "[]";
+    }
+    TSTree *tree = ts_parser_parse_string(parser, nullptr, source,
+                                          static_cast<uint32_t>(length));
+    if (tree == nullptr) {
+        ts_parser_delete(parser);
+        return "[]";
+    }
+    ImportContext ctx;
+    ctx.src = source;
+    ctx.lang = languageId;
+    visit_imports(ts_tree_root_node(tree), ctx);
+    std::string out = "[";
+    for (size_t i = 0; i < ctx.imports.size(); i++) {
+        if (i > 0) out.push_back(',');
+        append_json_string(out, ctx.imports[i]);
+    }
+    out.push_back(']');
+    ts_tree_delete(tree);
+    ts_parser_delete(parser);
+    return out;
+}
+
 } // namespace
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -1343,6 +1568,21 @@ Java_com_markoutte_textviewer_TreeSitterBridge_nativeOutline(
     if (utf == nullptr) return env->NewStringUTF("[]");
     jsize utfLength = env->GetStringUTFLength(source);
     std::string result = parse_outline(utf, static_cast<size_t>(utfLength),
+                                       static_cast<int>(languageId));
+    env->ReleaseStringUTFChars(source, utf);
+    return env->NewStringUTF(result.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_markoutte_textviewer_TreeSitterBridge_nativeImports(
+        JNIEnv *env, jclass, jstring source, jint languageId) {
+    if (env == nullptr || source == nullptr || languageId < 0) {
+        return env == nullptr ? nullptr : env->NewStringUTF("[]");
+    }
+    const char *utf = env->GetStringUTFChars(source, nullptr);
+    if (utf == nullptr) return env->NewStringUTF("[]");
+    jsize utfLength = env->GetStringUTFLength(source);
+    std::string result = parse_imports(utf, static_cast<size_t>(utfLength),
                                        static_cast<int>(languageId));
     env->ReleaseStringUTFChars(source, utf);
     return env->NewStringUTF(result.c_str());
@@ -1364,6 +1604,8 @@ int main(int argc, char **argv) {
     std::string result = parse_outline(source.c_str(), source.size(),
                                        std::atoi(argv[1]));
     std::printf("%s\n", result.c_str());
+    std::string imports = parse_imports(source.c_str(), source.size(), std::atoi(argv[1]));
+    std::printf("IMPORTS:%s\n", imports.c_str());
     return 0;
 }
 #endif

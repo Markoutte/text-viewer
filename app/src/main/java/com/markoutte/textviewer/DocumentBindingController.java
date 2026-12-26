@@ -293,6 +293,10 @@ final class DocumentBindingController {
             activity.showCompletedInitialTasks();
         }
         activity.maybeApplyPdfTextLayers();
+        if (activity.sourceSymbolController != null) {
+            activity.sourceSymbolController.onDocumentChanged();
+        }
+        activity.schedulePendingCodeJump();
     }
 
     void renderContent(boolean resetScroll) {

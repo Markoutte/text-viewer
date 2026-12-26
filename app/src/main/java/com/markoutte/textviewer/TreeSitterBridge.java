@@ -47,7 +47,18 @@ final class TreeSitterBridge {
         }
     }
 
+    static String imports(String source, int languageId) {
+        if (source == null || languageId < 0 || !ensureLoaded()) return "[]";
+        try {
+            return nativeImports(source, languageId);
+        } catch (Throwable ignored) {
+            return "[]";
+        }
+    }
+
     private static native String nativeOutline(String source, int languageId);
+
+    private static native String nativeImports(String source, int languageId);
 
     static int languageId(SyntaxHighlighter.Language language) {
         if (language == null) return -1;

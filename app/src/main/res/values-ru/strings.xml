@@ -86,6 +86,8 @@
     <string name="menu_find">Найти</string>
     <string name="markdown_headings">Главы</string>
     <string name="markdown_no_headings">В этом документе нет заголовков.</string>
+    <string name="symbol_definition_not_found">Определение не найдено</string>
+    <string name="symbol_cannot_open">Не удалось открыть определение</string>
     <string name="source_no_symbols">Символы не найдены.</string>
     <string name="search_hint">Поиск по тексту</string>
     <string name="search_previous">Предыдущее совпадение</string>

@@ -56,6 +56,25 @@ final class SourceOutline {
         }
     }
 
+    static List<String> parseImports(String source, int languageId) {
+        if (source == null || source.isEmpty() || languageId < 0) {
+            return Collections.emptyList();
+        }
+        try {
+            String json = TreeSitterBridge.imports(source, languageId);
+            if (json == null || json.isEmpty()) return Collections.emptyList();
+            JSONArray array = new JSONArray(json);
+            List<String> result = new ArrayList<>(array.length());
+            for (int i = 0; i < array.length(); i++) {
+                String value = array.optString(i, "").trim();
+                if (!value.isEmpty()) result.add(value);
+            }
+            return result;
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
+    }
+
     static String displayName(Entry entry) {
         if (entry == null) return "";
         String name = entry.name;

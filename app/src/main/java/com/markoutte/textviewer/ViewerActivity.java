@@ -247,6 +247,9 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     private Runnable pendingRecordAudioAction;
     PendingCommentEditor activeCommentEditor;
     PendingCommentEditor pendingCommentEditorRestore;
+    SourceSymbolController sourceSymbolController;
+    private int pendingCodeJumpLine;
+    private String pendingCodeJumpSymbol;
     CommentAudioRecorder audioRecorder;
     final CommentAudioPlayer audioPlayer = new CommentAudioPlayer();
     boolean modeTogglePending;
@@ -614,6 +617,8 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             });
         }
         markdownHeadingsController = createMarkdownHeadingsController();
+        sourceSymbolController = createSourceSymbolController();
+        sourceSymbolController.attach();
         externalResourcesController = createExternalResourcesController();
         baseContentPaddingLeft = contentView.getPaddingLeft();
         baseContentPaddingTop = contentView.getPaddingTop();
@@ -664,6 +669,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                     pendingHistoryBefore = null;
                 }
                 if (!settingEditor) {
+                    if (sourceSymbolController != null) sourceSymbolController.onTextChanged();
                     if (!applyingHistory && loaded != null && !loaded.isBinary()
                             && !commentController.comments.isEmpty()) {
                         applyCommentEdit(start, before, count, s.toString());
@@ -1251,6 +1257,41 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             @Override public int color(int resourceId) {
                 return ViewerActivity.this.color(resourceId);
             }
+        });
+    }
+
+    private SourceSymbolController createSourceSymbolController() {
+        return new SourceSymbolController(contentView, editor, new SourceSymbolController.Host() {
+            @Override public boolean isDestroyed() { return destroyed; }
+            @Override public boolean isCodeDocument() { return ViewerActivity.this.isCodeDocument(); }
+            @Override public boolean isEditingMode() { return showsTextEditor(); }
+            @Override public String codeText() { return ViewerActivity.this.codeText(); }
+            @Override public int treeSitterLanguageId() {
+                return ViewerActivity.this.treeSitterLanguageId();
+            }
+            @Override public int currentCodeLine() { return ViewerActivity.this.currentCodeLine(); }
+            @Override public File currentDocumentFile() {
+                return ViewerActivity.this.currentDocumentFile();
+            }
+            @Override public File relatedLocalDir() { return ViewerActivity.this.relatedLocalDir(); }
+            @Override public boolean isAllowedLocalFile(File file) {
+                return ViewerActivity.this.isAllowedLinkTarget(file);
+            }
+            @Override public void jumpToCodeLine(int line) {
+                ViewerActivity.this.jumpToCodeLine(line);
+            }
+            @Override public void openLinkedLocalDocumentAt(File file, File root,
+                                                            int line, String symbol) {
+                ViewerActivity.this.openLinkedLocalDocumentAt(file, root, line, symbol);
+            }
+            @Override public void toast(int resourceId) {
+                PillNotifications.makeText(ViewerActivity.this, resourceId,
+                        PillNotifications.LENGTH_SHORT).show();
+            }
+            @Override public int color(int resourceId) {
+                return ViewerActivity.this.color(resourceId);
+            }
+            @Override public int dp(int value) { return ViewerActivity.this.dp(value); }
         });
     }
 
@@ -2850,9 +2891,21 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     }
 
     void openLinkedLocalDocument(final File file, final File root) {
+        openLinkedLocalDocument(file, root, 0, null);
+    }
+
+    void openLinkedLocalDocumentAt(final File file, final File root,
+                                   final int line, final String symbol) {
+        openLinkedLocalDocument(file, root, line, symbol);
+    }
+
+    private void openLinkedLocalDocument(final File file, final File root,
+                                         final int line, final String symbol) {
         if (saving || loading || isTransitionAnimating()) return;
         Runnable navigate = () -> {
             if (saving || loading || isTransitionAnimating()) return;
+            pendingCodeJumpLine = line;
+            pendingCodeJumpSymbol = symbol;
             runForwardNavigation(() -> {
                 String targetKey = documentKeyForFile(file);
                 saveReadingPosition();
@@ -2874,6 +2927,33 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             confirmSaveChanges(navigate);
         } else {
             navigate.run();
+        }
+    }
+
+    void schedulePendingCodeJump() {
+        if (pendingCodeJumpLine <= 0) return;
+        final int line = pendingCodeJumpLine;
+        final String symbol = pendingCodeJumpSymbol;
+        pendingCodeJumpLine = 0;
+        pendingCodeJumpSymbol = null;
+        if (contentView != null) {
+            contentView.post(() -> applyPendingCodeJump(line, symbol, 0));
+        }
+    }
+
+    private void applyPendingCodeJump(final int line, final String symbol, final int attempt) {
+        if (destroyed || loaded == null) return;
+        TextView target = showsTextEditor() ? editor : contentView;
+        if (target == null || target.getLayout() == null) {
+            if (attempt < 12 && contentView != null) {
+                contentView.postDelayed(
+                        () -> applyPendingCodeJump(line, symbol, attempt + 1), 50L);
+            }
+            return;
+        }
+        jumpToCodeLine(line);
+        if (sourceSymbolController != null && symbol != null && !symbol.isEmpty()) {
+            sourceSymbolController.selectSymbolInCurrentDocument(symbol, line);
         }
     }
 
@@ -3879,6 +3959,8 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         return documentBindingController.buildSubtitle(result);
     }
     void showError(String message) {
+        pendingCodeJumpLine = 0;
+        pendingCodeJumpSymbol = null;
         documentBindingController.showError(message);
     }
 
