@@ -296,7 +296,7 @@ final class HeaderScrollController {
     }
 
     void handleDocumentScroll(int scrollY) {
-        if (activity.destroyed || activity.loaded == null || activity.pinching || pdfPinchActive) {
+        if (activity.destroyed || activity.loaded == null || pdfPinchActive) {
             return;
         }
         if (isToolbarAlwaysVisibleKind()) {

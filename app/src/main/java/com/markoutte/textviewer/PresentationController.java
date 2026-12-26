@@ -79,10 +79,6 @@ final class PresentationController {
         if (activity.whitespaceLayout != null) activity.whitespaceLayout.refreshLineNumberGutter();
         if (activity.editorLayout != null) activity.editorLayout.refreshLineNumberGutter();
         applyWebTextZoom();
-        if (activity.pinching && activity.loaded != null) {
-            if (activity.isPreviewActive() || activity.isHexEditing()) schedulePreviewScrollRestore();
-            else if (activity.zoomAnchorEditor) activity.editor.post(activity::restoreTextAnchor);
-        }
     }
 
     interface ContentSnapshotCallback {
@@ -576,79 +572,6 @@ final class PresentationController {
             int zoom = Math.max(40, Math.min(240, Math.round(activity.fontSettings.fontSize() * 100f / 15f)));
             activity.webView.getSettings().setTextZoom(zoom);
         }
-    }
-
-    /**
-     * Remembers the character under the pinch focus together with the offset
-     * from that character's baseline. Layout changes during the gesture then
-     * keep that point under the fingers instead of pinning the top of the page.
-     */
-    void captureTextZoomAnchor(float focusScreenX, float focusScreenY) {
-        activity.zoomAnchorValid = false;
-        activity.previewAnchorValid = false;
-        activity.fontTextAnchorValid = false;
-        activity.zoomAnchorEditor = activity.showsTextEditor();
-        if (activity.zoomAnchorEditor) {
-            Layout layout = activity.editor.getLayout();
-            if (layout == null || activity.editor.length() == 0) return;
-            int[] location = new int[2];
-            activity.editor.getLocationOnScreen(location);
-            float x = focusScreenX - location[0];
-            float y = focusScreenY - location[1];
-            int offset = activity.editor.getOffsetForPosition(x, y);
-            int line = layout.getLineForOffset(offset);
-            activity.zoomAnchorOffset = offset;
-            activity.zoomAnchorCharDeltaX = x + activity.editor.getScrollX() - activity.editor.getTotalPaddingLeft()
-                    - layout.getPrimaryHorizontal(offset);
-            activity.zoomAnchorBaselineDelta = y + activity.editorVisualScrollY()
-                    - activity.editorVisualPaddingTop() - layout.getLineBaseline(line);
-            activity.zoomAnchorFontSize = activity.appliedFontSize;
-            activity.zoomFocusScreenX = focusScreenX;
-            activity.zoomFocusScreenY = focusScreenY;
-            activity.zoomAnchorValid = true;
-            return;
-        }
-        Layout layout = activity.contentView.getLayout();
-        CharSequence text = activity.contentView.getText();
-        if (layout == null || text == null || text.length() == 0) {
-            return;
-        }
-        int layoutHeight = layout.getHeight();
-        if (layoutHeight <= 0 || activity.verticalScroll.getHeight() <= 0) {
-            return;
-        }
-
-        int[] scrollLocation = new int[2];
-        activity.verticalScroll.getLocationOnScreen(scrollLocation);
-        int[] horizontalLocation = new int[2];
-        activity.horizontalScroll.getLocationOnScreen(horizontalLocation);
-
-        float focusViewportY = clamp(focusScreenY - scrollLocation[1],
-                0f, activity.verticalScroll.getHeight());
-        float focusViewportX = clamp(focusScreenX - horizontalLocation[0],
-                0f, Math.max(0, activity.horizontalScroll.getWidth()));
-        int textTop = activity.horizontalScroll.getTop() + activity.contentView.getTop()
-                + activity.contentView.getTotalPaddingTop();
-        int textLeft = activity.horizontalScroll.getLeft() + activity.contentView.getLeft()
-                + activity.contentView.getTotalPaddingLeft();
-
-        float layoutY = activity.verticalScroll.getScrollY() + focusViewportY - textTop;
-        int line = layout.getLineForVertical((int) clamp(layoutY, 0f, layoutHeight - 1f));
-        float layoutX = activity.horizontalScroll.getScrollX() + focusViewportX - textLeft;
-        // Clamp to the visual line so a pinch in the empty area to the right of
-        // a line anchors to that line rather than causing a large jump.
-        float anchorX = clamp(layoutX, layout.getLineLeft(line), layout.getLineRight(line));
-        int offset = layout.getOffsetForHorizontal(line, anchorX);
-        offset = Math.max(0, Math.min(offset, text.length() - 1));
-        int anchorLine = layout.getLineForOffset(offset);
-
-        activity.zoomAnchorOffset = offset;
-        activity.zoomAnchorBaselineDelta = layoutY - layout.getLineBaseline(anchorLine);
-        activity.zoomAnchorCharDeltaX = anchorX - layout.getPrimaryHorizontal(offset);
-        activity.zoomAnchorFontSize = activity.appliedFontSize;
-        activity.zoomFocusScreenX = horizontalLocation[0] + focusViewportX;
-        activity.zoomFocusScreenY = scrollLocation[1] + focusViewportY;
-        activity.zoomAnchorValid = true;
     }
 
     void captureFirstVisibleTextLineAnchor() {

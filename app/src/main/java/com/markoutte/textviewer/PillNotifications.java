@@ -49,8 +49,7 @@ final class PillNotifications {
             R.id.viewer_bubble,
             R.id.recent_action_pill,
             R.id.notes_action_pill,
-            R.id.comments_action_pill,
-            R.id.app_info_pill
+            R.id.comments_action_pill
     };
 
     static final class Message {

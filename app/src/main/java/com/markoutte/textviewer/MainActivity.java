@@ -115,7 +115,6 @@ public class MainActivity extends NotesActivity {
     private View recentToolbar;
     private View aboutToolbar;
     private View recentActionPill;
-    private View aboutInfoPill;
     private TextView appInfo;
     private View commentsPillOverlay;
     private LinearLayout commentsActionPill;
@@ -253,7 +252,6 @@ public class MainActivity extends NotesActivity {
         recentToolbar = findViewById(R.id.recent_toolbar_container);
         aboutToolbar = findViewById(R.id.about_toolbar_container);
         recentActionPill = findViewById(R.id.recent_action_pill);
-        aboutInfoPill = findViewById(R.id.app_info_pill);
         appInfo = findViewById(R.id.app_info);
         commentsPillOverlay = findViewById(R.id.comments_pill_overlay);
         commentsActionPill = findViewById(R.id.comments_action_pill);
@@ -288,12 +286,7 @@ public class MainActivity extends NotesActivity {
             }
         });
         updateCommentsDeleteButton();
-        View paletteButton = findViewById(R.id.app_info_palette);
-        paletteButton.setOnClickListener(v -> showColorPickerDialog());
-        View logButton = findViewById(R.id.app_info_log);
-        logButton.setOnClickListener(v -> AppLog.showDialog(this));
-        View modelsButton = findViewById(R.id.app_info_models);
-        modelsButton.setOnClickListener(v -> WhisperModels.showManagerDialog(this, null));
+        buildAboutOptions();
         View notesBack = findViewById(R.id.notes_back);
         if (notesBack != null) notesBack.setVisibility(View.GONE);
         View openFolder = findViewById(R.id.recent_open_folder);
@@ -305,7 +298,7 @@ public class MainActivity extends NotesActivity {
         pageHeaders = new View[]{recentToolbar, notesToolbarContainer,
                 rssToolbar, commentsToolbar, aboutToolbar};
         bottomChromes = new View[]{recentActionPill, actionPill,
-                null, commentsActionPill, aboutInfoPill};
+                null, commentsActionPill, null};
         pageScrolls = new ScrollView[]{recentScroll, scroll,
                 rssScroll, commentsScroll, aboutScroll};
         if (pageDots != null) pageDots.setPageCount(PAGE_COUNT);
@@ -1019,6 +1012,67 @@ public class MainActivity extends NotesActivity {
         } else if (action == SHORTCUT_REMINDER) {
             requestReminderShortcut();
         }
+    }
+
+    private void buildAboutOptions() {
+        LinearLayout list = findViewById(R.id.about_options);
+        if (list == null) return;
+        list.removeAllViews();
+        addAboutOption(list, R.drawable.ic_palette, R.string.open_palette,
+                this::showColorPickerDialog);
+        addAboutOption(list, R.drawable.ic_event_log, R.string.event_log_title,
+                () -> AppLog.showDialog(this));
+        addAboutOption(list, R.drawable.ic_ai, R.string.whisper_models_title,
+                () -> WhisperModels.showManagerDialog(this, null));
+        addAboutOption(list, R.drawable.ic_download, R.string.menu_cached_data,
+                () -> PdfDocumentCache.showManagerDialog(this));
+    }
+
+    private void addAboutOption(LinearLayout container, int iconRes, int titleRes,
+                                Runnable action) {
+        if (container.getChildCount() > 0) {
+            View divider = new View(this);
+            divider.setBackgroundColor(color(R.color.divider));
+            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+            dividerParams.leftMargin = dp(14);
+            dividerParams.rightMargin = dp(14);
+            container.addView(divider, dividerParams);
+        }
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(52));
+        row.setPadding(dp(16), 0, dp(16), 0);
+        row.setClickable(true);
+        row.setFocusable(true);
+        TypedValue ripple = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+                && ripple.resourceId != 0) {
+            row.setBackgroundResource(ripple.resourceId);
+        }
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(color(R.color.accent));
+        row.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+
+        TextView title = new TextView(this);
+        title.setText(titleRes);
+        title.setTextColor(color(R.color.text_primary));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.leftMargin = dp(14);
+        row.addView(title, titleParams);
+
+        row.setOnClickListener(v -> action.run());
+        container.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void showColorPickerDialog() {

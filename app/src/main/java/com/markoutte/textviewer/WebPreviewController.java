@@ -64,8 +64,7 @@ final class WebPreviewController {
         view.setOverScrollMode(View.OVER_SCROLL_NEVER);
         view.setVisibility(View.GONE);
         view.setOnScrollListener(scrollY -> {
-            if (activity.webView == view && activity.isPreviewActive() && !activity.imagePreviewController.isDragging()
-                    && !activity.pinching) {
+            if (activity.webView == view && activity.isPreviewActive() && !activity.imagePreviewController.isDragging()) {
                 activity.logEpubScroll(view, scrollY);
                 activity.updateEpubPageFromScroll(view, scrollY);
                 activity.handleDocumentScroll(scrollY);

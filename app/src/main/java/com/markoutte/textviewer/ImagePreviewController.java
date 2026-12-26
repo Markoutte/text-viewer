@@ -27,7 +27,6 @@ final class ImagePreviewController {
         boolean isDarkTheme();
         boolean isPreviewActive();
         boolean isHexEditing();
-        boolean isPinching();
         boolean isBasePreviewKind(); // IMAGE/PDF/COMIC with active preview
         boolean isBaseZoomableKind(); // IMAGE/COMIC with active preview and not hex editing
         boolean canOpenMarkdownPreview(); // MARKDOWN active preview, loaded, not loading
@@ -341,7 +340,7 @@ final class ImagePreviewController {
         view.setHorizontalScrollBarEnabled(false);
         view.setOverScrollMode(View.OVER_SCROLL_NEVER);
         view.setOnScrollListener(scrollY -> {
-            if (overlayView == view && !host.isPinching() && !zoomDragging) {
+            if (overlayView == view && !zoomDragging) {
                 host.handleDocumentScroll(scrollY);
             }
         });

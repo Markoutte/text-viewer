@@ -30,7 +30,6 @@ import android.text.method.LinkMovementMethod;
 import android.view.ActionMode;
 import android.view.Gravity;
 import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewConfiguration;
@@ -199,8 +198,6 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     CharSequence highlightedText;
     String previewHtml;
     SyntaxHighlighter.Palette palette;
-    private ScaleGestureDetector scaleDetector;
-    boolean pinching;
     boolean zoomAnchorValid;
     boolean zoomAnchorEditor;
     int zoomAnchorOffset;
@@ -222,9 +219,6 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     float previewAnchorContentY;
     float previewAnchorFocusScreenY;
     float previewAnchorRange;
-    private float windowOffsetX;
-    private float windowOffsetY;
-    private boolean suppressChildTouches;
     private boolean nativeDocumentTouchTracking;
     private boolean nativeUserScrollTouching;
     private boolean nativeUserScrollMoved;
@@ -730,56 +724,6 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                 color(R.color.syntax_number),
                 color(R.color.syntax_function),
                 color(R.color.syntax_annotation));
-        scaleDetector = new ScaleGestureDetector(this,
-                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                    @Override
-                    public boolean onScaleBegin(ScaleGestureDetector detector) {
-                        if (loaded == null || !editing) {
-                            return false;
-                        }
-                        pinching = true;
-                        float focusScreenX = detector.getFocusX() + windowOffsetX;
-                        float focusScreenY = detector.getFocusY() + windowOffsetY;
-                        if ((isPreviewActive() || isHexEditing()) && webView != null) {
-                            capturePreviewAnchor(focusScreenX, focusScreenY);
-                        } else {
-                            captureTextZoomAnchor(focusScreenX, focusScreenY);
-                        }
-                        return true;
-                    }
-
-                    @Override
-                    public boolean onScale(ScaleGestureDetector detector) {
-                        if (loaded == null || !editing) {
-                            return false;
-                        }
-                        float currentSize = fontSettings.fontSize();
-                        float next = currentSize * detector.getScaleFactor();
-                        next = Math.max(FontSettingsStore.MIN_FONT_SIZE,
-                                Math.min(FontSettingsStore.MAX_FONT_SIZE, next));
-                        if (Math.abs(next - currentSize) >= 0.1f) {
-                            fontSettings.setFontSize(next);
-                            applyFontSize();
-                        }
-                        return true;
-                    }
-
-                    @Override
-                    public void onScaleEnd(ScaleGestureDetector detector) {
-                        pinching = false;
-                        fontSettings.save();
-                        // Let the final layout pass finish and restore the anchor once
-                        // more before forgetting it.
-                        contentView.postDelayed(() -> {
-                            if (!pinching) {
-                                zoomAnchorValid = false;
-                            }
-                        }, 200L);
-                        headerScrollController.lastScrollY = -1;
-                        headerScrollController.scrollDownAmount = 0;
-                        headerScrollController.scrollUpAmount = 0;
-                    }
-                });
         applyFontSettings();
         applyWrap();
         applyWhitespace();
@@ -1209,7 +1153,6 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             @Override public boolean isDarkTheme() { return darkTheme; }
             @Override public boolean isPreviewActive() { return ViewerActivity.this.isPreviewActive(); }
             @Override public boolean isHexEditing() { return ViewerActivity.this.isHexEditing(); }
-            @Override public boolean isPinching() { return pinching; }
             @Override public boolean isBasePreviewKind() {
                 return (kind == Kind.IMAGE || kind == Kind.PDF || kind == Kind.COMIC)
                         && ViewerActivity.this.isPreviewActive();
@@ -3310,10 +3253,6 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             showOcrLanguageDialog();
             return true;
         }
-        if (id == R.id.action_cached_data) {
-            PdfDocumentCache.showManagerDialog(this);
-            return true;
-        }
         if (id == R.id.action_wrap) {
             wrap = !wrap;
             getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -3738,12 +3677,6 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         } else if (touchAction == MotionEvent.ACTION_CANCEL) {
             headerScrollController.cancelToolbarTapCandidate();
         }
-        if (event.getPointerCount() > 0) {
-            // Detector coordinates are window-local; remember the window offset
-            // so the focal point can be mapped to screen and viewport space.
-            windowOffsetX = event.getRawX() - event.getX();
-            windowOffsetY = event.getRawY() - event.getY();
-        }
         trackPdfPinchGesture(event);
         if (imagePreviewController.isZoomableImagePreview()) {
             if (imagePreviewController.handleZoomGesture(event)) return true;
@@ -3752,37 +3685,6 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         if (imagePreviewController.isImagePreview() || isDotPreview()) {
             // The WebView handles pinch zoom and panning of images/graphs itself.
             return super.dispatchTouchEvent(event);
-        }
-        if (scaleDetector != null) {
-            scaleDetector.onTouchEvent(event);
-        }
-
-        // Two-finger gestures belong to the zoom handler. If the ScrollView or
-        // the preview WebView also processed them, they would scroll the content
-        // (and auto-hide the header) while the zoom is anchoring the focal point.
-        // Cancel the child gesture when the second finger arrives and swallow the
-        // rest until every finger is up.
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            suppressChildTouches = false;
-        }
-        if (event.getPointerCount() >= 2) {
-            if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                suppressChildTouches = false;
-            } else if (!suppressChildTouches) {
-                suppressChildTouches = true;
-                MotionEvent cancel = MotionEvent.obtain(event);
-                cancel.setAction(MotionEvent.ACTION_CANCEL);
-                super.dispatchTouchEvent(cancel);
-                cancel.recycle();
-            }
-            return true;
-        }
-        if (suppressChildTouches) {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                suppressChildTouches = false;
-            }
-            return true;
         }
         return super.dispatchTouchEvent(event);
     }
@@ -3869,9 +3771,6 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     }
     void applyWebTextZoom() {
         presentationController.applyWebTextZoom();
-    }
-    void captureTextZoomAnchor(float focusScreenX, float focusScreenY) {
-        presentationController.captureTextZoomAnchor(focusScreenX, focusScreenY);
     }
     void captureFirstVisibleTextLineAnchor() {
         presentationController.captureFirstVisibleTextLineAnchor();
