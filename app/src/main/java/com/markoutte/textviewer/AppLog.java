@@ -100,6 +100,21 @@ final class AppLog {
         log(tag, message);
     }
 
+    /** Writes a log line synchronously, so it survives an immediate crash. */
+    static void logSync(String tag, String message) {
+        if (appContext == null || !enabled || message == null) return;
+        log(tag, message);
+        drainQueue();
+    }
+
+    static void logCrash(Throwable error) {
+        if (error == null) return;
+        String stack = android.util.Log.getStackTraceString(error);
+        if (stack.length() > 16_000) stack = stack.substring(0, 16_000);
+        log("CRASH", stack);
+        drainQueue();
+    }
+
     private static void scheduleDrain() {
         if (!SCHEDULED.compareAndSet(false, true)) return;
         try {

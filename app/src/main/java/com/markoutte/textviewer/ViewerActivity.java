@@ -144,6 +144,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     private ImageButton pillAllCommentsButton;
     private BubbleIconController bubbleIconController;
     ViewerSearchController searchController;
+    boolean searchPillOpen;
     CommentController commentController;
     EditText editor;
     HeaderScrollController headerScrollController;
@@ -1393,6 +1394,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             @Override public boolean isLoading() { return loading; }
             @Override public boolean isEditable() { return loadedEditable; }
             @Override public boolean isSubpageOpen() { return todoDocumentController.isSubpageOpen(); }
+            @Override public boolean isSearchPillOpen() { return searchPillOpen; }
             @Override public int imeBottomInset() { return ViewerActivity.this.imeBottomInset; }
             @Override public int systemBarBottomInset() { return ViewerActivity.this.systemBarBottomInset; }
             @Override public View screenRoot() { return screenRoot; }
@@ -1405,9 +1407,9 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         return new ViewerSearchController(this, new ViewerSearchController.Host() {
             @Override public boolean hasDocument() { return loaded != null; }
             @Override public boolean isLoading() { return loading; }
-            @Override public boolean showsTextEditor() { return showsTextEditor(); }
-            @Override public boolean isPreviewActive() { return isPreviewActive(); }
-            @Override public boolean isHexEditing() { return isHexEditing(); }
+            @Override public boolean showsTextEditor() { return ViewerActivity.this.showsTextEditor(); }
+            @Override public boolean isPreviewActive() { return ViewerActivity.this.isPreviewActive(); }
+            @Override public boolean isHexEditing() { return ViewerActivity.this.isHexEditing(); }
             @Override public EditText editor() { return editor; }
             @Override public TextView contentView() { return contentView; }
             @Override public ObservableWebView webView() { return webView; }
@@ -1418,6 +1420,39 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             @Override public void clearDocumentUserScrollState() {
                 ViewerActivity.this.clearDocumentUserScrollState();
             }
+            @Override public void onSearchPillOpening() {
+                searchPillOpen = true;
+                AppLog.logSync("SEARCH", "pill opening kind=" + kind + " editing=" + editing
+                        + " preview=" + isPreviewActive() + " hex=" + isHexEditing()
+                        + " pageControlBefore=" + (pageControl != null
+                        ? pageControl.getVisibility() : -1)
+                        + " bubbleBefore=" + (bubbleContainer != null
+                        ? bubbleContainer.getVisibility() : -1));
+                resetHeader();
+                updateEditorControls();
+                if (todoPillController != null) todoPillController.updateVisibility();
+                AppLog.logSync("SEARCH", "pill opening applied pageControl=" + (pageControl != null
+                        ? pageControl.getVisibility() : -1)
+                        + " bubble=" + (bubbleContainer != null
+                        ? bubbleContainer.getVisibility() : -1)
+                        + " bubbleW=" + (bubbleContainer != null
+                        ? bubbleContainer.getWidth() : -1)
+                        + " translationY=" + (bubbleContainer != null
+                        ? Math.round(bubbleContainer.getTranslationY()) : 0));
+            }
+            @Override public void onSearchPillClosed() {
+                searchPillOpen = false;
+                AppLog.logSync("SEARCH", "pill closed kind=" + kind + " editing=" + editing
+                        + " preview=" + isPreviewActive() + " hex=" + isHexEditing());
+                updateEditorControls();
+                if (todoPillController != null) todoPillController.updateVisibility();
+                AppLog.logSync("SEARCH", "pill closed applied pageControl=" + (pageControl != null
+                        ? pageControl.getVisibility() : -1)
+                        + " bubble=" + (bubbleContainer != null
+                        ? bubbleContainer.getVisibility() : -1)
+                        + " bubbleW=" + (bubbleContainer != null
+                        ? bubbleContainer.getWidth() : -1));
+            }
         });
     }
 
@@ -1427,7 +1462,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             @Override public boolean isDestroyed() { return destroyed; }
             @Override public boolean isLoading() { return loading; }
             @Override public boolean hasDocument() { return loaded != null; }
-            @Override public boolean isPreviewActive() { return isPreviewActive(); }
+            @Override public boolean isPreviewActive() { return ViewerActivity.this.isPreviewActive(); }
             @Override public boolean isPreviewReady() { return commentController.previewCommentsReady; }
             @Override public PaddleOcrController.Target currentTarget() {
                 if (kind == Kind.IMAGE) return PaddleOcrController.Target.IMAGE;
@@ -2130,6 +2165,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     }
 
     private boolean usesDocumentPill() {
+        if (searchPillOpen) return true;
         if (isPageControlKind()) return false;
         // The TODO preview has its own dedicated bottom pill.
         return !(kind == Kind.TODO && isPreviewActive());
@@ -2619,6 +2655,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     }
 
     private boolean isPageControlEligible() {
+        if (searchPillOpen) return false;
         if (!isPageControlKind() || loaded == null || loading || !isPreviewActive()
                 || webView == null || !previewLoaded || pageTotalPages <= 0) {
             return false;
@@ -3760,6 +3797,12 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         int touchAction = event.getActionMasked();
+        if (searchController != null && searchController.isVisible()
+                && (touchAction == MotionEvent.ACTION_DOWN
+                || touchAction == MotionEvent.ACTION_UP
+                || touchAction == MotionEvent.ACTION_CANCEL)) {
+            searchController.logSearchTouch(event, touchAction);
+        }
         if (isTransitionAnimating() && touchAction == MotionEvent.ACTION_DOWN) {
             transitionSwallowTouch = true;
         }

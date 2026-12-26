@@ -503,7 +503,7 @@ final class PillNotifications {
         Rect visible = new Rect();
         if (!pill.getGlobalVisibleRect(visible)) return false;
         if (visible.width() <= 0 || visible.height() <= 0) return false;
-        return !containsFocusedEditText(pill);
+        return !containsFocusedEditText(pill) && !containsVisibleEditText(pill);
     }
 
     private static boolean containsFocusedEditText(View view) {
@@ -512,6 +512,18 @@ final class PillNotifications {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
                 if (containsFocusedEditText(group.getChildAt(i))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsVisibleEditText(View view) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return false;
+        if (view instanceof EditText) return true;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (containsVisibleEditText(group.getChildAt(i))) return true;
             }
         }
         return false;

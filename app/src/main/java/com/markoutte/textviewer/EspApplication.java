@@ -10,6 +10,8 @@ public class EspApplication extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        AppLog.init(this);
+        installCrashHandler();
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override
             public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
@@ -46,6 +48,24 @@ public class EspApplication extends Application {
             public void onActivityDestroyed(Activity activity) {
                 ButtonHints.dismissHint();
                 PillNotifications.onActivityDestroyed(activity);
+            }
+        });
+    }
+
+    private void installCrashHandler() {
+        final Thread.UncaughtExceptionHandler previous =
+                Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                AppLog.logCrash(error);
+            } catch (Throwable ignored) {
+                // Crash reporting must never mask the original failure.
+            }
+            if (previous != null) {
+                previous.uncaughtException(thread, error);
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid());
+                System.exit(10);
             }
         });
     }

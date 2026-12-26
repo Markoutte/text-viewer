@@ -39,6 +39,7 @@ final class TodoPillController {
         boolean isLoading();
         boolean isEditable();
         boolean isSubpageOpen();
+        boolean isSearchPillOpen();
         int imeBottomInset();
         int systemBarBottomInset();
         View screenRoot();
@@ -746,7 +747,7 @@ final class TodoPillController {
         ObservableWebView view = host.webView();
         boolean show = host.isTodoDocument() && host.isPreviewActive() && view != null
                 && view.getVisibility() == View.VISIBLE && !host.isSubpageOpen()
-                && !host.isLoading();
+                && !host.isLoading() && !host.isSearchPillOpen();
         if (!show) {
             hiddenForNotification = false;
             if (pill != null) {

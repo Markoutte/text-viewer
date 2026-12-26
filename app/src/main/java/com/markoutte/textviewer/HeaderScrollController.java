@@ -299,6 +299,15 @@ final class HeaderScrollController {
         if (activity.destroyed || activity.loaded == null || pdfPinchActive) {
             return;
         }
+        if (activity.searchController != null && activity.searchController.isVisible()) {
+            if (headerHidden || headerCollapseOffset != 0 || headerAnimator != null) {
+                activity.resetHeader();
+            }
+            lastScrollY = scrollY;
+            scrollDownAmount = 0;
+            scrollUpAmount = 0;
+            return;
+        }
         if (isToolbarAlwaysVisibleKind()) {
             if (headerHidden || headerCollapseOffset != 0 || headerAnimator != null) {
                 resetHeader();
@@ -619,6 +628,7 @@ final class HeaderScrollController {
         AppLog.log("VIEW", "header reset");
         updateStatusBarVisibility();
         activity.updatePageControlForHeader();
+        activity.updateDocumentPillForHeader();
         lastScrollY = -1;
         scrollDownAmount = 0;
         scrollUpAmount = 0;
