@@ -12,6 +12,7 @@ final class HeadingNode {
     final int level;
     int depth;
     int pdfPage;
+    int sourceLine;
     final List<HeadingNode> children = new ArrayList<>();
     boolean expanded;
     boolean current;

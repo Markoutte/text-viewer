@@ -68,6 +68,47 @@ final class HeadingTree {
         return roots;
     }
 
+    static List<HeadingNode> buildSource(List<SourceOutline.Entry> entries,
+                                         android.content.Context context) {
+        List<HeadingNode> roots = new ArrayList<>();
+        List<HeadingNode> stack = new ArrayList<>();
+        if (entries == null) return roots;
+        for (int i = 0; i < entries.size(); i++) {
+            SourceOutline.Entry entry = entries.get(i);
+            if (entry == null || entry.name == null || entry.name.isEmpty()) continue;
+            int depth = Math.max(0, entry.depth);
+            HeadingNode node = new HeadingNode("src:" + entry.line + ":" + i,
+                    SourceOutline.displayName(context, entry),
+                    Math.min(6, depth + 1));
+            node.sourceLine = entry.line;
+            node.depth = depth;
+            while (!stack.isEmpty() && stack.get(stack.size() - 1).depth >= depth) {
+                stack.remove(stack.size() - 1);
+            }
+            if (stack.isEmpty()) {
+                roots.add(node);
+            } else {
+                HeadingNode parent = stack.get(stack.size() - 1);
+                node.depth = parent.depth + 1;
+                parent.children.add(node);
+            }
+            stack.add(node);
+        }
+        for (HeadingNode root : roots) setDefaultExpansion(root);
+        return roots;
+    }
+
+    static HeadingNode findCurrentSourceHeading(List<HeadingNode> roots, int line) {
+        List<HeadingNode> flat = new ArrayList<>();
+        collect(roots, flat);
+        HeadingNode best = null;
+        for (HeadingNode node : flat) {
+            if (node.sourceLine > 0 && node.sourceLine <= line) best = node;
+        }
+        if (best == null && !flat.isEmpty()) best = flat.get(0);
+        return best;
+    }
+
     private static void setDefaultExpansion(HeadingNode node) {
         node.expanded = node.depth == 0;
         for (HeadingNode child : node.children) setDefaultExpansion(child);

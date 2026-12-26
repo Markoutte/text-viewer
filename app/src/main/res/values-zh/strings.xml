@@ -86,6 +86,12 @@
     <string name="menu_find">查找</string>
     <string name="markdown_headings">章节</string>
     <string name="markdown_no_headings">此文档没有标题。</string>
+    <string name="source_no_symbols">未找到符号。</string>
+    <string name="outline_kind_type">类型</string>
+    <string name="outline_kind_namespace">命名空间</string>
+    <string name="outline_kind_method">方法</string>
+    <string name="outline_kind_field">字段</string>
+    <string name="outline_kind_impl">实现</string>
     <string name="search_hint">在文本中查找</string>
     <string name="search_previous">上一个匹配项</string>
     <string name="search_next">下一个匹配项</string>

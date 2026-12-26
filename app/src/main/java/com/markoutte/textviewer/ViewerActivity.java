@@ -24,6 +24,7 @@ import android.content.pm.PackageManager;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.Layout;
 import android.text.TextWatcher;
 import android.text.method.LinkMovementMethod;
 import android.view.ActionMode;
@@ -1264,6 +1265,21 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                 return kind == Kind.MARKDOWN || kind == Kind.FB2 || kind == Kind.EPUB
                         || kind == Kind.DOCX || kind == Kind.RTF;
             }
+            @Override public boolean isCodeDocument() {
+                return ViewerActivity.this.isCodeDocument();
+            }
+            @Override public String codeText() {
+                return ViewerActivity.this.codeText();
+            }
+            @Override public int treeSitterLanguageId() {
+                return ViewerActivity.this.treeSitterLanguageId();
+            }
+            @Override public int currentCodeLine() {
+                return ViewerActivity.this.currentCodeLine();
+            }
+            @Override public void jumpToCodeLine(int line) {
+                ViewerActivity.this.jumpToCodeLine(line);
+            }
             @Override public List<PdfTextExtractor.OutlineItem> pdfOutline() {
                 return pdfSession == null ? Collections.emptyList() : pdfSession.getOutline();
             }
@@ -2140,10 +2156,11 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         }
         overflowButton.setEnabled(!loading);
         if (headingButton != null) {
+            boolean previewOutline = (kind == Kind.MARKDOWN || kind == Kind.FB2
+                    || kind == Kind.DOCX || kind == Kind.RTF) && isPreviewActive();
             boolean showHeadings = loaded != null && !loading
-                    && (kind == Kind.MARKDOWN || kind == Kind.FB2
-                    || kind == Kind.DOCX || kind == Kind.RTF)
-                    && isPreviewActive() && !imagePreviewController.isShowing();
+                    && (previewOutline || isCodeDocument())
+                    && !imagePreviewController.isShowing();
             headingButton.setVisibility(showHeadings ? View.VISIBLE : View.GONE);
             headingButton.setEnabled(showHeadings && !saving);
         }
@@ -2233,6 +2250,72 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         webView.evaluateJavascript(
                 "(function(){return window.markdownJumpToHeading && window.markdownJumpToHeading("
                         + JSONObject.quote(id) + (large ? ",true" : "") + ");})()", null);
+    }
+
+    private boolean isCodeDocument() {
+        if (kind != Kind.TEXT || loaded == null || loaded.isBinary()
+                || imagePreviewController.isShowing()) {
+            return false;
+        }
+        return TreeSitterBridge.supports(language);
+    }
+
+    private String codeText() {
+        if (showsTextEditor() && editor != null && editor.getText() != null) {
+            return editor.getText().toString();
+        }
+        if (contentView != null && contentView.getText() != null) {
+            return contentView.getText().toString();
+        }
+        if (previewText != null) return previewText;
+        return loaded == null ? null : loaded.text;
+    }
+
+    private int treeSitterLanguageId() {
+        int id = TreeSitterBridge.languageId(language);
+        if (language == SyntaxHighlighter.Language.TYPESCRIPT && displayName != null
+                && displayName.toLowerCase(Locale.US).endsWith(".tsx")) {
+            return TreeSitterBridge.LANGUAGE_TSX;
+        }
+        return id;
+    }
+
+    private int currentCodeLine() {
+        boolean editingMode = showsTextEditor();
+        TextView view = editingMode ? editor : contentView;
+        if (view == null) return 1;
+        Layout layout = view.getLayout();
+        if (layout == null) return 1;
+        int scrollY = editingMode ? editorVisualScrollY()
+                : (verticalScroll == null ? 0 : verticalScroll.getScrollY());
+        int textTop = editingMode ? editorVisualPaddingTop()
+                : (horizontalScroll == null ? 0 : horizontalScroll.getTop())
+                + contentView.getTop() + contentView.getTotalPaddingTop();
+        int line = layout.getLineForVertical(
+                Math.max(0, scrollY - textTop + dp(8)));
+        return Math.max(1, Math.min(layout.getLineCount(), line + 1));
+    }
+
+    private void jumpToCodeLine(int line) {
+        if (loaded == null || line <= 0) return;
+        boolean editingMode = showsTextEditor();
+        TextView view = editingMode ? editor : contentView;
+        if (view == null) return;
+        Layout layout = view.getLayout();
+        if (layout == null) return;
+        int lineIndex = Math.max(0, Math.min(layout.getLineCount() - 1, line - 1));
+        clearDocumentUserScrollState();
+        cancelRestoreScrollAnimation();
+        if (editingMode) {
+            int targetY = editorVisualPaddingTop() + layout.getLineTop(lineIndex) - dp(8);
+            targetY = Math.max(0, Math.min(editorVisualMaxScrollY(), targetY));
+            setEditorVisualScrollY(editor.getScrollX(), targetY);
+        } else if (verticalScroll != null) {
+            int textTop = (horizontalScroll == null ? 0 : horizontalScroll.getTop())
+                    + contentView.getTop() + contentView.getTotalPaddingTop();
+            int targetY = Math.max(0, textTop + layout.getLineTop(lineIndex) - dp(8));
+            verticalScroll.scrollTo(0, targetY);
+        }
     }
 
     private float epubPageStepPx(ObservableWebView view) {

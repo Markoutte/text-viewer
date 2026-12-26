@@ -35,6 +35,11 @@ final class MarkdownHeadingsController {
         boolean isPreviewActive();
         boolean isPdfDocument();
         boolean isMarkdownLike();
+        boolean isCodeDocument();
+        String codeText();
+        int treeSitterLanguageId();
+        int currentCodeLine();
+        void jumpToCodeLine(int line);
         List<PdfTextExtractor.OutlineItem> pdfOutline();
         int currentPdfPage();
         ObservableWebView webView();
@@ -47,6 +52,7 @@ final class MarkdownHeadingsController {
 
     private final Activity activity;
     private final Host host;
+    private int codeOutlineToken;
 
     MarkdownHeadingsController(Activity activity, Host host) {
         this.activity = activity;
@@ -54,8 +60,12 @@ final class MarkdownHeadingsController {
     }
 
     void show() {
-        if (!host.hasLoaded() || host.isLoading() || !host.isPreviewActive()
-                || host.webView() == null) {
+        if (!host.hasLoaded() || host.isLoading() || host.isDestroyed()) return;
+        if (host.isCodeDocument()) {
+            showCodeOutline();
+            return;
+        }
+        if (!host.isPreviewActive() || host.webView() == null) {
             return;
         }
         if (host.isPdfDocument()) {
@@ -113,6 +123,39 @@ final class MarkdownHeadingsController {
                 HeadingTree.markPath(roots, roots.get(0));
             }
             showTree(roots);
+        });
+    }
+
+    private void showCodeOutline() {
+        final String source = host.codeText();
+        final int languageId = host.treeSitterLanguageId();
+        if (source == null || source.isEmpty() || languageId < 0) {
+            host.toast(R.string.source_no_symbols);
+            return;
+        }
+        final int token = ++codeOutlineToken;
+        AppExecutors.io().execute(() -> {
+            final List<SourceOutline.Entry> entries = SourceOutline.parse(source, languageId);
+            activity.runOnUiThread(() -> {
+                if (token != codeOutlineToken || host.isDestroyed()
+                        || !host.isCodeDocument()) {
+                    return;
+                }
+                if (entries.isEmpty()) {
+                    host.toast(R.string.source_no_symbols);
+                    return;
+                }
+                List<HeadingNode> roots = HeadingTree.buildSource(entries, activity);
+                if (roots.isEmpty()) {
+                    host.toast(R.string.source_no_symbols);
+                    return;
+                }
+                HeadingNode current = HeadingTree.findCurrentSourceHeading(
+                        roots, host.currentCodeLine());
+                if (current != null) HeadingTree.markPath(roots, current);
+                else HeadingTree.markPath(roots, roots.get(0));
+                showTree(roots);
+            });
         });
     }
 
@@ -219,6 +262,7 @@ final class MarkdownHeadingsController {
             row.setOnClickListener(v -> {
                 dialog.dismiss();
                 if (node.pdfPage > 0) host.jumpToPage(node.pdfPage);
+                else if (node.sourceLine > 0) host.jumpToCodeLine(node.sourceLine);
                 else host.jumpToMarkdownHeading(node.id);
             });
 

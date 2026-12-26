@@ -1,0 +1,1051 @@
+#include <jni.h>
+#include <tree_sitter/api.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstring>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+extern "C" {
+const TSLanguage *tree_sitter_c(void);
+const TSLanguage *tree_sitter_cpp(void);
+const TSLanguage *tree_sitter_java(void);
+const TSLanguage *tree_sitter_kotlin(void);
+const TSLanguage *tree_sitter_python(void);
+const TSLanguage *tree_sitter_javascript(void);
+const TSLanguage *tree_sitter_typescript(void);
+const TSLanguage *tree_sitter_tsx(void);
+const TSLanguage *tree_sitter_c_sharp(void);
+const TSLanguage *tree_sitter_go(void);
+const TSLanguage *tree_sitter_rust(void);
+const TSLanguage *tree_sitter_swift(void);
+const TSLanguage *tree_sitter_php(void);
+const TSLanguage *tree_sitter_ruby(void);
+const TSLanguage *tree_sitter_bash(void);
+const TSLanguage *tree_sitter_lua(void);
+}
+
+namespace {
+
+enum LanguageId {
+    LANG_C = 0,
+    LANG_CPP = 1,
+    LANG_JAVA = 2,
+    LANG_KOTLIN = 3,
+    LANG_PYTHON = 4,
+    LANG_JAVASCRIPT = 5,
+    LANG_TYPESCRIPT = 6,
+    LANG_TSX = 7,
+    LANG_CSHARP = 8,
+    LANG_GO = 9,
+    LANG_RUST = 10,
+    LANG_SWIFT = 11,
+    LANG_PHP = 12,
+    LANG_RUBY = 13,
+    LANG_BASH = 14,
+    LANG_LUA = 15,
+};
+
+struct Symbol {
+    std::string name;
+    const char *kind;
+    uint32_t line;
+    int depth;
+};
+
+struct Context {
+    const char *src = nullptr;
+    int lang = -1;
+    std::vector<Symbol> symbols;
+};
+
+static bool is_null(TSNode node) {
+    return ts_node_is_null(node);
+}
+
+static bool is_type(TSNode node, const char *t) {
+    return !is_null(node) && std::strcmp(ts_node_type(node), t) == 0;
+}
+
+static TSNode field(TSNode node, const char *name) {
+    if (is_null(node) || name == nullptr) return node;
+    return ts_node_child_by_field_name(node, name, static_cast<uint32_t>(std::strlen(name)));
+}
+
+static std::string raw_text(TSNode node, const Context &ctx) {
+    if (is_null(node) || ctx.src == nullptr) return "";
+    uint32_t start = ts_node_start_byte(node);
+    uint32_t end = ts_node_end_byte(node);
+    if (end <= start) return "";
+    return std::string(ctx.src + start, end - start);
+}
+
+static std::string clean_name(const std::string &raw) {
+    std::string out;
+    out.reserve(raw.size());
+    bool space = false;
+    for (unsigned char c : raw) {
+        if (std::isspace(c)) {
+            space = !out.empty();
+            continue;
+        }
+        if (space) {
+            out.push_back(' ');
+            space = false;
+        }
+        out.push_back(static_cast<char>(c));
+    }
+    if (out.size() > 180) out.resize(180);
+    return out;
+}
+
+static bool is_name_token(const char *t) {
+    static const char *tokens[] = {
+        "identifier", "field_identifier", "type_identifier",
+        "namespace_identifier", "property_identifier",
+        "private_property_identifier", "simple_identifier",
+        "constant", "variable_name", "word", "operator_name",
+        "destructor_name", "literal_operator_name", "name",
+        "setter", "global", "variable", "escape_sequence"
+    };
+    for (const char *token : tokens) {
+        if (std::strcmp(t, token) == 0) return true;
+    }
+    return false;
+}
+
+static std::string name_from_node(TSNode node, const Context &ctx, int guard = 0) {
+    if (is_null(node) || guard > 12) return "";
+    const char *t = ts_node_type(node);
+    if (is_name_token(t)) return clean_name(raw_text(node, ctx));
+
+    TSNode named = field(node, "name");
+    if (!is_null(named)) {
+        std::string value = name_from_node(named, ctx, guard + 1);
+        if (!value.empty()) return value;
+    }
+    TSNode property = field(node, "property");
+    if (!is_null(property)) {
+        std::string value = name_from_node(property, ctx, guard + 1);
+        if (!value.empty()) return value;
+    }
+    TSNode declarator = field(node, "declarator");
+    if (!is_null(declarator)) {
+        std::string value = name_from_node(declarator, ctx, guard + 1);
+        if (!value.empty()) return value;
+    }
+
+    uint32_t count = ts_node_named_child_count(node);
+    std::string last;
+    for (uint32_t i = 0; i < count; i++) {
+        TSNode child = ts_node_named_child(node, i);
+        std::string value = name_from_node(child, ctx, guard + 1);
+        if (!value.empty()) last = value;
+    }
+    return last;
+}
+
+static TSNode direct_child_of_type(TSNode node, const char *type) {
+    if (is_null(node)) return node;
+    uint32_t count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < count; i++) {
+        TSNode child = ts_node_named_child(node, i);
+        if (is_type(child, type)) return child;
+    }
+    return TSNode{};
+}
+
+static bool contains_type(TSNode node, const char *type, int guard = 0) {
+    if (is_null(node) || guard > 8) return false;
+    if (is_type(node, type)) return true;
+    uint32_t count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < count; i++) {
+        if (contains_type(ts_node_named_child(node, i), type, guard + 1)) return true;
+    }
+    return false;
+}
+
+static void emit(Context &ctx, const std::string &name, const char *kind,
+                 TSNode node, int depth) {
+    if (name.empty()) return;
+    Symbol symbol;
+    symbol.name = name;
+    symbol.kind = kind;
+    symbol.line = ts_node_start_point(node).row + 1;
+    symbol.depth = depth < 0 ? 0 : depth;
+    ctx.symbols.push_back(std::move(symbol));
+}
+
+static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody);
+
+static void visitChildren(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
+    if (is_null(node)) return;
+    uint32_t count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < count; i++) {
+        visit(ts_node_named_child(node, i), ctx, depth, insideTypeBody);
+    }
+}
+
+static void visitBodyField(TSNode node, const char *fieldName, Context &ctx,
+                           int depth, bool insideTypeBody) {
+    TSNode body = field(node, fieldName);
+    if (!is_null(body)) visitChildren(body, ctx, depth + 1, insideTypeBody);
+}
+
+static const bool kTransparentTypes(const char *t) {
+    static const char *names[] = {
+        "declaration_list", "class_body", "interface_body", "enum_body",
+        "enum_body_declarations", "enum_declaration_list",
+        "enum_member_declaration_list", "field_declaration_list",
+        "ordered_field_declaration_list", "body_statement",
+        "compound_statement", "block", "statement_block", "protocol_body",
+        "template_declaration", "decorated_definition", "export_statement",
+        "ambient_declaration", "linkage_specification", "preproc_if",
+        "preproc_ifdef", "preproc_else", "preproc_elif", "preproc_elifdef",
+        "lexical_declaration", "variable_declaration", "namespace",
+        "struct_type", "interface_type", "object_type"
+    };
+    for (const char *name : names) {
+        if (std::strcmp(t, name) == 0) return true;
+    }
+    return false;
+}
+
+static void emitTypeAndBody(TSNode node, Context &ctx, int depth, const char *kind,
+                            const char *bodyField = "body", bool bodyIsType = true) {
+    std::string name = name_from_node(field(node, "name"), ctx);
+    if (name.empty()) name = name_from_node(node, ctx);
+    if (name.empty()) return;
+    emit(ctx, name, kind, node, depth);
+    if (bodyField != nullptr) visitBodyField(node, bodyField, ctx, depth, bodyIsType);
+}
+
+static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
+    if (is_null(node) || depth > 80) return;
+    const char *t = ts_node_type(node);
+    const int lang = ctx.lang;
+
+    if (kTransparentTypes(t)) {
+        // Some wrapper types also carry members in a nested body field.
+        TSNode body = field(node, "body");
+        if (!is_null(body) && std::strcmp(t, "namespace") != 0) {
+            visitChildren(body, ctx, depth, insideTypeBody);
+        } else {
+            visitChildren(node, ctx, depth, insideTypeBody);
+        }
+        return;
+    }
+
+    // C and C++
+    if (lang == LANG_C || lang == LANG_CPP) {
+        if (std::strcmp(t, "function_definition") == 0) {
+            std::string name = name_from_node(field(node, "declarator"), ctx);
+            emit(ctx, name, "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "struct_specifier") == 0
+                || std::strcmp(t, "union_specifier") == 0
+                || (lang == LANG_CPP && std::strcmp(t, "class_specifier") == 0)) {
+            TSNode body = field(node, "body");
+            if (!is_null(body)) emitTypeAndBody(node, ctx, depth, "type");
+            return;
+        }
+        if (std::strcmp(t, "enum_specifier") == 0) {
+            TSNode body = field(node, "body");
+            if (!is_null(body)) emitTypeAndBody(node, ctx, depth, "type");
+            return;
+        }
+        if (std::strcmp(t, "enumerator") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            emit(ctx, name, "field", node, depth);
+            return;
+        }
+        if (lang == LANG_CPP && std::strcmp(t, "namespace_definition") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            if (name.empty()) name = "(anonymous)";
+            emit(ctx, name, "namespace", node, depth);
+            visitBodyField(node, "body", ctx, depth, false);
+            return;
+        }
+        if (std::strcmp(t, "type_definition") == 0) {
+            TSNode spec = TSNode{};
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                const char *ct = ts_node_type(child);
+                if (std::strcmp(ct, "struct_specifier") == 0
+                        || std::strcmp(ct, "union_specifier") == 0
+                        || std::strcmp(ct, "enum_specifier") == 0) {
+                    spec = child;
+                    break;
+                }
+            }
+            if (!is_null(spec) && !is_null(field(spec, "body"))
+                    && is_null(field(spec, "name"))) {
+                std::string name = name_from_node(field(node, "declarator"), ctx);
+                emit(ctx, name, "type", node, depth);
+                visitChildren(field(spec, "body"), ctx, depth + 1, true);
+                return;
+            }
+            visitChildren(node, ctx, depth, insideTypeBody);
+            return;
+        }
+        if (std::strcmp(t, "field_declaration") == 0) {
+            if (!insideTypeBody) return;
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                const char *ct = ts_node_type(child);
+                if ((std::strcmp(ct, "struct_specifier") == 0
+                        || std::strcmp(ct, "union_specifier") == 0
+                        || (lang == LANG_CPP && std::strcmp(ct, "class_specifier") == 0)
+                        || std::strcmp(ct, "enum_specifier") == 0)
+                        && !is_null(field(child, "body"))) {
+                    visit(child, ctx, depth, insideTypeBody);
+                }
+                const char *fieldName = ts_node_field_name_for_named_child(node, i);
+                if (fieldName == nullptr || std::strcmp(fieldName, "declarator") != 0) {
+                    continue;
+                }
+                std::string name = name_from_node(child, ctx);
+                bool method = contains_type(child, "function_declarator");
+                emit(ctx, name, method ? "method" : "field", node, depth);
+            }
+            return;
+        }
+        if (std::strcmp(t, "declaration") == 0) {
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                const char *ct = ts_node_type(child);
+                if (std::strcmp(ct, "struct_specifier") == 0
+                        || std::strcmp(ct, "union_specifier") == 0
+                        || (lang == LANG_CPP && std::strcmp(ct, "class_specifier") == 0)
+                        || std::strcmp(ct, "enum_specifier") == 0) {
+                    if (!is_null(field(child, "body"))) {
+                        visit(child, ctx, depth, insideTypeBody);
+                    }
+                }
+                const char *fieldName = ts_node_field_name_for_named_child(node, i);
+                if (fieldName == nullptr || std::strcmp(fieldName, "declarator") != 0) {
+                    continue;
+                }
+                if (contains_type(child, "function_declarator")) {
+                    emit(ctx, name_from_node(child, ctx), "method", node, depth);
+                }
+            }
+            return;
+        }
+        if (std::strcmp(t, "preproc_def") == 0
+                || std::strcmp(t, "preproc_function_def") == 0) {
+            return;
+        }
+        // Other C/C++ nodes are not containers we need to descend into.
+        return;
+    }
+
+    // Java
+    if (lang == LANG_JAVA) {
+        if (std::strcmp(t, "class_declaration") == 0
+                || std::strcmp(t, "interface_declaration") == 0
+                || std::strcmp(t, "enum_declaration") == 0
+                || std::strcmp(t, "record_declaration") == 0
+                || std::strcmp(t, "annotation_type_declaration") == 0) {
+            emitTypeAndBody(node, ctx, depth, "type");
+            return;
+        }
+        if (std::strcmp(t, "method_declaration") == 0
+                || std::strcmp(t, "constructor_declaration") == 0
+                || std::strcmp(t, "compact_constructor_declaration") == 0
+                || std::strcmp(t, "annotation_type_element_declaration") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "field_declaration") == 0
+                || std::strcmp(t, "constant_declaration") == 0) {
+            if (!insideTypeBody) return;
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                if (is_type(child, "variable_declarator")) {
+                    emit(ctx, name_from_node(field(child, "name"), ctx),
+                         "field", child, depth);
+                }
+            }
+            return;
+        }
+        if (std::strcmp(t, "enum_constant") == 0) {
+            if (insideTypeBody) {
+                emit(ctx, name_from_node(field(node, "name"), ctx),
+                     "field", node, depth);
+            }
+            return;
+        }
+        return;
+    }
+
+    // Kotlin
+    if (lang == LANG_KOTLIN) {
+        if (std::strcmp(t, "class_declaration") == 0
+                || std::strcmp(t, "object_declaration") == 0
+                || std::strcmp(t, "companion_object") == 0) {
+            std::string name = name_from_node(direct_child_of_type(node, "type_identifier"), ctx);
+            if (name.empty() && std::strcmp(t, "companion_object") == 0) name = "companion";
+            emit(ctx, name, "type", node, depth);
+            TSNode primary = direct_child_of_type(node, "primary_constructor");
+            if (!is_null(primary)) {
+                uint32_t pcount = ts_node_named_child_count(primary);
+                for (uint32_t i = 0; i < pcount; i++) {
+                    TSNode param = ts_node_named_child(primary, i);
+                    if (!is_type(param, "class_parameter")) continue;
+                    TSNode kindNode = direct_child_of_type(param, "binding_pattern_kind");
+                    if (is_null(kindNode)) continue;
+                    emit(ctx, name_from_node(direct_child_of_type(param, "simple_identifier"), ctx),
+                         "field", param, depth + 1);
+                }
+            }
+            TSNode body = direct_child_of_type(node, "class_body");
+            if (is_null(body)) body = direct_child_of_type(node, "enum_class_body");
+            if (!is_null(body)) visitChildren(body, ctx, depth + 1, true);
+            return;
+        }
+        if (std::strcmp(t, "function_declaration") == 0) {
+            std::string name = name_from_node(direct_child_of_type(node, "simple_identifier"), ctx);
+            emit(ctx, name, "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "property_declaration") == 0) {
+            TSNode nameNode = direct_child_of_type(node, "simple_identifier");
+            if (is_null(nameNode)) {
+                TSNode variable = direct_child_of_type(node, "variable_declaration");
+                if (!is_null(variable)) {
+                    nameNode = direct_child_of_type(variable, "simple_identifier");
+                }
+            }
+            std::string name = name_from_node(nameNode, ctx);
+            emit(ctx, name, "field", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "secondary_constructor") == 0) {
+            emit(ctx, "constructor", "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "type_alias") == 0) {
+            std::string name = name_from_node(direct_child_of_type(node, "type_identifier"), ctx);
+            emit(ctx, name, "type", node, depth);
+            return;
+        }
+        return;
+    }
+
+    // Python
+    if (lang == LANG_PYTHON) {
+        if (std::strcmp(t, "class_definition") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            emit(ctx, name, "type", node, depth);
+            visitBodyField(node, "body", ctx, depth, true);
+            return;
+        }
+        if (std::strcmp(t, "function_definition") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            emit(ctx, name, "method", node, depth);
+            return;
+        }
+        if ((std::strcmp(t, "expression_statement") == 0
+                || std::strcmp(t, "assignment") == 0) && insideTypeBody) {
+            TSNode assignment = std::strcmp(t, "assignment") == 0
+                    ? node : direct_child_of_type(node, "assignment");
+            if (!is_null(assignment)) {
+                TSNode left = field(assignment, "left");
+                if (is_type(left, "identifier")) {
+                    emit(ctx, clean_name(raw_text(left, ctx)), "field", assignment, depth);
+                } else if (!is_null(left)) {
+                    uint32_t count = ts_node_named_child_count(left);
+                    for (uint32_t i = 0; i < count; i++) {
+                        TSNode child = ts_node_named_child(left, i);
+                        if (is_type(child, "identifier")) {
+                            emit(ctx, clean_name(raw_text(child, ctx)), "field",
+                                 child, depth);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        return;
+    }
+
+    // JavaScript / TypeScript / TSX
+    if (lang == LANG_JAVASCRIPT || lang == LANG_TYPESCRIPT || lang == LANG_TSX) {
+        if (std::strcmp(t, "expression_statement") == 0) {
+            visitChildren(node, ctx, depth, insideTypeBody);
+            return;
+        }
+        if (std::strcmp(t, "class_declaration") == 0
+                || std::strcmp(t, "abstract_class_declaration") == 0
+                || std::strcmp(t, "interface_declaration") == 0
+                || std::strcmp(t, "enum_declaration") == 0
+                || std::strcmp(t, "type_alias_declaration") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            emit(ctx, name, "type", node, depth);
+            if (std::strcmp(t, "enum_declaration") == 0) {
+                TSNode body = field(node, "body");
+                if (!is_null(body)) {
+                    uint32_t count = ts_node_named_child_count(body);
+                    for (uint32_t i = 0; i < count; i++) {
+                        TSNode child = ts_node_named_child(body, i);
+                        if (is_type(child, "enum_assignment")) {
+                            emit(ctx, name_from_node(field(child, "name"), ctx),
+                                 "field", child, depth + 1);
+                        } else if (is_type(child, "property_identifier")
+                                || is_type(child, "string")) {
+                            emit(ctx, clean_name(raw_text(child, ctx)),
+                                 "field", child, depth + 1);
+                        }
+                    }
+                }
+            } else if (std::strcmp(t, "type_alias_declaration") == 0) {
+                TSNode value = field(node, "value");
+                if (!is_null(value)) visitChildren(value, ctx, depth + 1, true);
+            } else {
+                visitBodyField(node, "body", ctx, depth, true);
+            }
+            return;
+        }
+        if (std::strcmp(t, "internal_module") == 0
+                || std::strcmp(t, "module") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            emit(ctx, name, "namespace", node, depth);
+            visitBodyField(node, "body", ctx, depth, false);
+            return;
+        }
+        if (std::strcmp(t, "function_declaration") == 0
+                || std::strcmp(t, "generator_function_declaration") == 0
+                || std::strcmp(t, "function_signature") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "method_definition") == 0
+                || std::strcmp(t, "method_signature") == 0
+                || std::strcmp(t, "abstract_method_signature") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "field_definition") == 0
+                || std::strcmp(t, "public_field_definition") == 0
+                || std::strcmp(t, "property_signature") == 0) {
+            std::string name = name_from_node(field(node, "property"), ctx);
+            if (name.empty()) name = name_from_node(field(node, "name"), ctx);
+            if (name.empty()) {
+                name = name_from_node(direct_child_of_type(node, "property_identifier"), ctx);
+            }
+            if (name.empty()) {
+                name = name_from_node(direct_child_of_type(node, "private_property_identifier"), ctx);
+            }
+            TSNode value = field(node, "value");
+            bool method = !is_null(value)
+                    && (is_type(value, "arrow_function")
+                        || is_type(value, "function_expression")
+                        || is_type(value, "generator_function"));
+            if (!method) {
+                uint32_t count = ts_node_named_child_count(node);
+                for (uint32_t i = 0; i < count; i++) {
+                    TSNode child = ts_node_named_child(node, i);
+                    if (is_type(child, "arrow_function")
+                            || is_type(child, "function_expression")
+                            || is_type(child, "generator_function")) {
+                        method = true;
+                        break;
+                    }
+                }
+            }
+            emit(ctx, name, method ? "method" : "field", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "variable_declarator") == 0) {
+            TSNode value = field(node, "value");
+            if (!is_null(value)
+                    && (is_type(value, "arrow_function")
+                        || is_type(value, "function_expression")
+                        || is_type(value, "generator_function"))) {
+                std::string name = name_from_node(field(node, "name"), ctx);
+                emit(ctx, name, "method", node, depth);
+            }
+            return;
+        }
+        return;
+    }
+
+    // C#
+    if (lang == LANG_CSHARP) {
+        if (std::strcmp(t, "namespace_declaration") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "namespace", node, depth);
+            visitBodyField(node, "body", ctx, depth, false);
+            return;
+        }
+        if (std::strcmp(t, "file_scoped_namespace_declaration") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "namespace", node, depth);
+            visitChildren(node, ctx, depth + 1, false);
+            return;
+        }
+        if (std::strcmp(t, "class_declaration") == 0
+                || std::strcmp(t, "struct_declaration") == 0
+                || std::strcmp(t, "interface_declaration") == 0
+                || std::strcmp(t, "enum_declaration") == 0
+                || std::strcmp(t, "record_declaration") == 0
+                || std::strcmp(t, "delegate_declaration") == 0) {
+            emitTypeAndBody(node, ctx, depth, "type");
+            return;
+        }
+        if (std::strcmp(t, "method_declaration") == 0
+                || std::strcmp(t, "constructor_declaration") == 0
+                || std::strcmp(t, "destructor_declaration") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "operator_declaration") == 0) {
+            std::string op = clean_name(raw_text(field(node, "operator"), ctx));
+            emit(ctx, "operator" + op, "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "conversion_operator_declaration") == 0) {
+            emit(ctx, "operator", "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "property_declaration") == 0
+                || std::strcmp(t, "event_declaration") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            emit(ctx, name, "field", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "field_declaration") == 0
+                || std::strcmp(t, "event_field_declaration") == 0) {
+            if (!insideTypeBody) return;
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                if (!is_type(child, "variable_declaration")) continue;
+                uint32_t vars = ts_node_named_child_count(child);
+                for (uint32_t j = 0; j < vars; j++) {
+                    TSNode var = ts_node_named_child(child, j);
+                    if (is_type(var, "variable_declarator")) {
+                        emit(ctx, name_from_node(field(var, "name"), ctx),
+                             "field", var, depth);
+                    }
+                }
+            }
+            return;
+        }
+        if (std::strcmp(t, "enum_member_declaration") == 0) {
+            if (insideTypeBody) {
+                emit(ctx, name_from_node(field(node, "name"), ctx),
+                     "field", node, depth);
+            }
+            return;
+        }
+        return;
+    }
+
+    // Go
+    if (lang == LANG_GO) {
+        if (std::strcmp(t, "type_declaration") == 0) {
+            visitChildren(node, ctx, depth, insideTypeBody);
+            return;
+        }
+        if (std::strcmp(t, "type_spec") == 0 || std::strcmp(t, "type_alias") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            emit(ctx, name, "type", node, depth);
+            TSNode typeNode = field(node, "type");
+            if (!is_null(typeNode) && (is_type(typeNode, "struct_type")
+                    || is_type(typeNode, "interface_type"))) {
+                visitChildren(typeNode, ctx, depth + 1, true);
+            }
+            return;
+        }
+        if (std::strcmp(t, "function_declaration") == 0
+                || std::strcmp(t, "method_declaration") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "method_elem") == 0 || std::strcmp(t, "method_spec") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "field_declaration") == 0) {
+            if (!insideTypeBody) return;
+            bool any = false;
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                if (is_type(child, "field_identifier")) {
+                    emit(ctx, clean_name(raw_text(child, ctx)), "field", child, depth);
+                    any = true;
+                }
+            }
+            if (!any) {
+                emit(ctx, name_from_node(field(node, "name"), ctx), "field", node, depth);
+            }
+            return;
+        }
+        return;
+    }
+
+    // Rust
+    if (lang == LANG_RUST) {
+        if (std::strcmp(t, "struct_item") == 0
+                || std::strcmp(t, "union_item") == 0
+                || std::strcmp(t, "enum_item") == 0
+                || std::strcmp(t, "trait_item") == 0
+                || std::strcmp(t, "type_item") == 0) {
+            emitTypeAndBody(node, ctx, depth, "type");
+            return;
+        }
+        if (std::strcmp(t, "impl_item") == 0) {
+            std::string name = clean_name(raw_text(field(node, "type"), ctx));
+            emit(ctx, name, "impl", node, depth);
+            visitBodyField(node, "body", ctx, depth, true);
+            return;
+        }
+        if (std::strcmp(t, "mod_item") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "namespace", node, depth);
+            visitBodyField(node, "body", ctx, depth, false);
+            return;
+        }
+        if (std::strcmp(t, "function_item") == 0
+                || std::strcmp(t, "function_signature_item") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            if (name.empty()) name = clean_name(raw_text(direct_child_of_type(node, "identifier"), ctx));
+            emit(ctx, name, "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "field_declaration") == 0
+                || std::strcmp(t, "const_item") == 0
+                || std::strcmp(t, "static_item") == 0) {
+            if (!insideTypeBody) return;
+            emit(ctx, name_from_node(field(node, "name"), ctx), "field", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "enum_variant") == 0) {
+            if (insideTypeBody) {
+                emit(ctx, name_from_node(field(node, "name"), ctx),
+                     "field", node, depth);
+            }
+            return;
+        }
+        if (std::strcmp(t, "associated_type") == 0) {
+            if (insideTypeBody) {
+                emit(ctx, name_from_node(field(node, "name"), ctx),
+                     "type", node, depth);
+            }
+            return;
+        }
+        return;
+    }
+
+    // Swift
+    if (lang == LANG_SWIFT) {
+        if (std::strcmp(t, "class_declaration") == 0
+                || std::strcmp(t, "protocol_declaration") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            emit(ctx, name, "type", node, depth);
+            visitBodyField(node, "body", ctx, depth, true);
+            return;
+        }
+        if (std::strcmp(t, "function_declaration") == 0
+                || std::strcmp(t, "protocol_function_declaration") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "init_declaration") == 0) {
+            emit(ctx, "init", "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "deinit_declaration") == 0) {
+            emit(ctx, "deinit", "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "property_declaration") == 0
+                || std::strcmp(t, "protocol_property_declaration") == 0) {
+            std::string name = name_from_node(field(node, "name"), ctx);
+            emit(ctx, name, "field", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "typealias_declaration") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "type", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "associatedtype_declaration") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "type", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "enum_entry") == 0) {
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                if (is_type(child, "simple_identifier")) {
+                    emit(ctx, clean_name(raw_text(child, ctx)), "field", child, depth);
+                }
+            }
+            return;
+        }
+        return;
+    }
+
+    // PHP
+    if (lang == LANG_PHP) {
+        if (std::strcmp(t, "class_declaration") == 0
+                || std::strcmp(t, "interface_declaration") == 0
+                || std::strcmp(t, "trait_declaration") == 0
+                || std::strcmp(t, "enum_declaration") == 0) {
+            emitTypeAndBody(node, ctx, depth, "type");
+            return;
+        }
+        if (std::strcmp(t, "namespace_definition") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "namespace", node, depth);
+            visitBodyField(node, "body", ctx, depth, false);
+            return;
+        }
+        if (std::strcmp(t, "method_declaration") == 0
+                || std::strcmp(t, "function_definition") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "property_declaration") == 0) {
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                if (is_type(child, "property_element")) {
+                    emit(ctx, name_from_node(field(child, "name"), ctx),
+                         "field", child, depth);
+                }
+            }
+            return;
+        }
+        if (std::strcmp(t, "const_declaration") == 0) {
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                if (!is_type(child, "const_element")) continue;
+                TSNode nameNode = direct_child_of_type(child, "name");
+                std::string name = name_from_node(nameNode, ctx);
+                if (name.empty()) name = name_from_node(child, ctx);
+                emit(ctx, name, "field", child, depth);
+            }
+            return;
+        }
+        if (std::strcmp(t, "enum_case") == 0) {
+            if (insideTypeBody) {
+                emit(ctx, name_from_node(field(node, "name"), ctx),
+                     "field", node, depth);
+            }
+            return;
+        }
+        return;
+    }
+
+    // Ruby
+    if (lang == LANG_RUBY) {
+        if (std::strcmp(t, "class") == 0 || std::strcmp(t, "module") == 0) {
+            TSNode nameNode = direct_child_of_type(node, "constant");
+            if (is_null(nameNode)) {
+                TSNode scoped = direct_child_of_type(node, "scope_resolution");
+                nameNode = scoped;
+            }
+            std::string name = clean_name(raw_text(nameNode, ctx));
+            emit(ctx, name, std::strcmp(t, "module") == 0 ? "namespace" : "type",
+                 node, depth);
+            TSNode body = direct_child_of_type(node, "body_statement");
+            if (!is_null(body)) visitChildren(body, ctx, depth + 1, true);
+            return;
+        }
+        if (std::strcmp(t, "method") == 0 || std::strcmp(t, "singleton_method") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "assignment") == 0 && insideTypeBody) {
+            TSNode left = field(node, "left");
+            if (is_type(left, "instance_variable") || is_type(left, "class_variable")) {
+                emit(ctx, clean_name(raw_text(left, ctx)), "field", node, depth);
+            }
+            return;
+        }
+        return;
+    }
+
+    // Bash
+    if (lang == LANG_BASH) {
+        if (std::strcmp(t, "function_definition") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        return;
+    }
+
+    // Lua
+    if (lang == LANG_LUA) {
+        if (std::strcmp(t, "function_declaration") == 0) {
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            return;
+        }
+        if (std::strcmp(t, "variable_declaration") == 0
+                || std::strcmp(t, "assignment_statement") == 0) {
+            TSNode vars = field(node, "name");
+            TSNode expr = TSNode{};
+            uint32_t count = ts_node_named_child_count(node);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(node, i);
+                if (is_type(child, "variable_list") || is_type(child, "expression_list")) {
+                    if (is_type(child, "variable_list") && is_null(vars)) vars = child;
+                    if (is_type(child, "expression_list")) expr = child;
+                }
+            }
+            bool isFunction = !is_null(expr) && contains_type(expr, "function_definition");
+            if (!isFunction) {
+                if (std::strcmp(t, "variable_declaration") == 0) {
+                    TSNode assignment = direct_child_of_type(node, "assignment_statement");
+                    if (!is_null(assignment)) {
+                        return visitChildren(assignment, ctx, depth, insideTypeBody);
+                    }
+                }
+                return;
+            }
+            uint32_t vcount = is_null(vars) ? 0 : ts_node_named_child_count(vars);
+            for (uint32_t i = 0; i < vcount; i++) {
+                TSNode v = ts_node_named_child(vars, i);
+                emit(ctx, clean_name(raw_text(v, ctx)), "method", node, depth);
+            }
+            return;
+        }
+        return;
+    }
+}
+
+static void append_json_string(std::string &out, const std::string &value) {
+    out.push_back('"');
+    for (unsigned char c : value) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+        }
+    }
+    out.push_back('"');
+}
+
+static const TSLanguage *language_for(int id) {
+    switch (id) {
+        case LANG_C: return tree_sitter_c();
+        case LANG_CPP: return tree_sitter_cpp();
+        case LANG_JAVA: return tree_sitter_java();
+        case LANG_KOTLIN: return tree_sitter_kotlin();
+        case LANG_PYTHON: return tree_sitter_python();
+        case LANG_JAVASCRIPT: return tree_sitter_javascript();
+        case LANG_TYPESCRIPT: return tree_sitter_typescript();
+        case LANG_TSX: return tree_sitter_tsx();
+        case LANG_CSHARP: return tree_sitter_c_sharp();
+        case LANG_GO: return tree_sitter_go();
+        case LANG_RUST: return tree_sitter_rust();
+        case LANG_SWIFT: return tree_sitter_swift();
+        case LANG_PHP: return tree_sitter_php();
+        case LANG_RUBY: return tree_sitter_ruby();
+        case LANG_BASH: return tree_sitter_bash();
+        case LANG_LUA: return tree_sitter_lua();
+        default: return nullptr;
+    }
+}
+
+static std::string parse_outline(const char *source, size_t length, int languageId) {
+    const TSLanguage *language = language_for(languageId);
+    if (language == nullptr) return "[]";
+    TSParser *parser = ts_parser_new();
+    if (parser == nullptr) return "[]";
+    if (!ts_parser_set_language(parser, language)) {
+        ts_parser_delete(parser);
+        return "[]";
+    }
+    TSTree *tree = ts_parser_parse_string(parser, nullptr, source,
+                                          static_cast<uint32_t>(length));
+    if (tree == nullptr) {
+        ts_parser_delete(parser);
+        return "[]";
+    }
+    Context ctx;
+    ctx.src = source;
+    ctx.lang = languageId;
+    TSNode root = ts_tree_root_node(tree);
+    visitChildren(root, ctx, 0, false);
+
+    std::string out;
+    out.reserve(ctx.symbols.size() * 48 + 2);
+    out.push_back('[');
+    bool first = true;
+    for (const Symbol &symbol : ctx.symbols) {
+        if (!first) out.push_back(',');
+        first = false;
+        out += "{\"name\":";
+        append_json_string(out, symbol.name);
+        out += ",\"kind\":";
+        append_json_string(out, symbol.kind);
+        out += ",\"line\":";
+        out += std::to_string(symbol.line);
+        out += ",\"depth\":";
+        out += std::to_string(symbol.depth);
+        out.push_back('}');
+    }
+    out.push_back(']');
+    ts_tree_delete(tree);
+    ts_parser_delete(parser);
+    return out;
+}
+
+} // namespace
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_markoutte_textviewer_TreeSitterBridge_nativeOutline(
+        JNIEnv *env, jclass, jstring source, jint languageId) {
+    if (env == nullptr || source == nullptr || languageId < 0) {
+        return env == nullptr ? nullptr : env->NewStringUTF("[]");
+    }
+    const char *utf = env->GetStringUTFChars(source, nullptr);
+    if (utf == nullptr) return env->NewStringUTF("[]");
+    jsize utfLength = env->GetStringUTFLength(source);
+    std::string result = parse_outline(utf, static_cast<size_t>(utfLength),
+                                       static_cast<int>(languageId));
+    env->ReleaseStringUTFChars(source, utf);
+    return env->NewStringUTF(result.c_str());
+}
+
+#ifdef TS_OUTLINE_CLI
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: %s <language-id> <file>\n", argv[0]);
+        return 2;
+    }
+    std::ifstream input(argv[2], std::ios::binary);
+    std::ostringstream buffer;
+    buffer << input.rdbuf();
+    std::string source = buffer.str();
+    std::string result = parse_outline(source.c_str(), source.size(),
+                                       std::atoi(argv[1]));
+    std::printf("%s\n", result.c_str());
+    return 0;
+}
+#endif
