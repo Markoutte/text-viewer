@@ -68,8 +68,7 @@ final class HeadingTree {
         return roots;
     }
 
-    static List<HeadingNode> buildSource(List<SourceOutline.Entry> entries,
-                                         android.content.Context context) {
+    static List<HeadingNode> buildSource(List<SourceOutline.Entry> entries) {
         List<HeadingNode> roots = new ArrayList<>();
         List<HeadingNode> stack = new ArrayList<>();
         if (entries == null) return roots;
@@ -78,9 +77,12 @@ final class HeadingTree {
             if (entry == null || entry.name == null || entry.name.isEmpty()) continue;
             int depth = Math.max(0, entry.depth);
             HeadingNode node = new HeadingNode("src:" + entry.line + ":" + i,
-                    SourceOutline.displayName(context, entry),
+                    SourceOutline.displayName(entry),
                     Math.min(6, depth + 1));
             node.sourceLine = entry.line;
+            node.sourceKind = entry.kind;
+            node.sourceName = entry.name;
+            node.sourceParams = entry.params;
             node.depth = depth;
             while (!stack.isEmpty() && stack.get(stack.size() - 1).depth >= depth) {
                 stack.remove(stack.size() - 1);

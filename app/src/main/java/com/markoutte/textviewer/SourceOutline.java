@@ -1,7 +1,5 @@
 package com.markoutte.textviewer;
 
-import android.content.Context;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -17,12 +15,14 @@ final class SourceOutline {
         final String kind;
         final int line;
         final int depth;
+        final String params;
 
-        Entry(String name, String kind, int line, int depth) {
+        Entry(String name, String kind, int line, int depth, String params) {
             this.name = name;
             this.kind = kind == null ? "field" : kind;
             this.line = line;
             this.depth = Math.max(0, depth);
+            this.params = params == null ? "" : params;
         }
     }
 
@@ -46,8 +46,9 @@ final class SourceOutline {
                 String kind = item.optString("kind", "field");
                 int line = item.optInt("line", 0);
                 int depth = item.optInt("depth", 0);
+                String params = item.optString("params", "").replaceAll("\\s+", " ").trim();
                 if (line <= 0) continue;
-                result.add(new Entry(name, kind, line, depth));
+                result.add(new Entry(name, kind, line, depth, params));
             }
             return result;
         } catch (Throwable ignored) {
@@ -55,31 +56,12 @@ final class SourceOutline {
         }
     }
 
-    static String displayName(Context context, Entry entry) {
+    static String displayName(Entry entry) {
         if (entry == null) return "";
-        int labelRes;
-        switch (entry.kind) {
-            case "type":
-                labelRes = R.string.outline_kind_type;
-                break;
-            case "namespace":
-                labelRes = R.string.outline_kind_namespace;
-                break;
-            case "method":
-                labelRes = R.string.outline_kind_method;
-                break;
-            case "impl":
-                labelRes = R.string.outline_kind_impl;
-                break;
-            default:
-                labelRes = R.string.outline_kind_field;
-                break;
-        }
-        String label = context.getString(labelRes);
         String name = entry.name;
-        if ("method".equals(entry.kind) && !name.endsWith(")")) {
-            name += "()";
+        if ("method".equals(entry.kind)) {
+            return name + "(" + entry.params + ")";
         }
-        return label + " " + name;
+        return name;
     }
 }

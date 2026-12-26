@@ -54,6 +54,7 @@ struct Symbol {
     const char *kind;
     uint32_t line;
     int depth;
+    std::string params;
 };
 
 struct Context {
@@ -168,14 +169,315 @@ static bool contains_type(TSNode node, const char *type, int guard = 0) {
     return false;
 }
 
+static TSNode find_descendant_type(TSNode node, const char *type, int guard = 0) {
+    if (is_null(node) || guard > 8) return node;
+    if (is_type(node, type)) return node;
+    uint32_t count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < count; i++) {
+        TSNode found = find_descendant_type(ts_node_named_child(node, i), type, guard + 1);
+        if (!is_null(found)) return found;
+    }
+    return TSNode{};
+}
+
+static bool type_in_list(const char *t, const char *const *items, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (std::strcmp(t, items[i]) == 0) return true;
+    }
+    return false;
+}
+
+static TSNode find_parameter_container(TSNode callable, int lang) {
+    if (is_null(callable)) return callable;
+    TSNode params = field(callable, "parameters");
+    if (!is_null(params)) return params;
+    if (lang == LANG_C || lang == LANG_CPP) {
+        TSNode declarator = field(callable, "declarator");
+        if (is_null(declarator)) declarator = callable;
+        TSNode fn = find_descendant_type(declarator, "function_declarator");
+        if (!is_null(fn)) return field(fn, "parameters");
+        return TSNode{};
+    }
+    if (lang == LANG_KOTLIN) {
+        return direct_child_of_type(callable, "function_value_parameters");
+    }
+    if (lang == LANG_JAVA) {
+        return direct_child_of_type(callable, "formal_parameters");
+    }
+    if (lang == LANG_JAVASCRIPT || lang == LANG_TYPESCRIPT || lang == LANG_TSX) {
+        TSNode direct = direct_child_of_type(callable, "formal_parameters");
+        if (!is_null(direct)) return direct;
+        TSNode arrow = find_descendant_type(callable, "arrow_function");
+        if (!is_null(arrow)) {
+            TSNode arrowParams = direct_child_of_type(arrow, "formal_parameters");
+            if (!is_null(arrowParams)) return arrowParams;
+        }
+        return TSNode{};
+    }
+    if (lang == LANG_CSHARP) return direct_child_of_type(callable, "parameter_list");
+    if (lang == LANG_GO) return direct_child_of_type(callable, "parameter_list");
+    if (lang == LANG_RUST) return direct_child_of_type(callable, "parameters");
+    if (lang == LANG_PHP) return direct_child_of_type(callable, "formal_parameters");
+    if (lang == LANG_RUBY) return direct_child_of_type(callable, "method_parameters");
+    if (lang == LANG_LUA) return direct_child_of_type(callable, "parameters");
+    if (lang == LANG_PYTHON) return direct_child_of_type(callable, "parameters");
+    return TSNode{};
+}
+
+static bool is_parameter_node(TSNode node, int lang) {
+    if (is_null(node)) return false;
+    const char *t = ts_node_type(node);
+    if (lang == LANG_C || lang == LANG_CPP) {
+        static const char *const types[] = {"parameter_declaration",
+            "optional_parameter_declaration", "variadic_parameter_declaration",
+            "variadic_parameter"};
+        return type_in_list(t, types, sizeof(types) / sizeof(types[0]));
+    }
+    if (lang == LANG_JAVA) {
+        static const char *const types[] = {"formal_parameter", "spread_parameter"};
+        return type_in_list(t, types, sizeof(types) / sizeof(types[0]));
+    }
+    if (lang == LANG_KOTLIN) return std::strcmp(t, "parameter") == 0;
+    if (lang == LANG_PYTHON) {
+        static const char *const types[] = {"identifier", "typed_parameter",
+            "default_parameter", "typed_default_parameter", "list_splat_pattern",
+            "dictionary_splat_pattern", "tuple_pattern"};
+        return type_in_list(t, types, sizeof(types) / sizeof(types[0]));
+    }
+    if (lang == LANG_JAVASCRIPT || lang == LANG_TYPESCRIPT || lang == LANG_TSX) {
+        static const char *const types[] = {"required_parameter", "optional_parameter",
+            "identifier", "assignment_pattern", "rest_pattern", "object_pattern",
+            "array_pattern"};
+        return type_in_list(t, types, sizeof(types) / sizeof(types[0]));
+    }
+    if (lang == LANG_CSHARP || lang == LANG_SWIFT) {
+        return std::strcmp(t, "parameter") == 0;
+    }
+    if (lang == LANG_GO) {
+        static const char *const types[] = {"parameter_declaration",
+            "variadic_parameter_declaration"};
+        return type_in_list(t, types, sizeof(types) / sizeof(types[0]));
+    }
+    if (lang == LANG_RUST) {
+        static const char *const types[] = {"parameter", "self_parameter",
+            "variadic_parameter"};
+        return type_in_list(t, types, sizeof(types) / sizeof(types[0]));
+    }
+    if (lang == LANG_PHP) {
+        static const char *const types[] = {"simple_parameter", "variadic_parameter",
+            "property_promotion_parameter"};
+        return type_in_list(t, types, sizeof(types) / sizeof(types[0]));
+    }
+    if (lang == LANG_RUBY) {
+        static const char *const types[] = {"identifier", "optional_parameter",
+            "keyword_parameter", "splat_parameter", "hash_splat_parameter",
+            "block_parameter", "forward_parameter", "destructured_parameter"};
+        return type_in_list(t, types, sizeof(types) / sizeof(types[0]));
+    }
+    if (lang == LANG_LUA) {
+        static const char *const types[] = {"identifier", "vararg_expression"};
+        return type_in_list(t, types, sizeof(types) / sizeof(types[0]));
+    }
+    return false;
+}
+
+static std::string strip_leading_colon(std::string value) {
+    size_t start = 0;
+    while (start < value.size() && std::isspace(static_cast<unsigned char>(value[start]))) {
+        start++;
+    }
+    if (start < value.size() && value[start] == ':') start++;
+    while (start < value.size() && std::isspace(static_cast<unsigned char>(value[start]))) {
+        start++;
+    }
+    return clean_name(value.substr(start));
+}
+
+static std::string c_parameter_type(TSNode param, const Context &ctx) {
+    std::string full = raw_text(param, ctx);
+    TSNode defaultNode = field(param, "default_value");
+    if (!is_null(defaultNode)) {
+        uint32_t paramStart = ts_node_start_byte(param);
+        uint32_t defaultStart = ts_node_start_byte(defaultNode);
+        if (defaultStart > paramStart && defaultStart - paramStart <= full.size()) {
+            full = full.substr(0, defaultStart - paramStart);
+        }
+        while (!full.empty()) {
+            char c = full.back();
+            if (std::isspace(static_cast<unsigned char>(c)) || c == '=') full.pop_back();
+            else break;
+        }
+    }
+    TSNode declarator = field(param, "declarator");
+    if (!is_null(declarator)) {
+        std::string name = name_from_node(declarator, ctx);
+        if (!name.empty()) {
+            size_t pos = full.rfind(name);
+            if (pos != std::string::npos) full.erase(pos, name.size());
+        }
+    }
+    return clean_name(full);
+}
+
+static std::string parameter_type_text(TSNode param, int lang, const Context &ctx) {
+    if (is_null(param)) return "";
+    const char *t = ts_node_type(param);
+    if (lang == LANG_C || lang == LANG_CPP) return c_parameter_type(param, ctx);
+    if (lang == LANG_JAVA) {
+        TSNode type = field(param, "type");
+        if (!is_null(type)) return clean_name(raw_text(type, ctx));
+        if (std::strcmp(t, "spread_parameter") == 0) {
+            uint32_t count = ts_node_named_child_count(param);
+            for (uint32_t i = 0; i < count; i++) {
+                TSNode child = ts_node_named_child(param, i);
+                const char *ct = ts_node_type(child);
+                if (std::strcmp(ct, "modifiers") == 0
+                        || std::strcmp(ct, "annotation") == 0
+                        || std::strcmp(ct, "marker_annotation") == 0
+                        || std::strcmp(ct, "variable_declarator") == 0) continue;
+                std::string value = clean_name(raw_text(child, ctx));
+                if (!value.empty()) return value + "...";
+            }
+        }
+        return "";
+    }
+    if (lang == LANG_KOTLIN) {
+        uint32_t count = ts_node_named_child_count(param);
+        for (uint32_t i = 0; i < count; i++) {
+            TSNode child = ts_node_named_child(param, i);
+            const char *ct = ts_node_type(child);
+            if (std::strcmp(ct, "simple_identifier") == 0
+                    || std::strcmp(ct, "parameter_modifiers") == 0
+                    || std::strcmp(ct, "modifiers") == 0
+                    || std::strcmp(ct, "annotation") == 0
+                    || std::strcmp(ct, "binding_pattern_kind") == 0) continue;
+            std::string value = clean_name(raw_text(child, ctx));
+            if (!value.empty()) return value;
+        }
+        return name_from_node(direct_child_of_type(param, "simple_identifier"), ctx);
+    }
+    if (lang == LANG_PYTHON) {
+        if (std::strcmp(t, "typed_parameter") == 0
+                || std::strcmp(t, "typed_default_parameter") == 0) {
+            TSNode type = field(param, "type");
+            if (!is_null(type)) return clean_name(raw_text(type, ctx));
+        }
+        if (std::strcmp(t, "default_parameter") == 0) {
+            TSNode name = field(param, "name");
+            if (!is_null(name)) return clean_name(raw_text(name, ctx));
+        }
+        return clean_name(raw_text(param, ctx));
+    }
+    if (lang == LANG_JAVASCRIPT || lang == LANG_TYPESCRIPT || lang == LANG_TSX) {
+        if (std::strcmp(t, "required_parameter") == 0
+                || std::strcmp(t, "optional_parameter") == 0) {
+            TSNode type = field(param, "type");
+            if (!is_null(type)) {
+                std::string value = strip_leading_colon(raw_text(type, ctx));
+                if (!value.empty()) return value;
+            }
+            TSNode name = field(param, "name");
+            if (!is_null(name)) return clean_name(raw_text(name, ctx));
+        }
+        if (std::strcmp(t, "assignment_pattern") == 0) {
+            TSNode left = field(param, "left");
+            if (!is_null(left)) return clean_name(raw_text(left, ctx));
+        }
+        return clean_name(raw_text(param, ctx));
+    }
+    if (lang == LANG_CSHARP) {
+        TSNode type = field(param, "type");
+        return is_null(type) ? "" : clean_name(raw_text(type, ctx));
+    }
+    if (lang == LANG_GO) {
+        TSNode type = field(param, "type");
+        if (!is_null(type)) {
+            std::string value = clean_name(raw_text(type, ctx));
+            if (std::strcmp(t, "variadic_parameter_declaration") == 0
+                    && !value.empty() && value.rfind("...", 0) != 0) {
+                value = "..." + value;
+            }
+            return value;
+        }
+        return clean_name(raw_text(param, ctx));
+    }
+    if (lang == LANG_RUST) {
+        if (std::strcmp(t, "self_parameter") == 0) {
+            return clean_name(raw_text(param, ctx));
+        }
+        TSNode type = field(param, "type");
+        if (!is_null(type)) return clean_name(raw_text(type, ctx));
+        return clean_name(raw_text(param, ctx));
+    }
+    if (lang == LANG_SWIFT) {
+        TSNode type = field(param, "type");
+        if (!is_null(type)) return clean_name(raw_text(type, ctx));
+        return clean_name(raw_text(param, ctx));
+    }
+    if (lang == LANG_PHP) {
+        TSNode type = field(param, "type");
+        if (!is_null(type)) return clean_name(raw_text(type, ctx));
+        TSNode name = field(param, "name");
+        if (!is_null(name)) return clean_name(raw_text(name, ctx));
+        return clean_name(raw_text(param, ctx));
+    }
+    if (lang == LANG_RUBY) {
+        TSNode name = field(param, "name");
+        if (!is_null(name)) return clean_name(raw_text(name, ctx));
+        return clean_name(raw_text(param, ctx));
+    }
+    if (lang == LANG_LUA) {
+        return clean_name(raw_text(param, ctx));
+    }
+    return "";
+}
+
+static std::string extract_params(TSNode callable, int lang, const Context &ctx) {
+    if (is_null(callable) || lang == LANG_BASH) return "";
+    std::vector<std::string> values;
+    if (lang == LANG_SWIFT) {
+        uint32_t count = ts_node_named_child_count(callable);
+        for (uint32_t i = 0; i < count; i++) {
+            TSNode child = ts_node_named_child(callable, i);
+            if (!is_type(child, "parameter")) continue;
+            std::string value = parameter_type_text(child, lang, ctx);
+            if (!value.empty()) values.push_back(value);
+        }
+    } else {
+        TSNode container = find_parameter_container(callable, lang);
+        if (is_null(container)) return "";
+        uint32_t count = ts_node_named_child_count(container);
+        for (uint32_t i = 0; i < count; i++) {
+            TSNode child = ts_node_named_child(container, i);
+            if (!is_parameter_node(child, lang)) continue;
+            std::string value = parameter_type_text(child, lang, ctx);
+            if (!value.empty() && !(values.empty() && value == "void")) {
+                values.push_back(value);
+            }
+        }
+    }
+    std::string out;
+    for (const std::string &value : values) {
+        if (out.size() + value.size() + 2 > 160) {
+            if (!out.empty()) out += "...";
+            break;
+        }
+        if (!out.empty()) out += ", ";
+        out += value;
+    }
+    if (out == "void") return "";
+    return out;
+}
+
 static void emit(Context &ctx, const std::string &name, const char *kind,
-                 TSNode node, int depth) {
+                 TSNode node, int depth, const std::string &params = std::string()) {
     if (name.empty()) return;
     Symbol symbol;
     symbol.name = name;
     symbol.kind = kind;
     symbol.line = ts_node_start_point(node).row + 1;
     symbol.depth = depth < 0 ? 0 : depth;
+    symbol.params = params;
     ctx.symbols.push_back(std::move(symbol));
 }
 
@@ -243,7 +545,7 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
     if (lang == LANG_C || lang == LANG_CPP) {
         if (std::strcmp(t, "function_definition") == 0) {
             std::string name = name_from_node(field(node, "declarator"), ctx);
-            emit(ctx, name, "method", node, depth);
+            emit(ctx, name, "method", node, depth, extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "struct_specifier") == 0
@@ -312,7 +614,8 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
                 }
                 std::string name = name_from_node(child, ctx);
                 bool method = contains_type(child, "function_declarator");
-                emit(ctx, name, method ? "method" : "field", node, depth);
+                emit(ctx, name, method ? "method" : "field", node, depth,
+                 method ? extract_params(node, lang, ctx) : std::string());
             }
             return;
         }
@@ -334,7 +637,8 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
                     continue;
                 }
                 if (contains_type(child, "function_declarator")) {
-                    emit(ctx, name_from_node(child, ctx), "method", node, depth);
+                    emit(ctx, name_from_node(child, ctx), "method", node, depth,
+                         extract_params(child, lang, ctx));
                 }
             }
             return;
@@ -361,7 +665,8 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
                 || std::strcmp(t, "constructor_declaration") == 0
                 || std::strcmp(t, "compact_constructor_declaration") == 0
                 || std::strcmp(t, "annotation_type_element_declaration") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "field_declaration") == 0
@@ -414,7 +719,7 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
         }
         if (std::strcmp(t, "function_declaration") == 0) {
             std::string name = name_from_node(direct_child_of_type(node, "simple_identifier"), ctx);
-            emit(ctx, name, "method", node, depth);
+            emit(ctx, name, "method", node, depth, extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "property_declaration") == 0) {
@@ -430,7 +735,7 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
             return;
         }
         if (std::strcmp(t, "secondary_constructor") == 0) {
-            emit(ctx, "constructor", "method", node, depth);
+            emit(ctx, "constructor", "method", node, depth, extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "type_alias") == 0) {
@@ -451,7 +756,7 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
         }
         if (std::strcmp(t, "function_definition") == 0) {
             std::string name = name_from_node(field(node, "name"), ctx);
-            emit(ctx, name, "method", node, depth);
+            emit(ctx, name, "method", node, depth, extract_params(node, lang, ctx));
             return;
         }
         if ((std::strcmp(t, "expression_statement") == 0
@@ -525,13 +830,15 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
         if (std::strcmp(t, "function_declaration") == 0
                 || std::strcmp(t, "generator_function_declaration") == 0
                 || std::strcmp(t, "function_signature") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "method_definition") == 0
                 || std::strcmp(t, "method_signature") == 0
                 || std::strcmp(t, "abstract_method_signature") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "field_definition") == 0
@@ -562,7 +869,8 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
                     }
                 }
             }
-            emit(ctx, name, method ? "method" : "field", node, depth);
+            emit(ctx, name, method ? "method" : "field", node, depth,
+                 method ? extract_params(node, lang, ctx) : std::string());
             return;
         }
         if (std::strcmp(t, "variable_declarator") == 0) {
@@ -572,7 +880,7 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
                         || is_type(value, "function_expression")
                         || is_type(value, "generator_function"))) {
                 std::string name = name_from_node(field(node, "name"), ctx);
-                emit(ctx, name, "method", node, depth);
+                emit(ctx, name, "method", node, depth, extract_params(node, lang, ctx));
             }
             return;
         }
@@ -603,16 +911,17 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
         if (std::strcmp(t, "method_declaration") == 0
                 || std::strcmp(t, "constructor_declaration") == 0
                 || std::strcmp(t, "destructor_declaration") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "operator_declaration") == 0) {
             std::string op = clean_name(raw_text(field(node, "operator"), ctx));
-            emit(ctx, "operator" + op, "method", node, depth);
+            emit(ctx, "operator" + op, "method", node, depth, extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "conversion_operator_declaration") == 0) {
-            emit(ctx, "operator", "method", node, depth);
+            emit(ctx, "operator", "method", node, depth, extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "property_declaration") == 0
@@ -667,11 +976,13 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
         }
         if (std::strcmp(t, "function_declaration") == 0
                 || std::strcmp(t, "method_declaration") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "method_elem") == 0 || std::strcmp(t, "method_spec") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "field_declaration") == 0) {
@@ -718,7 +1029,7 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
                 || std::strcmp(t, "function_signature_item") == 0) {
             std::string name = name_from_node(field(node, "name"), ctx);
             if (name.empty()) name = clean_name(raw_text(direct_child_of_type(node, "identifier"), ctx));
-            emit(ctx, name, "method", node, depth);
+            emit(ctx, name, "method", node, depth, extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "field_declaration") == 0
@@ -756,11 +1067,12 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
         }
         if (std::strcmp(t, "function_declaration") == 0
                 || std::strcmp(t, "protocol_function_declaration") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "init_declaration") == 0) {
-            emit(ctx, "init", "method", node, depth);
+            emit(ctx, "init", "method", node, depth, extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "deinit_declaration") == 0) {
@@ -810,7 +1122,8 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
         }
         if (std::strcmp(t, "method_declaration") == 0
                 || std::strcmp(t, "function_definition") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "property_declaration") == 0) {
@@ -862,7 +1175,8 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
             return;
         }
         if (std::strcmp(t, "method") == 0 || std::strcmp(t, "singleton_method") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "assignment") == 0 && insideTypeBody) {
@@ -878,7 +1192,8 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
     // Bash
     if (lang == LANG_BASH) {
         if (std::strcmp(t, "function_definition") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         return;
@@ -887,7 +1202,8 @@ static void visit(TSNode node, Context &ctx, int depth, bool insideTypeBody) {
     // Lua
     if (lang == LANG_LUA) {
         if (std::strcmp(t, "function_declaration") == 0) {
-            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth);
+            emit(ctx, name_from_node(field(node, "name"), ctx), "method", node, depth,
+                 extract_params(node, lang, ctx));
             return;
         }
         if (std::strcmp(t, "variable_declaration") == 0
@@ -1005,6 +1321,8 @@ static std::string parse_outline(const char *source, size_t length, int language
         out += std::to_string(symbol.line);
         out += ",\"depth\":";
         out += std::to_string(symbol.depth);
+        out += ",\"params\":";
+        append_json_string(out, symbol.params);
         out.push_back('}');
     }
     out.push_back(']');

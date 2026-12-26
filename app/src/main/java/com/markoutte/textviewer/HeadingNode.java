@@ -13,6 +13,9 @@ final class HeadingNode {
     int depth;
     int pdfPage;
     int sourceLine;
+    String sourceKind;
+    String sourceName;
+    String sourceParams;
     final List<HeadingNode> children = new ArrayList<>();
     boolean expanded;
     boolean current;

@@ -8,6 +8,9 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -145,7 +148,7 @@ final class MarkdownHeadingsController {
                     host.toast(R.string.source_no_symbols);
                     return;
                 }
-                List<HeadingNode> roots = HeadingTree.buildSource(entries, activity);
+                List<HeadingNode> roots = HeadingTree.buildSource(entries);
                 if (roots.isEmpty()) {
                     host.toast(R.string.source_no_symbols);
                     return;
@@ -238,6 +241,8 @@ final class MarkdownHeadingsController {
         int primaryColor = host.color(R.color.text_primary);
         int accentColor = host.color(R.color.accent);
         int secondaryColor = host.color(R.color.text_secondary);
+        int syntaxKeywordColor = host.color(R.color.syntax_keyword);
+        int syntaxFunctionColor = host.color(R.color.syntax_function);
         for (final HeadingNode node : nodes) {
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -292,9 +297,41 @@ final class MarkdownHeadingsController {
                         host.dp(28), host.dp(1)));
             }
 
+            boolean sourceNode = node.sourceLine > 0;
+            if (sourceNode) {
+                ImageView icon = new ImageView(activity);
+                icon.setImageResource(sourceIconRes(node.sourceKind));
+                icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
+                        host.dp(18), host.dp(18));
+                iconParams.leftMargin = host.dp(2);
+                iconParams.rightMargin = host.dp(6);
+                row.addView(icon, iconParams);
+            }
+
             TextView text = new TextView(activity);
-            text.setText(node.text);
-            text.setTextColor(node.current ? accentColor : primaryColor);
+            if (sourceNode) {
+                int elementColor = sourceKindColor(node.sourceKind, primaryColor,
+                        syntaxKeywordColor, syntaxFunctionColor);
+                SpannableStringBuilder label = new SpannableStringBuilder();
+                String name = node.sourceName == null ? node.text : node.sourceName;
+                label.append(name);
+                label.setSpan(new ForegroundColorSpan(elementColor), 0, label.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if ("method".equals(node.sourceKind)) {
+                    int start = label.length();
+                    label.append("(")
+                            .append(node.sourceParams == null ? "" : node.sourceParams)
+                            .append(")");
+                    label.setSpan(new ForegroundColorSpan(secondaryColor),
+                            start, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                text.setText(label);
+            } else {
+                text.setText(node.text);
+                text.setTextColor(node.current ? accentColor : primaryColor);
+            }
             text.setTextSize(TypedValue.COMPLEX_UNIT_SP,
                     node.level <= 1 ? 15f : 14f);
             if (node.current || node.level <= 1) {
@@ -312,4 +349,35 @@ final class MarkdownHeadingsController {
             if (!node.children.isEmpty()) addRows(dialog, list, node.children);
         }
     }
+    private static int sourceIconRes(String kind) {
+        if (kind == null) return R.drawable.ic_outline_class;
+        switch (kind) {
+            case "namespace":
+                return R.drawable.ic_outline_namespace;
+            case "method":
+                return R.drawable.ic_outline_method;
+            case "field":
+                return R.drawable.ic_outline_field;
+            case "impl":
+                return R.drawable.ic_outline_impl;
+            default:
+                return R.drawable.ic_outline_class;
+        }
+    }
+
+    private static int sourceKindColor(String kind, int primaryColor,
+                                       int keywordColor, int functionColor) {
+        if (kind == null) return primaryColor;
+        switch (kind) {
+            case "type":
+            case "namespace":
+            case "impl":
+                return keywordColor;
+            case "method":
+                return functionColor;
+            default:
+                return primaryColor;
+        }
+    }
+
 }

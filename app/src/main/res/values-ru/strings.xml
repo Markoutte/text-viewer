@@ -87,11 +87,6 @@
     <string name="markdown_headings">Главы</string>
     <string name="markdown_no_headings">В этом документе нет заголовков.</string>
     <string name="source_no_symbols">Символы не найдены.</string>
-    <string name="outline_kind_type">Тип</string>
-    <string name="outline_kind_namespace">Пространство имён</string>
-    <string name="outline_kind_method">Метод</string>
-    <string name="outline_kind_field">Поле</string>
-    <string name="outline_kind_impl">Реализация</string>
     <string name="search_hint">Поиск по тексту</string>
     <string name="search_previous">Предыдущее совпадение</string>
     <string name="search_next">Следующее совпадение</string>
