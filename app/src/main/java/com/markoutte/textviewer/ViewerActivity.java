@@ -80,7 +80,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     private static final String KEY_LINE_NUMBERS = "line_numbers";
     private static final String KEY_SYNTAX = "syntax_highlighting";
     private static final String KEY_OCR_LANGUAGE = "ocr_language";
-    private static final float EDITOR_LINE_SPACING_MULTIPLIER = 1.3f;
+    static final float EDITOR_LINE_SPACING_MULTIPLIER = 1.3f;
     // Images and hex dumps are embedded in the page as base64, so they are capped.
     static final int IMAGE_MAX_BYTES = 6 * 1024 * 1024;
     static final int FB2_MAX_BYTES = 16 * 1024 * 1024;
@@ -159,6 +159,8 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     MarkdownToolbarController markdownToolbarController;
     private MarkdownHeadingsController markdownHeadingsController;
     ExternalResourcesController externalResourcesController;
+    int baseEditorPaddingLeft;
+    int baseEditorPaddingRight;
     int baseEditorPaddingBottom;
     boolean saving;
     Runnable pendingSaveAsAction;
@@ -637,6 +639,8 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             ((MarkdownEditText) editor).setOnEnterListener(
                     markdownToolbarController::handleEditorEnter);
         }
+        baseEditorPaddingLeft = editor.getPaddingLeft();
+        baseEditorPaddingRight = editor.getPaddingRight();
         baseEditorPaddingBottom = editor.getPaddingBottom();
         markdownToolbarController.attach();
         View markdownToolbarView = findViewById(R.id.viewer_markdown_toolbar);
@@ -1360,16 +1364,14 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
 
     private FontSettingsStore createFontSettingsStore() {
         return new FontSettingsStore(this, new FontSettingsStore.Host() {
-            @Override public boolean isEditing() { return editing; }
             @Override public boolean isMarkdownDocument() { return kind == Kind.MARKDOWN; }
             @Override public String commentKey() { return currentCommentKey(); }
         });
     }
 
     private void showFontSettingsDialog() {
-        if (editing || !supportsFontSettingsKind()) return;
+        if (!supportsFontSettingsKind()) return;
         new FontSettingsDialog(this, fontSettings, new FontSettingsDialog.Host() {
-            @Override public boolean isEditing() { return editing; }
             @Override public boolean supportsKind() { return supportsFontSettingsKind(); }
             @Override public boolean isDestroyed() { return destroyed; }
             @Override public boolean isFinishing() { return ViewerActivity.this.isFinishing(); }
@@ -2198,7 +2200,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                     && (kind == Kind.IMAGE || kind == Kind.COMIC);
         }
         if (actionId == R.id.action_font_settings) {
-            return !editing && loaded != null && !loading
+            return loaded != null && !loading
                     && supportsFontSettingsKind();
         }
         if (actionId == R.id.action_external_resources) {

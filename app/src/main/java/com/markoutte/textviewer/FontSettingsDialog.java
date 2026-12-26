@@ -20,7 +20,6 @@ import android.widget.TextView;
 final class FontSettingsDialog {
 
     interface Host {
-        boolean isEditing();
         boolean supportsKind();
         boolean isDestroyed();
         boolean isFinishing();
@@ -43,7 +42,7 @@ final class FontSettingsDialog {
     }
 
     void show() {
-        if (host.isEditing() || !host.supportsKind()) return;
+        if (!host.supportsKind()) return;
         host.hideHeader();
         final Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);

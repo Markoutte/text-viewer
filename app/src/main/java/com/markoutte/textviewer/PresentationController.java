@@ -361,6 +361,10 @@ final class PresentationController {
         int header = activity.headerScrollController.headerFullHeight > 0 ? activity.headerScrollController.headerFullHeight
                 : (activity.headerView != null ? activity.headerView.getHeight() : 0);
         if (header <= 0) header = activity.dp(56);
+        int leftPadding = customMargin
+                ? customHorizontal : activity.baseContentPaddingLeft;
+        int rightPadding = customMargin
+                ? customHorizontal : activity.baseContentPaddingRight;
         if (activity.contentView != null) {
             if (customLineSpacing) {
                 activity.contentView.setLineSpacing(0f, multiplier);
@@ -368,10 +372,6 @@ final class PresentationController {
                 activity.contentView.setLineSpacing(activity.baseContentLineSpacingExtra,
                         activity.baseContentLineSpacingMultiplier);
             }
-            int leftPadding = customMargin
-                    ? customHorizontal : activity.baseContentPaddingLeft;
-            int rightPadding = customMargin
-                    ? customHorizontal : activity.baseContentPaddingRight;
             activity.contentView.setPadding(
                     leftPadding,
                     header + activity.baseContentPaddingTop,
@@ -382,6 +382,24 @@ final class PresentationController {
             }
         }
         if (activity.editor != null) {
+            int editorLeft = customMargin
+                    ? customHorizontal : activity.baseEditorPaddingLeft;
+            int editorRight = customMargin
+                    ? customHorizontal : activity.baseEditorPaddingRight;
+            if (activity.editorLayout != null) {
+                activity.editorLayout.setBasePaddingStart(editorLeft);
+            }
+            if (customLineSpacing) {
+                activity.editor.setLineSpacing(0f, multiplier);
+            } else {
+                activity.editor.setLineSpacing(0f,
+                        ViewerActivity.EDITOR_LINE_SPACING_MULTIPLIER);
+            }
+            if (activity.editor.getPaddingEnd() != editorRight) {
+                activity.editor.setPaddingRelative(activity.editor.getPaddingStart(),
+                        activity.editor.getPaddingTop(), editorRight,
+                        activity.editor.getPaddingBottom());
+            }
             applyEditorPadding();
         }
     }

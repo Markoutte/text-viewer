@@ -37,7 +37,6 @@ final class FontSettingsStore {
     static final String FONT_FAMILY_DEFAULT = "default";
 
     interface Host {
-        boolean isEditing();
         boolean isMarkdownDocument();
         String commentKey();
     }
@@ -119,47 +118,33 @@ final class FontSettingsStore {
     }
 
     void loadForCurrentMode() {
-        if (host.isEditing()) {
-            SharedPreferences prefs = context.getSharedPreferences(
-                    "viewer_settings", Context.MODE_PRIVATE);
-            fontSize = clampFontSizeValue(prefs.getInt(
-                    KEY_FONT_SIZE, DEFAULT_FONT_SIZE));
-            fontFamily = FONT_FAMILY_DEFAULT;
-            lineSpacingPercent = DEFAULT_LINE_SPACING;
-            pageMarginDp = DEFAULT_PAGE_MARGIN;
-        } else {
-            SharedPreferences prefs = context.getSharedPreferences(
-                    FONT_PREFS, Context.MODE_PRIVATE);
-            String prefix = host.isMarkdownDocument()
-                    ? MARKDOWN_FONT_PREFIX : documentFontKeyPrefix();
-            fontSize = clampFontSizeValue(
-                    prefs.getInt(prefix + DOC_FONT_SIZE, DEFAULT_FONT_SIZE));
-            fontFamily = normalizeFontFamily(defaultFontFamily(prefs, prefix));
-            lineSpacingPercent = clampLineSpacingValue(
-                    prefs.getInt(prefix + DOC_LINE_SPACING, DEFAULT_LINE_SPACING));
-            pageMarginDp = clampPageMarginValue(
-                    prefs.getInt(prefix + DOC_PAGE_MARGIN, DEFAULT_PAGE_MARGIN));
-        }
+        SharedPreferences prefs = context.getSharedPreferences(
+                FONT_PREFS, Context.MODE_PRIVATE);
+        String prefix = fontPrefix();
+        fontSize = clampFontSizeValue(
+                prefs.getInt(prefix + DOC_FONT_SIZE, DEFAULT_FONT_SIZE));
+        fontFamily = normalizeFontFamily(defaultFontFamily(prefs, prefix));
+        lineSpacingPercent = clampLineSpacingValue(
+                prefs.getInt(prefix + DOC_LINE_SPACING, DEFAULT_LINE_SPACING));
+        pageMarginDp = clampPageMarginValue(
+                prefs.getInt(prefix + DOC_PAGE_MARGIN, DEFAULT_PAGE_MARGIN));
     }
 
     void save() {
         int size = clampFontSizeValue(Math.round(fontSize));
-        if (host.isEditing()) {
-            context.getSharedPreferences("viewer_settings", Context.MODE_PRIVATE)
-                    .edit()
-                    .putInt(KEY_FONT_SIZE, size)
-                    .apply();
-        } else {
-            String prefix = host.isMarkdownDocument()
-                    ? MARKDOWN_FONT_PREFIX : documentFontKeyPrefix();
-            context.getSharedPreferences(FONT_PREFS, Context.MODE_PRIVATE)
-                    .edit()
-                    .putInt(prefix + DOC_FONT_SIZE, size)
-                    .putString(prefix + DOC_FONT_FAMILY, fontFamily)
-                    .putInt(prefix + DOC_LINE_SPACING, lineSpacingPercent)
-                    .putInt(prefix + DOC_PAGE_MARGIN, pageMarginDp)
-                    .apply();
-        }
+        String prefix = fontPrefix();
+        context.getSharedPreferences(FONT_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(prefix + DOC_FONT_SIZE, size)
+                .putString(prefix + DOC_FONT_FAMILY, fontFamily)
+                .putInt(prefix + DOC_LINE_SPACING, lineSpacingPercent)
+                .putInt(prefix + DOC_PAGE_MARGIN, pageMarginDp)
+                .apply();
+    }
+
+    private String fontPrefix() {
+        return host.isMarkdownDocument()
+                ? MARKDOWN_FONT_PREFIX : documentFontKeyPrefix();
     }
 
     private String documentFontKeyPrefix() {
