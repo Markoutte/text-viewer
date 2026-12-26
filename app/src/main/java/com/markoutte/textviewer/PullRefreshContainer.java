@@ -227,12 +227,13 @@ public final class PullRefreshContainer extends FrameLayout {
         }
         float boundary = indicatorBoundaryY();
         float hidden = boundary - indicatorRadius;
-        float progress = Math.min(1f, pullDistance / Math.max(1f, triggerDistance));
-        float visibleTarget = boundary + indicatorRadius + dp(12);
-        float extra = Math.min(dp(24), Math.max(0f, pullDistance - triggerDistance) * 0.25f);
-        indicatorY = hidden + (visibleTarget - hidden) * progress + extra;
-        indicatorAlpha = Math.min(1f, pullDistance / (touchSlop * 2f));
-        rotation = pullDistance / Math.max(1f, triggerDistance) * 180f;
+        float maxCenterOffset = (indicatorRadius + dp(12) + dp(24)) * 2f;
+        float maxY = boundary + maxCenterOffset;
+        float progress = Math.max(0f, Math.min(1f,
+                pullDistance / Math.max(1f, maxPullDistance)));
+        indicatorY = hidden + (maxY - hidden) * progress;
+        indicatorAlpha = Math.min(1f, progress * 2f);
+        rotation = progress * 360f;
     }
 
     private void beginRefreshing() {
@@ -370,14 +371,15 @@ public final class PullRefreshContainer extends FrameLayout {
     @Override
     protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
-        if (indicatorY <= 0f || indicatorAlpha <= 0f) return;
+        if (indicatorY <= 0f) return;
         int cx = getWidth() / 2;
         float cy = indicatorY;
-        int alpha = Math.max(0, Math.min(255, Math.round(indicatorAlpha * 255f)));
+        int iconAlpha = Math.max(0, Math.min(255,
+                Math.round(indicatorAlpha * 255f)));
         int save = canvas.save();
         canvas.clipRect(0f, indicatorBoundaryY(), getWidth(), getHeight());
-        circlePaint.setAlpha(alpha);
-        borderPaint.setAlpha(alpha);
+        circlePaint.setAlpha(255);
+        borderPaint.setAlpha(255);
         canvas.drawCircle(cx, cy, indicatorRadius, circlePaint);
         canvas.drawCircle(cx, cy, indicatorRadius, borderPaint);
         if (refreshIcon != null) {
@@ -387,7 +389,7 @@ public final class PullRefreshContainer extends FrameLayout {
                     cx + half, Math.round(cy) + half);
             int iconSave = canvas.save();
             canvas.rotate(rotation, cx, cy);
-            refreshIcon.setAlpha(alpha);
+            refreshIcon.setAlpha(iconAlpha);
             refreshIcon.draw(canvas);
             canvas.restoreToCount(iconSave);
         }
