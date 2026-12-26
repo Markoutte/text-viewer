@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:icon="@drawable/ic_note_add"
-        android:id="@+id/action_new_document"
-        android:showAsAction="never"
-        android:title="@string/new_document" />
+        android:icon="@drawable/ic_share"
+        android:id="@+id/action_share"
+        android:showAsAction="ifRoom"
+        android:title="@string/menu_share" />
     <item
         android:icon="@drawable/ic_search"
         android:id="@+id/action_find"
@@ -55,6 +55,16 @@
         android:showAsAction="never"
         android:title="@string/menu_storage_access" />
     <item
+        android:icon="@drawable/ic_notebook"
+        android:id="@+id/action_all_comments"
+        android:showAsAction="never"
+        android:title="@string/menu_footnotes" />
+    <item
+        android:icon="@drawable/ic_note_add"
+        android:id="@+id/action_new_document"
+        android:showAsAction="never"
+        android:title="@string/new_document" />
+    <item
         android:icon="@drawable/ic_save"
         android:id="@+id/action_save"
         android:showAsAction="never"
@@ -74,14 +84,4 @@
         android:id="@+id/action_location"
         android:showAsAction="never"
         android:title="@string/menu_open_location" />
-    <item
-        android:icon="@drawable/ic_notebook"
-        android:id="@+id/action_all_comments"
-        android:showAsAction="never"
-        android:title="@string/menu_footnotes" />
-    <item
-        android:icon="@drawable/ic_share"
-        android:id="@+id/action_share"
-        android:showAsAction="ifRoom"
-        android:title="@string/menu_share" />
 </menu>

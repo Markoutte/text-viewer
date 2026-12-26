@@ -155,7 +155,6 @@ final class HeaderScrollController {
         headerIconViews.clear();
         if (backButton != null) headerIconViews.add(backButton);
         if (activity.externalWarningButton != null) headerIconViews.add(activity.externalWarningButton);
-        if (activity.headingButton != null) headerIconViews.add(activity.headingButton);
         if (activity.overflowButton != null) headerIconViews.add(activity.overflowButton);
     }
 
@@ -278,6 +277,7 @@ final class HeaderScrollController {
         updateHeaderVisibleCssHeight();
         updateStatusBarVisibility();
         activity.updatePageControlForHeader();
+        activity.updateDocumentPillForHeader();
         activity.syncEditorHeaderInset(compensateEditorScroll);
     }
 

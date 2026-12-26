@@ -6,6 +6,7 @@
     <color name="surface">#FF1E1E20</color>
     <color name="text_primary">#FFE8E8EA</color>
     <color name="text_secondary">#FF8E8E93</color>
+    <color name="icon_inactive">#FFB0B0B5</color>
     <color name="divider">#FF2A2A2C</color>
     <color name="code_bg">#FF1E1E20</color>
     <color name="accent">#FF7AA7FF</color>

@@ -29,13 +29,41 @@
 
         <LinearLayout android:id="@+id/viewer_bubble" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="18dp" android:background="@drawable/bubble_background" android:elevation="6dp" android:gravity="center_vertical" android:orientation="horizontal" android:padding="4dp" android:visibility="gone">
 
-            <ImageButton android:id="@+id/viewer_undo" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/undo" android:padding="10dp" android:src="@drawable/ic_undo" android:tint="@color/text_primary" />
+            <com.markoutte.textviewer.MaxWidthHorizontalScrollView android:id="@+id/viewer_bubble_scroll" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fillViewport="false" android:overScrollMode="never" android:scrollbars="none">
 
-            <ImageButton android:id="@+id/viewer_redo" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/redo" android:padding="10dp" android:src="@drawable/ic_redo" android:tint="@color/text_primary" />
+                <LinearLayout android:id="@+id/viewer_bubble_actions" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
 
-            <ImageButton android:id="@+id/viewer_save" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/save" android:padding="10dp" android:src="@drawable/ic_save" android:tint="@color/accent" android:visibility="gone" />
+                    <ImageButton android:id="@+id/viewer_pill_wrap" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/menu_wrap" android:padding="10dp" android:src="@drawable/ic_wrap_text" android:tint="@color/accent" android:visibility="gone" />
 
-            <ImageButton android:id="@+id/viewer_reload" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/reload_changed" android:padding="10dp" android:src="@drawable/ic_reload" android:tint="@color/accent" android:visibility="gone" />
+                    <ImageButton android:id="@+id/viewer_pill_whitespace" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/menu_whitespace" android:padding="10dp" android:src="@drawable/ic_pilcrow" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_pill_line_numbers" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/menu_line_numbers" android:padding="10dp" android:src="@drawable/ic_format_numbered_list" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_pill_syntax" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/menu_syntax" android:padding="10dp" android:src="@drawable/ic_format_code" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_pill_font_settings" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/font_settings_title" android:padding="10dp" android:src="@drawable/ic_font_settings" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_headings" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/markdown_headings" android:padding="10dp" android:src="@drawable/ic_chapters" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_pill_all_comments" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/menu_footnotes" android:padding="10dp" android:src="@drawable/ic_notebook" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_pill_find" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/menu_find" android:padding="10dp" android:src="@drawable/ic_search" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_pill_ocr" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/menu_ocr" android:padding="10dp" android:src="@drawable/ic_transcribe" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_pill_external_resources" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/menu_external_resources" android:padding="10dp" android:src="@drawable/ic_external_warning" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_pill_storage_access" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/menu_storage_access" android:padding="10dp" android:src="@drawable/ic_folder" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_undo" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/undo" android:padding="10dp" android:src="@drawable/ic_undo" android:tint="@color/text_primary" />
+
+                    <ImageButton android:id="@+id/viewer_redo" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/redo" android:padding="10dp" android:src="@drawable/ic_redo" android:tint="@color/text_primary" />
+
+                    <ImageButton android:id="@+id/viewer_save" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/save" android:padding="10dp" android:src="@drawable/ic_save" android:tint="@color/accent" android:visibility="gone" />
+
+                    <ImageButton android:id="@+id/viewer_reload" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/reload_changed" android:padding="10dp" android:src="@drawable/ic_reload" android:tint="@color/accent" android:visibility="gone" />
+                </LinearLayout>
+            </com.markoutte.textviewer.MaxWidthHorizontalScrollView>
         </LinearLayout>
 
     </FrameLayout>
@@ -60,8 +88,6 @@
         </LinearLayout>
 
         <ImageButton android:id="@+id/viewer_external_warning" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/allow_external_resources" android:padding="10dp" android:src="@drawable/ic_external_warning" android:tint="@color/warning" android:visibility="gone" />
-
-        <ImageButton android:id="@+id/viewer_headings" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/markdown_headings" android:padding="10dp" android:src="@drawable/ic_chapters" android:tint="@color/text_secondary" android:visibility="gone" />
 
         <ImageButton android:id="@+id/viewer_more" android:layout_width="44dp" android:layout_height="44dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/more_options" android:padding="11dp" android:src="@drawable/ic_more_vert" android:tint="@color/text_secondary" />
     </LinearLayout>

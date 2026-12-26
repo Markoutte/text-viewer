@@ -127,8 +127,21 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     ImageButton headingButton;
     ImageButton externalWarningButton;
     private View bubbleContainer;
+    private MaxWidthHorizontalScrollView bubbleScroll;
+    private boolean documentPillWanted;
+    private float documentPillToolbarLift;
     private ImageButton undoButton;
     private ImageButton redoButton;
+    private ImageButton pillFindButton;
+    private ImageButton pillWrapButton;
+    private ImageButton pillWhitespaceButton;
+    private ImageButton pillLineNumbersButton;
+    private ImageButton pillSyntaxButton;
+    private ImageButton pillOcrButton;
+    private ImageButton pillFontSettingsButton;
+    private ImageButton pillExternalResourcesButton;
+    private ImageButton pillStorageAccessButton;
+    private ImageButton pillAllCommentsButton;
     private BubbleIconController bubbleIconController;
     ViewerSearchController searchController;
     CommentController commentController;
@@ -484,6 +497,27 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         externalWarningButton = findViewById(R.id.viewer_external_warning);
         externalWarningButton.setOnClickListener(v -> externalResourcesController.showDialog());
         bubbleContainer = findViewById(R.id.viewer_bubble);
+        bubbleScroll = findViewById(R.id.viewer_bubble_scroll);
+        pillFindButton = findViewById(R.id.viewer_pill_find);
+        pillWrapButton = findViewById(R.id.viewer_pill_wrap);
+        pillWhitespaceButton = findViewById(R.id.viewer_pill_whitespace);
+        pillLineNumbersButton = findViewById(R.id.viewer_pill_line_numbers);
+        pillSyntaxButton = findViewById(R.id.viewer_pill_syntax);
+        pillOcrButton = findViewById(R.id.viewer_pill_ocr);
+        pillFontSettingsButton = findViewById(R.id.viewer_pill_font_settings);
+        pillExternalResourcesButton = findViewById(R.id.viewer_pill_external_resources);
+        pillStorageAccessButton = findViewById(R.id.viewer_pill_storage_access);
+        pillAllCommentsButton = findViewById(R.id.viewer_pill_all_comments);
+        bindDocumentPillButton(pillFindButton, R.id.action_find);
+        bindDocumentPillButton(pillWrapButton, R.id.action_wrap);
+        bindDocumentPillButton(pillWhitespaceButton, R.id.action_whitespace);
+        bindDocumentPillButton(pillLineNumbersButton, R.id.action_line_numbers);
+        bindDocumentPillButton(pillSyntaxButton, R.id.action_syntax);
+        bindDocumentPillButton(pillOcrButton, R.id.action_ocr);
+        bindDocumentPillButton(pillFontSettingsButton, R.id.action_font_settings);
+        bindDocumentPillButton(pillExternalResourcesButton, R.id.action_external_resources);
+        bindDocumentPillButton(pillStorageAccessButton, R.id.action_storage_access);
+        bindDocumentPillButton(pillAllCommentsButton, R.id.action_all_comments);
         todoDocumentController = createTodoDocumentController();
         todoPillController = createTodoPillController();
         todoPillController.attach();
@@ -561,6 +595,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                             + "," + visibleFrame.right + "," + visibleFrame.bottom
                             + " statusVisible=" + statusVisible);
                     applyRootInsetsPadding(v);
+                    updateDocumentPillBounds();
                     updatePageControlOrientation();
                     todoPillController.onRootLayoutChanged();
                     if (kind == Kind.EPUB && webView != null) {
@@ -2094,6 +2129,117 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                 PillNotifications.LENGTH_SHORT).show();
     }
 
+    private boolean usesDocumentPill() {
+        if (isPageControlKind()) return false;
+        // The TODO preview has its own dedicated bottom pill.
+        return !(kind == Kind.TODO && isPreviewActive());
+    }
+
+    private void bindDocumentPillButton(ImageButton button, int actionId) {
+        if (button == null) return;
+        button.setOnClickListener(v -> {
+            handleMenuAction(actionId);
+            updateEditorControls();
+        });
+    }
+
+    private boolean viewerActionVisible(int actionId) {
+        boolean previewActive = isPreviewActive() || isHexEditing();
+        if (actionId == R.id.action_find) {
+            return loaded != null && !loading
+                    && ((kind != Kind.IMAGE) || isHexEditing());
+        }
+        if (actionId == R.id.action_wrap || actionId == R.id.action_whitespace
+                || actionId == R.id.action_line_numbers) {
+            return !previewActive;
+        }
+        if (actionId == R.id.action_syntax) {
+            return loaded != null && !loading && !loaded.isBinary()
+                    && language != SyntaxHighlighter.Language.PLAIN && !previewActive;
+        }
+        if (actionId == R.id.action_ocr) {
+            return loaded != null && !loading && isPreviewActive()
+                    && (kind == Kind.IMAGE || kind == Kind.COMIC);
+        }
+        if (actionId == R.id.action_font_settings) {
+            return !editing && loaded != null && !loading
+                    && supportsFontSettingsKind();
+        }
+        if (actionId == R.id.action_external_resources) {
+            return loaded != null && !loading && hasExternalReferences
+                    && (kind == Kind.MARKDOWN || kind == Kind.HTML)
+                    && isPreviewActive();
+        }
+        if (actionId == R.id.action_storage_access) {
+            return loaded != null && (!StorageAccess.hasAccess(this)
+                    || (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                    && !StorageAccess.hasWriteAccess(this)));
+        }
+        return actionId == R.id.action_all_comments;
+    }
+
+    private void updateDocumentPillAction(ImageButton button, int actionId,
+                                          boolean animate, boolean active) {
+        if (button == null) return;
+        boolean visible = usesDocumentPill() && viewerActionVisible(actionId);
+        boolean enabled = visible && loaded != null && !loading && !saving;
+        button.setColorFilter(color(active ? R.color.accent : R.color.icon_inactive));
+        bubbleIconController.update(button, visible, enabled,
+                enabled ? 1f : 0.35f, animate);
+    }
+
+    private void updateDocumentPillBounds() {
+        if (bubbleScroll == null) return;
+        int available = contentArea != null && contentArea.getWidth() > 0
+                ? contentArea.getWidth() : WindowSize.width(this);
+        bubbleScroll.setMaxWidth(Math.max(dp(120), available - dp(24)));
+    }
+
+    private float documentPillHeaderProgress() {
+        int full = headerScrollController != null
+                ? headerScrollController.headerFullHeight : 0;
+        if (full <= 0 && headerView != null) full = measureHeaderFullHeight();
+        if (full <= 0) full = dp(56);
+        int offset = headerScrollController != null
+                ? headerScrollController.headerCollapseOffset : 0;
+        return Math.max(0f, Math.min(1f, offset / (float) Math.max(1, full)));
+    }
+
+    private float documentPillTranslation(float progress) {
+        float height = bubbleContainer != null && bubbleContainer.getHeight() > 0
+                ? bubbleContainer.getHeight() : dp(52);
+        float lift = documentPillToolbarLift;
+        float hiddenDistance = height + dp(18) + dp(2) + Math.abs(lift);
+        return lift + hiddenDistance * progress;
+    }
+
+    void updateDocumentPillForHeader() {
+        if (bubbleContainer == null || destroyed) return;
+        if (PillNotifications.isPillOwnedByNotification(bubbleContainer)) return;
+        applyDocumentPillPosition();
+    }
+
+    private void applyDocumentPillPosition() {
+        if (bubbleContainer == null || destroyed) return;
+        if (PillNotifications.isPillOwnedByNotification(bubbleContainer)) return;
+        if (!documentPillWanted || PillNotifications.isNotificationVisible()) {
+            if (bubbleContainer.getVisibility() != View.GONE) {
+                bubbleContainer.animate().cancel();
+                bubbleContainer.setVisibility(View.GONE);
+            }
+            return;
+        }
+        float progress = documentPillHeaderProgress();
+        float translation = documentPillTranslation(progress);
+        bubbleContainer.setTranslationY(translation);
+        if (progress >= 0.999f) {
+            bubbleContainer.animate().cancel();
+            bubbleContainer.setVisibility(View.GONE);
+        } else if (bubbleContainer.getVisibility() != View.VISIBLE) {
+            bubbleContainer.setVisibility(View.VISIBLE);
+        }
+    }
+
     void updateEditorControls() {
         boolean dirty = isDirty();
         boolean canUndoNow = canUndo();
@@ -2104,50 +2250,82 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         if (showMarkdownToolbar != markdownToolbarController.isShown()) {
             markdownToolbarController.setVisible(showMarkdownToolbar);
             updateEditorToolbarInset();
-            if (bubbleContainer != null) {
-                bubbleContainer.setTranslationY(showMarkdownToolbar ? -dp(49) : 0f);
-            }
+            documentPillToolbarLift = showMarkdownToolbar ? -dp(49) : 0f;
             applyTextReadingMetrics();
         }
+        updateDocumentPillBounds();
+        boolean documentPill = usesDocumentPill();
         boolean wasBubbleVisible = bubbleContainer != null
                 && bubbleContainer.getVisibility() == View.VISIBLE;
         boolean bubbleOwned = PillNotifications.isPillOwnedByNotification(bubbleContainer);
-        boolean showBubble = loaded != null && !loading && !isPreviewActive()
-                && (dirty || canUndoNow || canRedoNow || showReload)
+        boolean showBubble = documentPill && loaded != null && !loading
                 && !bubbleOwned && !PillNotifications.isNotificationVisible();
+        documentPillWanted = showBubble;
+        float headerProgress = documentPillHeaderProgress();
+        boolean pillHiddenByHeader = headerProgress >= 0.999f;
         boolean animateBubbleIcons = wasBubbleVisible && showBubble && !destroyed
                 && bubbleContainer != null && bubbleContainer.isAttachedToWindow();
+        boolean revealingBubble = false;
         if (bubbleContainer != null && !bubbleOwned) {
             if (showBubble) {
-                PillNotifications.showActionPillSmoothly(bubbleContainer);
+                if (!wasBubbleVisible && !pillHiddenByHeader) {
+                    bubbleContainer.setTranslationY(documentPillTranslation(headerProgress));
+                    PillNotifications.showActionPillSmoothly(bubbleContainer);
+                    revealingBubble = true;
+                }
             } else {
                 bubbleContainer.animate().cancel();
                 bubbleContainer.setVisibility(View.GONE);
             }
         }
-        bubbleIconController.update(saveButton, dirty, !saving && !loading, 1f,
-                animateBubbleIcons);
-        bubbleIconController.update(reloadButton, showReload, showReload && !saving && !loading,
+        bubbleIconController.update(saveButton, documentPill && dirty,
+                !saving && !loading, 1f, animateBubbleIcons);
+        bubbleIconController.update(reloadButton, documentPill && showReload,
+                showReload && !saving && !loading,
                 showReload && !saving && !loading ? 1f : 0.35f, animateBubbleIcons);
-        bubbleIconController.update(undoButton, canUndoNow, canUndoNow && !saving && !loading,
+        bubbleIconController.update(undoButton, documentPill && canUndoNow,
+                canUndoNow && !saving && !loading,
                 canUndoNow ? 1f : 0.35f, animateBubbleIcons);
-        bubbleIconController.update(redoButton, canRedoNow, canRedoNow && !saving && !loading,
+        bubbleIconController.update(redoButton, documentPill && canRedoNow,
+                canRedoNow && !saving && !loading,
                 canRedoNow ? 1f : 0.35f, animateBubbleIcons);
+        updateDocumentPillAction(pillFindButton, R.id.action_find,
+                animateBubbleIcons, true);
+        updateDocumentPillAction(pillWrapButton, R.id.action_wrap,
+                animateBubbleIcons, wrap);
+        updateDocumentPillAction(pillWhitespaceButton, R.id.action_whitespace,
+                animateBubbleIcons, showWhitespace);
+        updateDocumentPillAction(pillLineNumbersButton, R.id.action_line_numbers,
+                animateBubbleIcons, showLineNumbers);
+        updateDocumentPillAction(pillSyntaxButton, R.id.action_syntax,
+                animateBubbleIcons, syntaxEnabled);
+        updateDocumentPillAction(pillOcrButton, R.id.action_ocr,
+                animateBubbleIcons, true);
+        updateDocumentPillAction(pillFontSettingsButton, R.id.action_font_settings,
+                animateBubbleIcons, true);
+        if (headingButton != null) {
+            boolean previewOutline = (kind == Kind.MARKDOWN || kind == Kind.FB2
+                    || kind == Kind.DOCX || kind == Kind.RTF) && isPreviewActive();
+            boolean showHeadings = documentPill && loaded != null && !loading
+                    && (previewOutline || isCodeDocument())
+                    && !imagePreviewController.isShowing();
+            headingButton.setColorFilter(color(R.color.accent));
+            bubbleIconController.update(headingButton, showHeadings,
+                    showHeadings && !saving, 1f, animateBubbleIcons);
+        }
+        updateDocumentPillAction(pillExternalResourcesButton,
+                R.id.action_external_resources, animateBubbleIcons, true);
+        updateDocumentPillAction(pillStorageAccessButton,
+                R.id.action_storage_access, animateBubbleIcons, true);
+        updateDocumentPillAction(pillAllCommentsButton,
+                R.id.action_all_comments, animateBubbleIcons, true);
+        if (!revealingBubble) applyDocumentPillPosition();
         editor.setEnabled(!loading);
         if (webView != null) {
             webView.setSelectionCommentsEnabled(canCommentInPreview());
             webView.setSelectionEditEnabled(canCommentInPreview() && !commentController.comments.isEmpty());
         }
         overflowButton.setEnabled(!loading);
-        if (headingButton != null) {
-            boolean previewOutline = (kind == Kind.MARKDOWN || kind == Kind.FB2
-                    || kind == Kind.DOCX || kind == Kind.RTF) && isPreviewActive();
-            boolean showHeadings = loaded != null && !loading
-                    && (previewOutline || isCodeDocument())
-                    && !imagePreviewController.isShowing();
-            headingButton.setVisibility(showHeadings ? View.VISIBLE : View.GONE);
-            headingButton.setEnabled(showHeadings && !saving);
-        }
         if (externalWarningButton != null) {
             boolean showWarning = hasExternalReferences && !allowExternalResources
                     && (kind == Kind.MARKDOWN || kind == Kind.HTML)
@@ -3176,31 +3354,36 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     }
 
     private void showViewerMenu(View anchor) {
-        boolean previewActive = isPreviewActive() || isHexEditing();
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.setGravity(Gravity.END);
         popup.setForceShowIcon(true);
         popup.getMenuInflater().inflate(R.menu.menu_viewer, popup.getMenu());
+        boolean showOtherActions = !usesDocumentPill();
         popup.getMenu().findItem(R.id.action_find)
-                .setVisible(loaded != null && !loading
-                        && ((kind != Kind.IMAGE) || isHexEditing()));
+                .setVisible(showOtherActions
+                        && viewerActionVisible(R.id.action_find));
         popup.getMenu().findItem(R.id.action_font_settings)
-                .setVisible(!editing && loaded != null && !loading
-                        && supportsFontSettingsKind());
+                .setVisible(showOtherActions
+                        && viewerActionVisible(R.id.action_font_settings));
         popup.getMenu().findItem(R.id.action_ocr)
-                .setVisible(loaded != null && !loading && isPreviewActive()
-                        && (kind == Kind.IMAGE || kind == Kind.COMIC))
+                .setVisible(showOtherActions
+                        && viewerActionVisible(R.id.action_ocr))
                 .setEnabled(loaded != null && !loading);
         popup.getMenu().findItem(R.id.action_wrap).setChecked(wrap);
-        popup.getMenu().findItem(R.id.action_wrap).setVisible(!previewActive);
+        popup.getMenu().findItem(R.id.action_wrap)
+                .setVisible(showOtherActions && viewerActionVisible(R.id.action_wrap));
         popup.getMenu().findItem(R.id.action_whitespace).setChecked(showWhitespace);
-        popup.getMenu().findItem(R.id.action_whitespace).setVisible(!previewActive);
+        popup.getMenu().findItem(R.id.action_whitespace)
+                .setVisible(showOtherActions
+                        && viewerActionVisible(R.id.action_whitespace));
         popup.getMenu().findItem(R.id.action_line_numbers).setChecked(showLineNumbers);
-        popup.getMenu().findItem(R.id.action_line_numbers).setVisible(!previewActive);
+        popup.getMenu().findItem(R.id.action_line_numbers)
+                .setVisible(showOtherActions
+                        && viewerActionVisible(R.id.action_line_numbers));
         popup.getMenu().findItem(R.id.action_syntax).setChecked(syntaxEnabled);
         popup.getMenu().findItem(R.id.action_syntax)
-                .setVisible(loaded != null && !loaded.isBinary()
-                        && language != SyntaxHighlighter.Language.PLAIN && !previewActive);
+                .setVisible(showOtherActions
+                        && viewerActionVisible(R.id.action_syntax));
         popup.getMenu().findItem(R.id.action_reload)
                 .setVisible(loaded != null && !loading
                         && (uri != null || openedLocalFile != null))
@@ -3208,9 +3391,8 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                 .setTitle(isDocumentChangeDetected()
                         ? R.string.menu_reload_changed : R.string.menu_reload);
         popup.getMenu().findItem(R.id.action_storage_access)
-                .setVisible(loaded != null && (!StorageAccess.hasAccess(this)
-                        || (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
-                        && !StorageAccess.hasWriteAccess(this))));
+                .setVisible(showOtherActions
+                        && viewerActionVisible(R.id.action_storage_access));
         boolean canSave = (savedEditorText != null || draftBytes != null) && !saving;
         popup.getMenu().findItem(R.id.action_save)
                 .setVisible(canSave)
@@ -3218,11 +3400,10 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         popup.getMenu().findItem(R.id.action_save_as)
                 .setVisible(canSave);
         popup.getMenu().findItem(R.id.action_external_resources)
-                .setVisible(loaded != null && !loading && hasExternalReferences
-                        && (kind == Kind.MARKDOWN || kind == Kind.HTML)
-                        && isPreviewActive());
+                .setVisible(showOtherActions
+                        && viewerActionVisible(R.id.action_external_resources));
         popup.getMenu().findItem(R.id.action_all_comments)
-                .setVisible(true)
+                .setVisible(showOtherActions)
                 .setEnabled(!loading);
         popup.getMenu().findItem(R.id.action_location)
                 .setVisible(loaded != null && !loading
@@ -3550,6 +3731,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         resetHeader();
+        updateDocumentPillBounds();
         updatePageControlOrientation();
         if (screenRoot != null) screenRoot.requestApplyInsets();
         if (kind == Kind.EPUB && webView != null) {
@@ -3562,6 +3744,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                                          Configuration newConfig) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig);
         resetHeader();
+        updateDocumentPillBounds();
         updatePageControlOrientation();
         if (screenRoot != null) screenRoot.requestApplyInsets();
         if (kind == Kind.EPUB && webView != null) {
