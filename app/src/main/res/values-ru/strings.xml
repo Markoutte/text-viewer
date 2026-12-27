@@ -258,6 +258,17 @@
     <string name="translation_note_target_hint">Введите перевод</string>
     <string name="translation_note_swap">Поменять языки</string>
     <string name="translation_note_auto_translate">Перевести автоматически</string>
+    <string name="translation_note_evaluate">Оценить перевод</string>
+    <string name="translation_note_target_empty">Сначала введите перевод</string>
+    <string name="translation_check_model_title">Локальная модель Qwen</string>
+    <string name="translation_check_model_message">Для оценки перевода скачайте Qwen3.5-0.8B (~508 МБ). Модель работает полностью на устройстве.</string>
+    <string name="translation_check_failed">Не удалось оценить перевод</string>
+    <string name="translation_check_ok">Правки не требуются</string>
+    <string name="translation_suggestion_title">Предлагаемая правка</string>
+    <string name="translation_suggestion_default_reason">Здесь перевод можно улучшить.</string>
+    <string name="translation_suggestion_reference_reason">Перевод расходится по смыслу с исходным текстом.</string>
+    <string name="translation_suggestion_apply">Применить</string>
+    <string name="translation_suggestion_discard">Отклонить</string>
     <string name="translation_note_select_language">Выберите язык</string>
     <string name="translation_note_source_empty">Сначала введите исходный текст</string>
     <string name="notes_folder_name_hint">Название папки</string>

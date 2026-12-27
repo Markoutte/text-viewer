@@ -57,27 +57,31 @@ final class QwenModel {
         return downloading ? percent : -1;
     }
 
-    static String summarize(Context context, String prompt, int maxTokens) {
+    static String generate(Context context, String prompt, int maxTokens) {
         if (context == null || prompt == null || !isInstalled(context)) return null;
         File model = modelFile(context);
         synchronized (QwenModel.class) {
             long ptr = QwenBridge.nativeInit(model.getAbsolutePath());
             if (ptr == 0L) {
-                AppLog.log("RSS", "qwen init failed path=" + model);
+                AppLog.log("QWEN", "qwen init failed path=" + model);
                 return null;
             }
             try {
                 QwenBridge.nativeSetCancelled(false);
                 String result = QwenBridge.nativeGenerate(ptr, prompt, maxTokens, 4);
-                AppLog.log("RSS", "qwen generated chars=" + (result == null ? 0 : result.length()));
+                AppLog.log("QWEN", "qwen generated chars=" + (result == null ? 0 : result.length()));
                 return result;
             } catch (Throwable failure) {
-                AppLog.log("RSS", "qwen generate failed: " + failure);
+                AppLog.log("QWEN", "qwen generate failed: " + failure);
                 return null;
             } finally {
                 QwenBridge.nativeFree(ptr);
             }
         }
+    }
+
+    static String summarize(Context context, String prompt, int maxTokens) {
+        return generate(context, prompt, maxTokens);
     }
 
     static void cancelGeneration() {

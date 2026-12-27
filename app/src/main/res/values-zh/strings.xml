@@ -258,6 +258,17 @@
     <string name="translation_note_target_hint">输入译文</string>
     <string name="translation_note_swap">交换语言</string>
     <string name="translation_note_auto_translate">自动翻译</string>
+    <string name="translation_note_evaluate">评估译文</string>
+    <string name="translation_note_target_empty">请先输入译文</string>
+    <string name="translation_check_model_title">本地 Qwen 模型</string>
+    <string name="translation_check_model_message">要评估译文，请下载 Qwen3.5-0.8B（约 508 MB）。模型完全在设备上运行。</string>
+    <string name="translation_check_failed">无法评估译文</string>
+    <string name="translation_check_ok">无需修改</string>
+    <string name="translation_suggestion_title">建议修改</string>
+    <string name="translation_suggestion_default_reason">此处译文可以改进。</string>
+    <string name="translation_suggestion_reference_reason">译文意思与原文不符。</string>
+    <string name="translation_suggestion_apply">应用</string>
+    <string name="translation_suggestion_discard">忽略</string>
     <string name="translation_note_select_language">选择语言</string>
     <string name="translation_note_source_empty">请先输入原文</string>
     <string name="notes_folder_name_hint">文件夹名称</string>

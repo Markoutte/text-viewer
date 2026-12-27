@@ -258,6 +258,17 @@
     <string name="translation_note_target_hint">Enter translation</string>
     <string name="translation_note_swap">Swap languages</string>
     <string name="translation_note_auto_translate">Translate automatically</string>
+    <string name="translation_note_evaluate">Evaluate translation</string>
+    <string name="translation_note_target_empty">Enter a translation first</string>
+    <string name="translation_check_model_title">Local Qwen model</string>
+    <string name="translation_check_model_message">To evaluate the translation, download Qwen3.5-0.8B (~508 MB). The model runs fully on the device.</string>
+    <string name="translation_check_failed">Could not evaluate the translation</string>
+    <string name="translation_check_ok">No edits suggested</string>
+    <string name="translation_suggestion_title">Suggested edit</string>
+    <string name="translation_suggestion_default_reason">The translation can be improved here.</string>
+    <string name="translation_suggestion_reference_reason">The translation differs in meaning from the source text.</string>
+    <string name="translation_suggestion_apply">Apply</string>
+    <string name="translation_suggestion_discard">Discard</string>
     <string name="translation_note_select_language">Choose language</string>
     <string name="translation_note_source_empty">Enter source text first</string>
     <string name="notes_folder_name_hint">Folder name</string>
