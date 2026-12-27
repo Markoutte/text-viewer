@@ -795,6 +795,7 @@ final class CommentStore {
                 long entryId = Long.parseLong(documentKey.substring("rss:".length()));
                 Intent rssIntent = new Intent(activity, RssEntryActivity.class);
                 rssIntent.putExtra(RssEntryActivity.EXTRA_ENTRY_ID, entryId);
+                rssIntent.putExtra(RssEntryActivity.EXTRA_COMMENT_ID, commentId);
                 activity.startActivity(rssIntent);
                 AppLog.log("COMMENTS", "launch rss entry=" + entryId + " id=" + commentId);
                 return;

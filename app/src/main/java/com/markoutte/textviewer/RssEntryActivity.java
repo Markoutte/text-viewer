@@ -53,6 +53,7 @@ import java.util.List;
 public class RssEntryActivity extends Activity implements CommentEditorHost {
     static final String EXTRA_ENTRY_ID = "com.markoutte.textviewer.extra.RSS_ENTRY_ID";
     static final String EXTRA_CATEGORY = "com.markoutte.textviewer.extra.RSS_ENTRY_CATEGORY";
+    static final String EXTRA_COMMENT_ID = "com.markoutte.textviewer.extra.COMMENT_ID";
     static final String CATEGORY_FAVORITES = "favorites";
     static final String CATEGORY_NEW = "new";
     static final String CATEGORY_READ = "read";
@@ -115,6 +116,7 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
     private PendingCommentEditor pendingCommentEditorRestore;
     private SyntaxHighlighter.Palette rssPalette;
     private ReloadPosition pendingRssRestore;
+    private long pendingRssCommentId = -1;
     private int rssRestoreGeneration;
     private boolean rssPreviewReady;
     private boolean rssCommentsScriptReady;
@@ -131,6 +133,8 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
         setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
         entryId = getIntent() == null ? -1 : getIntent().getLongExtra(EXTRA_ENTRY_ID, -1);
+        pendingRssCommentId = getIntent() == null ? -1
+                : getIntent().getLongExtra(EXTRA_COMMENT_ID, -1);
         if (entryId <= 0) {
             finish();
             return;
@@ -228,7 +232,8 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                 ? requestedCategory : inferCategory(entry);
         AppLog.log("RSS", "entry screen open id=" + entryId
                 + " title=" + entry.title + " link=" + entry.link
-                + " read=" + entry.read + " category=" + entryCategory);
+                + " read=" + entry.read + " category=" + entryCategory
+                + " commentId=" + pendingRssCommentId);
         RssStore.markEntryOpened(this, entry.id);
         updateMarkReadButton();
         updateFavoriteButton();
@@ -325,6 +330,7 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (view != webView) return;
+                if (pendingRssCommentId > 0) pendingRssRestore = null;
                 applyRssFontSettingsToWeb();
                 rssPreviewReady = true;
                 refreshRssPreviewComments();
@@ -614,6 +620,14 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
         String quoted = JSONObject.quote(json);
         String apply = "window.__appApplyComments && window.__appApplyComments("
                 + quoted + ");";
+        if (pendingRssCommentId > 0) {
+            long commentId = pendingRssCommentId;
+            pendingRssCommentId = -1;
+            apply += "window.__appOpenComment && window.__appOpenComment("
+                    + commentId + ");";
+            AppLog.log("RSS", "footnote open web id=" + commentId
+                    + " entry=" + entryId);
+        }
         try {
             if (!rssCommentsScriptReady) {
                 String script = loadRssCommentsScript();
@@ -1150,6 +1164,7 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
     }
 
     private void applyPendingRssRestoreIfNeeded() {
+        if (pendingRssCommentId > 0) return;
         ReloadPosition saved = pendingRssRestore;
         if (saved == null || saved.fallback == null || destroyed) return;
         if (webView != null && webView.getVisibility() == View.VISIBLE) {
@@ -1543,7 +1558,62 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                 ? getString(R.string.rss_no_text) : text.trim());
         applyFallbackFontSettings();
         applyFallbackRssComments();
-        applyPendingRssRestoreIfNeeded();
+        if (pendingRssCommentId > 0) {
+            pendingRssRestore = null;
+            openPendingRssCommentFallback();
+        } else {
+            applyPendingRssRestoreIfNeeded();
+        }
+    }
+
+    private void openPendingRssCommentFallback() {
+        final long id = pendingRssCommentId;
+        if (id <= 0 || textView == null || contentScroll == null) return;
+        final DocumentComment target = findRssComment(id);
+        if (target == null) {
+            AppLog.log("RSS", "footnote open text missing id=" + id);
+            return;
+        }
+        CharSequence content = textView.getText();
+        String plain = content == null ? "" : content.toString();
+        int start = ReloadPositionCodec.findSelectionStartOffset(plain, target.quote,
+                target.occurrence, target.anchorRatio);
+        if (start < 0) start = Math.max(0, Math.min(target.start, plain.length()));
+        final int offset = start;
+        AppLog.log("RSS", "footnote open text id=" + id + " offset=" + offset
+                + " quoteLen=" + (target.quote == null ? 0 : target.quote.length()));
+        final int[] attempts = {0};
+        final Runnable[] apply = new Runnable[1];
+        apply[0] = () -> {
+            if (destroyed || contentScroll == null
+                    || contentScroll.getVisibility() != View.VISIBLE) return;
+            Layout layout = textView.getLayout();
+            if (layout == null && attempts[0]++ < 25) {
+                textView.postDelayed(apply[0], 40L);
+                return;
+            }
+            if (layout == null) return;
+            int safeOffset = Math.max(0, Math.min(offset,
+                    Math.max(0, textView.length() - 1)));
+            int line = layout.getLineForOffset(safeOffset);
+            int textTop = (textContainer != null ? textContainer.getTop() : 0)
+                    + textView.getTop();
+            int lineTop = textTop + layout.getLineTop(line);
+            int lineBottom = textTop + layout.getLineBottom(line);
+            int viewport = contentScroll.getHeight();
+            int targetY = lineTop - Math.max(dp(64),
+                    (viewport - (lineBottom - lineTop)) / 2);
+            int maxY = textContainer == null ? Integer.MAX_VALUE
+                    : Math.max(0, textContainer.getHeight() - viewport);
+            targetY = Math.max(0, Math.min(maxY, targetY));
+            contentScroll.scrollTo(0, targetY);
+            AppLog.log("RSS", "footnote scroll text id=" + id
+                    + " line=" + line + " y=" + targetY);
+        };
+        contentScroll.post(apply[0]);
+        contentScroll.postDelayed(apply[0], 150L);
+        contentScroll.postDelayed(apply[0], 400L);
+        contentScroll.postDelayed(apply[0], 800L);
     }
 
     private String injectMathSupport(String html) {
