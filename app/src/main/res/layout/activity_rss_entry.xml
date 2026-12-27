@@ -9,35 +9,6 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <LinearLayout
-            android:id="@+id/rss_entry_summary_box"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_marginTop="8dp"
-            android:layout_marginEnd="12dp"
-            android:background="@drawable/dialog_input_background"
-            android:orientation="vertical"
-            android:padding="12dp"
-            android:visibility="gone">
-
-            <com.markoutte.textviewer.ShimmerTextView
-                android:id="@+id/rss_entry_summary_shimmer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/rss_summary_processing"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/rss_entry_summary_text"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:lineSpacingExtra="2dp"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:visibility="gone" />
-        </LinearLayout>
-
         <com.markoutte.textviewer.PullRefreshContainer
             android:id="@+id/rss_entry_content_frame"
             android:layout_width="match_parent"
@@ -78,6 +49,33 @@
                         android:layout_marginTop="6dp"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:id="@+id/rss_entry_summary_box"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/dialog_input_background"
+                        android:orientation="vertical"
+                        android:padding="12dp"
+                        android:visibility="gone">
+
+                        <com.markoutte.textviewer.ShimmerTextView
+                            android:id="@+id/rss_entry_summary_shimmer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/rss_summary_processing"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/rss_entry_summary_text"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:lineSpacingExtra="2dp"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/rss_entry_text"

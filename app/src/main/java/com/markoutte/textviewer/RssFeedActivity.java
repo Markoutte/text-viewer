@@ -800,7 +800,6 @@ public class RssFeedActivity extends Activity {
                 + " moved=" + movingIds.size()
                 + " newRows=" + (newList == null ? -1 : newList.getChildCount())
                 + " readRows=" + (readList == null ? -1 : readList.getChildCount()));
-        PillNotifications.makeText(this, R.string.rss_marked_read, PillNotifications.LENGTH_SHORT).show();
     }
 
     @Override

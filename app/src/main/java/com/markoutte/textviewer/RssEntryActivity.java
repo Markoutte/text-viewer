@@ -48,6 +48,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /** Reader screen for one RSS entry with on-demand article extraction. */
 public class RssEntryActivity extends Activity implements CommentEditorHost {
@@ -333,6 +334,7 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                 if (pendingRssCommentId > 0) pendingRssRestore = null;
                 applyRssFontSettingsToWeb();
                 rssPreviewReady = true;
+                syncWebSummary();
                 refreshRssPreviewComments();
                 applyPendingRssRestoreIfNeeded();
             }
@@ -1094,7 +1096,6 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
     private void updateContentHeaderInsets() {
         int top = headerHeightPx();
         setTopMargin(loadingLabel, top + dp(8));
-        setTopMargin(summaryBox, top + dp(8));
         if (textContainer != null) {
             int horizontal = pageMarginDp > 0 ? dp(pageMarginDp) : dp(16);
             textContainer.setPadding(horizontal, top + dp(14), horizontal, dp(96));
@@ -1619,7 +1620,9 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
     private String injectMathSupport(String html) {
         String fontStyle = "<style id=\"rss-reading-style\">"
                 + buildReadingFontCss() + "</style>";
-        String style = fontStyle
+        String summaryStyle = "<style id=\"rss-summary-style\">"
+                + buildRssSummaryCss() + "</style>";
+        String style = fontStyle + summaryStyle
                 + "<link rel=\"stylesheet\" href=\"file:///android_asset/katex/katex.min.css\">";
         String imageScript = "<script>(function(){"
                 + "function findImg(node){while(node&&node.nodeType===1){"
@@ -1677,7 +1680,6 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
         entry.readAt = System.currentTimeMillis();
         updateMarkReadButton();
         AppLog.log("RSS", "entry marked read id=" + entryId);
-        PillNotifications.makeText(this, R.string.rss_marked_read, PillNotifications.LENGTH_SHORT).show();
         if (!navigateEntry(1)) {
             AppLog.log("RSS", "entry marked read no next id=" + entryId);
             finish();
@@ -1844,11 +1846,13 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
         summaryShimmer.setVisibility(android.view.View.VISIBLE);
         summaryText.setVisibility(android.view.View.GONE);
         summaryShimmer.setText(getString(R.string.rss_qwen_downloading, 0));
+        syncWebSummary();
         QwenModel.startDownload(this, new QwenModel.Listener() {
             @Override
             public void onProgress(int percent) {
                 if (isFinishing() || isDestroyed()) return;
                 summaryShimmer.setText(getString(R.string.rss_qwen_downloading, percent));
+                syncWebSummary();
             }
 
             @Override
@@ -1860,6 +1864,7 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                     startArticleSummary();
                 } else {
                     summaryBox.setVisibility(android.view.View.GONE);
+                    syncWebSummary();
                     PillNotifications.makeText(RssEntryActivity.this, R.string.rss_qwen_download_failed,
                             PillNotifications.LENGTH_LONG).show();
                 }
@@ -1879,6 +1884,7 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
         summaryShimmer.setText(R.string.rss_summary_processing);
         summaryShimmer.setVisibility(android.view.View.VISIBLE);
         summaryText.setVisibility(android.view.View.GONE);
+        syncWebSummary();
         summaryButton.setEnabled(false);
         summaryButton.setAlpha(0.4f);
         final long id = entry.id;
@@ -1901,9 +1907,11 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                     summaryText.setText(SimpleMarkdown.format(summary.trim()));
                     summaryText.setVisibility(android.view.View.VISIBLE);
                     summaryBox.setVisibility(android.view.View.VISIBLE);
+                    syncWebSummary();
                     AppLog.log("RSS", "entry summary shown id=" + id);
                 } else {
                     summaryBox.setVisibility(android.view.View.GONE);
+                    syncWebSummary();
                     PillNotifications.makeText(RssEntryActivity.this,
                             R.string.rss_entry_summary_failed, PillNotifications.LENGTH_SHORT).show();
                 }
@@ -1974,8 +1982,6 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                     showEntryContent();
                     setFullLoadingUi(false);
                     contentFrame.setRefreshing(false);
-                    PillNotifications.makeText(this, R.string.rss_text_loaded,
-                            PillNotifications.LENGTH_SHORT).show();
                 } else {
                     String message = getString(R.string.rss_load_text_failed);
                     if (failure != null && !failure.trim().isEmpty()) {
@@ -2048,6 +2054,66 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                         + "\"Roboto Mono\", monospace";
             default:
                 return null;
+        }
+    }
+
+    private String cssColor(int resourceId) {
+        return String.format(Locale.US, "#%06X", color(resourceId) & 0xFFFFFF);
+    }
+
+    private String buildRssSummaryCss() {
+        return "#rss-summary-box{display:none;margin:0 0 14px 0;padding:12px;"
+                + "border-radius:12px;background:" + cssColor(R.color.code_bg)
+                + ";border:1px solid " + cssColor(R.color.divider)
+                + ";color:" + cssColor(R.color.text_primary)
+                + ";font-size:14px;line-height:1.4;white-space:pre-wrap;}"
+                + "#rss-summary-shimmer{color:" + cssColor(R.color.text_secondary) + ";}"
+                + "#rss-summary-text{color:" + cssColor(R.color.text_primary)
+                + ";white-space:pre-wrap;}";
+    }
+
+    private void syncWebSummary() {
+        if (destroyed || webView == null || webView.getVisibility() != View.VISIBLE
+                || !rssPreviewReady || summaryBox == null) {
+            return;
+        }
+        boolean visible = summaryBox.getVisibility() == View.VISIBLE;
+        boolean shimmer = false;
+        String text = "";
+        if (visible && summaryShimmer != null
+                && summaryShimmer.getVisibility() == View.VISIBLE) {
+            shimmer = true;
+            CharSequence value = summaryShimmer.getText();
+            text = value == null ? "" : value.toString();
+        } else if (visible && summaryText != null
+                && summaryText.getVisibility() == View.VISIBLE) {
+            CharSequence value = summaryText.getText();
+            text = value == null ? "" : value.toString();
+        } else {
+            visible = false;
+        }
+        String script = "(function(){var b=document.body;if(!b)return;"
+                + "var box=document.getElementById('rss-summary-box');"
+                + "if(!box){box=document.createElement('div');box.id='rss-summary-box';"
+                + "var article=b.querySelector('article');"
+                + "if(article&&article.parentNode===b)b.insertBefore(box,article);"
+                + "else b.insertBefore(box,b.firstChild);"
+                + "var sh=document.createElement('div');sh.id='rss-summary-shimmer';"
+                + "box.appendChild(sh);"
+                + "var tx=document.createElement('div');tx.id='rss-summary-text';"
+                + "box.appendChild(tx);}"
+                + "box.style.display=" + (visible ? "'block'" : "'none'") + ";"
+                + "var sh=document.getElementById('rss-summary-shimmer');"
+                + "var tx=document.getElementById('rss-summary-text');"
+                + "if(sh){sh.style.display=" + (visible && shimmer ? "'block'" : "'none'")
+                + ";sh.textContent=" + JSONObject.quote(shimmer ? text : "") + ";}"
+                + "if(tx){tx.style.display=" + (visible && !shimmer ? "'block'" : "'none'")
+                + ";tx.textContent=" + JSONObject.quote(!shimmer && visible ? text : "") + ";}"
+                + "})()";
+        try {
+            webView.evaluateJavascript(script, null);
+        } catch (Exception ignored) {
+            // The page may already be gone.
         }
     }
 
