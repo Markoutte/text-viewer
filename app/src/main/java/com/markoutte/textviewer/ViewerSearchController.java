@@ -59,6 +59,7 @@ final class ViewerSearchController {
     private final Host host;
     private View searchBar;
     private View searchPill;
+    private View searchPillRow;
     private View searchPillScroll;
     private EditText searchInput;
     private TextView searchCount;
@@ -92,6 +93,7 @@ final class ViewerSearchController {
 
     void attach() {
         searchPill = activity.findViewById(R.id.viewer_bubble);
+        searchPillRow = activity.findViewById(R.id.viewer_bubble_row);
         searchPillScroll = activity.findViewById(R.id.viewer_bubble_scroll);
         searchInput = activity.findViewById(R.id.viewer_search_input);
         searchBar = searchInput;
@@ -526,6 +528,17 @@ final class ViewerSearchController {
             }
             int pad = host.dp(6);
             searchPill.setPadding(pad, pad, pad, pad);
+        }
+        if (searchPillRow != null) {
+            ViewGroup.LayoutParams rowRaw = searchPillRow.getLayoutParams();
+            if (rowRaw != null) {
+                int desired = active ? ViewGroup.LayoutParams.MATCH_PARENT
+                        : ViewGroup.LayoutParams.WRAP_CONTENT;
+                if (rowRaw.width != desired) {
+                    rowRaw.width = desired;
+                    searchPillRow.setLayoutParams(rowRaw);
+                }
+            }
         }
         if (searchInput != null) {
             ViewGroup.LayoutParams raw = searchInput.getLayoutParams();
