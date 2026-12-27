@@ -207,8 +207,7 @@
                 android:contentDescription="@string/notes_new_translation"
                 android:padding="12dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_translation_switch"
-                android:tint="@color/accent" />
+                android:src="@drawable/ic_translate_note" />
 
             <EditText
                 android:id="@+id/notes_search_input"
