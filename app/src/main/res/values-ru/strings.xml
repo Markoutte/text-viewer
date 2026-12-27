@@ -497,7 +497,7 @@
     <string name="translation_dialog_title">Локальный перевод</string>
     <string name="translation_original_label">Оригинал</string>
     <string name="translation_result_label">Перевод</string>
-    <string name="translation_in_progress">Перевод…</string>
+    <string name="translation_in_progress">Перевод «%1$s»</string>
     <string name="translation_failed">Не удалось перевести текст</string>
     <string name="translation_close">Закрыть</string>
     <string name="translation_replace">Заменить текст</string>

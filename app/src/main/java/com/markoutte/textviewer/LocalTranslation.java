@@ -112,7 +112,8 @@ final class LocalTranslation {
         contentView.setLineSpacing(0f, 1.2f);
         contentView.setGravity(Gravity.START | Gravity.TOP);
         contentView.setTextIsSelectable(true);
-        contentView.setText(R.string.translation_in_progress);
+        contentView.setText(progressContent(activity, original));
+        contentView.setTextColor(activity.getColor(R.color.text_secondary));
         textRow.addView(contentView, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -168,7 +169,7 @@ final class LocalTranslation {
                 contentView.setText(R.string.translation_failed);
                 contentView.setTextColor(activity.getColor(R.color.danger));
             } else {
-                contentView.setText(R.string.translation_in_progress);
+                contentView.setText(progressContent(activity, original));
                 contentView.setTextColor(activity.getColor(R.color.text_secondary));
             }
         };
@@ -245,6 +246,10 @@ final class LocalTranslation {
                 }
             });
         });
+    }
+
+    private static String progressContent(Activity activity, String original) {
+        return activity.getString(R.string.translation_in_progress, original);
     }
 
     private static TextView makeFooterButton(Activity activity, int textRes, int colorRes) {

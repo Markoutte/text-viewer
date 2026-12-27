@@ -497,7 +497,7 @@
     <string name="translation_dialog_title">Local translation</string>
     <string name="translation_original_label">Original</string>
     <string name="translation_result_label">Translation</string>
-    <string name="translation_in_progress">Translating…</string>
+    <string name="translation_in_progress">Translating “%1$s”</string>
     <string name="translation_failed">Could not translate text</string>
     <string name="translation_close">Close</string>
     <string name="translation_replace">Replace text</string>
