@@ -283,8 +283,6 @@ final class SourceSymbolController {
         final File currentFile = host.currentDocumentFile();
         final File relatedDir = host.relatedLocalDir();
         AppExecutors.io().execute(() -> {
-            Definition definition = resolveDefinition(source, languageId, symbol,
-                    clickLine, role, currentFile, relatedDir);
             List<int[]> occurrences = findOccurrences(source, symbol);
             if (view != null) {
                 view.post(() -> {
@@ -294,12 +292,29 @@ final class SourceSymbolController {
                     }
                     String current = host.codeText();
                     if (current == null || !current.equals(source)) return;
-                    if (definition == null) {
+                    if (occurrences.isEmpty()) {
                         clearHighlightInternal(false);
-                        host.toast(R.string.symbol_definition_not_found);
                         return;
                     }
-                    applyHighlight(occurrences, symbol, definition);
+                    // Local variables are not part of the outline, but their
+                    // usages can still be highlighted in the current file.
+                    applyHighlight(occurrences, symbol, null);
+                });
+            }
+            Definition definition = resolveDefinition(source, languageId, symbol,
+                    clickLine, role, currentFile, relatedDir);
+            if (definition != null && view != null) {
+                view.post(() -> {
+                    if (token != resolveToken || host.isDestroyed()
+                            || !host.isCodeDocument()) {
+                        return;
+                    }
+                    String current = host.codeText();
+                    if (current == null || !current.equals(source)) return;
+                    if (!active || !symbol.equals(symbolName)) return;
+                    targetCurrentFile = definition.currentFile;
+                    targetLine = definition.line;
+                    targetFile = definition.file;
                 });
             }
         });
@@ -340,9 +355,15 @@ final class SourceSymbolController {
         spanTarget = spannable;
         active = !ranges.isEmpty();
         symbolName = symbol;
-        targetCurrentFile = definition.currentFile;
-        targetLine = definition.line;
-        targetFile = definition.file;
+        if (definition != null) {
+            targetCurrentFile = definition.currentFile;
+            targetLine = definition.line;
+            targetFile = definition.file;
+        } else {
+            targetCurrentFile = false;
+            targetLine = 0;
+            targetFile = null;
+        }
         view.invalidate();
     }
 
