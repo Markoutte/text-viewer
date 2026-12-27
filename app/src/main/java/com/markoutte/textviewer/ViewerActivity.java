@@ -140,10 +140,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     private ImageButton undoButton;
     private ImageButton redoButton;
     private ImageButton pillFindButton;
-    private ImageButton pillWrapButton;
-    private ImageButton pillWhitespaceButton;
-    private ImageButton pillLineNumbersButton;
-    private ImageButton pillSyntaxButton;
+    private ImageButton pillDisplaySettingsButton;
     private ImageButton pillOcrButton;
     private ImageButton pillFontSettingsButton;
     private ImageButton pillExternalResourcesButton;
@@ -152,10 +149,13 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     private BubbleIconController bubbleIconController;
     ViewerSearchController searchController;
     FontSettingsPanelController fontSettingsPanelController;
+    DisplaySettingsPanelController displaySettingsPanelController;
     private LinearLayout fontSettingsPanelView;
+    private LinearLayout displaySettingsPanelView;
     private View bubbleRow;
     boolean searchPillOpen;
     boolean fontSettingsPillOpen;
+    boolean displaySettingsPillOpen;
     CommentController commentController;
     EditText editor;
     HeaderScrollController headerScrollController;
@@ -514,20 +514,16 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         bubbleRow = findViewById(R.id.viewer_bubble_row);
         bubbleScroll = findViewById(R.id.viewer_bubble_scroll);
         pillFindButton = findViewById(R.id.viewer_pill_find);
-        pillWrapButton = findViewById(R.id.viewer_pill_wrap);
-        pillWhitespaceButton = findViewById(R.id.viewer_pill_whitespace);
-        pillLineNumbersButton = findViewById(R.id.viewer_pill_line_numbers);
-        pillSyntaxButton = findViewById(R.id.viewer_pill_syntax);
+        pillDisplaySettingsButton = findViewById(R.id.viewer_pill_display_settings);
         pillOcrButton = findViewById(R.id.viewer_pill_ocr);
         pillFontSettingsButton = findViewById(R.id.viewer_pill_font_settings);
         pillExternalResourcesButton = findViewById(R.id.viewer_pill_external_resources);
         pillStorageAccessButton = findViewById(R.id.viewer_pill_storage_access);
         pillAllCommentsButton = findViewById(R.id.viewer_pill_all_comments);
         bindDocumentPillButton(pillFindButton, R.id.action_find);
-        bindDocumentPillButton(pillWrapButton, R.id.action_wrap);
-        bindDocumentPillButton(pillWhitespaceButton, R.id.action_whitespace);
-        bindDocumentPillButton(pillLineNumbersButton, R.id.action_line_numbers);
-        bindDocumentPillButton(pillSyntaxButton, R.id.action_syntax);
+        if (pillDisplaySettingsButton != null) {
+            pillDisplaySettingsButton.setOnClickListener(v -> toggleDisplaySettingsPanel());
+        }
         bindDocumentPillButton(pillOcrButton, R.id.action_ocr);
         bindDocumentPillButton(pillFontSettingsButton, R.id.action_font_settings);
         bindDocumentPillButton(pillExternalResourcesButton, R.id.action_external_resources);
@@ -775,13 +771,36 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                     }
                 }, fontSettingsPanelView);
         fontSettingsPanelController.attach();
+        displaySettingsPanelView = findViewById(R.id.viewer_display_settings_panel);
+        displaySettingsPanelController = new DisplaySettingsPanelController(this,
+                new DisplaySettingsPanelController.Host() {
+                    @Override public boolean isOptionVisible(int actionId) {
+                        return viewerActionVisible(actionId);
+                    }
+                    @Override public boolean isOptionChecked(int actionId) {
+                        switch (actionId) {
+                            case R.id.action_wrap: return wrap;
+                            case R.id.action_whitespace: return showWhitespace;
+                            case R.id.action_line_numbers: return showLineNumbers;
+                            case R.id.action_syntax: return syntaxEnabled;
+                            default: return false;
+                        }
+                    }
+                    @Override public void toggleOption(int actionId) {
+                        ViewerActivity.this.handleMenuAction(actionId);
+                        ViewerActivity.this.updateEditorControls();
+                    }
+                    @Override public int dp(int value) { return ViewerActivity.this.dp(value); }
+                    @Override public int color(int resourceId) {
+                        return ViewerActivity.this.color(resourceId);
+                    }
+                }, displaySettingsPanelView);
+        displaySettingsPanelController.attach();
         if (bubbleRow != null) {
             bubbleRow.addOnLayoutChangeListener((v, left, top, right, bottom,
                                                  oldLeft, oldTop, oldRight, oldBottom) -> {
-                if (right - left != oldRight - oldLeft && fontSettingsPillOpen
-                        && fontSettingsPanelController != null
-                        && fontSettingsPanelController.isOpen()) {
-                    updateFontSettingsPanelWidth();
+                if (right - left != oldRight - oldLeft) {
+                    updateOpenPillPanelWidth();
                 }
             });
         }
@@ -1405,55 +1424,46 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         });
     }
 
-    private void toggleFontSettingsPanel() {
-        if (fontSettingsPanelController == null || !supportsFontSettingsKind()
-                || loaded == null || loading) {
-            return;
+    private void updatePillPanelWidth(View panelView) {
+        if (panelView == null) return;
+        int minimum = 0;
+        if (panelView == fontSettingsPanelView && fontSettingsPanelController != null) {
+            minimum = fontSettingsPanelController.minimumWidth();
+        } else if (panelView == displaySettingsPanelView && displaySettingsPanelController != null) {
+            minimum = displaySettingsPanelController.minimumWidth();
         }
-        if (fontSettingsPillOpen) {
-            hideFontSettingsPanel();
-            return;
-        }
-        if (searchController != null && searchController.isVisible()) {
-            searchController.close();
-        }
-        fontSettings.loadForCurrentMode();
-        fontSettingsPillOpen = true;
-        resetHeader();
-        updateEditorControls();
-        if (todoPillController != null) todoPillController.updateVisibility();
-        animateFontSettingsPillChange(true);
-    }
-
-    private void hideFontSettingsPanel() {
-        if (fontSettingsPanelController == null || !fontSettingsPanelController.isOpen()) {
-            return;
-        }
-        animateFontSettingsPillChange(false);
-    }
-
-    private void updateFontSettingsPanelWidth() {
-        if (fontSettingsPanelView == null || fontSettingsPanelController == null) return;
         int rowWidth = 0;
         if (bubbleRow != null) {
             rowWidth = Math.max(bubbleRow.getWidth(), bubbleRow.getMeasuredWidth());
         }
-        int target = Math.max(rowWidth, fontSettingsPanelController.minimumWidth());
-        ViewGroup.LayoutParams params = fontSettingsPanelView.getLayoutParams();
+        int target = Math.max(rowWidth, minimum);
+        ViewGroup.LayoutParams params = panelView.getLayoutParams();
         if (params != null && params.width != target) {
             params.width = target;
-            fontSettingsPanelView.setLayoutParams(params);
+            panelView.setLayoutParams(params);
         }
     }
 
-    private void animateFontSettingsPillChange(boolean opening) {
-        if (fontSettingsPanelController == null) return;
-        if (opening) updateFontSettingsPanelWidth();
+    private void updateOpenPillPanelWidth() {
+        if (fontSettingsPillOpen && fontSettingsPanelController != null
+                && fontSettingsPanelController.isOpen()) {
+            updatePillPanelWidth(fontSettingsPanelView);
+        }
+        if (displaySettingsPillOpen && displaySettingsPanelController != null
+                && displaySettingsPanelController.isOpen()) {
+            updatePillPanelWidth(displaySettingsPanelView);
+        }
+    }
+
+    private void animatePillPanelChange(boolean opening, View panelView,
+                                        Runnable show, Runnable hide, Runnable onClosed) {
+        if (panelView == null || (opening ? show == null : hide == null)) return;
+        if (opening) updatePillPanelWidth(panelView);
         if (bubbleContainer == null || !(bubbleContainer.getParent() instanceof ViewGroup)) {
-            if (opening) fontSettingsPanelController.show();
+            if (opening) show.run();
             else {
-                fontSettingsPanelController.hide();
-                finishFontSettingsPillClose();
+                hide.run();
+                if (onClosed != null) onClosed.run();
             }
             return;
         }
@@ -1465,22 +1475,20 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                 .setDuration(300L)
                 .setInterpolator(interpolator);
         ChangeBounds bounds = new ChangeBounds();
-        if (fontSettingsPanelView != null) {
-            bounds.excludeTarget(fontSettingsPanelView, true);
-            for (int i = 0; i < fontSettingsPanelView.getChildCount(); i++) {
-                bounds.excludeTarget(fontSettingsPanelView.getChildAt(i), true);
-            }
+        bounds.excludeTarget(panelView, true);
+        for (int i = 0; i < ((ViewGroup) panelView).getChildCount(); i++) {
+            bounds.excludeTarget(((ViewGroup) panelView).getChildAt(i), true);
         }
         transition.addTransition(new Fade(Fade.OUT));
         transition.addTransition(bounds);
         transition.addTransition(new Fade(Fade.IN));
-        if (!opening) {
+        if (!opening && onClosed != null) {
             transition.addListener(new Transition.TransitionListener() {
                 private boolean ended;
                 private void finish(Transition t) {
                     if (ended) return;
                     ended = true;
-                    finishFontSettingsPillClose();
+                    onClosed.run();
                 }
                 @Override public void onTransitionStart(Transition t) {}
                 @Override public void onTransitionEnd(Transition t) { finish(t); }
@@ -1492,23 +1500,107 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
         TransitionManager.beginDelayedTransition((ViewGroup) bubbleContainer.getParent(),
                 transition);
         if (opening) {
-            fontSettingsPanelController.show();
+            show.run();
             if (bubbleRow != null) {
                 bubbleRow.post(() -> {
-                    if (fontSettingsPillOpen && fontSettingsPanelController != null
-                            && fontSettingsPanelController.isOpen()) {
-                        updateFontSettingsPanelWidth();
+                    if (panelView.getVisibility() == View.VISIBLE) {
+                        updatePillPanelWidth(panelView);
                     }
                 });
             }
         } else {
-            fontSettingsPanelController.hide();
+            hide.run();
         }
+    }
+
+    private void toggleFontSettingsPanel() {
+        if (fontSettingsPanelController == null || !supportsFontSettingsKind()
+                || loaded == null || loading) {
+            return;
+        }
+        if (fontSettingsPillOpen) {
+            hideFontSettingsPanel();
+            return;
+        }
+        if (displaySettingsPanelController != null && displaySettingsPanelController.isOpen()) {
+            displaySettingsPanelController.hide();
+            displaySettingsPillOpen = false;
+        }
+        if (searchController != null && searchController.isVisible()) {
+            searchController.close();
+        }
+        fontSettings.loadForCurrentMode();
+        fontSettingsPillOpen = true;
+        resetHeader();
+        updateEditorControls();
+        if (todoPillController != null) todoPillController.updateVisibility();
+        animatePillPanelChange(true, fontSettingsPanelView,
+                fontSettingsPanelController::show,
+                fontSettingsPanelController::hide,
+                this::finishFontSettingsPillClose);
+    }
+
+    private void hideFontSettingsPanel() {
+        if (fontSettingsPanelController == null || !fontSettingsPanelController.isOpen()) {
+            return;
+        }
+        animatePillPanelChange(false, fontSettingsPanelView,
+                null, fontSettingsPanelController::hide,
+                this::finishFontSettingsPillClose);
     }
 
     private void finishFontSettingsPillClose() {
         if (destroyed) return;
         fontSettingsPillOpen = false;
+        updateEditorControls();
+        if (todoPillController != null) todoPillController.updateVisibility();
+    }
+
+    private boolean displaySettingsVisible() {
+        if (loaded == null || loading) return false;
+        if (isPreviewActive() || isHexEditing()) return false;
+        return viewerActionVisible(R.id.action_wrap)
+                || viewerActionVisible(R.id.action_whitespace)
+                || viewerActionVisible(R.id.action_line_numbers)
+                || viewerActionVisible(R.id.action_syntax);
+    }
+
+    private void toggleDisplaySettingsPanel() {
+        if (displaySettingsPanelController == null || !displaySettingsVisible()) return;
+        if (displaySettingsPillOpen) {
+            hideDisplaySettingsPanel();
+            return;
+        }
+        if (fontSettingsPanelController != null && fontSettingsPanelController.isOpen()) {
+            fontSettingsPanelController.hide();
+            fontSettingsPillOpen = false;
+        }
+        if (searchController != null && searchController.isVisible()) {
+            searchController.close();
+        }
+        displaySettingsPillOpen = true;
+        resetHeader();
+        updateEditorControls();
+        if (todoPillController != null) todoPillController.updateVisibility();
+        animatePillPanelChange(true, displaySettingsPanelView,
+                displaySettingsPanelController::show,
+                displaySettingsPanelController::hide,
+                this::finishDisplaySettingsPillClose);
+    }
+
+    private void hideDisplaySettingsPanel() {
+        if (displaySettingsPanelController == null
+                || !displaySettingsPanelController.isOpen()) {
+            return;
+        }
+        animatePillPanelChange(false, displaySettingsPanelView,
+                null, displaySettingsPanelController::hide,
+                this::finishDisplaySettingsPillClose);
+    }
+
+    private void finishDisplaySettingsPillClose() {
+        if (destroyed) return;
+        displaySettingsPillOpen = false;
         updateEditorControls();
         if (todoPillController != null) todoPillController.updateVisibility();
     }
@@ -1523,6 +1615,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             @Override public boolean isSubpageOpen() { return todoDocumentController.isSubpageOpen(); }
             @Override public boolean isSearchPillOpen() { return searchPillOpen; }
             @Override public boolean isFontSettingsPillOpen() { return fontSettingsPillOpen; }
+            @Override public boolean isDisplaySettingsPillOpen() { return displaySettingsPillOpen; }
             @Override public int imeBottomInset() { return ViewerActivity.this.imeBottomInset; }
             @Override public int systemBarBottomInset() { return ViewerActivity.this.systemBarBottomInset; }
             @Override public View screenRoot() { return screenRoot; }
@@ -1549,9 +1642,13 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                 ViewerActivity.this.clearDocumentUserScrollState();
             }
             @Override public void onSearchPillOpening() {
-                if (fontSettingsPanelController != null && fontSettingsPanelController.isOpen()) {
+                if (fontSettingsPanelController != null) {
                     fontSettingsPanelController.hide();
                     fontSettingsPillOpen = false;
+                }
+                if (displaySettingsPanelController != null) {
+                    displaySettingsPanelController.hide();
+                    displaySettingsPillOpen = false;
                 }
                 searchPillOpen = true;
                 AppLog.logSync("SEARCH", "pill opening kind=" + kind + " editing=" + editing
@@ -2297,7 +2394,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     }
 
     private boolean usesDocumentPill() {
-        if (searchPillOpen || fontSettingsPillOpen) return true;
+        if (searchPillOpen || fontSettingsPillOpen || displaySettingsPillOpen) return true;
         if (isPageControlKind()) return false;
         // The TODO preview has its own dedicated bottom pill.
         return !(kind == Kind.TODO && isPreviewActive());
@@ -2414,6 +2511,11 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
             fontSettingsPanelController.hide();
             fontSettingsPillOpen = false;
         }
+        if (displaySettingsPanelController != null && displaySettingsPanelController.isOpen()
+                && !displaySettingsVisible()) {
+            displaySettingsPanelController.hide();
+            displaySettingsPillOpen = false;
+        }
         boolean dirty = isDirty();
         boolean canUndoNow = canUndo();
         boolean canRedoNow = canRedo();
@@ -2464,18 +2566,21 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                 canRedoNow ? 1f : 0.35f, animateBubbleIcons);
         updateDocumentPillAction(pillFindButton, R.id.action_find,
                 animateBubbleIcons, true);
-        updateDocumentPillAction(pillWrapButton, R.id.action_wrap,
-                animateBubbleIcons, wrap);
-        updateDocumentPillAction(pillWhitespaceButton, R.id.action_whitespace,
-                animateBubbleIcons, showWhitespace);
-        updateDocumentPillAction(pillLineNumbersButton, R.id.action_line_numbers,
-                animateBubbleIcons, showLineNumbers);
-        updateDocumentPillAction(pillSyntaxButton, R.id.action_syntax,
-                animateBubbleIcons, syntaxEnabled);
+        if (pillDisplaySettingsButton != null) {
+            boolean displayVisible = documentPill && displaySettingsVisible();
+            boolean displayEnabled = displayVisible && loaded != null && !loading && !saving;
+            pillDisplaySettingsButton.setColorFilter(color(displaySettingsPillOpen
+                    ? R.color.accent : R.color.icon_inactive));
+            bubbleIconController.update(pillDisplaySettingsButton, displayVisible,
+                    displayEnabled, displayEnabled ? 1f : 0.35f, animateBubbleIcons);
+        }
         updateDocumentPillAction(pillOcrButton, R.id.action_ocr,
                 animateBubbleIcons, true);
         updateDocumentPillAction(pillFontSettingsButton, R.id.action_font_settings,
                 animateBubbleIcons, fontSettingsPillOpen);
+        if (displaySettingsPanelController != null) {
+            displaySettingsPanelController.updateControls();
+        }
         if (headingButton != null) {
             boolean previewOutline = (kind == Kind.MARKDOWN || kind == Kind.FB2
                     || kind == Kind.DOCX || kind == Kind.RTF) && isPreviewActive();
@@ -2792,7 +2897,7 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
     }
 
     private boolean isPageControlEligible() {
-        if (searchPillOpen || fontSettingsPillOpen) return false;
+        if (searchPillOpen || fontSettingsPillOpen || displaySettingsPillOpen) return false;
         if (!isPageControlKind() || loaded == null || loading || !isPreviewActive()
                 || webView == null || !previewLoaded || pageTotalPages <= 0) {
             return false;

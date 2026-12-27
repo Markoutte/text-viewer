@@ -49,6 +49,7 @@
     <string name="processing_task_text">Текстовый слой</string>
     <string name="processing_task_layers">Применение текстовых слоёв</string>
     <string name="font_settings_title">Настройки шрифта</string>
+    <string name="display_settings_title">Отображение текста</string>
     <string name="font_settings_reset">Сбросить настройки шрифта</string>
     <string name="font_settings_reset_message">Сбросить размер шрифта, семейство, межстрочный интервал и поля к значениям по умолчанию?</string>
     <string name="font_settings_reset_action">Сбросить</string>

@@ -41,6 +41,7 @@ final class TodoPillController {
         boolean isSubpageOpen();
         boolean isSearchPillOpen();
         boolean isFontSettingsPillOpen();
+        boolean isDisplaySettingsPillOpen();
         int imeBottomInset();
         int systemBarBottomInset();
         View screenRoot();
@@ -749,7 +750,8 @@ final class TodoPillController {
         boolean show = host.isTodoDocument() && host.isPreviewActive() && view != null
                 && view.getVisibility() == View.VISIBLE && !host.isSubpageOpen()
                 && !host.isLoading() && !host.isSearchPillOpen()
-                && !host.isFontSettingsPillOpen();
+                && !host.isFontSettingsPillOpen()
+                && !host.isDisplaySettingsPillOpen();
         if (!show) {
             hiddenForNotification = false;
             if (pill != null) {

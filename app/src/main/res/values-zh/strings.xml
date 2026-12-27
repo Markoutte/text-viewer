@@ -49,6 +49,7 @@
     <string name="processing_task_text">文本层</string>
     <string name="processing_task_layers">应用文本层</string>
     <string name="font_settings_title">字体设置</string>
+    <string name="display_settings_title">文本显示</string>
     <string name="font_settings_reset">重置字体设置</string>
     <string name="font_settings_reset_message">将字号、字体、行距和边距重置为默认值？</string>
     <string name="font_settings_reset_action">重置</string>

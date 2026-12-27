@@ -49,6 +49,7 @@
     <string name="processing_task_text">Text layer</string>
     <string name="processing_task_layers">Applying text layers</string>
     <string name="font_settings_title">Font settings</string>
+    <string name="display_settings_title">Text display</string>
     <string name="font_settings_reset">Reset font settings</string>
     <string name="font_settings_reset_message">Reset font size, family, line spacing and margins to defaults?</string>
     <string name="font_settings_reset_action">Reset</string>
