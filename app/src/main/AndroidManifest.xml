@@ -132,6 +132,14 @@
 
         <activity
             android:resizeableActivity="true"
+            android:name=".TranslationNoteActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
+            android:exported="false"
+            android:label="@string/notes_new_translation"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:resizeableActivity="true"
             android:name=".NoteEditorActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="false"

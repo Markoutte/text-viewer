@@ -23,6 +23,7 @@ final class NoteStore {
     static final String SVG_EXTENSION = ".svg";
     static final String AUDIO_EXTENSION = ".m4a";
     static final String IMAGE_EXTENSION = ".jpg";
+    static final String TRANSLATION_EXTENSION = ".xliff";
 
     private NoteStore() {
     }
@@ -90,13 +91,19 @@ final class NoteStore {
                 && file.getName().toLowerCase(java.util.Locale.US).endsWith(IMAGE_EXTENSION);
     }
 
+    static boolean isTranslationFile(File file) {
+        if (file == null || !file.isFile()) return false;
+        String lower = file.getName().toLowerCase(java.util.Locale.US);
+        return lower.endsWith(TRANSLATION_EXTENSION) || lower.endsWith(".xlf");
+    }
+
     static boolean isReminderFile(File file) {
         return Reminder.isReminderFile(file);
     }
 
     static boolean isNoteLikeFile(File file) {
         return isNoteFile(file) || isCanvasFile(file) || isAudioFile(file)
-                || isImageFile(file) || isReminderFile(file);
+                || isImageFile(file) || isTranslationFile(file) || isReminderFile(file);
     }
 
     static String displayName(File file) {
@@ -112,7 +119,9 @@ final class NoteStore {
         boolean canvas = lower.endsWith(SVG_EXTENSION);
         boolean audio = lower.endsWith(AUDIO_EXTENSION);
         boolean image = lower.endsWith(IMAGE_EXTENSION);
-        if (note || canvas || audio || image) {
+        boolean translation = lower.endsWith(TRANSLATION_EXTENSION)
+                || lower.endsWith(".xlf");
+        if (note || canvas || audio || image || translation) {
             if (lower.endsWith(EXTENSION)) {
                 name = name.substring(0, name.length() - EXTENSION.length());
             } else if (legacyNote) {
@@ -121,6 +130,9 @@ final class NoteStore {
                 name = name.substring(0, name.length() - SVG_EXTENSION.length());
             } else if (audio) {
                 name = name.substring(0, name.length() - AUDIO_EXTENSION.length());
+            } else if (translation) {
+                int dot = name.lastIndexOf('.');
+                if (dot > 0) name = name.substring(0, dot);
             } else {
                 name = name.substring(0, name.length() - IMAGE_EXTENSION.length());
             }
@@ -245,9 +257,10 @@ final class NoteStore {
             if (new File(parent, name).equals(file)) return file;
             if (new File(parent, name).exists()) suffix = null;
         } else {
-            String ext = isCanvasFile(file) ? SVG_EXTENSION
+            String ext = isTranslationFile(file) ? TRANSLATION_EXTENSION
+                    : (isCanvasFile(file) ? SVG_EXTENSION
                     : (isAudioFile(file) ? AUDIO_EXTENSION
-                    : (isImageFile(file) ? IMAGE_EXTENSION : EXTENSION));
+                    : (isImageFile(file) ? IMAGE_EXTENSION : EXTENSION)));
             String lower = name.toLowerCase(java.util.Locale.US);
             if (lower.endsWith(EXTENSION)) {
                 name = name.substring(0, name.length() - EXTENSION.length()).trim();
@@ -259,6 +272,10 @@ final class NoteStore {
                 name = name.substring(0, name.length() - AUDIO_EXTENSION.length()).trim();
             } else if (lower.endsWith(IMAGE_EXTENSION)) {
                 name = name.substring(0, name.length() - IMAGE_EXTENSION.length()).trim();
+            } else if (lower.endsWith(TRANSLATION_EXTENSION)) {
+                name = name.substring(0, name.length() - TRANSLATION_EXTENSION.length()).trim();
+            } else if (lower.endsWith(".xlf")) {
+                name = name.substring(0, name.length() - ".xlf".length()).trim();
             }
             if (name.isEmpty()) name = "Note";
             suffix = ext;
@@ -310,6 +327,28 @@ final class NoteStore {
         String stamp = "(" + noteTimestamp() + ")";
         String name = context.getString(R.string.notes_untitled, stamp);
         return uniqueFile(base, name, AUDIO_EXTENSION);
+    }
+
+    static File createUntitledTranslation(Context context, File parent,
+                                          String sourceLanguage, String targetLanguage) {
+        File root = root(context);
+        File base = parent == null ? root : parent;
+        if (!isInside(root, base) || !base.isDirectory()) base = root;
+        String stamp = "(" + noteTimestamp() + ")";
+        String name = context.getString(R.string.notes_untitled, stamp);
+        File target = uniqueFile(base, name, TRANSLATION_EXTENSION);
+        String xml = TranslationNote.serialize(sourceLanguage, targetLanguage, "", "");
+        try (FileOutputStream out = new FileOutputStream(target)) {
+            out.write(xml.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            return target;
+        } catch (IOException ignored) {
+            if (target.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                target.delete();
+            }
+            return null;
+        }
     }
 
     static File createUntitledPhoto(Context context, File parent) {

@@ -74,6 +74,9 @@ public class NotesExportProvider extends ContentProvider {
             if (name.endsWith(".m4a")) return "audio/mp4";
             if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
             if (name.endsWith(".txt")) return "text/plain";
+            if (name.endsWith(".xliff") || name.endsWith(".xlf")) {
+                return "application/xliff+xml";
+            }
         } catch (FileNotFoundException ignored) {
             // Fall through to the default MIME type.
         }

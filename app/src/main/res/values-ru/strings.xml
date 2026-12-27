@@ -251,6 +251,15 @@
     <string name="shortcut_record_audio">Записать аудио</string>
     <string name="shortcut_new_note_short">Новая заметка</string>
     <string name="notes_new_note">Новая заметка</string>
+    <string name="notes_new_translation">Перевод</string>
+    <string name="translation_note_source_label">Исходный текст</string>
+    <string name="translation_note_target_label">Перевод</string>
+    <string name="translation_note_source_hint">Введите исходный текст</string>
+    <string name="translation_note_target_hint">Введите перевод</string>
+    <string name="translation_note_swap">Поменять языки</string>
+    <string name="translation_note_auto_translate">Перевести автоматически</string>
+    <string name="translation_note_select_language">Выберите язык</string>
+    <string name="translation_note_source_empty">Сначала введите исходный текст</string>
     <string name="notes_folder_name_hint">Название папки</string>
     <string name="notes_note_name_hint">Название заметки</string>
     <string name="notes_default_folder">Новая папка</string>

@@ -25,7 +25,8 @@ final class NotesImporter {
     private static final long MAX_TOTAL_BYTES = 1024L * 1024L * 1024L;
     private static final Set<String> SUPPORTED_EXTENSIONS = new HashSet<>(Arrays.asList(
             NoteStore.EXTENSION, NoteStore.LEGACY_EXTENSION, NoteStore.SVG_EXTENSION,
-            NoteStore.AUDIO_EXTENSION, NoteStore.IMAGE_EXTENSION, Reminder.EXTENSION));
+            NoteStore.AUDIO_EXTENSION, NoteStore.IMAGE_EXTENSION, Reminder.EXTENSION,
+            NoteStore.TRANSLATION_EXTENSION, ".xlf"));
 
     static final class Result {
         final boolean success;

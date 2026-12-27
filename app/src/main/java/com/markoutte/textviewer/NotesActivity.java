@@ -95,6 +95,7 @@ public class NotesActivity extends Activity {
     private ImageButton searchButton;
     private View newFolderButton;
     private View newNoteButton;
+    private View newTranslationButton;
     private View newCanvasButton;
     private View newPhotoButton;
     private ImageButton newAudioButton;
@@ -218,6 +219,7 @@ public class NotesActivity extends Activity {
         }
         newFolderButton = findViewById(R.id.notes_new_folder);
         newNoteButton = findViewById(R.id.notes_new_note);
+        newTranslationButton = findViewById(R.id.notes_new_translation);
         newReminderButton = findViewById(R.id.notes_new_reminder);
         newCanvasButton = findViewById(R.id.notes_new_canvas);
         newPhotoButton = findViewById(R.id.notes_new_photo);
@@ -230,6 +232,9 @@ public class NotesActivity extends Activity {
         ReminderScheduler.rescheduleAll(this);
         newFolderButton.setOnClickListener(v -> promptCreate(true));
         newNoteButton.setOnClickListener(v -> createNewNote());
+        if (newTranslationButton != null) {
+            newTranslationButton.setOnClickListener(v -> createNewTranslation());
+        }
         newReminderButton.setOnClickListener(v -> showReminderDialog(null));
         newCanvasButton.setOnClickListener(v -> createNewCanvas());
         newPhotoButton.setOnClickListener(v -> takePhoto());
@@ -1014,6 +1019,7 @@ public class NotesActivity extends Activity {
         }, null);
         newFolderButton.setVisibility(View.GONE);
         newNoteButton.setVisibility(View.GONE);
+        if (newTranslationButton != null) newTranslationButton.setVisibility(View.GONE);
         if (newReminderButton != null) newReminderButton.setVisibility(View.GONE);
         newCanvasButton.setVisibility(View.GONE);
         newAudioButton.setVisibility(View.GONE);
@@ -1063,6 +1069,7 @@ public class NotesActivity extends Activity {
         });
         newFolderButton.setVisibility(View.VISIBLE);
         newNoteButton.setVisibility(View.VISIBLE);
+        if (newTranslationButton != null) newTranslationButton.setVisibility(View.VISIBLE);
         if (newReminderButton != null) newReminderButton.setVisibility(View.VISIBLE);
         newCanvasButton.setVisibility(View.VISIBLE);
         newAudioButton.setVisibility(View.VISIBLE);
@@ -1117,6 +1124,13 @@ public class NotesActivity extends Activity {
         String content = NoteStore.read(note);
         if (NoteStore.isCanvasFile(note)) {
             content = content.replaceAll("(?s)<metadata[^>]*>.*?</metadata>", " ");
+        } else if (NoteStore.isTranslationFile(note)) {
+            String fallback = TranslationNote.defaultSourceLanguage();
+            TranslationNote translation = TranslationNote.parse(content, fallback,
+                    TranslationNote.defaultTargetLanguage(fallback));
+            content = translation.sourceText + "\n" + translation.targetText
+                    + "\n" + TranslationNote.languageName(translation.sourceLanguage)
+                    + "\n" + TranslationNote.languageName(translation.targetLanguage);
         }
         return content.toLowerCase(Locale.ROOT).contains(lowerQuery);
     }
@@ -1259,6 +1273,10 @@ public class NotesActivity extends Activity {
             addPhotoRow(note);
             return;
         }
+        if (NoteStore.isTranslationFile(note)) {
+            addTranslationRow(note);
+            return;
+        }
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
@@ -1299,6 +1317,82 @@ public class NotesActivity extends Activity {
         card.setOnClickListener(v -> {
             if (trashMode) showItemMenu(note);
             else openNote(note, false);
+        });
+        card.setOnLongClickListener(v -> {
+            showItemMenu(note);
+            return true;
+        });
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(8);
+        tree.addView(card, cardParams);
+    }
+
+    private void addTranslationRow(final File note) {
+        String fallbackSource = TranslationNote.defaultSourceLanguage();
+        TranslationNote translation = TranslationNote.parse(NoteStore.read(note),
+                fallbackSource, TranslationNote.defaultTargetLanguage(fallbackSource));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setBackgroundResource(R.drawable.note_card_background);
+        card.setMinimumHeight(dp(84));
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        String displayName = NoteStore.displayName(note);
+        if (!displayName.isEmpty() && !isUntitledDefaultName(displayName)) {
+            TextView title = new TextView(this);
+            title.setText(displayName);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            title.setTextColor(color(R.color.text_primary));
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            card.addView(title, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        TextView direction = new TextView(this);
+        direction.setText(TranslationNote.languageLabel(translation.sourceLanguage)
+                + " → " + TranslationNote.languageLabel(translation.targetLanguage));
+        direction.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        direction.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        direction.setTextColor(color(R.color.accent));
+        LinearLayout.LayoutParams directionParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        directionParams.topMargin = dp(2);
+        card.addView(direction, directionParams);
+
+        TextView source = new TextView(this);
+        source.setText(translation.sourceText.isEmpty()
+                ? getString(R.string.translation_note_source_hint) : translation.sourceText);
+        source.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        source.setTextColor(color(translation.sourceText.isEmpty()
+                ? R.color.text_secondary : R.color.text_primary));
+        source.setMaxLines(2);
+        source.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams sourceParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sourceParams.topMargin = dp(6);
+        card.addView(source, sourceParams);
+
+        TextView target = new TextView(this);
+        target.setText(translation.targetText.isEmpty()
+                ? getString(R.string.translation_note_target_hint) : translation.targetText);
+        target.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        target.setTextColor(color(R.color.text_secondary));
+        target.setMaxLines(2);
+        target.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams targetParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        targetParams.topMargin = dp(2);
+        card.addView(target, targetParams);
+
+        card.setOnClickListener(v -> {
+            if (trashMode) showItemMenu(note);
+            else openTranslationNote(note, false);
         });
         card.setOnLongClickListener(v -> {
             showItemMenu(note);
@@ -2202,10 +2296,11 @@ public class NotesActivity extends Activity {
                 zipNotesDirectory(file, entryName + "/", zip);
             } else if (NoteStore.isNoteLikeFile(file)) {
                 String baseName = NoteStore.displayName(file);
-                String ext = NoteStore.isCanvasFile(file) ? ".svg"
+                String ext = NoteStore.isTranslationFile(file) ? NoteStore.TRANSLATION_EXTENSION
+                        : (NoteStore.isCanvasFile(file) ? ".svg"
                         : (NoteStore.isAudioFile(file) ? ".m4a"
                         : (NoteStore.isImageFile(file) ? ".jpg"
-                        : (NoteStore.isReminderFile(file) ? Reminder.EXTENSION : ".md")));
+                        : (NoteStore.isReminderFile(file) ? Reminder.EXTENSION : ".md"))));
                 String visibleName = baseName + ext;
                 int suffix = 2;
                 while (!usedNames.add(visibleName.toLowerCase(Locale.ROOT))) {
@@ -2313,6 +2408,29 @@ public class NotesActivity extends Activity {
         Intent intent = new Intent(this, NoteEditorActivity.class);
         intent.putExtra(NoteEditorActivity.EXTRA_NOTE_PATH, note.getAbsolutePath());
         if (isNew) intent.putExtra(NoteEditorActivity.EXTRA_NEW_NOTE, true);
+        startActivity(intent);
+    }
+
+    private void createNewTranslation() {
+        if (selectedFolder == null || !selectedFolder.isDirectory()) selectedFolder = root;
+        String sourceLanguage = TranslationNote.defaultSourceLanguage();
+        String targetLanguage = TranslationNote.defaultTargetLanguage(sourceLanguage);
+        File created = NoteStore.createUntitledTranslation(this, selectedFolder,
+                sourceLanguage, targetLanguage);
+        if (created == null) {
+            PillNotifications.makeText(this, R.string.notes_create_failed,
+                    PillNotifications.LENGTH_SHORT).show();
+            return;
+        }
+        expandedFolders.add(canonical(selectedFolder));
+        renderTree();
+        openTranslationNote(created, true);
+    }
+
+    private void openTranslationNote(File note, boolean isNew) {
+        Intent intent = new Intent(this, TranslationNoteActivity.class);
+        intent.putExtra(TranslationNoteActivity.EXTRA_NOTE_PATH, note.getAbsolutePath());
+        if (isNew) intent.putExtra(TranslationNoteActivity.EXTRA_NEW_NOTE, true);
         startActivity(intent);
     }
 
@@ -2496,6 +2614,7 @@ public class NotesActivity extends Activity {
     }
 
     private static String noteExportExtension(File note) {
+        if (NoteStore.isTranslationFile(note)) return NoteStore.TRANSLATION_EXTENSION;
         if (NoteStore.isCanvasFile(note)) return NoteStore.SVG_EXTENSION;
         if (NoteStore.isAudioFile(note)) return NoteStore.AUDIO_EXTENSION;
         if (NoteStore.isImageFile(note)) return NoteStore.IMAGE_EXTENSION;
@@ -2504,6 +2623,7 @@ public class NotesActivity extends Activity {
     }
 
     private static String noteExportMimeType(File note) {
+        if (NoteStore.isTranslationFile(note)) return "application/xliff+xml";
         if (NoteStore.isCanvasFile(note)) return "image/svg+xml";
         if (NoteStore.isAudioFile(note)) return "audio/mp4";
         if (NoteStore.isImageFile(note)) return "image/jpeg";
