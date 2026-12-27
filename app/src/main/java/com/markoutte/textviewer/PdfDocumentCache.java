@@ -33,6 +33,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 /** Persistent cache of parsed PDF text layers, outlines and source document copies. */
 final class PdfDocumentCache {
@@ -44,11 +46,14 @@ final class PdfDocumentCache {
     static final class Loaded {
         final List<PdfTextExtractor.PageText> pages;
         final List<PdfTextExtractor.OutlineItem> outline;
+        final List<String> layers;
 
         Loaded(List<PdfTextExtractor.PageText> pages,
-               List<PdfTextExtractor.OutlineItem> outline) {
+               List<PdfTextExtractor.OutlineItem> outline,
+               List<String> layers) {
             this.pages = pages;
             this.outline = outline;
+            this.layers = layers;
         }
     }
 
@@ -72,9 +77,12 @@ final class PdfDocumentCache {
     private static final String ROOT_DIR = "pdf-cache";
     private static final String META_FILE = "meta.json";
     private static final String PARSED_FILE = "parsed.bin";
+    private static final String LAYERS_FILE = "layers.bin";
     private static final String DOCUMENT_FILE = "document.pdf";
     private static final int FORMAT_VERSION = 1;
+    private static final int LAYERS_FORMAT_VERSION = 1;
     private static final int MAGIC = 0x50444643;
+    private static final int LAYERS_MAGIC = 0x5044464C;
     private static final int MAX_PAGES = 200_000;
     private static final int MAX_LINES_PER_PAGE = 500_000;
     private static final int MAX_TEXT_LENGTH = 4_000_000;
@@ -112,7 +120,17 @@ final class PdfDocumentCache {
                 deleteDirectory(dir);
                 return null;
             }
-            return loaded;
+            List<String> layers = readLayers(new File(dir, LAYERS_FILE),
+                    loaded.pages.size());
+            if (layers == null) {
+                try {
+                    layers = buildLayers(loaded.pages);
+                    writeLayersAtomic(dir, layers);
+                } catch (Throwable ignored) {
+                    layers = null;
+                }
+            }
+            return new Loaded(loaded.pages, loaded.outline, layers);
         } catch (Throwable ignored) {
             deleteDirectory(dir);
             return null;
@@ -121,6 +139,7 @@ final class PdfDocumentCache {
 
     static synchronized boolean save(Context context, String key, String fingerprint,
                                      String name, List<PdfTextExtractor.PageText> pages,
+                                     List<String> preparedLayers,
                                      List<PdfTextExtractor.OutlineItem> outline,
                                      byte[] sourceData, Uri sourceUri, File sourceFile,
                                      ProgressListener listener) {
@@ -142,6 +161,13 @@ final class PdfDocumentCache {
                     outline == null ? Collections.emptyList() : outline;
             File parsedFile = new File(tempDir, PARSED_FILE);
             writeParsed(parsedFile, pages, safeOutline);
+            try {
+                List<String> layers = layersForPages(pages, preparedLayers);
+                writeLayers(new File(tempDir, LAYERS_FILE), layers);
+            } catch (Throwable ignored) {
+                // The layer cache is optional; parsed data still works.
+                new File(tempDir, LAYERS_FILE).delete();
+            }
             if (listener != null) listener.onProgress(55);
 
             File documentFile = new File(tempDir, DOCUMENT_FILE);
@@ -353,7 +379,7 @@ final class PdfDocumentCache {
             List<PdfTextExtractor.OutlineItem> outline =
                     readOutlineList(in, 0, new int[]{0});
             if (outline == null) return null;
-            return new Loaded(pages, outline);
+            return new Loaded(pages, outline, null);
         } catch (IOException e) {
             return null;
         }
@@ -401,6 +427,79 @@ final class PdfDocumentCache {
             items.add(item);
         }
         return items;
+    }
+
+    static List<String> buildLayers(List<PdfTextExtractor.PageText> pages) {
+        List<String> layers = new ArrayList<>(pages == null ? 0 : pages.size());
+        if (pages != null) {
+            for (PdfTextExtractor.PageText page : pages) {
+                String html = PreviewHtml.pdfTextLayerHtml(page);
+                layers.add(html == null ? "" : html);
+            }
+        }
+        return layers;
+    }
+
+    private static List<String> layersForPages(List<PdfTextExtractor.PageText> pages,
+                                                List<String> preparedLayers) {
+        if (preparedLayers == null || pages == null
+                || preparedLayers.size() != pages.size()) {
+            return buildLayers(pages);
+        }
+        List<String> layers = new ArrayList<>(preparedLayers.size());
+        for (String layer : preparedLayers) {
+            layers.add(layer == null ? "" : layer);
+        }
+        return layers;
+    }
+
+    private static void writeLayers(File file, List<String> layers) throws IOException {
+        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(
+                new GZIPOutputStream(new FileOutputStream(file))))) {
+            out.writeInt(LAYERS_MAGIC);
+            out.writeInt(LAYERS_FORMAT_VERSION);
+            out.writeInt(layers.size());
+            for (String layer : layers) writeString(out, layer == null ? "" : layer);
+        }
+    }
+
+    private static List<String> readLayers(File file, int expectedPages) {
+        if (!file.isFile()) return null;
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(
+                new GZIPInputStream(new FileInputStream(file))))) {
+            if (in.readInt() != LAYERS_MAGIC
+                    || in.readInt() != LAYERS_FORMAT_VERSION) return null;
+            int count = in.readInt();
+            if (count < 0 || count > MAX_PAGES || count != expectedPages) return null;
+            List<String> layers = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                layers.add(readString(in));
+            }
+            return layers;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void writeLayersAtomic(File dir, List<String> layers) {
+        File temp = new File(dir, LAYERS_FILE + ".tmp");
+        File target = new File(dir, LAYERS_FILE);
+        try {
+            writeLayers(temp, layers);
+            if (!temp.renameTo(target)) {
+                deleteFile(target);
+                if (!temp.renameTo(target)) temp.delete();
+            }
+        } catch (Throwable ignored) {
+            temp.delete();
+        }
+    }
+
+    private static void deleteFile(File file) {
+        if (file != null && file.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
     }
 
     private static void writeString(DataOutputStream out, String value) throws IOException {

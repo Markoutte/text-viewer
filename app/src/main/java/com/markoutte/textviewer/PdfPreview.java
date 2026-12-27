@@ -52,6 +52,7 @@ final class PdfPreview {
         private final ParcelFileDescriptor descriptor;
         private final File tempFile;
         private final List<PdfTextExtractor.PageText> pageTexts;
+        private final List<String> pageLayers;
         private volatile List<PdfTextExtractor.OutlineItem> outline;
         private volatile TextListener textListener;
         private volatile int priorityPage;
@@ -73,19 +74,26 @@ final class PdfPreview {
 
         Session(File pageDir, PdfRenderer renderer, ParcelFileDescriptor descriptor,
                 File tempFile, List<PdfTextExtractor.PageText> pageTexts,
-                List<PdfTextExtractor.OutlineItem> outline, int limit,
-                int screenTarget, float pageFactor, boolean cachedResult) {
+                List<String> pageLayers, List<PdfTextExtractor.OutlineItem> outline,
+                int limit, int screenTarget, float pageFactor, boolean cachedResult) {
             this.pageDir = pageDir;
             this.renderer = renderer;
             this.descriptor = descriptor;
             this.tempFile = tempFile;
             this.pageTexts = new ArrayList<>(Collections.nCopies(
                     Math.max(0, limit), (PdfTextExtractor.PageText) null));
+            this.pageLayers = new ArrayList<>(Collections.nCopies(
+                    Math.max(0, limit), (String) null));
             if (pageTexts != null) {
                 for (int i = 0; i < pageTexts.size() && i < this.pageTexts.size(); i++) {
                     PdfTextExtractor.PageText text = pageTexts.get(i);
                     this.pageTexts.set(i, text);
                     if (text != null) extractedPageCount++;
+                }
+            }
+            if (pageLayers != null) {
+                for (int i = 0; i < pageLayers.size() && i < this.pageLayers.size(); i++) {
+                    this.pageLayers.set(i, pageLayers.get(i));
                 }
             }
             this.outline = outline == null ? Collections.emptyList() : outline;
@@ -203,6 +211,26 @@ final class PdfPreview {
         List<PdfTextExtractor.PageText> getPageTexts() {
             synchronized (pageTexts) {
                 return new ArrayList<>(pageTexts);
+            }
+        }
+
+        String getPageLayerHtml(int index) {
+            synchronized (pageLayers) {
+                if (index < 0 || index >= pageLayers.size()) return null;
+                return pageLayers.get(index);
+            }
+        }
+
+        void setPageLayerHtml(int index, String html) {
+            if (closed || index < 0 || index >= pageLayers.size()) return;
+            synchronized (pageLayers) {
+                pageLayers.set(index, html == null ? "" : html);
+            }
+        }
+
+        List<String> getPageLayerHtmls() {
+            synchronized (pageLayers) {
+                return new ArrayList<>(pageLayers);
             }
         }
 
@@ -527,6 +555,8 @@ final class PdfPreview {
                     fromCache ? cached.pages : null;
             final List<PdfTextExtractor.OutlineItem> initialOutline =
                     fromCache ? cached.outline : Collections.emptyList();
+            final List<String> initialLayers =
+                    fromCache ? cached.layers : null;
             int screenWidth = 0;
             try {
                 screenWidth = WindowSize.width(context);
@@ -583,8 +613,8 @@ final class PdfPreview {
             String html = PreviewHtml.pdf(pageUrls, pageSizes, null, dark,
                     context.getString(R.string.pdf_page_alt), note);
             Session session = new Session(pageDir, renderer, descriptor, tempFile,
-                    initialPages, initialOutline, limit, screenTarget, pageFactor,
-                    fromCache);
+                    initialPages, initialLayers, initialOutline, limit, screenTarget,
+                    pageFactor, fromCache);
             if (preferredPage > 0 && preferredPage <= limit) {
                 session.setPriorityPage(preferredPage - 1);
                 final Session prewarmSession = session;
@@ -660,7 +690,11 @@ final class PdfPreview {
                                 int page = nearestUnextracted(extracted,
                                         session.getPriorityPage());
                                 if (page < 0) break;
-                                session.setPageText(page, document.extractPage(page));
+                                PdfTextExtractor.PageText pageText =
+                                        document.extractPage(page);
+                                session.setPageLayerHtml(page,
+                                        PreviewHtml.pdfTextLayerHtml(pageText));
+                                session.setPageText(page, pageText);
                                 extracted[page] = true;
                                 remaining--;
                             }
@@ -693,8 +727,8 @@ final class PdfPreview {
                             long cacheSaveStarted = System.currentTimeMillis();
                             boolean saved = PdfDocumentCache.save(cacheContext, finalCacheKey,
                                     finalCacheFingerprint, finalCacheName,
-                                    session.getPageTexts(), session.getOutline(),
-                                    sourceData, sourceUri, sourceFile,
+                                    session.getPageTexts(), session.getPageLayerHtmls(),
+                                    session.getOutline(), sourceData, sourceUri, sourceFile,
                                     session::setCacheProgress);
                             AppLog.log("PDF", "cache save ok=" + saved
                                     + " ms=" + (System.currentTimeMillis() - cacheSaveStarted));

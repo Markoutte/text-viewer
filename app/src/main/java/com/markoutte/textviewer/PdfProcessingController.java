@@ -102,7 +102,7 @@ final class PdfProcessingController {
         List<PdfTextExtractor.PageText> pages = session.getPageTexts();
         if (pages == null || pages.isEmpty() || activity.webView == null) return;
         try {
-            final int maxLayers = 6;
+            final int maxLayers = session.isTextFinished() ? 16 : 6;
             List<JSONObject> layers = new ArrayList<>();
             int total = pages.size();
             int priorityPage = activity.pdfPriorityPage;
@@ -110,10 +110,10 @@ final class PdfProcessingController {
                 int center = priorityPage - 1;
                 int start = Math.max(0, center - 3);
                 int end = Math.min(total, center + 4);
-                collectPdfTextLayers(pages, start, end, maxLayers, layers);
+                collectPdfTextLayers(session, pages, start, end, maxLayers, layers);
             }
             if (layers.size() < maxLayers) {
-                collectPdfTextLayers(pages, 0, total, maxLayers, layers);
+                collectPdfTextLayers(session, pages, 0, total, maxLayers, layers);
             }
             boolean more = hasUnappliedPdfTextPages(pages);
             if (layers.isEmpty()) {
@@ -135,7 +135,8 @@ final class PdfProcessingController {
         }
     }
 
-    void collectPdfTextLayers(List<PdfTextExtractor.PageText> pages,
+    void collectPdfTextLayers(PdfPreview.Session session,
+                                      List<PdfTextExtractor.PageText> pages,
                                       int start, int end, int maxLayers,
                                       List<JSONObject> layers) throws Exception {
         for (int i = start; i < end && layers.size() < maxLayers; i++) {
@@ -144,8 +145,13 @@ final class PdfProcessingController {
             int pageNumber = i + 1;
             if (activity.appliedPdfTextPages.contains(pageNumber)) continue;
             activity.appliedPdfTextPages.add(pageNumber);
-            String layerHtml = PreviewHtml.pdfTextLayerHtml(pageText);
-            if (layerHtml == null || layerHtml.isEmpty()) continue;
+            String layerHtml = session == null ? null
+                    : session.getPageLayerHtml(pageNumber - 1);
+            if (layerHtml == null) {
+                layerHtml = PreviewHtml.pdfTextLayerHtml(pageText);
+                if (session != null) session.setPageLayerHtml(pageNumber - 1, layerHtml);
+            }
+            if (layerHtml.isEmpty()) continue;
             JSONObject item = new JSONObject();
             item.put("page", pageNumber);
             item.put("html", layerHtml);
@@ -165,8 +171,10 @@ final class PdfProcessingController {
     void scheduleNextPdfTextBatch() {
         if (activity.destroyed || activity.pdfTextUiScheduled) return;
         activity.pdfTextUiScheduled = true;
+        PdfPreview.Session session = activity.pdfSession;
+        long delay = session != null && session.isTextFinished() ? 0L : 35L;
         if (activity.contentArea != null) {
-            activity.contentArea.postDelayed(activity.pdfTextUiRunnable, 35L);
+            activity.contentArea.postDelayed(activity.pdfTextUiRunnable, delay);
         } else {
             activity.pdfTextUiRunnable.run();
         }
