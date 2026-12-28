@@ -1362,6 +1362,64 @@
                 + ' now=' + currentBlockTag());
     }
 
+    function closestEditableLineBlock(node) {
+        var current = node && node.nodeType === 3 ? node.parentNode : node;
+        while (current && current !== content) {
+            if (current.nodeType === 1) {
+                var tag = current.nodeName.toLowerCase();
+                if (/^(p|div|h[1-6]|li)$/.test(tag)) return current;
+            }
+            current = current.parentNode;
+        }
+        return null;
+    }
+
+    function createTaskCheckbox() {
+        var checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'md-task';
+        return checkbox;
+    }
+
+    function convertLineBlockToTaskItem(block) {
+        if (!block || !block.parentNode) return null;
+        var tag = block.nodeName.toLowerCase();
+        if (tag === 'li') {
+            if (block.querySelector('input[type="checkbox"]')) return null;
+            block.classList.add('note-task-item');
+            var checkbox = createTaskCheckbox();
+            var space = document.createTextNode('\u00a0');
+            block.insertBefore(space, block.firstChild);
+            block.insertBefore(checkbox, space);
+            return block;
+        }
+        if (!/^(p|div|h[1-6])$/.test(tag) || hasBlockChild(block)) return null;
+        var parent = block.parentNode;
+        var list = document.createElement('ul');
+        var item = document.createElement('li');
+        item.className = 'note-task-item';
+        item.appendChild(createTaskCheckbox());
+        item.appendChild(document.createTextNode('\u00a0'));
+        while (block.firstChild) item.appendChild(block.firstChild);
+        list.appendChild(item);
+        parent.insertBefore(list, block);
+        parent.removeChild(block);
+        return item;
+    }
+
+    function placeCaretAtTaskItemEnd(item) {
+        if (!item) return;
+        var range = document.createRange();
+        range.selectNodeContents(item);
+        range.collapse(false);
+        var selection = window.getSelection ? window.getSelection() : null;
+        if (selection) {
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        try { savedRange = range.cloneRange(); } catch (error) { /* ignore */ }
+    }
+
     function insertHtml(html) {
         try {
             document.execCommand('insertHTML', false, html);
@@ -2050,6 +2108,22 @@
                     var todoSelection = window.getSelection ? window.getSelection() : null;
                     var todoText = todoSelection && !todoSelection.isCollapsed
                             ? todoSelection.toString() : '';
+                    var todoLineConverted = false;
+                    if (todoSelection && todoSelection.isCollapsed) {
+                        var todoBlock = closestEditableLineBlock(todoSelection.anchorNode);
+                        var lineText = todoBlock
+                                ? String(todoBlock.textContent || '')
+                                        .replace(/\u00a0/g, ' ').trim() : '';
+                        if (todoBlock && lineText) {
+                            var convertedTask = convertLineBlockToTaskItem(todoBlock);
+                            if (convertedTask) {
+                                placeCaretAtTaskItemEnd(convertedTask);
+                                formatResult = 'todoLine=1 textLen=' + lineText.length;
+                                todoLineConverted = true;
+                            }
+                        }
+                    }
+                    if (todoLineConverted) break;
                     var todoMarker = 'todo-' + Date.now() + '-'
                             + Math.random().toString(36).slice(2);
                     insertHtml('<ul data-note-new-todo="' + todoMarker

@@ -57,6 +57,10 @@ function createEditor(breakMode = 'same') {
         set title(value) { this.attributes.title = String(value); }
         get className() { return this.attributes.class || ''; }
         set className(value) { this.attributes.class = value; }
+        get tagName() { return this.nodeName; }
+        get children() {
+            return this.childNodes.filter(child => child.nodeType === 1);
+        }
         get classList() {
             const self = this;
             const list = () => String(self.attributes.class || '')
@@ -322,6 +326,12 @@ function createEditor(breakMode = 'same') {
     const selection = {
         ranges: [],
         get rangeCount() { return this.ranges.length; },
+        get isCollapsed() {
+            return !this.ranges[0] || this.ranges[0].collapsed;
+        },
+        toString() {
+            return this.ranges[0] ? this.ranges[0].toString() : '';
+        },
         get anchorNode() {
             const range = this.ranges[0];
             if (!range) return null;
@@ -987,4 +997,25 @@ test('Toggle header is offered for the first table row and moves the row between
     assert.deepEqual(table.table.rows[0].cells.map(cell => cell.nodeName),
             ['TH', 'TH']);
     assert.equal(table.table.tBodies[0].childNodes.length, 1);
+});
+
+test('To-do on a non-empty line converts that line into the first task item', () => {
+    const editor = createEditor('same');
+    editor.setContent('<p>buy milk</p>');
+    const paragraph = editor.content.childNodes[0];
+    editor.placeCaret(paragraph.childNodes[0], 3);
+    editor.window.noteFormat('todo');
+    assert.deepEqual(editor.content.childNodes.map(node => node.nodeName),
+            ['UL'], dump(editor.content));
+    const list = editor.content.childNodes[0];
+    assert.equal(list.childNodes.length, 1, dump(editor.content));
+    const item = list.childNodes[0];
+    assert.equal(item.nodeName, 'LI');
+    assert.equal(item.classList.contains('note-task-item'), true);
+    const checkbox = item.querySelector('input[type="checkbox"]');
+    assert.ok(checkbox, dump(editor.content));
+    assert.equal(checkbox.classList.contains('md-task'), true);
+    assert.ok(item.textContent.includes('buy milk'), dump(editor.content));
+    const caret = editor.selection.getRangeAt(0);
+    assert.ok(item.contains(caret.startContainer), dump(editor.content));
 });
