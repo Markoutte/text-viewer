@@ -778,13 +778,11 @@ public class ViewerActivity extends Activity implements CommentEditorHost {
                         return viewerActionVisible(actionId);
                     }
                     @Override public boolean isOptionChecked(int actionId) {
-                        switch (actionId) {
-                            case R.id.action_wrap: return wrap;
-                            case R.id.action_whitespace: return showWhitespace;
-                            case R.id.action_line_numbers: return showLineNumbers;
-                            case R.id.action_syntax: return syntaxEnabled;
-                            default: return false;
-                        }
+                        if (actionId == R.id.action_wrap) return wrap;
+                        if (actionId == R.id.action_whitespace) return showWhitespace;
+                        if (actionId == R.id.action_line_numbers) return showLineNumbers;
+                        if (actionId == R.id.action_syntax) return syntaxEnabled;
+                        return false;
                     }
                     @Override public void toggleOption(int actionId) {
                         ViewerActivity.this.handleMenuAction(actionId);
