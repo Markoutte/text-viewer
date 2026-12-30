@@ -2311,20 +2311,28 @@ public class MainActivity extends Activity {
                                 PillNotifications.LENGTH_SHORT).show();
                         return;
                     }
-                    long entryId = RssStore.addSavedPageEntry(this, url,
-                            RssStore.fallbackTitle(url));
-                    if (entryId <= 0) {
-                        PillNotifications.makeText(this, R.string.rss_page_failed,
-                                PillNotifications.LENGTH_SHORT).show();
-                        return;
-                    }
                     dialog.dismiss();
                     if (rssStatus != null) {
                         rssStatus.setVisibility(View.VISIBLE);
                         rssStatus.setText(R.string.rss_page_saving);
                     }
                     if (rssAddPageButton != null) rssAddPageButton.setEnabled(false);
-                    savePageAsync(entryId, url);
+                    RssSavedPageSaver.saveAsync(this, url, null,
+                            (success, entryId, title, error) -> {
+                                if (isFinishing() || isDestroyed()) return;
+                                if (rssAddPageButton != null) rssAddPageButton.setEnabled(true);
+                                if (rssStatus != null && !rssRefreshing) {
+                                    rssStatus.setVisibility(View.GONE);
+                                }
+                                refreshRssList();
+                                PillNotifications.makeText(this,
+                                        success ? R.string.rss_page_added : R.string.rss_page_failed,
+                                        success ? PillNotifications.LENGTH_SHORT
+                                                : PillNotifications.LENGTH_LONG).show();
+                                AppLog.log("RSS", "saved page done entry=" + entryId
+                                        + " ok=" + success
+                                        + (error == null ? "" : " error=" + error));
+                            });
                 }));
         dialog.show();
         if (dialog.getWindow() != null) {
@@ -2332,39 +2340,6 @@ public class MainActivity extends Activity {
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         }
         input.requestFocus();
-    }
-
-    private void savePageAsync(final long entryId, final String url) {
-        AppLog.log("RSS", "saved page fetch start entry=" + entryId + " url=" + url);
-        final Context app = getApplicationContext();
-        AppExecutors.io().execute(() -> {
-            RssTextExtractor.Article article = null;
-            String failure = null;
-            try {
-                article = RssTextExtractor.fetchArticle(url, app, entryId);
-                String title = article.title == null ? "" : article.title.trim();
-                if (title.isEmpty()) title = RssStore.fallbackTitle(url);
-                RssStore.updateSavedPageEntry(app, entryId, title, article.plainText);
-            } catch (Exception error) {
-                failure = error.getMessage() == null ? error.toString() : error.getMessage();
-                AppLog.log("RSS", "saved page fetch failed entry=" + entryId
-                        + " url=" + url + " error=" + failure);
-                RssStore.deleteEntry(app, entryId);
-            }
-            final boolean ok = article != null;
-            final String finalFailure = failure;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (rssAddPageButton != null) rssAddPageButton.setEnabled(true);
-                if (rssStatus != null && !rssRefreshing) rssStatus.setVisibility(View.GONE);
-                refreshRssList();
-                PillNotifications.makeText(this, ok ? R.string.rss_page_added
-                                : R.string.rss_page_failed,
-                        ok ? PillNotifications.LENGTH_SHORT : PillNotifications.LENGTH_LONG).show();
-                AppLog.log("RSS", "saved page done entry=" + entryId + " ok=" + ok
-                        + (finalFailure == null ? "" : " error=" + finalFailure));
-            });
-        });
     }
 
     private void refreshRssFeeds() {

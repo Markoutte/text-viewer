@@ -505,7 +505,14 @@
                 <data android:mimeType="image/svg+xml" />
             </intent-filter>
 
-            <!-- Text shared from other apps -->
+        </activity>
+
+        <activity
+            android:name=".ShareLinkActivity"
+            android:exported="${viewerExported}"
+            android:label="@string/app_name"
+            android:noHistory="true"
+            android:theme="@style/AppTheme">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
