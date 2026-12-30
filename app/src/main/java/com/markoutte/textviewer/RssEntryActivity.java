@@ -93,6 +93,7 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
     private ImageButton summaryButton;
     private ImageButton markReadButton;
     private ImageButton favoriteButton;
+    private ImageButton originalButton;
     private View pillView;
     private View headerOverlay;
     private android.view.View summaryBox;
@@ -161,6 +162,12 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                 String title = entry.title == null ? "" : entry.title.trim();
                 shareEntryLink(title, link);
             }
+        });
+        originalButton = findViewById(R.id.rss_entry_original);
+        originalButton.setOnClickListener(v -> {
+            if (entry == null) return;
+            String link = entry.link == null ? "" : entry.link.trim();
+            if (!link.isEmpty()) openInternalBrowser(link);
         });
         ImageButton fontButton = findViewById(R.id.rss_entry_font);
         fontButton.setOnClickListener(v -> showFontSettingsDialog());
@@ -236,6 +243,10 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                 + " read=" + entry.read + " category=" + entryCategory
                 + " commentId=" + pendingRssCommentId);
         RssStore.markEntryOpened(this, entry.id);
+        if (originalButton != null) {
+            String originalLink = entry.link == null ? "" : entry.link.trim();
+            originalButton.setVisibility(originalLink.isEmpty() ? View.GONE : View.VISIBLE);
+        }
         updateMarkReadButton();
         updateFavoriteButton();
         String title = entry.title == null ? "" : entry.title.trim();

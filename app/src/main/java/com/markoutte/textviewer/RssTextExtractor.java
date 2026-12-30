@@ -26,10 +26,14 @@ final class RssTextExtractor {
     static final class Article {
         final String plainText;
         final String html;
+        final String title;
+        final String finalUrl;
 
-        Article(String plainText, String html) {
+        Article(String plainText, String html, String title, String finalUrl) {
             this.plainText = plainText;
             this.html = html;
+            this.title = title == null ? "" : title;
+            this.finalUrl = finalUrl == null ? "" : finalUrl;
         }
     }
 
@@ -44,6 +48,12 @@ final class RssTextExtractor {
             "(?is)<main\\b[^>]*>(.*?)</main>");
     private static final Pattern BODY_PATTERN = Pattern.compile(
             "(?is)<body\\b[^>]*>(.*?)</body>");
+    private static final Pattern TITLE_PATTERN = Pattern.compile(
+            "(?is)<title\\b[^>]*>(.*?)</title>");
+    private static final Pattern OG_TITLE_PATTERN = Pattern.compile(
+            "(?is)<meta\\b[^>]*property\\s*=\\s*[\"']og:title[\"'][^>]*>");
+    private static final Pattern CONTENT_ATTR_PATTERN = Pattern.compile(
+            "(?is)\\bcontent\\s*=\\s*[\"']([^\"']*)[\"']");
     private static final Pattern REMOVE_BLOCKS = Pattern.compile(
             "(?is)<!--.*?-->|<(script|style|noscript|svg|canvas|iframe|form|nav|header|"
                     + "footer|aside|button|select|textarea|template|time|address)\\b[^>]*>.*?</\\1>");
@@ -185,9 +195,28 @@ final class RssTextExtractor {
         if (plain.trim().isEmpty()) plain = preliminaryPlain;
         String html = buildDocument(body);
         RssStore.writeArticleHtml(context, entryId, html);
+        String title = extractPageTitle(page.html);
         AppLog.log("RSS", "article extracted id=" + entryId
-                + " chars=" + plain.length() + " html=" + html.length());
-        return new Article(plain, html);
+                + " chars=" + plain.length() + " html=" + html.length()
+                + " titleChars=" + title.length());
+        return new Article(plain, html, title, page.url);
+    }
+
+    private static String extractPageTitle(String html) {
+        if (html == null || html.isEmpty()) return "";
+        String title = "";
+        Matcher matcher = TITLE_PATTERN.matcher(html);
+        if (matcher.find()) {
+            title = RssFetcher.cleanHtml(matcher.group(1));
+        }
+        if (title.trim().isEmpty()) {
+            Matcher og = OG_TITLE_PATTERN.matcher(html);
+            if (og.find()) {
+                Matcher content = CONTENT_ATTR_PATTERN.matcher(og.group());
+                if (content.find()) title = RssFetcher.cleanHtml(content.group(1));
+            }
+        }
+        return title == null ? "" : title.trim();
     }
 
     private static final class Page {

@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
     private View rssToolbar;
     private TextView rssStatus;
     private ImageButton rssAddButton;
+    private ImageButton rssAddPageButton;
     private ImageButton rssImportButton;
     private ImageButton rssSummaryButton;
     private boolean rssRefreshing;
@@ -210,11 +211,15 @@ public class MainActivity extends Activity {
         rssToolbar = findViewById(R.id.rss_toolbar_container);
         rssStatus = findViewById(R.id.rss_status);
         rssAddButton = findViewById(R.id.rss_add);
+        rssAddPageButton = findViewById(R.id.rss_add_page);
         rssImportButton = findViewById(R.id.rss_import);
         rssSummaryButton = findViewById(R.id.rss_summary);
         updateRssSummaryButton();
         rssSummaryButton.setOnClickListener(v -> showRssSummaryDialog());
         rssAddButton.setOnClickListener(v -> showAddSubscriptionDialog());
+        if (rssAddPageButton != null) {
+            rssAddPageButton.setOnClickListener(v -> showAddPageDialog());
+        }
         rssImportButton.setOnClickListener(v -> pickOpmlFile());
         rssScroll.setOnRefreshListener(this::refreshRssFeeds);
         rssScroll.setOnRefreshCancelListener(() -> RssFetcher.cancelRefresh());
@@ -1659,11 +1664,165 @@ public class MainActivity extends Activity {
             rssList.addView(empty, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
-            return;
+        } else {
+            for (final RssStore.Feed feed : feeds) {
+                rssList.addView(buildRssFeedCard(feed), rssCardParams());
+            }
         }
-        for (final RssStore.Feed feed : feeds) {
-            rssList.addView(buildRssFeedCard(feed), rssCardParams());
+        List<RssStore.Entry> savedPages = RssStore.getSavedPageEntries(this);
+        if (!savedPages.isEmpty()) {
+            WaveLineView wave = new WaveLineView(this, color(R.color.text_secondary));
+            LinearLayout.LayoutParams waveParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(22));
+            waveParams.leftMargin = dp(12);
+            waveParams.rightMargin = dp(12);
+            waveParams.topMargin = dp(8);
+            waveParams.bottomMargin = dp(4);
+            rssList.addView(wave, waveParams);
+            java.util.Map<String, List<RssStore.Entry>> bySite = new LinkedHashMap<>();
+            for (RssStore.Entry entry : savedPages) {
+                if (entry == null) continue;
+                String site = RssStore.savedPageSite(entry.link);
+                if (site == null || site.trim().isEmpty()) {
+                    site = getString(R.string.rss_entry_title);
+                }
+                List<RssStore.Entry> group = bySite.get(site);
+                if (group == null) {
+                    group = new ArrayList<>();
+                    bySite.put(site, group);
+                }
+                group.add(entry);
+            }
+            for (java.util.Map.Entry<String, List<RssStore.Entry>> group : bySite.entrySet()) {
+                rssList.addView(buildSavedPageGroupCard(group.getKey(), group.getValue()),
+                        rssCardParams());
+            }
         }
+    }
+
+    private View buildSavedPageGroupCard(final String site,
+                                         final List<RssStore.Entry> entries) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.note_card_background);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(12), dp(10), dp(12), dp(8));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_globe);
+        icon.setColorFilter(color(R.color.accent));
+        header.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView siteView = new TextView(this);
+        siteView.setText(site);
+        siteView.setTextColor(color(R.color.text_primary));
+        siteView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        siteView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        siteView.setMaxLines(1);
+        siteView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams siteParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        siteParams.leftMargin = dp(10);
+        header.addView(siteView, siteParams);
+        TextView countView = new TextView(this);
+        countView.setText(getString(R.string.rss_saved_page_count, entries.size()));
+        countView.setTextColor(color(R.color.text_secondary));
+        countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        header.addView(countView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        View divider = new View(this);
+        divider.setBackgroundColor(color(R.color.divider));
+        card.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+
+        for (int i = 0; i < entries.size(); i++) {
+            final RssStore.Entry entry = entries.get(i);
+            if (entry == null) continue;
+            String link = entry.link == null ? "" : entry.link.trim();
+            String rawTitle = entry.title == null ? "" : entry.title.trim();
+            if (rawTitle.isEmpty()) rawTitle = RssStore.fallbackTitle(link);
+            final String title = rawTitle;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setPadding(dp(14), dp(10), dp(12), dp(10));
+            TypedValue rowRipple = new TypedValue();
+            if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
+                    rowRipple, true) && rowRipple.resourceId != 0) {
+                row.setBackgroundResource(rowRipple.resourceId);
+            }
+            TextView titleView = new TextView(this);
+            titleView.setText(title);
+            titleView.setTextColor(color(R.color.text_primary));
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            titleView.setMaxLines(2);
+            titleView.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(titleView, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (!link.isEmpty()) {
+                TextView linkView = new TextView(this);
+                linkView.setText(link);
+                linkView.setTextColor(color(R.color.text_secondary));
+                linkView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                linkView.setMaxLines(1);
+                linkView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                LinearLayout.LayoutParams linkParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                linkParams.topMargin = dp(2);
+                row.addView(linkView, linkParams);
+            }
+            row.setOnClickListener(v -> {
+                String category = entry.saved ? RssEntryActivity.CATEGORY_FAVORITES
+                        : entry.read ? RssEntryActivity.CATEGORY_READ
+                        : RssEntryActivity.CATEGORY_NEW;
+                AppLog.log("RSS", "saved page click id=" + entry.id + " title=" + title
+                        + " link=" + link);
+                Intent intent = new Intent(this, RssEntryActivity.class);
+                intent.putExtra(RssEntryActivity.EXTRA_ENTRY_ID, entry.id);
+                intent.putExtra(RssEntryActivity.EXTRA_CATEGORY, category);
+                startActivity(intent);
+            });
+            row.setOnLongClickListener(v -> {
+                List<IconMenu.Item> actions = new ArrayList<>();
+                actions.add(new IconMenu.Item(getString(R.string.rss_page_delete),
+                        R.drawable.ic_delete, R.color.danger,
+                        () -> confirmDeleteSavedPage(entry, title)));
+                IconMenu.showActionsWithCancel(this, title, actions);
+                return true;
+            });
+            card.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (i + 1 < entries.size()) {
+                View rowDivider = new View(this);
+                rowDivider.setBackgroundColor(color(R.color.divider));
+                LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+                dividerParams.leftMargin = dp(14);
+                dividerParams.rightMargin = dp(14);
+                card.addView(rowDivider, dividerParams);
+            }
+        }
+        return card;
+    }
+
+    private void confirmDeleteSavedPage(final RssStore.Entry entry, String title) {
+        if (entry == null) return;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.rss_page_delete)
+                .setMessage(getString(R.string.rss_page_delete_confirm, title))
+                .setPositiveButton(R.string.rss_delete, (dialog, which) -> {
+                    RssStore.deleteEntry(this, entry.id);
+                    refreshRssList();
+                    PillNotifications.makeText(this, R.string.rss_page_deleted,
+                            PillNotifications.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private LinearLayout.LayoutParams rssCardParams() {
@@ -2102,6 +2261,95 @@ public class MainActivity extends Activity {
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         }
         input.requestFocus();
+    }
+
+    private void showAddPageDialog() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setHint(R.string.rss_page_url_hint);
+        FrameLayout wrapper = new FrameLayout(this);
+        int pad = dp(20);
+        wrapper.setPadding(pad, dp(6), pad, 0);
+        wrapper.addView(input, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.rss_add_page_title)
+                .setView(wrapper)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String raw = input.getText() == null ? "" : input.getText().toString();
+                    String url = RssStore.normalizeUrl(raw);
+                    AppLog.log("RSS", "add saved page input=" + raw + " normalized=" + url);
+                    if (url.isEmpty()) {
+                        PillNotifications.makeText(this, R.string.rss_add_invalid,
+                                PillNotifications.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (RssStore.findSavedPageByUrl(this, url) != null) {
+                        PillNotifications.makeText(this, R.string.rss_page_exists,
+                                PillNotifications.LENGTH_SHORT).show();
+                        return;
+                    }
+                    long entryId = RssStore.addSavedPageEntry(this, url,
+                            RssStore.fallbackTitle(url));
+                    if (entryId <= 0) {
+                        PillNotifications.makeText(this, R.string.rss_page_failed,
+                                PillNotifications.LENGTH_SHORT).show();
+                        return;
+                    }
+                    dialog.dismiss();
+                    if (rssStatus != null) {
+                        rssStatus.setVisibility(View.VISIBLE);
+                        rssStatus.setText(R.string.rss_page_saving);
+                    }
+                    if (rssAddPageButton != null) rssAddPageButton.setEnabled(false);
+                    savePageAsync(entryId, url);
+                }));
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+        input.requestFocus();
+    }
+
+    private void savePageAsync(final long entryId, final String url) {
+        AppLog.log("RSS", "saved page fetch start entry=" + entryId + " url=" + url);
+        final Context app = getApplicationContext();
+        AppExecutors.io().execute(() -> {
+            RssTextExtractor.Article article = null;
+            String failure = null;
+            try {
+                article = RssTextExtractor.fetchArticle(url, app, entryId);
+                String title = article.title == null ? "" : article.title.trim();
+                if (title.isEmpty()) title = RssStore.fallbackTitle(url);
+                RssStore.updateSavedPageEntry(app, entryId, title, article.plainText);
+            } catch (Exception error) {
+                failure = error.getMessage() == null ? error.toString() : error.getMessage();
+                AppLog.log("RSS", "saved page fetch failed entry=" + entryId
+                        + " url=" + url + " error=" + failure);
+                RssStore.deleteEntry(app, entryId);
+            }
+            final boolean ok = article != null;
+            final String finalFailure = failure;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (rssAddPageButton != null) rssAddPageButton.setEnabled(true);
+                if (rssStatus != null && !rssRefreshing) rssStatus.setVisibility(View.GONE);
+                refreshRssList();
+                PillNotifications.makeText(this, ok ? R.string.rss_page_added
+                                : R.string.rss_page_failed,
+                        ok ? PillNotifications.LENGTH_SHORT : PillNotifications.LENGTH_LONG).show();
+                AppLog.log("RSS", "saved page done entry=" + entryId + " ok=" + ok
+                        + (finalFailure == null ? "" : " error=" + finalFailure));
+            });
+        });
     }
 
     private void refreshRssFeeds() {

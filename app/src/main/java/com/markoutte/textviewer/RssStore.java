@@ -171,6 +171,21 @@ final class RssStore {
         }
     }
 
+    static String savedPageSite(String url) {
+        if (url == null || url.trim().isEmpty()) return "";
+        String value = url.trim();
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            String host = uri.getHost();
+            if (host == null || host.trim().isEmpty()) return fallbackTitle(value);
+            host = host.trim().toLowerCase(Locale.US);
+            if (host.startsWith("www.")) host = host.substring(4);
+            return host;
+        } catch (Exception ignored) {
+            return fallbackTitle(value);
+        }
+    }
+
     static String fallbackTitle(String url) {
         try {
             URI uri = new URI(url);
@@ -188,7 +203,8 @@ final class RssStore {
                 + "f.last_updated,"
                 + "(SELECT COUNT(*) FROM entries e WHERE e.feed_id=f.id AND e.is_read=0),"
                 + "f.summary,f.summary_updated "
-                + "FROM feeds f ORDER BY COALESCE(NULLIF(f.title,''), f.url) COLLATE NOCASE";
+                + "FROM feeds f WHERE COALESCE(f.is_saved_pages,0)=0 "
+                + "ORDER BY COALESCE(NULLIF(f.title,''), f.url) COLLATE NOCASE";
         try (Cursor cursor = sql.rawQuery(query, null)) {
             while (cursor.moveToNext()) {
                 Feed feed = new Feed();
@@ -345,6 +361,7 @@ final class RssStore {
         try {
             if (existingId >= 0) {
                 sql.update("entries", values, "id=?", new String[]{String.valueOf(existingId)});
+                entry.id = existingId;
                 return false;
             }
             values.put("feed_id", feedId);
@@ -513,6 +530,120 @@ final class RssStore {
                     new String[]{String.valueOf(entryId)});
         } catch (Exception ignored) {
             // Best effort.
+        }
+    }
+
+    private static final String SAVED_PAGES_URL = "saved-pages://local";
+
+    private static synchronized long getSavedPagesFeedId(Context context) {
+        SQLiteDatabase sql = db(context);
+        try (Cursor cursor = sql.query("feeds", new String[]{"id"},
+                "is_saved_pages=1", null, null, null, "id ASC", "1")) {
+            if (cursor.moveToFirst()) return cursor.getLong(0);
+        } catch (Exception ignored) {
+            // Fall through to creation.
+        }
+        ContentValues values = new ContentValues();
+        values.put("url", SAVED_PAGES_URL);
+        values.put("title", "Saved pages");
+        values.put("created_at", System.currentTimeMillis());
+        values.put("is_saved_pages", 1);
+        try {
+            return sql.insertOrThrow("feeds", null, values);
+        } catch (Exception failure) {
+            AppLog.log("RSS", "saved pages feed create failed: " + failure);
+            try (Cursor cursor = sql.query("feeds", new String[]{"id"},
+                    "is_saved_pages=1", null, null, null, "id ASC", "1")) {
+                if (cursor.moveToFirst()) return cursor.getLong(0);
+            } catch (Exception ignored) {
+                // Best effort lookup after insert failure.
+            }
+            return -1L;
+        }
+    }
+
+    static synchronized Entry findSavedPageByUrl(Context context, String normalizedUrl) {
+        if (context == null || normalizedUrl == null || normalizedUrl.trim().isEmpty()) return null;
+        long feedId = getSavedPagesFeedId(context);
+        if (feedId <= 0) return null;
+        SQLiteDatabase sql = db(context);
+        try (Cursor cursor = sql.query("entries",
+                new String[]{"id", "feed_id", "guid", "title", "link", "summary",
+                        "content", "extracted_text", "published_at", "fetched_at", "is_read",
+                        "is_saved", "image_url", "read_at", "saved_at", "opened_at"},
+                "feed_id=? AND link=?", new String[]{String.valueOf(feedId), normalizedUrl.trim()},
+                null, null, "id ASC", "1")) {
+            if (cursor.moveToFirst()) return readEntry(cursor);
+        } catch (Exception failure) {
+            AppLog.log("RSS", "findSavedPage failed: " + failure);
+        }
+        return null;
+    }
+
+    static synchronized long addSavedPageEntry(Context context, String normalizedUrl, String title) {
+        if (context == null || normalizedUrl == null || normalizedUrl.trim().isEmpty()) return -1L;
+        String url = normalizedUrl.trim();
+        Entry existing = findSavedPageByUrl(context, url);
+        if (existing != null) return existing.id;
+        long feedId = getSavedPagesFeedId(context);
+        if (feedId <= 0) return -1L;
+        long now = System.currentTimeMillis();
+        Entry entry = new Entry();
+        entry.guid = url;
+        entry.link = url;
+        entry.title = title == null || title.trim().isEmpty()
+                ? fallbackTitle(url) : title.trim();
+        entry.summary = "";
+        entry.content = "";
+        entry.publishedAt = now;
+        entry.fetchedAt = now;
+        if (!upsertEntry(context, feedId, entry)) return -1L;
+        AppLog.log("RSS", "saved page placeholder entry=" + entry.id + " url=" + url);
+        return entry.id;
+    }
+
+    static synchronized List<Entry> getSavedPageEntries(Context context) {
+        if (context == null) return new ArrayList<>();
+        long feedId = getSavedPagesFeedId(context);
+        if (feedId <= 0) return new ArrayList<>();
+        List<Entry> entries = getEntries(context, feedId);
+        entries.sort((left, right) -> {
+            long lt = left == null ? 0L : left.fetchedAt;
+            long rt = right == null ? 0L : right.fetchedAt;
+            int cmp = Long.compare(rt, lt);
+            if (cmp == 0) cmp = Long.compare(right == null ? 0 : right.id,
+                    left == null ? 0 : left.id);
+            return cmp;
+        });
+        return entries;
+    }
+
+    static synchronized void updateSavedPageEntry(Context context, long entryId,
+                                                  String title, String extractedText) {
+        if (entryId <= 0) return;
+        ContentValues values = new ContentValues();
+        if (title != null && !title.trim().isEmpty()) values.put("title", title.trim());
+        values.put("extracted_text", extractedText == null ? "" : extractedText);
+        try {
+            db(context).update("entries", values, "id=?",
+                    new String[]{String.valueOf(entryId)});
+        } catch (Exception failure) {
+            AppLog.log("RSS", "updateSavedPage failed id=" + entryId + " error=" + failure);
+        }
+    }
+
+    static synchronized void deleteEntry(Context context, long entryId) {
+        if (context == null || entryId <= 0) return;
+        try {
+            db(context).delete("entries", "id=?", new String[]{String.valueOf(entryId)});
+        } catch (Exception failure) {
+            AppLog.log("RSS", "deleteEntry failed id=" + entryId + " error=" + failure);
+        }
+        deleteRecursive(new File(articlesDir(context), String.valueOf(entryId)));
+        File thumb = thumbnailFile(context, entryId);
+        if (thumb != null && thumb.isFile()) {
+            //noinspection ResultOfMethodCallIgnored
+            thumb.delete();
         }
     }
 
