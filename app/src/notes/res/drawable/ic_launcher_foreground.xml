@@ -17,6 +17,9 @@
             android:fillColor="#FFFFD54F"
             android:pathData="M64,0 H128 V128 H64 Z" />
         <path
+            android:fillColor="#FFE8B93C"
+            android:pathData="M63,0 H65 V128 H63 Z" />
+        <path
             android:fillColor="#00000000"
             android:strokeColor="#FFFFFFFF"
             android:strokeWidth="8"

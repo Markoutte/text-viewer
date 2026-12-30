@@ -92,7 +92,7 @@ android {
 
     applicationVariants.all { variant ->
         variant.outputs.all {
-            def appName = variant.flavorName == 'notes' ? 'Заметки' : 'ESPm'
+            def appName = variant.flavorName == 'notes' ? 'Notes' : 'ESPm'
             outputFileName = "${appName}-${variant.versionName}.apk"
         }
     }
