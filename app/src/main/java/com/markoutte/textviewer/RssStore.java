@@ -562,6 +562,17 @@ final class RssStore {
         }
     }
 
+    static synchronized boolean isSavedPageFeed(Context context, long feedId) {
+        if (context == null || feedId <= 0) return false;
+        try (Cursor cursor = db(context).query("feeds",
+                new String[]{"is_saved_pages"}, "id=?",
+                new String[]{String.valueOf(feedId)}, null, null, null)) {
+            return cursor.moveToFirst() && cursor.getInt(0) != 0;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     static synchronized Entry findSavedPageByUrl(Context context, String normalizedUrl) {
         if (context == null || normalizedUrl == null || normalizedUrl.trim().isEmpty()) return null;
         long feedId = getSavedPagesFeedId(context);

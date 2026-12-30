@@ -40,6 +40,7 @@ final class RecentFiles {
         String folder;
         String mime;
         String contentHash;
+        long rssEntryId;
         long openedAt;
         boolean pinned;
     }
@@ -64,10 +65,11 @@ final class RecentFiles {
                 entry.folder = item.optString("folder", "");
                 entry.mime = item.optString("mime", "");
                 entry.contentHash = emptyToNull(item.optString("hash", ""));
+                entry.rssEntryId = item.optLong("rssEntryId", 0L);
                 entry.openedAt = item.optLong("openedAt", 0L);
                 entry.pinned = item.optBoolean("pinned", false);
-                if (entry.uri == null && entry.localPath == null
-                        && entry.cachePath == null) continue;
+                if (entry.rssEntryId <= 0 && entry.uri == null
+                        && entry.localPath == null && entry.cachePath == null) continue;
                 File entryLocalFile = entry.localPath == null
                         ? null : new File(entry.localPath);
                 File entryCacheFile = entry.cachePath == null
@@ -289,9 +291,7 @@ final class RecentFiles {
                 entries.remove(i);
                 continue;
             }
-            String existingKey = existing.uri != null ? "uri:" + existing.uri
-                    : existing.localPath != null ? "file:" + existing.localPath
-                    : "cache:" + existing.cachePath;
+            String existingKey = keyFor(existing);
             boolean sameFile = key.equals(existingKey)
                     || (contentHash != null && !contentHash.isEmpty()
                     && contentHash.equals(existing.contentHash));
@@ -340,6 +340,47 @@ final class RecentFiles {
         });
         dedupeByHash(entries);
         trimToLimit(entries);
+        save(context, entries);
+    }
+
+    static synchronized void recordRssEntry(Context context, long entryId,
+                                            String name, String sourceFolder,
+                                            String knownHash) {
+        if (context == null || entryId <= 0) return;
+        List<Entry> entries = load(context);
+        String key = "rss:" + entryId;
+        boolean wasPinned = false;
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            Entry existing = entries.get(i);
+            if (existing == null) {
+                entries.remove(i);
+                continue;
+            }
+            if (key.equals(keyFor(existing))) {
+                if (existing.pinned) wasPinned = true;
+                entries.remove(i);
+            }
+        }
+        Entry entry = new Entry();
+        entry.rssEntryId = entryId;
+        entry.name = name == null || name.trim().isEmpty()
+                ? context.getString(R.string.rss_entry_title) : name.trim();
+        entry.folder = sourceFolder == null ? "" : sourceFolder.trim();
+        entry.mime = "text/html";
+        entry.contentHash = knownHash == null || knownHash.trim().isEmpty()
+                ? "rss:" + entryId : knownHash.trim();
+        entry.openedAt = System.currentTimeMillis();
+        entry.pinned = wasPinned;
+        entries.add(0, entry);
+        Collections.sort(entries, (left, right) -> {
+            int pinned = Boolean.compare(right.pinned, left.pinned);
+            if (pinned != 0) return pinned;
+            return Long.compare(right.openedAt, left.openedAt);
+        });
+        dedupeByHash(entries);
+        trimToLimit(entries);
+        AppLog.log("RECENT", "record rss entry=" + entryId + " name=" + entry.name
+                + " folder=" + entry.folder);
         save(context, entries);
     }
 
@@ -402,6 +443,7 @@ final class RecentFiles {
 
     private static String keyFor(Entry entry) {
         if (entry == null) return null;
+        if (entry.rssEntryId > 0) return "rss:" + entry.rssEntryId;
         if (entry.uri != null) return "uri:" + entry.uri;
         if (entry.localPath != null) return "file:" + entry.localPath;
         if (entry.cachePath != null) return "cache:" + entry.cachePath;
@@ -515,6 +557,7 @@ final class RecentFiles {
                 item.put("folder", entry.folder == null ? "" : entry.folder);
                 item.put("mime", entry.mime == null ? "" : entry.mime);
                 item.put("hash", entry.contentHash == null ? "" : entry.contentHash);
+                item.put("rssEntryId", entry.rssEntryId);
                 item.put("openedAt", entry.openedAt);
                 item.put("pinned", entry.pinned);
                 array.put(item);

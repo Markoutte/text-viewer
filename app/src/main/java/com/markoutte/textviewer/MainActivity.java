@@ -1471,6 +1471,21 @@ public class MainActivity extends Activity {
                 + " hash=" + entry.contentHash
                 + " uriPermission=" + recentUriPermissionSummary(entry.uri)
                 + " storageAccess=" + StorageAccess.hasAccess(this));
+        if (entry.rssEntryId > 0) {
+            if (RssStore.getEntry(this, entry.rssEntryId) == null) {
+                RecentFiles.remove(this, entry);
+                refreshRecentFiles();
+                PillNotifications.makeText(this, R.string.location_unavailable,
+                        PillNotifications.LENGTH_SHORT).show();
+                return;
+            }
+            Intent rssIntent = new Intent(this, RssEntryActivity.class);
+            rssIntent.putExtra(RssEntryActivity.EXTRA_ENTRY_ID, entry.rssEntryId);
+            startActivity(rssIntent);
+            AppLog.log("RECENT", "open started branch=rss name=" + entry.name
+                    + " entry=" + entry.rssEntryId);
+            return;
+        }
         try {
             Intent intent = new Intent(this, ViewerActivity.class);
             intent.setAction(Intent.ACTION_VIEW);

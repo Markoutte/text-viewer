@@ -243,6 +243,7 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                 + " read=" + entry.read + " category=" + entryCategory
                 + " commentId=" + pendingRssCommentId);
         RssStore.markEntryOpened(this, entry.id);
+        maybeRecordRecentArticle();
         if (originalButton != null) {
             String originalLink = entry.link == null ? "" : entry.link.trim();
             originalButton.setVisibility(originalLink.isEmpty() ? View.GONE : View.VISIBLE);
@@ -1724,9 +1725,34 @@ public class RssEntryActivity extends Activity implements CommentEditorHost {
                 : R.string.rss_favorite_removed, PillNotifications.LENGTH_SHORT).show();
         AppLog.log("RSS", "favorite toggled id=" + entry.id + " saved=" + entry.saved);
         if (entry.saved) {
+            maybeRecordRecentArticle();
             File htmlFile = RssStore.articleHtmlFile(this, entryId);
             if (!htmlFile.isFile() && !loading) loadArticleText();
         }
+    }
+
+    private void maybeRecordRecentArticle() {
+        if (entry == null) return;
+        boolean savedPage = RssStore.isSavedPageFeed(this, entry.feedId);
+        if (!entry.saved && !savedPage) return;
+        String title = entry.title == null ? "" : entry.title.trim();
+        if (title.isEmpty()) title = entry.link == null ? "" : entry.link.trim();
+        if (title.isEmpty()) title = getString(R.string.rss_entry_title);
+        String folder = "";
+        if (savedPage) {
+            folder = RssStore.savedPageSite(entry.link);
+        } else {
+            RssStore.Feed feed = RssStore.getFeed(this, entry.feedId);
+            if (feed != null) {
+                String feedTitle = feed.title == null ? "" : feed.title.trim();
+                if (!feedTitle.isEmpty()) folder = feedTitle;
+                else folder = RssStore.savedPageSite(feed.url);
+            }
+        }
+        if (folder.isEmpty()) folder = RssStore.savedPageSite(entry.link);
+        RecentFiles.recordRssEntry(this, entry.id, title, folder, "rss:" + entry.id);
+        AppLog.log("RSS", "recent article recorded id=" + entry.id
+                + " savedPage=" + savedPage + " folder=" + folder);
     }
 
     private static boolean isValidCategory(String value) {
