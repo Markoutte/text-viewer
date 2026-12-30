@@ -43,6 +43,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.PathInterpolator;
 import android.view.inputmethod.InputMethodManager;
@@ -499,13 +500,41 @@ public class MainActivity extends Activity {
 
     @TargetApi(Build.VERSION_CODES.R)
     private void setupHomeImeInsets() {
-        getWindow().setDecorFitsSystemWindows(false);
+        Window window = getWindow();
+        if (window != null) {
+            window.setDecorFitsSystemWindows(false);
+            window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams
+                    .LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            window.setAttributes(params);
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setNavigationBarContrastEnforced(false);
+            }
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(ThemeUtil.isNight(this) ? 0 : mask, mask);
+            }
+        }
         View rootView = findViewById(R.id.home_root);
         if (rootView == null) return;
+        if (rootView instanceof ViewGroup) {
+            ViewGroup rootGroup = (ViewGroup) rootView;
+            rootGroup.setClipChildren(false);
+            rootGroup.setClipToPadding(false);
+        }
         rootView.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
                     | WindowInsets.Type.displayCutout());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            v.setPadding(0, 0, 0, 0);
+            if (pager != null) {
+                pager.setPageInsets(bars.left, bars.top, bars.right, bars.bottom);
+                pager.setScrimInsets(bars.left, bars.top, bars.right, bars.bottom);
+            }
             updateCommentsImeLift(insets.getInsets(WindowInsets.Type.ime()).bottom,
                     bars.bottom);
             return insets;

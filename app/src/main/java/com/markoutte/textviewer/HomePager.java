@@ -36,6 +36,10 @@ public final class HomePager extends ViewGroup {
     private boolean laidOutOnce;
     private boolean selectionDispatched;
     private int lastLaidOutWidth;
+    private int scrimInsetLeft;
+    private int scrimInsetTop;
+    private int scrimInsetRight;
+    private int scrimInsetBottom;
 
     public HomePager(Context context) {
         this(context, null);
@@ -47,7 +51,7 @@ public final class HomePager extends ViewGroup {
         touchSlop = configuration.getScaledTouchSlop();
         minFlingVelocity = configuration.getScaledMinimumFlingVelocity();
         maxFlingVelocity = configuration.getScaledMaximumFlingVelocity();
-        setClipChildren(true);
+        setClipChildren(false);
     }
 
     void setOnPageChangeListener(OnPageChangeListener value) {
@@ -75,6 +79,30 @@ public final class HomePager extends ViewGroup {
         }
     }
 
+    void setScrimInsets(int left, int top, int right, int bottom) {
+        scrimInsetLeft = Math.max(0, left);
+        scrimInsetTop = Math.max(0, top);
+        scrimInsetRight = Math.max(0, right);
+        scrimInsetBottom = Math.max(0, bottom);
+        for (int i = 0; i < getChildCount(); i++) {
+            View page = getChildAt(i);
+            if (page == null) continue;
+            View scrim = page.findViewWithTag("page_scrim");
+            if (scrim != null) updateScrimParams(scrim);
+        }
+    }
+
+    void setPageInsets(int left, int top, int right, int bottom) {
+        int l = Math.max(0, left);
+        int t = Math.max(0, top);
+        int r = Math.max(0, right);
+        int b = Math.max(0, bottom);
+        for (int i = 0; i < getChildCount(); i++) {
+            View page = getChildAt(i);
+            if (page != null) page.setPadding(l, t, r, b);
+        }
+    }
+
     void setCurrentPagePush(int page) {
         int max = Math.max(0, getChildCount() - 1);
         int target = Math.max(0, Math.min(max, page));
@@ -96,7 +124,6 @@ public final class HomePager extends ViewGroup {
         if (incoming == null || outgoing == null) return;
         final PathInterpolator interpolator = new PathInterpolator(0.23f, 0f, 0.16f, 1f);
         final long duration = 460L;
-        final float parallax = width * 0.18f;
         final float oldBase = (old - target) * width;
         final boolean forward = target > old;
         if (forward) {
@@ -107,20 +134,16 @@ public final class HomePager extends ViewGroup {
             outgoingScrim.setVisibility(View.VISIBLE);
             incoming.animate().translationX(0f)
                     .setDuration(duration).setInterpolator(interpolator).start();
-            outgoing.animate().translationX(-oldBase - parallax)
-                    .setDuration(duration).setInterpolator(interpolator).start();
             outgoingScrim.animate().alpha(1f)
                     .setDuration(duration).setInterpolator(new DecelerateInterpolator(1.6f))
                     .start();
         } else {
-            incoming.setTranslationX(-parallax);
+            incoming.setTranslationX(0f);
             View incomingScrim = ensureScrim(incoming);
             incomingScrim.setVisibility(View.VISIBLE);
             incomingScrim.setAlpha(1f);
             outgoing.setTranslationX(-oldBase);
             outgoing.animate().translationX(width - oldBase)
-                    .setDuration(duration).setInterpolator(interpolator).start();
-            incoming.animate().translationX(0f)
                     .setDuration(duration).setInterpolator(interpolator).start();
             incomingScrim.animate().alpha(0f)
                     .setDuration(duration).setInterpolator(new DecelerateInterpolator(1.6f))
@@ -133,18 +156,34 @@ public final class HomePager extends ViewGroup {
 
     private View ensureScrim(View page) {
         View scrim = page.findViewWithTag("page_scrim");
-        if (scrim != null) return scrim;
-        scrim = new View(getContext());
-        scrim.setTag("page_scrim");
-        scrim.setBackgroundColor(0x80000000);
-        scrim.setVisibility(View.GONE);
-        if (page instanceof ViewGroup) {
-            ((ViewGroup) page).addView(scrim,
-                    new FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT));
+        if (scrim == null) {
+            scrim = new View(getContext());
+            scrim.setTag("page_scrim");
+            scrim.setBackgroundColor(0x40000000);
+            scrim.setVisibility(View.GONE);
+            if (page instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) page;
+                group.setClipChildren(false);
+                group.setClipToPadding(false);
+                group.addView(scrim, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+            }
         }
+        updateScrimParams(scrim);
         return scrim;
+    }
+
+    private void updateScrimParams(View scrim) {
+        if (scrim == null || !(scrim.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) scrim.getLayoutParams();
+        params.leftMargin = -scrimInsetLeft;
+        params.topMargin = -scrimInsetTop;
+        params.rightMargin = -scrimInsetRight;
+        params.bottomMargin = -scrimInsetBottom;
+        scrim.setLayoutParams(params);
     }
 
     private void resetPageTransforms() {
