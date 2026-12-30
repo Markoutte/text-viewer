@@ -67,6 +67,17 @@
                         android:text="@string/recent_title"
                         android:textColor="@color/text_primary"
                         android:textSize="17sp" />
+
+                    <ImageButton
+                        android:id="@+id/recent_open_about"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/about_title"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_info"
+                        android:tint="@color/accent" />
                 </LinearLayout>
 
                 <View
@@ -119,6 +130,28 @@
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_folder"
                         android:tint="@color/accent" />
+
+                    <ImageButton
+                        android:id="@+id/recent_open_rss"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/rss_title"
+                        android:padding="12dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_rss"
+                        android:tint="@color/accent" />
+
+                    <ImageButton
+                        android:id="@+id/recent_open_comments"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/menu_footnotes"
+                        android:padding="12dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_notebook"
+                        android:tint="@color/accent" />
                 </LinearLayout>
             </FrameLayout>
         </FrameLayout>
@@ -166,6 +199,17 @@
                     android:paddingTop="8dp"
                     android:paddingEnd="8dp"
                     android:paddingBottom="4dp">
+
+                    <ImageButton
+                        android:id="@+id/rss_back"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/back"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_arrow_back"
+                        android:tint="@color/text_primary" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -283,6 +327,17 @@
                     android:paddingTop="8dp"
                     android:paddingEnd="8dp"
                     android:paddingBottom="4dp">
+
+                    <ImageButton
+                        android:id="@+id/comments_page_back"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/back"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_arrow_back"
+                        android:tint="@color/text_primary" />
 
                     <TextView
                         android:id="@+id/comments_title"
@@ -509,6 +564,17 @@
                     android:paddingEnd="8dp"
                     android:paddingBottom="4dp">
 
+                    <ImageButton
+                        android:id="@+id/about_back"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/back"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_arrow_back"
+                        android:tint="@color/text_primary" />
+
                     <TextView
                         android:id="@+id/about_title"
                         android:layout_width="0dp"
@@ -539,5 +605,6 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="12dp" />
+        android:layout_marginBottom="12dp"
+        android:visibility="gone" />
 </FrameLayout>

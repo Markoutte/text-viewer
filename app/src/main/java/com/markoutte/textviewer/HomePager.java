@@ -9,6 +9,8 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
+import android.widget.FrameLayout;
 
 /** A lightweight horizontal pager with three full-width pages and snapping. */
 public final class HomePager extends ViewGroup {
@@ -70,6 +72,94 @@ public final class HomePager extends ViewGroup {
             dragging = false;
             releaseVelocityTracker();
             snapToPage(currentPage, true);
+        }
+    }
+
+    void setCurrentPagePush(int page) {
+        int max = Math.max(0, getChildCount() - 1);
+        int target = Math.max(0, Math.min(max, page));
+        if (target == currentPage) return;
+        int width = getWidth();
+        if (width <= 0) {
+            setCurrentPage(target, false);
+            return;
+        }
+        int old = currentPage;
+        cancelSettle();
+        resetPageTransforms();
+        currentPage = target;
+        dispatchSelected(target);
+        scrollTo(target * width, 0);
+        dispatchScrolled();
+        final View incoming = getChildAt(target);
+        final View outgoing = getChildAt(old);
+        if (incoming == null || outgoing == null) return;
+        final PathInterpolator interpolator = new PathInterpolator(0.23f, 0f, 0.16f, 1f);
+        final long duration = 460L;
+        final float parallax = width * 0.18f;
+        final float oldBase = (old - target) * width;
+        final boolean forward = target > old;
+        if (forward) {
+            incoming.setTranslationX(width);
+            outgoing.setTranslationX(-oldBase);
+            View outgoingScrim = ensureScrim(outgoing);
+            outgoingScrim.setAlpha(0f);
+            outgoingScrim.setVisibility(View.VISIBLE);
+            incoming.animate().translationX(0f)
+                    .setDuration(duration).setInterpolator(interpolator).start();
+            outgoing.animate().translationX(-oldBase - parallax)
+                    .setDuration(duration).setInterpolator(interpolator).start();
+            outgoingScrim.animate().alpha(1f)
+                    .setDuration(duration).setInterpolator(new DecelerateInterpolator(1.6f))
+                    .start();
+        } else {
+            incoming.setTranslationX(-parallax);
+            View incomingScrim = ensureScrim(incoming);
+            incomingScrim.setVisibility(View.VISIBLE);
+            incomingScrim.setAlpha(1f);
+            outgoing.setTranslationX(-oldBase);
+            outgoing.animate().translationX(width - oldBase)
+                    .setDuration(duration).setInterpolator(interpolator).start();
+            incoming.animate().translationX(0f)
+                    .setDuration(duration).setInterpolator(interpolator).start();
+            incomingScrim.animate().alpha(0f)
+                    .setDuration(duration).setInterpolator(new DecelerateInterpolator(1.6f))
+                    .start();
+        }
+        incoming.postDelayed(() -> {
+            if (currentPage == target) resetPageTransforms();
+        }, duration + 50L);
+    }
+
+    private View ensureScrim(View page) {
+        View scrim = page.findViewWithTag("page_scrim");
+        if (scrim != null) return scrim;
+        scrim = new View(getContext());
+        scrim.setTag("page_scrim");
+        scrim.setBackgroundColor(0x80000000);
+        scrim.setVisibility(View.GONE);
+        if (page instanceof ViewGroup) {
+            ((ViewGroup) page).addView(scrim,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        return scrim;
+    }
+
+    private void resetPageTransforms() {
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child == null) continue;
+            child.animate().cancel();
+            child.setTranslationX(0f);
+            child.setAlpha(1f);
+            View scrim = child.findViewWithTag("page_scrim");
+            if (scrim != null) {
+                scrim.animate().cancel();
+                scrim.setVisibility(View.GONE);
+                scrim.setAlpha(1f);
+            }
         }
     }
 

@@ -181,9 +181,8 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         setupHome();
         setupHomeImeInsets();
-        int initialPage = loadSelectedPage();
-        pager.setCurrentPage(initialPage, false);
-        updatePillPagerOffsets(initialPage);
+        pager.setCurrentPage(PAGE_RECENT, false);
+        updatePillPagerOffsets(PAGE_RECENT);
     }
 
     @Override
@@ -263,6 +262,19 @@ public class MainActivity extends Activity {
         openFolder.setOnClickListener(v -> pickFile());
         View newDocument = findViewById(R.id.recent_new_document);
         newDocument.setOnClickListener(v -> NewDocument.startNew(this));
+        View openRss = findViewById(R.id.recent_open_rss);
+        if (openRss != null) openRss.setOnClickListener(v -> showMainPage(PAGE_RSS));
+        View openComments = findViewById(R.id.recent_open_comments);
+        if (openComments != null) openComments.setOnClickListener(v -> showMainPage(PAGE_COMMENTS));
+        View openAbout = findViewById(R.id.recent_open_about);
+        if (openAbout != null) openAbout.setOnClickListener(v -> showMainPage(PAGE_ABOUT));
+        View rssBack = findViewById(R.id.rss_back);
+        if (rssBack != null) rssBack.setOnClickListener(v -> showMainPage(PAGE_RECENT));
+        View commentsBack = findViewById(R.id.comments_page_back);
+        if (commentsBack != null) commentsBack.setOnClickListener(v -> showMainPage(PAGE_RECENT));
+        View aboutBack = findViewById(R.id.about_back);
+        if (aboutBack != null) aboutBack.setOnClickListener(v -> showMainPage(PAGE_RECENT));
+        pager.setPagingEnabled(false);
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
         pageHeaders = new View[]{recentToolbar, rssToolbar,
@@ -291,6 +303,11 @@ public class MainActivity extends Activity {
                 onHomePageScrolled(position);
             }
         });
+    }
+
+    private void showMainPage(int page) {
+        if (pager == null || page == currentPage) return;
+        pager.setCurrentPagePush(page);
     }
 
     private int loadSelectedPage() {
@@ -516,7 +533,7 @@ public class MainActivity extends Activity {
     }
 
     private void updatePagingEnabled() {
-        if (pager != null) pager.setPagingEnabled(!commentsSearchActive);
+        if (pager != null) pager.setPagingEnabled(false);
     }
 
     private void refreshCommentsList() {
@@ -957,6 +974,10 @@ public class MainActivity extends Activity {
         }
         if (commentsSearchActive) {
             closeCommentsSearch();
+            return;
+        }
+        if (currentPage != PAGE_RECENT) {
+            showMainPage(PAGE_RECENT);
             return;
         }
         super.onBackPressed();
