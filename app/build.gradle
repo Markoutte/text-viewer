@@ -26,7 +26,6 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId 'com.markoutte.textviewer'
         minSdk 30
         targetSdk 34
         versionCode 16
@@ -34,6 +33,34 @@ android {
         def buildTime = java.time.Instant.now()
                 .truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
         buildConfigField "String", "BUILD_TIME", "\"${buildTime}\""
+    }
+
+    flavorDimensions 'app'
+    productFlavors {
+        esp {
+            dimension 'app'
+            applicationId 'com.markoutte.textviewer'
+            buildConfigField "boolean", "NOTES_APP", "false"
+            manifestPlaceholders = [
+                    mainEnabled    : "true",
+                    mainExported   : "true",
+                    notesEnabled   : "false",
+                    notesExported  : "false",
+                    viewerExported : "true"
+            ]
+        }
+        notes {
+            dimension 'app'
+            applicationId 'com.markoutte.notes'
+            buildConfigField "boolean", "NOTES_APP", "true"
+            manifestPlaceholders = [
+                    mainEnabled    : "false",
+                    mainExported   : "false",
+                    notesEnabled   : "true",
+                    notesExported  : "true",
+                    viewerExported : "false"
+            ]
+        }
     }
 
     buildFeatures {
@@ -65,7 +92,8 @@ android {
 
     applicationVariants.all { variant ->
         variant.outputs.all {
-            outputFileName = "ESPm-${variant.versionName}.apk"
+            def appName = variant.flavorName == 'notes' ? 'Заметки' : 'ESPm'
+            outputFileName = "${appName}-${variant.versionName}.apk"
         }
     }
 

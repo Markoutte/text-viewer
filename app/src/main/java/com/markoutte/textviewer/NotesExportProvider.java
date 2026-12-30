@@ -18,7 +18,7 @@ import java.util.Locale;
 /** Read-only content provider for sharing exported notes archives. */
 public class NotesExportProvider extends ContentProvider {
 
-    static final String AUTHORITY = "com.markoutte.textviewer.notes_export";
+    static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".notes_export";
     private static final String EXPORT_DIR = "notes_export";
     private static final String EXPORT_PATH = "exports";
 

@@ -17,7 +17,7 @@ import java.util.List;
 /** Read/write content provider for temporary camera photos. */
 public class NotesPhotoProvider extends ContentProvider {
 
-    private static final String AUTHORITY = "com.markoutte.textviewer.notes_photo";
+    private static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".notes_photo";
     private static final String DIR_NAME = "note_photos";
     private static final String PHOTO_PATH = "photos";
 

@@ -204,7 +204,10 @@ public class NotesActivity extends Activity {
         tree = findViewById(R.id.notes_tree);
         subtitle = findViewById(R.id.notes_subtitle);
         ImageButton back = findViewById(R.id.notes_back);
-        back.setOnClickListener(v -> finish());
+        if (back != null) {
+            back.setVisibility(View.GONE);
+            back.setOnClickListener(v -> finish());
+        }
         notesImportButton = findViewById(R.id.notes_import);
         if (notesImportButton != null) {
             notesImportButton.setOnClickListener(v -> pickNotesArchive());
@@ -338,18 +341,70 @@ public class NotesActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             setupImeAnimation();
         }
-        Intent launchIntent = getIntent();
-        if (launchIntent != null
-                && launchIntent.getBooleanExtra(EXTRA_START_AUDIO, false)) {
-            launchIntent.removeExtra(EXTRA_START_AUDIO);
+        handleNotesLaunchIntent(getIntent());
+    }
+
+    static final String ACTION_NEW_NOTE =
+            "com.markoutte.textviewer.action.NEW_NOTE";
+    static final String ACTION_NEW_CANVAS =
+            "com.markoutte.textviewer.action.NEW_CANVAS";
+    static final String ACTION_RECORD_AUDIO =
+            "com.markoutte.textviewer.action.RECORD_AUDIO";
+    static final String ACTION_TAKE_PHOTO =
+            "com.markoutte.textviewer.action.TAKE_PHOTO";
+    static final String ACTION_NEW_REMINDER =
+            "com.markoutte.textviewer.action.NEW_REMINDER";
+
+    private void handleNotesLaunchIntent(Intent intent) {
+        if (intent == null) return;
+        if (intent.getBooleanExtra(EXTRA_START_AUDIO, false)) {
+            intent.removeExtra(EXTRA_START_AUDIO);
             pendingAutoStartAudio = true;
-            newAudioButton.post(this::startAudioFromShortcut);
+            if (newAudioButton != null) newAudioButton.post(this::startAudioFromShortcut);
         }
-        if (launchIntent != null
-                && launchIntent.getBooleanExtra(EXTRA_TAKE_PHOTO, false)) {
-            launchIntent.removeExtra(EXTRA_TAKE_PHOTO);
-            newPhotoButton.post(this::takePhoto);
+        if (intent.getBooleanExtra(EXTRA_TAKE_PHOTO, false)) {
+            intent.removeExtra(EXTRA_TAKE_PHOTO);
+            if (newPhotoButton != null) newPhotoButton.post(this::takePhoto);
         }
+        handleNotesShortcut(intent);
+    }
+
+    private boolean handleNotesShortcut(Intent intent) {
+        if (!BuildConfig.NOTES_APP || intent == null) return false;
+        String action = intent.getAction();
+        if (!ACTION_NEW_NOTE.equals(action)
+                && !ACTION_NEW_CANVAS.equals(action)
+                && !ACTION_RECORD_AUDIO.equals(action)
+                && !ACTION_TAKE_PHOTO.equals(action)
+                && !ACTION_NEW_REMINDER.equals(action)) {
+            return false;
+        }
+        intent.setAction(null);
+        if (ACTION_NEW_NOTE.equals(action)) {
+            createNewNote();
+            return true;
+        }
+        if (ACTION_NEW_CANVAS.equals(action)) {
+            createNewCanvas();
+            return true;
+        }
+        if (ACTION_RECORD_AUDIO.equals(action)) {
+            requestAudioShortcut();
+            return true;
+        }
+        if (ACTION_TAKE_PHOTO.equals(action)) {
+            requestPhotoShortcut();
+            return true;
+        }
+        requestReminderShortcut();
+        return true;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleNotesLaunchIntent(intent);
     }
 
     private void startAudioFromShortcut() {

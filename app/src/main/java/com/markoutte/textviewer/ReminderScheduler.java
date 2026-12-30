@@ -191,7 +191,7 @@ final class ReminderScheduler {
             }
         }
 
-        Intent openIntent = new Intent(context, MainActivity.class);
+        Intent openIntent = new Intent(context, AppEntry.mainActivity());
         openIntent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent openPending = PendingIntent.getActivity(context,
@@ -258,7 +258,7 @@ final class ReminderScheduler {
     }
 
     private static PendingIntent alarmShowPendingIntent(Context context, File file) {
-        Intent intent = new Intent(context, MainActivity.class);
+        Intent intent = new Intent(context, AppEntry.mainActivity());
         intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(context, requestCode(file), intent,

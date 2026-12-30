@@ -431,6 +431,8 @@ final class PillNotifications {
         if (hasActiveDisplay() || STATE.queue.isEmpty()) return;
         if (activity instanceof NotesActivity) {
             ((NotesActivity) activity).onBeforePillNotification();
+        } else if (activity instanceof MainActivity) {
+            ((MainActivity) activity).onBeforePillNotification();
         }
         View reusable = findReusablePill(activity);
         if (reusable != null && !activity.hasWindowFocus()) {

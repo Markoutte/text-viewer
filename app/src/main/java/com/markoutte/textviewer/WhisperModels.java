@@ -814,7 +814,7 @@ final class WhisperModels {
                 //noinspection deprecation
                 builder = new Notification.Builder(context);
             }
-            Intent open = new Intent(context, MainActivity.class);
+            Intent open = new Intent(context, AppEntry.mainActivity());
             open.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
                     | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;

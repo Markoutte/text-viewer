@@ -1,7 +1,10 @@
 package com.markoutte.textviewer;
 
+import android.annotation.TargetApi;
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
@@ -11,15 +14,19 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.os.SystemClock;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
+import android.service.chooser.ChooserAction;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -34,6 +41,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
 import android.view.animation.PathInterpolator;
 import android.view.inputmethod.InputMethodManager;
@@ -63,35 +72,22 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Main screen with four swipeable pages: notes, footnotes, recent documents and about. */
-public class MainActivity extends NotesActivity {
+/** Main screen with four swipeable pages: recent documents, RSS, footnotes and about. */
+public class MainActivity extends Activity {
 
     private static final int REQUEST_OPEN_DOCUMENT = 1001;
     private static final int REQUEST_IMPORT_OPML = 1002;
-    private static final String ACTION_NEW_NOTE =
-            "com.markoutte.textviewer.action.NEW_NOTE";
-    private static final String ACTION_NEW_CANVAS =
-            "com.markoutte.textviewer.action.NEW_CANVAS";
-    private static final String ACTION_RECORD_AUDIO =
-            "com.markoutte.textviewer.action.RECORD_AUDIO";
-    private static final String ACTION_TAKE_PHOTO =
-            "com.markoutte.textviewer.action.TAKE_PHOTO";
-    private static final String ACTION_NEW_REMINDER =
-            "com.markoutte.textviewer.action.NEW_REMINDER";
     private static final String HOME_PREFS = "home_screen";
     private static final String KEY_SELECTED_PAGE = "selected_page";
     private static final String KEY_PAGE_ORDER_V2 = "page_order_v2";
     private static final String KEY_PAGE_ORDER_V3 = "page_order_v3";
     private static final String KEY_PAGE_ORDER_V4 = "page_order_v4";
+    private static final String KEY_PAGE_ORDER_V5 = "page_order_v5";
     private static final int PAGE_RECENT = 0;
-    private static final int PAGE_NOTES = 1;
-    private static final int PAGE_RSS = 2;
-    private static final int PAGE_COMMENTS = 3;
-    private static final int PAGE_ABOUT = 4;
-    private static final int PAGE_COUNT = 5;
-    private static final int SHORTCUT_AUDIO = 1;
-    private static final int SHORTCUT_PHOTO = 2;
-    private static final int SHORTCUT_REMINDER = 3;
+    private static final int PAGE_RSS = 1;
+    private static final int PAGE_COMMENTS = 2;
+    private static final int PAGE_ABOUT = 3;
+    private static final int PAGE_COUNT = 4;
 
     private static final class ExportRow {
         final CommentStore.DocumentComments document;
@@ -103,14 +99,12 @@ public class MainActivity extends NotesActivity {
         }
     }
 
-    private int pendingShortcut;
     private HomePager pager;
     private PageDotsView pageDots;
     private LinearLayout commentsList;
     private ScrollView commentsScroll;
     private ScrollView recentScroll;
     private ScrollView aboutScroll;
-    private View notesToolbarContainer;
     private View commentsToolbar;
     private View recentToolbar;
     private View aboutToolbar;
@@ -153,34 +147,16 @@ public class MainActivity extends NotesActivity {
     private int currentPage = PAGE_RECENT;
     private int nearestPage = PAGE_RECENT;
 
-    @Override
-    protected boolean hostManagesLayout() {
-        return true;
-    }
-
-    @Override
-    protected boolean hostHandlesNotesScroll() {
-        return true;
-    }
-
-    @Override
     void onBeforePillNotification() {
         showPageChrome(currentPage);
-        if (actionPill != null) {
-            actionPill.animate().cancel();
-            actionPill.setVisibility(View.VISIBLE);
-            actionPill.setAlpha(1f);
-        }
     }
 
-    @Override
-    protected void updateActionPillForNotification() {
+    void updateActionPillForNotification() {
         boolean active = PillNotifications.isNotificationVisible();
         if (!active) applyBottomTranslation(currentPage);
-        super.updateActionPillForNotification();
         if (bottomChromes == null) return;
         for (View bottom : bottomChromes) {
-            if (bottom == null || bottom == actionPill) continue;
+            if (bottom == null) continue;
             boolean owned = PillNotifications.isPillOwnedByNotification(bottom);
             if (active) {
                 if (!owned) {
@@ -200,19 +176,14 @@ public class MainActivity extends NotesActivity {
         RecentFiles.ensureHashesAsync(getApplicationContext());
         AppShortcuts.clearDynamicShortcuts(this);
         AppLog.log("UI", "MainActivity.onCreate");
+        setTheme(ThemeUtil.isNight(this) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
         super.onCreate(savedInstanceState);
-        if (handleShortcut(getIntent())) return;
         setContentView(R.layout.activity_main);
-        bindNotesPage();
         setupHome();
+        setupHomeImeInsets();
         int initialPage = loadSelectedPage();
-        if (pendingShortcut != 0) initialPage = PAGE_NOTES;
         pager.setCurrentPage(initialPage, false);
         updatePillPagerOffsets(initialPage);
-        if (pendingShortcut != 0) {
-            saveSelectedPage(PAGE_NOTES);
-            runPendingShortcut();
-        }
     }
 
     @Override
@@ -225,6 +196,8 @@ public class MainActivity extends NotesActivity {
                 applyBottomTranslation(i);
             }
         }
+        View rootView = findViewById(R.id.home_root);
+        if (rootView != null) rootView.requestApplyInsets();
     }
 
     private void setupHome() {
@@ -247,7 +220,6 @@ public class MainActivity extends NotesActivity {
         rssScroll.setOnRefreshCancelListener(() -> RssFetcher.cancelRefresh());
         recentScroll = findViewById(R.id.recent_files_scroll);
         aboutScroll = findViewById(R.id.about_scroll);
-        notesToolbarContainer = findViewById(R.id.notes_toolbar_container);
         commentsToolbar = findViewById(R.id.comments_toolbar_container);
         recentToolbar = findViewById(R.id.recent_toolbar_container);
         aboutToolbar = findViewById(R.id.about_toolbar_container);
@@ -287,19 +259,17 @@ public class MainActivity extends NotesActivity {
         });
         updateCommentsDeleteButton();
         buildAboutOptions();
-        View notesBack = findViewById(R.id.notes_back);
-        if (notesBack != null) notesBack.setVisibility(View.GONE);
         View openFolder = findViewById(R.id.recent_open_folder);
         openFolder.setOnClickListener(v -> pickFile());
         View newDocument = findViewById(R.id.recent_new_document);
         newDocument.setOnClickListener(v -> NewDocument.startNew(this));
         appInfo.setText(getString(R.string.app_info, BuildConfig.VERSION_NAME,
                 BuildConfig.VERSION_CODE, BuildConfig.BUILD_TIME));
-        pageHeaders = new View[]{recentToolbar, notesToolbarContainer,
-                rssToolbar, commentsToolbar, aboutToolbar};
-        bottomChromes = new View[]{recentActionPill, actionPill,
+        pageHeaders = new View[]{recentToolbar, rssToolbar,
+                commentsToolbar, aboutToolbar};
+        bottomChromes = new View[]{recentActionPill,
                 null, commentsActionPill, null};
-        pageScrolls = new ScrollView[]{recentScroll, scroll,
+        pageScrolls = new ScrollView[]{recentScroll,
                 rssScroll, commentsScroll, aboutScroll};
         if (pageDots != null) pageDots.setPageCount(PAGE_COUNT);
         for (int i = 0; i < PAGE_COUNT; i++) {
@@ -347,13 +317,21 @@ public class MainActivity extends NotesActivity {
                     .putBoolean(KEY_PAGE_ORDER_V3, true).apply();
         }
         if (!prefs.getBoolean(KEY_PAGE_ORDER_V4, false)) {
-            int old = prefs.getInt(KEY_SELECTED_PAGE, PAGE_RECENT);
-            int mapped = old == 0 ? PAGE_RECENT
-                    : (old == 1 ? PAGE_NOTES
-                    : (old == 2 ? PAGE_COMMENTS
-                    : (old == 3 ? PAGE_RSS : PAGE_ABOUT)));
+            int old = prefs.getInt(KEY_SELECTED_PAGE, 0);
+            int mapped = old == 0 ? 0
+                    : (old == 1 ? 1
+                    : (old == 2 ? 3
+                    : (old == 3 ? 2 : 4)));
             prefs.edit().putInt(KEY_SELECTED_PAGE, mapped)
                     .putBoolean(KEY_PAGE_ORDER_V4, true).apply();
+        }
+        if (!prefs.getBoolean(KEY_PAGE_ORDER_V5, false)) {
+            int old = prefs.getInt(KEY_SELECTED_PAGE, PAGE_RECENT);
+            int mapped = old <= 1 ? PAGE_RECENT
+                    : (old == 2 ? PAGE_RSS
+                    : (old == 3 ? PAGE_COMMENTS : PAGE_ABOUT));
+            prefs.edit().putInt(KEY_SELECTED_PAGE, mapped)
+                    .putBoolean(KEY_PAGE_ORDER_V5, true).apply();
         }
         int page = prefs.getInt(KEY_SELECTED_PAGE, PAGE_RECENT);
         return Math.max(0, Math.min(PAGE_COUNT - 1, page));
@@ -387,7 +365,6 @@ public class MainActivity extends NotesActivity {
             refreshRssList();
             resetScrollTracking(page);
         }
-        applyBottomTranslation(PAGE_NOTES);
         applyBottomTranslation(PAGE_COMMENTS);
         applyBottomTranslation(PAGE_RECENT);
         applyBottomTranslation(PAGE_RSS);
@@ -405,8 +382,6 @@ public class MainActivity extends NotesActivity {
     }
 
     private void updatePillPagerOffsets(float position) {
-        pagerPillDistance[PAGE_NOTES] = Math.max(0f,
-                Math.min(1f, Math.abs(position - PAGE_NOTES)));
         pagerPillDistance[PAGE_COMMENTS] = Math.max(0f,
                 Math.min(1f, Math.abs(position - PAGE_COMMENTS)));
         pagerPillDistance[PAGE_RECENT] = Math.max(0f,
@@ -415,7 +390,6 @@ public class MainActivity extends NotesActivity {
                 Math.min(1f, Math.abs(position - PAGE_RSS)));
         pagerPillDistance[PAGE_ABOUT] = Math.max(0f,
                 Math.min(1f, Math.abs(position - PAGE_ABOUT)));
-        applyBottomTranslation(PAGE_NOTES);
         applyBottomTranslation(PAGE_COMMENTS);
         applyBottomTranslation(PAGE_RECENT);
         applyBottomTranslation(PAGE_RSS);
@@ -429,7 +403,6 @@ public class MainActivity extends NotesActivity {
         int dy = y - lastScrollY[page];
         lastScrollY[page] = y;
         if (page != currentPage) return;
-        if (page == PAGE_NOTES && (searchActive || suppressChromeScroll)) return;
         if (page == PAGE_COMMENTS
                 && (commentsSearchActive || commentsSelectMode || commentsSuppressScroll)) {
             return;
@@ -493,9 +466,7 @@ public class MainActivity extends NotesActivity {
         if (bottom == null || PillNotifications.isForegroundHiddenPill(bottom)) return;
         float distance = Math.max(chromeProgress[page], pagerPillDistance[page]);
         float slide = bottomSlideDistance(page);
-        if (page == PAGE_NOTES) {
-            setNotesPillSlide(distance * slide);
-        } else if (page == PAGE_COMMENTS) {
+        if (page == PAGE_COMMENTS) {
             bottom.setTranslationY(distance * slide + commentsImeLift);
         } else {
             bottom.setTranslationY(distance * slide);
@@ -509,19 +480,43 @@ public class MainActivity extends NotesActivity {
         return height + dp(40);
     }
 
-    @Override
-    protected void onHostImeInset(int imeBottom, int systemBarBottom) {
+    @TargetApi(Build.VERSION_CODES.R)
+    private void setupHomeImeInsets() {
+        getWindow().setDecorFitsSystemWindows(false);
+        View rootView = findViewById(R.id.home_root);
+        if (rootView == null) return;
+        rootView.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            updateCommentsImeLift(insets.getInsets(WindowInsets.Type.ime()).bottom,
+                    bars.bottom);
+            return insets;
+        });
+        rootView.setWindowInsetsAnimationCallback(
+                new WindowInsetsAnimation.Callback(
+                        WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+                    @Override
+                    public WindowInsets onProgress(WindowInsets insets,
+                                                   List<WindowInsetsAnimation> runningAnimations) {
+                        Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                                | WindowInsets.Type.displayCutout());
+                        updateCommentsImeLift(
+                                insets.getInsets(WindowInsets.Type.ime()).bottom,
+                                bars.bottom);
+                        return insets;
+                    }
+                });
+        rootView.requestApplyInsets();
+    }
+
+    private void updateCommentsImeLift(int imeBottom, int systemBarBottom) {
         commentsImeLift = -Math.max(0, imeBottom - systemBarBottom);
         applyBottomTranslation(PAGE_COMMENTS);
     }
 
     private void updatePagingEnabled() {
-        if (pager != null) pager.setPagingEnabled(!searchActive && !commentsSearchActive);
-    }
-
-    @Override
-    protected void onSearchActiveChanged(boolean active) {
-        updatePagingEnabled();
+        if (pager != null) pager.setPagingEnabled(!commentsSearchActive);
     }
 
     private void refreshCommentsList() {
@@ -772,6 +767,33 @@ public class MainActivity extends NotesActivity {
         }
     }
 
+    @TargetApi(34)
+    private void addSaveChooserAction(Intent chooser, Intent save,
+                                      int labelRes, int iconRes, int requestCode) {
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent pending = PendingIntent.getActivity(this, requestCode, save, flags);
+        ChooserAction action = new ChooserAction.Builder(
+                Icon.createWithResource(this, iconRes),
+                getString(labelRes),
+                pending).build();
+        android.os.Parcelable[] existing = chooser.getParcelableArrayExtra(
+                Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS);
+        ChooserAction[] actions;
+        if (existing == null) {
+            actions = new ChooserAction[1];
+        } else {
+            actions = new ChooserAction[existing.length + 1];
+            for (int i = 0; i < existing.length; i++) {
+                actions[i] = (ChooserAction) existing[i];
+            }
+        }
+        actions[actions.length - 1] = action;
+        chooser.putExtra(Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS, actions);
+    }
+
     private void applyCommentsPillMode() {
         if (commentsActionPill == null || commentsSelectButton == null
                 || commentsExportButton == null || commentsSearchButton == null
@@ -938,80 +960,6 @@ public class MainActivity extends NotesActivity {
             return;
         }
         super.onBackPressed();
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        boolean handled = handleShortcut(intent);
-        if (!handled && pendingShortcut != 0) {
-            if (pager != null) pager.setCurrentPage(PAGE_NOTES, true);
-            runPendingShortcut();
-        }
-    }
-
-    private boolean handleShortcut(Intent intent) {
-        if (intent == null) return false;
-        String action = intent.getAction();
-        if (!ACTION_NEW_NOTE.equals(action)
-                && !ACTION_NEW_CANVAS.equals(action)
-                && !ACTION_RECORD_AUDIO.equals(action)
-                && !ACTION_TAKE_PHOTO.equals(action)
-                && !ACTION_NEW_REMINDER.equals(action)) {
-            return false;
-        }
-        intent.setAction(null);
-        if (ACTION_NEW_NOTE.equals(action)) {
-            File created = NoteStore.createUntitledNote(this, NoteStore.root(this));
-            if (created == null) {
-                PillNotifications.makeText(this, R.string.notes_create_failed,
-                        PillNotifications.LENGTH_SHORT).show();
-                return false;
-            }
-            Intent editor = new Intent(this, NoteEditorActivity.class);
-            editor.putExtra(NoteEditorActivity.EXTRA_NOTE_PATH, created.getAbsolutePath());
-            editor.putExtra(NoteEditorActivity.EXTRA_NEW_NOTE, true);
-            startActivity(editor);
-            finish();
-            return true;
-        }
-        if (ACTION_NEW_CANVAS.equals(action)) {
-            File created = NoteStore.createUntitledCanvas(this, NoteStore.root(this));
-            if (created == null) {
-                PillNotifications.makeText(this, R.string.notes_create_failed,
-                        PillNotifications.LENGTH_SHORT).show();
-                return false;
-            }
-            Intent canvas = new Intent(this, CanvasActivity.class);
-            canvas.putExtra(CanvasActivity.EXTRA_CANVAS_PATH, created.getAbsolutePath());
-            startActivity(canvas);
-            finish();
-            return true;
-        }
-        if (ACTION_RECORD_AUDIO.equals(action)) {
-            pendingShortcut = SHORTCUT_AUDIO;
-            return false;
-        }
-        if (ACTION_NEW_REMINDER.equals(action)) {
-            pendingShortcut = SHORTCUT_REMINDER;
-            return false;
-        }
-        pendingShortcut = SHORTCUT_PHOTO;
-        return false;
-    }
-
-    private void runPendingShortcut() {
-        if (pendingShortcut == 0) return;
-        int action = pendingShortcut;
-        pendingShortcut = 0;
-        if (action == SHORTCUT_AUDIO) {
-            requestAudioShortcut();
-        } else if (action == SHORTCUT_PHOTO) {
-            requestPhotoShortcut();
-        } else if (action == SHORTCUT_REMINDER) {
-            requestReminderShortcut();
-        }
     }
 
     private void buildAboutOptions() {
@@ -1637,6 +1585,8 @@ public class MainActivity extends NotesActivity {
             resetScrollTracking(currentPage);
             updatePillPagerOffsets(pager.getCurrentPosition());
         }
+        PillNotifications.registerActionPillUpdater(this,
+                this::updateActionPillForNotification);
     }
 
     private void refreshRssList() {
@@ -2219,6 +2169,7 @@ public class MainActivity extends NotesActivity {
 
     @Override
     protected void onPause() {
+        PillNotifications.unregisterActionPillUpdater(this);
         getSharedPreferences(HOME_PREFS, Context.MODE_PRIVATE).edit()
                 .putInt(KEY_SELECTED_PAGE, currentPage).commit();
         RssSummarizer.unregisterListener(rssSummaryListener);

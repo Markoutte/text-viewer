@@ -123,8 +123,6 @@
             </FrameLayout>
         </FrameLayout>
 
-        <include layout="@layout/activity_notes" />
-
         <FrameLayout
             android:id="@+id/rss_page"
             android:layout_width="match_parent"

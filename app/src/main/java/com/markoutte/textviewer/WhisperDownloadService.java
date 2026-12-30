@@ -42,7 +42,7 @@ public class WhisperDownloadService extends Service {
             //noinspection deprecation
             builder = new Notification.Builder(this);
         }
-        Intent open = new Intent(this, MainActivity.class);
+        Intent open = new Intent(this, AppEntry.mainActivity());
         open.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

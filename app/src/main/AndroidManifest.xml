@@ -47,7 +47,8 @@
             android:resizeableActivity="true"
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
-            android:exported="true"
+            android:enabled="${mainEnabled}"
+            android:exported="${mainExported}"
             android:label="@string/app_name"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
@@ -62,11 +63,12 @@
 
         <receiver
             android:name=".ReminderReceiver"
+            android:enabled="${notesEnabled}"
             android:exported="false" />
 
         <receiver
             android:name=".ReminderBootReceiver"
-            android:enabled="true"
+            android:enabled="${notesEnabled}"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -97,6 +99,7 @@
             android:resizeableActivity="true"
             android:name=".CanvasActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
+            android:enabled="${notesEnabled}"
             android:exported="false"
             android:label="@string/canvas_notes"
             android:windowSoftInputMode="adjustResize" />
@@ -105,9 +108,19 @@
             android:resizeableActivity="true"
             android:name=".NotesActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
-            android:exported="false"
-            android:label="@string/notes_title"
-            android:windowSoftInputMode="adjustResize" />
+            android:enabled="${notesEnabled}"
+            android:exported="${notesExported}"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
 
         <activity
             android:resizeableActivity="true"
@@ -120,13 +133,13 @@
 
         <provider
             android:name=".NotesPhotoProvider"
-            android:authorities="com.markoutte.textviewer.notes_photo"
+            android:authorities="${applicationId}.notes_photo"
             android:exported="false"
             android:grantUriPermissions="true" />
 
         <provider
             android:name=".NotesExportProvider"
-            android:authorities="com.markoutte.textviewer.notes_export"
+            android:authorities="${applicationId}.notes_export"
             android:exported="false"
             android:grantUriPermissions="true" />
 
@@ -134,6 +147,7 @@
             android:resizeableActivity="true"
             android:name=".TranslationNoteActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
+            android:enabled="${notesEnabled}"
             android:exported="false"
             android:label="@string/notes_new_translation"
             android:windowSoftInputMode="adjustResize" />
@@ -142,6 +156,7 @@
             android:resizeableActivity="true"
             android:name=".NoteEditorActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
+            android:enabled="${notesEnabled}"
             android:exported="false"
             android:label="@string/notes_title"
             android:windowSoftInputMode="adjustResize" />
@@ -173,7 +188,7 @@
             android:resizeableActivity="true"
             android:name=".ViewerActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
-            android:exported="true"
+            android:exported="${viewerExported}"
             android:label="@string/app_name"
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize">
