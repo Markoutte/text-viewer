@@ -90,6 +90,8 @@ public class NotesActivity extends Activity {
     protected boolean suppressChromeScroll;
     private int lastChromeScrollY;
     private int toolbarFullHeight;
+    private View notesToolbarContainer;
+    private float notesChromeProgress;
     private ValueAnimator toolbarAnimator;
     private EditText searchInput;
     private ImageButton searchButton;
@@ -208,6 +210,11 @@ public class NotesActivity extends Activity {
             back.setVisibility(View.GONE);
             back.setOnClickListener(v -> finish());
         }
+        View modelsButton = findViewById(R.id.notes_models);
+        if (modelsButton != null) {
+            modelsButton.setOnClickListener(v ->
+                    WhisperModels.showManagerDialog(NotesActivity.this, null));
+        }
         notesImportButton = findViewById(R.id.notes_import);
         if (notesImportButton != null) {
             notesImportButton.setOnClickListener(v -> pickNotesArchive());
@@ -217,6 +224,9 @@ public class NotesActivity extends Activity {
         actionPill = findViewById(R.id.notes_action_pill);
         notesToolbar = findViewById(R.id.notes_toolbar);
         notesToolbarDivider = findViewById(R.id.notes_toolbar_divider);
+        notesToolbarContainer = notesToolbar != null
+                && notesToolbar.getParent() instanceof View
+                ? (View) notesToolbar.getParent() : null;
         if (scroll != null) {
             scroll.getViewTreeObserver().addOnScrollChangedListener(this::onNotesScrolled);
         }
@@ -575,7 +585,7 @@ public class NotesActivity extends Activity {
             renderTree();
             ReminderScheduler.rescheduleAll(this);
         }
-        if (chromeHidden) setChromeHidden(false);
+        if (chromeHidden || notesChromeProgress > 0f) setChromeHidden(false);
         resetChromeScrollTracking();
         PillNotifications.registerActionPillUpdater(this,
                 this::updateActionPillForNotification);
@@ -590,67 +600,56 @@ public class NotesActivity extends Activity {
         if (suppressChromeScroll) return;
         if (searchActive) return;
         if (y <= dp(4)) {
-            setChromeHidden(false);
+            setNotesChromeProgress(0f);
             return;
         }
-        int threshold = dp(6);
-        if (dy > threshold) setChromeHidden(true);
-        else if (dy < -threshold) setChromeHidden(false);
+        if (dy == 0) return;
+        setNotesChromeProgress(notesChromeProgress + dy / notesChromeTravel());
+    }
+
+    private float notesChromeTravel() {
+        int pillHeight = actionPill != null && actionPill.getHeight() > 0
+                ? actionPill.getHeight() : dp(60);
+        return Math.max(1f, pillHeight + dp(40));
+    }
+
+    private void setNotesChromeProgress(float progress) {
+        float clamped = Math.max(0f, Math.min(1f, progress));
+        if (Math.abs(clamped - notesChromeProgress) < 0.0001f
+                && (clamped <= 0f || clamped >= 1f) == chromeHidden) {
+            return;
+        }
+        notesChromeProgress = clamped;
+        chromeHidden = clamped >= 0.999f;
+        if (!chromeHidden && actionPill != null
+                && !PillNotifications.isNotificationVisible()) {
+            actionPill.setVisibility(View.VISIBLE);
+            actionPill.setAlpha(1f);
+        }
+        applyNotesChromeProgress();
+        if (chromeHidden) updateActionPillForNotification();
+    }
+
+    private void applyNotesChromeProgress() {
+        if (notesToolbarContainer != null) {
+            if (toolbarFullHeight <= 0 && notesToolbarContainer.getHeight() > 0) {
+                toolbarFullHeight = notesToolbarContainer.getHeight();
+            }
+            int full = toolbarFullHeight > 0 ? toolbarFullHeight : dp(57);
+            notesToolbarContainer.setTranslationY(-notesChromeProgress * full);
+        }
+        setNotesPillSlide(notesChromeProgress * notesChromeTravel());
     }
 
     private void setChromeHidden(boolean hidden) {
-        if (chromeHidden == hidden) return;
+        notesChromeProgress = hidden ? 1f : 0f;
         chromeHidden = hidden;
-        if (notesToolbar != null) {
-            if (toolbarAnimator != null) toolbarAnimator.cancel();
-            if (toolbarFullHeight <= 0 && notesToolbar.getHeight() > 0) {
-                toolbarFullHeight = notesToolbar.getHeight();
-            }
-            int full = toolbarFullHeight > 0 ? toolbarFullHeight : dp(48);
-            ViewGroup.LayoutParams params = notesToolbar.getLayoutParams();
-            int start = params.height >= 0 ? params.height : (hidden ? notesToolbar.getHeight() : 0);
-            if (!hidden) {
-                notesToolbar.setVisibility(View.VISIBLE);
-            }
-            if (notesToolbarDivider != null) {
-                notesToolbarDivider.setVisibility(hidden ? View.GONE : View.VISIBLE);
-            }
-            final int target = hidden ? 0 : full;
-            toolbarAnimator = ValueAnimator.ofInt(start, target);
-            toolbarAnimator.setDuration(180L);
-            toolbarAnimator.addUpdateListener(animation -> {
-                ViewGroup.LayoutParams lp = notesToolbar.getLayoutParams();
-                lp.height = (Integer) animation.getAnimatedValue();
-                notesToolbar.setLayoutParams(lp);
-            });
-            toolbarAnimator.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    if (!chromeHidden) {
-                        ViewGroup.LayoutParams lp = notesToolbar.getLayoutParams();
-                        lp.height = toolbarFullHeight > 0
-                                ? toolbarFullHeight : ViewGroup.LayoutParams.WRAP_CONTENT;
-                        notesToolbar.setLayoutParams(lp);
-                        notesToolbar.setVisibility(View.VISIBLE);
-                    } else {
-                        notesToolbar.setVisibility(View.GONE);
-                    }
-                }
-            });
-            toolbarAnimator.start();
-        }
-        if (actionPill != null) {
+        if (!hidden && actionPill != null) {
             actionPill.animate().cancel();
-            if (hidden) {
-                actionPill.animate().alpha(0f).setDuration(140L)
-                        .withEndAction(() -> {
-                            if (chromeHidden) actionPill.setVisibility(View.INVISIBLE);
-                        }).start();
-            } else {
-                actionPill.setVisibility(View.VISIBLE);
-                actionPill.animate().alpha(1f).setDuration(180L).start();
-            }
+            actionPill.setVisibility(View.VISIBLE);
+            actionPill.setAlpha(1f);
         }
+        applyNotesChromeProgress();
         updateActionPillForNotification();
     }
 
@@ -659,7 +658,7 @@ public class NotesActivity extends Activity {
     }
 
     void onBeforePillNotification() {
-        if (chromeHidden) setChromeHidden(false);
+        if (chromeHidden || notesChromeProgress > 0f) setChromeHidden(false);
         if (actionPill != null) {
             actionPill.animate().cancel();
             actionPill.setVisibility(View.VISIBLE);
@@ -676,10 +675,12 @@ public class NotesActivity extends Activity {
             actionPill.setVisibility(View.INVISIBLE);
             actionPill.setAlpha(1f);
         } else if (!active) {
-            actionPill.animate().cancel();
             if (chromeHidden) {
+                actionPill.animate().cancel();
                 actionPill.setVisibility(View.INVISIBLE);
             } else {
+                // Do not cancel here: a notification may be returning the pill
+                // from its foreground slide-out animation.
                 PillNotifications.showActionPillSmoothly(actionPill);
             }
         }
