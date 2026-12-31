@@ -1,15 +1,13 @@
-# ESPm 1.14
+# ESPm 1.15
 
-## Новые возможности
+## New features
 
-- Добавлены локальный перевод заметок с моделью HY-MT3, проверка перевода и улучшенная работа с замечаниями переводчика.
-- Обновлена локальная модель краткого пересказа RSS до Qwen3.5-0.8B; на экране RSS появились недавно открытые публикации.
-- Добавлены многооконный режим, дерево символов для исходного кода с переходами к определениям и подсветка использований локальных переменных.
-- Добавлены настройки цвета текста и фона в редактор заметок, управление строками и столбцами таблиц, а также более удобное редактирование списков и цитат.
-- Добавлено кэширование текстового слоя PDF для ускорения повторного открытия.
+- Split ESPm and Notes into separate apps while keeping their shared codebase.
+- Save shared links as RSS pages and reopen saved pages from the RSS section or recent documents.
+- Convert the current note line into the first task item.
+- Added ESP screen actions and folder-style transitions, with refined Notes animations and model controls.
 
-## Улучшения
+## Improvements
 
-- Переработаны панель документа, настройки отображения и шрифтов, работа с переводами и элементы управления RSS.
-- Улучшены жесты и инерция прокрутки, обновление ленты потягиванием, расположение элементов интерфейса и поведение в небольших окнах.
-- Исправлены обработка Enter и Backspace в редакторе заметок, переходы по сноскам и другие ошибки отображения и навигации.
+- Improved RSS saved-page handling, app navigation, and screen transitions.
+- Updated Notes app icons and localized its name.
